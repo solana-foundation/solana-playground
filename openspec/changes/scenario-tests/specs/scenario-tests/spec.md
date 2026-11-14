@@ -14,15 +14,30 @@ report, the generated `tests.md` of each capability, and the exclude list gate c
 
 Every `#### Scenario:` in a spec under `openspec/specs/` or an active change SHALL be checked by a test titled
 `<capability>: <scenario name>`, where `<capability>` is the folder that holds the `spec.md`, or SHALL end its heading
-with `(manual)`. An unconditionally skipped or unwritten test SHALL NOT count. Unconditional skips are `.skip`,
-`.fixme`, or `.todo` on `test`, `it`, or `describe` (`test.describe.skip` and `test.describe.fixme` included), a test
-whose body calls `test.skip()` or `test.fixme()` with no condition, and a `node:test` call whose `skip` or `todo`
-option is the literal `true` or a string. A conditionally skipped test SHALL count. Conditional skips are an in-body
-`test.skip(<condition>, …)` or `test.fixme(<condition>, …)`, a `skip` or `todo` option holding any other expression,
-and vitest's `skipIf` and `runIf`. A scenario that only a `## REMOVED` section of a delta names SHALL owe no test
-from the delta. A scenario marked `(manual)` that a test cites SHALL be reported as a conflict. `yarn gates:check`
-SHALL exit with an error on the conflict. A `(manual)` scenario SHALL name its reason as the requirement "A manual
-scenario names its reason" sets out.
+with `(manual)`. An unconditionally skipped or unwritten test SHALL NOT count. A conditionally skipped test SHALL
+count. A scenario that only a `## REMOVED` section of a delta names SHALL owe no test from the delta. A scenario
+marked `(manual)` that a test cites SHALL be reported as a conflict. `yarn gates:check` SHALL exit with an error on
+the conflict. A `(manual)` scenario SHALL name its reason as the requirement "A manual scenario names its reason"
+sets out.
+
+Unconditional skips are:
+
+- `.skip`, `.fixme`, or `.todo` on `test`, `it`, or `describe`, `test.describe.skip` and `test.describe.fixme`
+  included;
+- a test whose body holds, as a statement of the body itself, `test.skip()` or `test.fixme()` with no argument, or
+  `test.skip(true, …)` or `test.fixme(true, …)` with the literal `true`;
+- a `node:test` call whose `skip` or `todo` option is the literal `true` or a string.
+
+Conditional skips are:
+
+- an in-body `test.skip(<condition>, …)` or `test.fixme(<condition>, …)` with any other condition;
+- a `test.skip` or `test.fixme` call with no argument or with the literal `true` anywhere else in the body, such as
+  inside an `if`;
+- a `skip` or `todo` option holding any other expression;
+- vitest's `skipIf` and `runIf`.
+
+A member call other than `skip`, `fixme`, `todo`, `skipIf`, `runIf`, and `test.step.skip` SHALL be read as its base
+call: `test.only`, `describe.only`, `it.only`, `describe.concurrent`, and `it.fails` are examples.
 
 #### Scenario: A scenario with a browser test
 
@@ -40,9 +55,21 @@ scenario names its reason" sets out.
 - **WHEN** the only test titled with a scenario is a `test.skip`
 - **THEN** lists the scenario as uncovered
 
+#### Scenario: A test inside a skipped describe
+
+- **WHEN** the only test titled with a scenario sits in a `test.describe.skip`
+- **THEN** lists the scenario as uncovered
+
+#### Scenario: A test inside a describe with a modifier
+
+- **WHEN** the only test of one scenario sits in a `test.describe.only`, and the only test of a second scenario sits
+  in a `test.describe.parallel`
+- **THEN** counts both scenarios as tested
+
 #### Scenario: A test that skips itself under a condition
 
-- **WHEN** the only test titled with a scenario calls `test.fixme(browserName === "firefox", …)` inside its body
+- **WHEN** the only test titled with a scenario calls `test.fixme(browserName === "firefox", "no touch events")`
+  inside its body
 - **THEN** counts the scenario as tested
 
 #### Scenario: A node test skipped without a database
@@ -50,10 +77,36 @@ scenario names its reason" sets out.
 - **WHEN** the only test titled with a scenario is a `node:test` call with `{ skip: !DB && "DATABASE_URL not set" }`
 - **THEN** counts the scenario as tested
 
+#### Scenario: A node test skipped with the literal true
+
+- **WHEN** the only test titled with a scenario is a `node:test` call with `{ skip: true }`
+- **THEN** lists the scenario as uncovered
+
+#### Scenario: A vitest test skipped with skipIf
+
+- **WHEN** the only `describe` titled with a scenario is a `describe.skipIf(!process.env.DATABASE_URL)` in a vitest
+  file
+- **THEN** counts the scenario as tested
+
 #### Scenario: A test that skips itself with no condition
 
-- **WHEN** the only test titled with a scenario calls `test.fixme()` with no argument inside its body
+- **WHEN** the only test titled with a scenario calls `test.fixme()` with no argument, as a statement of its body
 - **THEN** lists the scenario as uncovered
+
+#### Scenario: A test that skips itself with the literal true
+
+- **WHEN** the only test titled with a scenario calls `test.skip(true, "parked")` as a statement of its body
+- **THEN** lists the scenario as uncovered
+
+#### Scenario: A zero-argument skip inside an if
+
+- **WHEN** the only test titled with a scenario calls `test.skip()` inside `if (isLive)` in its body
+- **THEN** counts the scenario as tested
+
+#### Scenario: A literal-true skip inside an if
+
+- **WHEN** the only test titled with a scenario calls `test.skip(true, "live only")` inside `if (isLive)` in its body
+- **THEN** counts the scenario as tested
 
 #### Scenario: A manual scenario
 
@@ -88,14 +141,15 @@ the kind of test the file holds.
 
 #### Scenario: A scenario checked by a `.test.mts` file
 
-- **GIVEN** a vitest file under `src/` named `<name>.test.mts` whose `describe` is titled with the scenario's capability
-  and name
+- **GIVEN** a vitest file `src/shared/lib/ids.test.mts` whose `describe` is titled with the scenario's capability and
+  name
 - **WHEN** `yarn gates:check` runs
 - **THEN** counts the scenario as tested at the integration level
 
 #### Scenario: A scenario checked by a node test file
 
-- **GIVEN** a `*.test.mjs` file under `scripts/` whose `describe` is titled with the scenario's capability and name
+- **GIVEN** a node test file `scripts/server-url-gate.test.mjs` whose `describe` is titled with the scenario's
+  capability and name
 - **WHEN** `yarn gates:check` runs
 - **THEN** counts the scenario as tested at the integration level
 
@@ -107,14 +161,20 @@ the kind of test the file holds.
 #### Scenario: Review of the level a test was written at (manual)
 
 - **WHEN** a pull request adds a test for a scenario
-- **THEN** passes review only when the level matches the criteria: integration without a browser, end-to-end for
+- **THEN** gets a review of the test's level against the criteria: integration without a browser, end-to-end for
   user clicks in a real browser or a real environment
 
 ### Requirement: Each clause of a scenario is a titled step of its test
 
 A scenario's clauses SHALL be list items that start with `**GIVEN**`, `**WHEN**`, `**THEN**`, or `**AND**`. GIVEN is
 optional and SHALL come first, used only when a precondition must be stated apart from the action. An AND belongs to
-the clause before it. Each clause SHALL be a step of the test, titled with the clause text, in the scenario's order.
+the clause before it. A later WHEN after a THEN SHALL be followed by assertion clauses of its own. A GIVEN, a WHEN,
+and an AND after either is a container clause. A THEN, and an AND after a THEN, is an assertion clause. Each clause
+SHALL be a step of the test, titled with the clause text: a container for a container clause, a leaf for an
+assertion clause. Every clause step SHALL be written in the test's own body, or in vitest and `node --test` in the
+scenario's `describe`: the checker SHALL NOT read a clause step inside a helper function the test calls. The one
+exception is a Playwright GIVEN that a `test.describe` (or `test.describe.serial`) around the test carries, which
+sits outside the test's body. A `test.step.skip` SHALL NOT be a step of its clause.
 
 #### Scenario: A clause wrapped over two lines
 
@@ -122,58 +182,52 @@ the clause before it. Each clause SHALL be a step of the test, titled with the c
 - **WHEN** `yarn gates:check` reads the scenario
 - **THEN** reads one clause, with both lines joined by a single space
 
-#### Scenario: A test with a step for every clause
-
-- **WHEN** a test has a step for each clause of its scenario, in order
-- **THEN** lists no missing clause for the scenario
-
 #### Scenario: A clause without a step
 
-- **WHEN** a test has no step titled with one clause of its scenario
+- **WHEN** a test has no step titled with one THEN clause of its scenario
 - **THEN** names that clause as missing for that test
 
-#### Scenario: Steps in another order
+#### Scenario: A clause step in a helper function
 
-- **WHEN** a test titles every clause but puts a THEN step before the WHEN step
+- **WHEN** a Playwright test calls a helper function that holds the `test.step` titled with a THEN clause of its
+  scenario
 - **THEN** names that THEN clause as missing
 
-### Requirement: A Playwright test carries its clauses as steps
+#### Scenario: A skipped step
 
-A Playwright test that checks a scenario SHALL be titled `<capability>: <scenario name>` and SHALL hold one
-`test.step` per WHEN, THEN, and AND clause, titled with the clause. A GIVEN SHALL be either a `test.step` in the test
-or a `test.describe` (or `test.describe.serial`) titled with the clause that encloses the test, whose hook runs the
-precondition. Steps whose title starts with no clause keyword SHALL be ignored.
+- **WHEN** a Playwright test titles a THEN clause of its scenario with a `test.step.skip`
+- **THEN** names that THEN clause as missing
 
-#### Scenario: A GIVEN as an enclosing describe
+### Requirement: A clause is matched to its step by nesting
 
-- **GIVEN** a Playwright test inside a `test.describe` titled with the scenario's GIVEN clause
-- **WHEN** the test's body has a step for every other clause
-- **THEN** lists no missing clause for the scenario
+The checker SHALL match a clause to its step by one rule in both runners. A container SHALL hold the step of every
+clause after it in the scenario. Reading the clauses in order, the checker SHALL keep a current container, which at
+the start is the test body in Playwright and the scenario's `describe` in vitest and `node --test`. The step of a
+container clause SHALL be a child of the current container and SHALL become the current container. The one exception
+is a Playwright GIVEN that an enclosing `test.describe` (or `test.describe.serial`) titled with the clause carries: it
+SHALL be matched there, and the current container SHALL stay the test body.
 
-#### Scenario: A step that names no clause
+The step of an assertion clause SHALL be a child of the current container, so a leaf is a child of the container of the WHEN before it, or of the AND after
+that WHEN. Inside one container, each clause SHALL take the first child with its text after the child the clause
+before it took there, so the container of a later WHEN is nested in the container of the WHEN before it, after that
+WHEN's leaves. A clause with no such child SHALL be missing. When a container clause is missing, the clauses under it
+SHALL NOT be compared and SHALL NOT be named in the report.
 
-- **WHEN** a Playwright test has an extra `test.step` whose title starts with no clause keyword
-- **THEN** ignores that step
+#### Scenario: A THEN step beside its WHEN step
 
-### Requirement: A vitest or node test carries its clauses as nested titles
-
-A vitest or `node --test` test that checks a scenario SHALL be a `describe` titled `<capability>: <scenario name>`
-holding an optional `describe` titled with the GIVEN clause, then a `describe` titled with the WHEN clause, then one
-`it` per THEN and per AND after a THEN. An AND after a GIVEN or a WHEN SHALL be a `describe` nested in the one
-before it. Each precondition and action SHALL run in a hook of its `describe`. A clause step SHALL count only inside
-the `describe` of the GIVEN, WHEN, or AND clause before it. A flat `it` or `test` titled
-`<capability>: <scenario name>` SHALL cite its scenario. Every clause of that scenario SHALL be missing for it.
-
-#### Scenario: A vitest test with a nested WHEN
-
-- **GIVEN** a `describe` for the scenario that holds a `describe` titled with the WHEN clause
-- **WHEN** that `describe` holds an `it` titled with each THEN clause and each AND after a THEN
-- **THEN** lists no missing clause for the scenario
+- **WHEN** a Playwright test puts the `test.step` titled with a THEN clause beside the `test.step` of its WHEN, not
+  inside it
+- **THEN** names that THEN clause as missing
 
 #### Scenario: A THEN beside the WHEN
 
 - **WHEN** an `it` titled with a THEN clause sits beside the WHEN `describe` instead of inside it
 - **THEN** names that THEN clause as missing
+
+#### Scenario: Leaves in another order
+
+- **WHEN** a test puts the leaf of an AND clause before the leaf of the THEN clause it follows, in one container
+- **THEN** names that AND clause as missing
 
 #### Scenario: An AND after the WHEN
 
@@ -181,10 +235,106 @@ the `describe` of the GIVEN, WHEN, or AND clause before it. A flat `it` or `test
 - **WHEN** a vitest test nests a `describe` titled with the AND inside the WHEN `describe`, with the THEN `it` in it
 - **THEN** lists no missing clause for the scenario
 
+#### Scenario: A later WHEN nested in the first
+
+- **GIVEN** a scenario whose clauses are a WHEN, a THEN, a later WHEN, and a THEN
+- **WHEN** a test nests the container of the later WHEN in the container of the first WHEN, after the leaf of the
+  first THEN, and holds the leaf of the last THEN in it
+- **THEN** lists no missing clause for the scenario
+
+#### Scenario: A later WHEN beside the first
+
+- **GIVEN** a scenario whose clauses are a WHEN, a THEN, a later WHEN, and a THEN
+- **WHEN** a test puts the container of the later WHEN beside the container of the first WHEN
+- **THEN** names the later WHEN clause as missing
+
+#### Scenario: A missing container names one clause
+
+- **GIVEN** a scenario whose clauses are `WHEN the page reloads`, a THEN, and an AND
+- **WHEN** a test holds the leaves of the THEN and the AND in a container titled `WHEN the page reloads twice`
+- **THEN** names the clause `WHEN the page reloads` as missing
+- **AND** names neither the THEN clause nor the AND clause
+
+### Requirement: A Playwright test carries its clauses as nested steps
+
+A Playwright test that checks a scenario SHALL be titled `<capability>: <scenario name>`. Each container and each
+leaf SHALL be a `test.step` titled with the clause. A GIVEN SHALL be either such a `test.step` in the test or a
+`test.describe` (or `test.describe.serial`) titled with the clause that encloses the test, whose hook runs the
+precondition. A THEN that is observed while its action still runs SHALL be a leaf in the WHEN container, with the
+rest of the action after the leaf.
+
+#### Scenario: A Playwright test with nested steps
+
+- **GIVEN** a Playwright test whose body holds a `test.step` titled with the WHEN clause
+- **WHEN** that step holds a `test.step` titled with each THEN clause and each AND after a THEN
+- **THEN** lists no missing clause for the scenario
+
+#### Scenario: A GIVEN as an enclosing describe
+
+- **GIVEN** a Playwright test inside a `test.describe` titled with the scenario's GIVEN clause
+- **WHEN** the test's body has a step for every other clause
+- **THEN** lists no missing clause for the scenario
+
+### Requirement: A vitest or node test carries its clauses as nested titles
+
+A vitest or `node --test` test that checks a scenario SHALL be a `describe` titled `<capability>: <scenario name>`.
+Each container SHALL be a `describe` titled with the clause, and each leaf an `it` titled with the clause. Each
+precondition and action SHALL run in a hook of its `describe` when it has something to run; a GIVEN whose
+precondition is a constant fixture has no hook. A flat `it` or `test` titled `<capability>: <scenario name>` SHALL
+cite its scenario and SHALL be reported as a test with no clause step.
+
+#### Scenario: A vitest test with a nested WHEN
+
+- **GIVEN** a `describe` for the scenario that holds a `describe` titled with the WHEN clause
+- **WHEN** that `describe` holds an `it` titled with each THEN clause and each AND after a THEN
+- **THEN** lists no missing clause for the scenario
+
 #### Scenario: A flat test titled with the scenario
 
 - **WHEN** a `node --test` file holds a `test` titled with a scenario's capability and name and no clause step
-- **THEN** counts the scenario as tested and names every clause as missing for that test
+- **THEN** counts the scenario as tested
+
+### Requirement: A step with no clause keyword is not a clause step
+
+A `test.step`, a `describe`, or an `it` whose title starts with no clause keyword, or is not a literal, SHALL NOT be
+a clause step. The clause steps nested in it SHALL count as children of its parent, and the matching SHALL ignore it
+among clause steps.
+
+#### Scenario: A step that names no clause
+
+- **WHEN** a Playwright test has an extra `test.step` whose title starts with no clause keyword
+- **THEN** ignores that step
+
+#### Scenario: A clause step inside a step that names no clause
+
+- **WHEN** a Playwright test nests the leaf of a THEN clause in a `test.step` titled `opens the theme menu`, inside
+  the WHEN container
+- **THEN** lists no missing clause for the scenario
+
+#### Scenario: Clause steps in a loop over two values
+
+- **WHEN** a Playwright test runs its clause steps in a loop over two values, inside a `test.step` titled with the
+  loop variable
+- **THEN** lists no missing clause for the scenario
+
+### Requirement: A clause step that matches no clause is reported
+
+A `test.step`, a `describe`, or an `it` whose title starts with a clause keyword and that no clause of the cited
+scenario takes SHALL be reported, an enclosing `test.describe` titled with a GIVEN included. For a scenario not on
+the exclude list, `yarn gates:check` SHALL exit with an error on it. A clause step nested in a reported one SHALL NOT
+be reported a second time.
+
+#### Scenario: A clause step that matches no clause in a scenario not on the exclude list
+
+- **GIVEN** a scenario not on the exclude list
+- **WHEN** a test of the scenario holds a `test.step` titled `THEN paints nothing`, which is no clause of the scenario
+- **THEN** exits with an error, naming the step
+
+#### Scenario: A clause step that matches no clause in a scenario on the exclude list
+
+- **WHEN** a test of a scenario on the exclude list holds a `test.step` titled `THEN paints nothing`, which is no
+  clause of the scenario
+- **THEN** reports the step and exits without an error
 
 ### Requirement: Titles are string literals
 
@@ -196,6 +346,11 @@ would name.
 
 - **WHEN** a test's title is a variable that holds a scenario's capability and name
 - **THEN** does not count that test for the scenario
+
+#### Scenario: A title in single quotes
+
+- **WHEN** a test is titled `'client-v2-themes: A "Dracula" theme'`, in single quotes
+- **THEN** counts that test for the scenario `A "Dracula" theme` of `client-v2-themes`
 
 ### Requirement: Clause text matches after whitespace and emphasis are normalised
 
@@ -216,11 +371,13 @@ match exactly. A clause reworded in the spec SHALL be missing until its step is 
 
 ### Requirement: An assertion clause starts with a verb
 
-Every THEN clause, and every AND after a THEN, SHALL start with a verb after its keyword. A GIVEN, a WHEN, and an
-AND after either SHALL keep their subject. For a scenario not on the exclude list, `yarn gates:check` SHALL exit with
-an error on an assertion clause whose first word is on this closed list: the, a, an, it, its, no, nothing, that,
-each, every, both, neither, one. It SHALL also exit with an error on an assertion clause whose first character is a
-backtick. For a scenario on the exclude list, it SHALL report how many such clauses each capability holds.
+Every THEN clause, and every AND after a THEN, SHALL start with a verb after its keyword. The first word after the
+keyword, with trailing `,.:;` removed, SHALL be lower-case letters only and end in "s" (shows, saves, sends). It
+SHALL NOT be one of: its, this, as, always, unless, across, afterwards, besides, sometimes, towards. A GIVEN, a WHEN,
+and an AND after either SHALL keep their subject. For a scenario not on the exclude list, `yarn gates:check` SHALL
+exit with an error on an assertion clause in `openspec/specs/` with any other first word. The report SHALL print one
+count per capability of the assertion clauses that break this rule and do not fail the run: those of the scenarios on
+the exclude list, and those in an active change's delta.
 
 #### Scenario: A THEN that starts with an article in a scenario not on the exclude list
 
@@ -228,15 +385,32 @@ backtick. For a scenario on the exclude list, it SHALL report how many such clau
 - **WHEN** the scenario has a THEN clause that starts with "the"
 - **THEN** exits with an error, naming the scenario and the clause
 
-#### Scenario: An AND after a THEN that starts with a backtick in a scenario not on the exclude list
+#### Scenario: A quoted label or a proper noun first in a scenario not on the exclude list
 
 - **GIVEN** a scenario not on the exclude list
-- **WHEN** the scenario has an AND clause after a THEN that starts with a backtick
+- **WHEN** the scenario has the clauses `THEN "Save" shows a spinner` and `AND Devnet is checked`
+- **THEN** exits with an error, naming the scenario and both clauses
+
+#### Scenario: A deny-list word first in a scenario not on the exclude list
+
+- **GIVEN** a scenario not on the exclude list
+- **WHEN** the scenario has the clause `AND its chip reads Triton` after a THEN
 - **THEN** exits with an error, naming the scenario and the clause
+
+#### Scenario: A verb first in a scenario not on the exclude list
+
+- **GIVEN** a scenario not on the exclude list
+- **WHEN** the scenario has the clauses `THEN shows the toast` and `AND saves, then checks its chip`
+- **THEN** accepts both clauses
 
 #### Scenario: A THEN that starts with an article on the exclude list
 
 - **WHEN** a scenario on the exclude list has a THEN clause that starts with "the"
+- **THEN** counts the clause in the capability's report line and exits without an error
+
+#### Scenario: A subject-first clause in an active change's delta
+
+- **WHEN** an active change's delta holds a scenario with a THEN clause that starts with "the"
 - **THEN** counts the clause in the capability's report line and exits without an error
 
 #### Scenario: A WHEN and its AND with a subject
@@ -245,17 +419,39 @@ backtick. For a scenario on the exclude list, it SHALL report how many such clau
 - **WHEN** the scenario has a WHEN clause and an AND after it that both start with "the"
 - **THEN** accepts both clauses
 
-#### Scenario: A first word the list does not name
+### Requirement: An assertion clause holds no user action and no condition
+
+A THEN clause, and an AND after a THEN, SHALL hold no user action and no condition. An action SHALL be a WHEN, so an
+action after a THEN SHALL be a later WHEN with assertion clauses of its own. A condition SHALL be a GIVEN or part of
+the WHEN. Review SHALL hold this rule: the checker does not read it.
+
+#### Scenario: Review of an action inside an assertion clause (manual)
+
+- **WHEN** a pull request adds a scenario with the clause `AND pressing "Use anyway" saves the RPC and checks its chip`
+  after a THEN
+- **THEN** gets a review that asks for `WHEN the person presses "Use anyway"` and
+  `THEN saves the RPC and checks its chip`
+
+### Requirement: A clause names the values its test uses
+
+A clause of a scenario not on the exclude list SHALL hold no placeholder such as `{name}`. Its example values SHALL be
+the ones its test types and asserts. Review SHALL hold this rule: the checker does not read it.
+
+#### Scenario: Review of a placeholder in a clause (manual)
 
 - **GIVEN** a scenario not on the exclude list
-- **WHEN** the scenario has a THEN clause whose first word is not on the closed list
-- **THEN** accepts the clause
+- **WHEN** a pull request gives the scenario an AND clause that names the toast "Removed" with a placeholder in braces
+  in place of the RPC's name, and a test that removes an RPC named "Helius"
+- **THEN** gets a review that asks for `AND shows a toast "Removed Helius."`
 
 ### Requirement: The coverage report lists tests, levels, missing clauses, and duplicates
 
-The scenario check of `yarn gates:check` SHALL report, per scenario, each test that cites it (file and title), the
-test's level, and the clauses each test is missing. It SHALL list every scenario that more than one test cites as a
-candidate duplicate. It SHALL NOT fail on a candidate duplicate.
+The scenario check of `yarn gates:check` SHALL report, per scenario with a finding, each test that cites it (file and
+title), the test's level, and the clauses each test is missing. For a scenario not on the exclude list it SHALL name
+every missing clause, a clause under a missing container excepted. For a scenario on the exclude list, a test with no
+clause step SHALL take one line, and the report SHALL name clauses only for a test that has at least one clause step.
+It SHALL list every scenario that more than one test cites as a candidate duplicate. It SHALL NOT fail on a candidate
+duplicate.
 
 #### Scenario: Two tests cite one scenario
 
@@ -263,13 +459,20 @@ candidate duplicate. It SHALL NOT fail on a candidate duplicate.
 - **THEN** lists the scenario among candidate duplicates, naming both tests
 - **AND** exits without an error
 
+#### Scenario: A test with no clause step for a scenario on the exclude list
+
+- **WHEN** a Playwright test titled with a scenario on the exclude list holds no clause step
+- **THEN** reports that test on one line
+- **AND** names no clause of the scenario
+
 ### Requirement: Each capability has a generated tests.md
 
 Each capability with a `spec.md` under `openspec/specs/` SHALL have a committed `tests.md` beside it, generated from
-`openspec/specs/` only. It SHALL hold one row per clause per test: clause, test file, test title, and level. A clause
-the test has no step for SHALL have a row naming that test's file and title, with "missing" in place of the level. A
-manual scenario SHALL have one row reading "manual". An uncovered scenario SHALL have one row reading "none". The
-generator SHALL delete a `tests.md` whose folder has no `spec.md`.
+`openspec/specs/` only. It SHALL hold one row per clause per test, container clauses included: clause, test file,
+test title, and level. A clause the test has no step for, a clause under a missing container included, SHALL have a
+row naming that test's file and title, with "missing" in place of the level. A manual scenario SHALL have one row
+reading "manual". An uncovered scenario SHALL have one row reading "none". A manual scenario that a test cites SHALL
+have no row for the test. The generator SHALL delete a `tests.md` whose folder has no `spec.md`.
 
 #### Scenario: A tested scenario's rows
 
@@ -282,10 +485,23 @@ generator SHALL delete a `tests.md` whose folder has no `spec.md`.
 - **WHEN** the generator runs over a scenario with three clauses whose one test has a step for two of them
 - **THEN** writes three rows for it, the row of the clause without a step reading "missing" in place of the level
 
+#### Scenario: A clause under a missing container in tests.md
+
+- **GIVEN** a scenario whose clauses are `WHEN the page reloads`, a THEN, and an AND
+- **WHEN** the generator runs over it and its one test, which holds the leaves of the THEN and the AND in a container
+  titled `WHEN the page reloads twice`
+- **THEN** writes three rows for the scenario, each reading "missing" in place of the level
+
 #### Scenario: A manual scenario's row
 
 - **WHEN** the generator runs over a scenario marked `(manual)`
 - **THEN** writes one row for it to the capability's `tests.md`, reading "manual"
+
+#### Scenario: A manual scenario a test cites in tests.md
+
+- **WHEN** the generator runs over a scenario marked `(manual)` that one test cites
+- **THEN** writes one row for it, reading "manual"
+- **AND** writes no row that names the test
 
 #### Scenario: An uncovered scenario's row
 
@@ -323,7 +539,7 @@ from the generator's output or a capability lacks one, naming each file and the 
 The gates' committed exclude list, `.claude/skills/quality-gates/excluded.txt`, SHALL name the scenarios of
 `openspec/specs/` that are not yet up to standard, one `specs/scenario-has-test: <capability>: <scenario>` per line,
 with `#` starting a comment line. A scenario is up to standard when a test cites it, every clause is a step of that
-test, and every assertion clause starts with a verb. `yarn gates:check` SHALL exit with an error on a scenario of
+test, every clause step of that test matches a clause, and every assertion clause starts with a verb. `yarn gates:check` SHALL exit with an error on a scenario of
 `openspec/specs/` that is not on the list, not `(manual)`, and not up to standard. It SHALL exit with an error on a
 listed scenario that is up to standard, on a listed name that is no scenario of `openspec/specs/` or is a `(manual)`
 one, and on a line that appears twice. A listed scenario that is not up to standard SHALL be reported only.
@@ -359,10 +575,16 @@ one, and on a line that appears twice. A listed scenario that is not up to stand
 - **WHEN** a test of the scenario has no step for one clause
 - **THEN** exits with an error, naming the scenario and the clause
 
+#### Scenario: A test with no clause step for a scenario not on the exclude list
+
+- **GIVEN** a scenario not on the exclude list
+- **WHEN** a test titled with the scenario holds no clause step
+- **THEN** exits with an error, naming the scenario's first clause as missing
+
 #### Scenario: A missing clause in a scenario on the exclude list
 
-- **WHEN** a test of a scenario on the exclude list has no step for one clause
-- **THEN** reports the clause and exits without an error
+- **WHEN** a test of a scenario on the exclude list has a step for the WHEN clause and none for the THEN clause
+- **THEN** names the THEN clause as missing and exits without an error
 
 ### Requirement: The exclude list only shrinks
 
@@ -491,12 +713,19 @@ script SHALL exit 1 when no line links `<url>`, and SHALL exit 1 naming each lin
 ### Requirement: An active change does not gate its own scenarios
 
 The scenario check SHALL owe a test only for the scenarios of `openspec/specs/`. A scenario only an active change adds
-SHALL NOT fail the run.
+SHALL NOT fail the run. A scenario of `openspec/specs/` that an active change modifies or removes SHALL be gated by
+its text in `openspec/specs/` until the change is archived.
 
 #### Scenario: A proposal adds a scenario
 
 - **WHEN** an active change's delta adds a scenario and no test cites it
 - **THEN** exits without an error
+
+#### Scenario: A proposal removes a scenario whose test is gone
+
+- **GIVEN** an active change whose delta removes a requirement of `openspec/specs/`
+- **WHEN** `yarn gates:check` runs, and no test cites a scenario of the requirement that is not on the exclude list
+- **THEN** exits with an error, naming the scenario
 
 ### Requirement: A skill writes the test of a listed scenario
 

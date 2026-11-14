@@ -14,57 +14,66 @@ the clause shape of design.md, decision 1. The checker is the scenario check
 - [ ] 1.1 Replace the "Scenarios are the test plan" paragraph in `client-v2/CLAUDE.md` with a pointer to
   `openspec/changes/scenario-tests/specs/scenario-tests/spec.md`. Make the "A test title says what the code does"
   rule cite the spec instead of the paragraph's title. Add a `rules.specs` line to `openspec/config.yaml`, after the
-  `**Area:**` rule: a scenario's clauses are GIVEN (optional), WHEN, THEN, and AND, each becoming a titled test step,
-  and every THEN and every AND after a THEN starts with a verb after its keyword. Reword the header comment of
-  `openspec/config.yaml`, which says the rules live in `client-v2/CLAUDE.md` and are not repeated, since
-  `rules.specs` holds spec-writing rules of its own. Verify: `yarn spec:validate` passes;
-  `openspec instructions specs --change <any active change> --json` lists the new rule. Ticket to file.
+  `**Area:**` rule. The line states four things. A scenario's clauses are GIVEN (optional), WHEN, THEN, and AND, each
+  becoming a titled test step. Every THEN and every AND after a THEN starts, after its keyword, with a verb in
+  lower-case letters that ends in "s" ("shows", "saves"). It holds no user action and no condition: an action is a WHEN,
+  a condition is a GIVEN or part of the WHEN. A clause of a scenario not on the exclude list names the values its test
+  uses, with no placeholder such as `{name}`. Reword the header comment of `openspec/config.yaml`, which says the rules
+  live in `client-v2/CLAUDE.md` and are not repeated, since `rules.specs` holds spec-writing rules of its own. Verify:
+  `yarn spec:validate` passes; `openspec instructions specs --change <any active change> --json` lists the added rule.
+  Ticket to file.
 
 ## 2. The checker
 
 - [ ] 2.1 Parse `e2e/`, the vitest files the `include` globs of `client-v2/vitest.config.ts` collect, and the
   `*.test.mjs` files `yarn test-api` runs with `ts.createSourceFile`, into a tree of titled `test`, `test.describe`,
   `test.step`, `describe`, and `it` calls. The `vitest` test group of `quality.config.json` copies those globs, and a
-  test fails when the two differ. The tree replaces the checker's title regular expression. Count literal titles only.
-  Skip an unconditional skip: `.skip`, `.fixme`, and `.todo` on `test`, `it`, and `describe`
-  (`test.describe.skip` and `test.describe.fixme` included), an in-body `test.skip()` or `test.fixme()` with no
-  condition, and a `node:test` `skip` or `todo` option that is `true` or a string. Count a conditional one. Report a
-  `(manual)` scenario a test cites as a conflict that fails the run, and resolve each conflict the first run finds in
-  the same PR. Assign each file its level by path (design.md, decisions 3, 4, and 6, with decision 6 as
-  [the 4.1 plan](plans/4.1-exclude-list.md) revises it).
+  test fails when the two differ. The tree replaces the flat title list of `extractTestSites`. Count literal titles
+  only. Read member calls, `skipIf`, and `runIf`, and tell an unconditional skip from a conditional one, as design.md,
+  decision 3, states. Report a `(manual)` scenario a test cites as a conflict that fails the run, and resolve each
+  conflict the first run finds in the same PR. Assign each file its level by path (design.md, decisions 4 and 6).
   - Verify: `node --test <checker test>` covers the scenarios of "Every scenario is a test or is marked manual", "A
-    scenario is checked at the integration or the end-to-end level", and "Titles are string literals". Ticket to
+    scenario is checked at the integration or the end-to-end level", and "Titles are string literals". Among them are
+    "A test inside a skipped describe", "A test inside a describe with a modifier", "A node test skipped with the
+    literal true", "A vitest test skipped with skipIf", "A test that skips itself with the literal true", "A
+    zero-argument skip inside an if", "A literal-true skip inside an if", and "A title in single quotes". Ticket to
     file.
 - [ ] 2.2 Read each scenario's clauses (GIVEN included, wrapped lines joined), normalise them and the step titles, and
-  match them in order for the Playwright shape, and in order and by nesting for the `describe` shape (design.md,
-  decision 5). Count a flat `it` or `test` titled with a scenario as citing it with every clause missing (decision 1).
-  Report per scenario its tests, levels, missing clauses, and the candidate duplicates. Raise the exclude list's
-  standard to every clause a step and every assertion clause starting with a verb. A word of the closed list of "An
-  assertion clause starts with a verb" fails a scenario not on the list, and counts per capability for a listed one.
-  Regenerate `excluded.txt` with `make quality-gates-update`, so the scenarios that fall short return to it
-  ([the 4.1 plan](plans/4.1-exclude-list.md), Decision 8 and Risks). Point the checker's docblock at the capability's
-  spec instead of the rule's title.
-  - Depends on 2.1 and 4.1. Verify: `node --test <checker test>` covers the scenarios of the four clause
-    requirements, "An assertion clause starts with a verb", "The coverage report lists tests, levels, missing
-    clauses, and duplicates", and, of "The exclude list gates every scenario", "A missing clause in a scenario not on
-    the exclude list" and "A missing clause in a scenario on the exclude list". Ticket to file.
-- [ ] 2.3 Narrow `jest/valid-title`'s disallowed words ("unit", "integration", "e2e") in `client-v2/eslint.config.mjs`
-  to `describe` titles that start with neither a clause keyword nor the capability prefix (`<capability>:` and a
-  space). A GIVEN, WHEN, or AND `describe` and a scenario `describe` such as `client-v2-unit-tests: <scenario>` may
-  then hold them. Update the item "A test title says what the code does" in `client-v2/CLAUDE.md` to the narrowed
-  rule. Depends on 1.1, which rewrites the same item. Verify, since the rule warns: `yarn eslint <file>` prints no
-  `jest/valid-title` warning for `describe("WHEN ... integration ...")` and `describe("client-v2-unit-tests: ...")`,
-  and prints one for `describe("integration ...")`. Ticket to file.
+  match them by nesting, with one rule for both runners (design.md, decision 5). Report a clause step that no clause
+  took. Count a flat `it` or `test` titled with a scenario as citing it with no clause step (decision 1). Report per
+  scenario its tests, levels, findings, and the candidate duplicates, in the compact form for a scenario on the exclude
+  list (decision 6). Raise the exclude list's standard to every clause a step, every clause step a clause of the
+  scenario, and every assertion clause starting with a verb. A first word that breaks "An assertion clause starts with
+  a verb" fails a scenario not on the list, and counts per capability for a listed one and for an active change's delta
+  (decision 12). Regenerate `excluded.txt` with `make quality-gates-update`, so the scenarios that fall short return to
+  it (decision 8 and Risks). Point the checker's docblock at the capability's spec instead of the rule's title.
+  - Depends on 2.1 and 4.1. Verify: `node --test <checker test>` covers the scenarios of these requirements: "Each
+    clause of a scenario is a titled step of its test", "A clause is matched to its step by nesting", "A Playwright test
+    carries its clauses as nested steps", "A vitest or node test carries its clauses as nested titles", "A step with no
+    clause keyword is not a clause step", "A clause step that matches no clause is reported", "Clause text matches after
+    whitespace and emphasis are normalised", "An assertion clause starts with a verb", and "The coverage report lists
+    tests, levels, missing clauses, and duplicates". Of "The exclude list gates every scenario", it covers the two
+    scenarios on a missing clause and "A test with no clause step for a scenario not on the exclude list". Of "An
+    active change does not gate its own scenarios", it covers "A proposal removes a scenario whose test is gone".
+    Ticket to file.
+- [ ] 2.3 Narrow the `mustNotMatch.describe` pattern of `jest/valid-title` ("unit", "integration", "e2e") in
+  `client-v2/eslint.config.mjs` to `describe` titles that start with neither a clause keyword nor the capability prefix
+  (`<capability>:` and a space). A GIVEN, WHEN, or AND `describe` and a scenario `describe` such as
+  `client-v2-unit-tests: <scenario>` may then hold them. Update the item "A test title says what the code does" in
+  `client-v2/CLAUDE.md` to the narrowed rule. Depends on 1.1, which rewrites the same item. Verify, since the rule
+  warns: `yarn eslint <file>` prints no `jest/valid-title` warning for `describe("WHEN ... integration ...")` and
+  `describe("client-v2-unit-tests: ...")`, and prints one for `describe("integration ...")`. Ticket to file.
 
 ## 3. Generated tests.md
 
 - [ ] 3.1 Add `yarn spec:tests`, which writes `openspec/specs/<capability>/tests.md` for every capability with a
-  `spec.md`, from `openspec/specs/` only, in the format of design.md, decision 7, a `missing` row for a clause the
-  test has no step for included. It deletes a `tests.md` beside no `spec.md`. `yarn spec:tests --check` writes nothing
-  and fails naming each stale or missing file and the command. Commit the generated files. Add the `--check` step to
-  the `checks` job of `.github/workflows/reusable-client-v2.yml` after "Gates", and `yarn spec:tests --check` to the
-  `check` script of `client-v2/package.json` after `yarn gates:check`, so `yarn run check` runs what the job runs.
-  Archiving changes `specs/`, so add "run `yarn spec:tests` and commit the result" to the archive procedure, in
+  `spec.md`, from `openspec/specs/` only, in the format of design.md, decision 7, with one row per clause, a container
+  clause included, and a `missing` row for a clause the test has no step for. It deletes a `tests.md` beside no
+  `spec.md`. `yarn spec:tests --check` writes nothing and fails naming each stale or missing file and the command.
+  Commit the generated files. Add the `--check` step to the `checks` job of
+  `.github/workflows/reusable-client-v2.yml` after "Gates", and `yarn spec:tests --check` to the `check` script of
+  `client-v2/package.json` after `yarn gates:check`, so `yarn run check` runs what the job runs. Archiving changes
+  `specs/`, so add "run `yarn spec:tests` and commit the result" to the archive procedure, in
   `operations.archive.guidance` of `openspec/config.yaml` and in step 5 of "Specs and changes" in
   `client-v2/CLAUDE.md`. Depends on 2.2. Verify: `node --test scripts/spec-tests.test.mjs` covers the scenarios of
   "Each capability has a generated tests.md" and "CI fails on a stale tests.md"; `yarn spec:validate` passes over the
@@ -109,30 +118,33 @@ the clause shape of design.md, decision 1. The checker is the scenario check
 ## 5. Pilots: `client-v2-custom-rpcs` and `client-v2-build-server-endpoint`
 
 - [ ] 5.1 Rewrite every THEN clause, and every AND after a THEN, in `openspec/specs/client-v2-custom-rpcs/spec.md`
-  to start with a verb, without changing what it asserts. Give each of its 20 tested scenarios' tests a `test.step`
-  per clause, titled with the rewritten clauses, and keep the test titles. All 20 are end-to-end, in
-  `client-v2/e2e/client-v2-custom-rpcs.e2e.spec.ts`; no vitest file cites the capability. Regenerate
-  `openspec/specs/client-v2-custom-rpcs/tests.md`. Depends on 2.2 and 3.1. Verify: `yarn gates:check` reports no
-  uncovered scenario, no missing clause, and no listed first word for `client-v2-custom-rpcs`;
-  `yarn test-e2e e2e/client-v2-custom-rpcs.e2e.spec.ts` passes. Ticket to file.
+  to start with a verb, without changing behaviour. Where a clause breaks "An assertion clause holds no user action and
+  no condition" or "A clause names the values its test uses", rewrite it as design.md, decisions 13 and 14, state. Give
+  each tested scenario's test nested `test.step`s, one per clause, titled with the rewritten clauses (decisions 2 and
+  5), and keep the test titles. At `8c8d5460b` the capability has 20 tested scenarios, all end-to-end, in
+  `client-v2/e2e/client-v2-custom-rpcs.e2e.spec.ts`, and no vitest file cites it. Add an assertion for a clause part
+  that has none, and keep an assertion beyond the clauses in a step titled with no clause keyword. Settle the two open
+  details decision 12 names. Regenerate `openspec/specs/client-v2-custom-rpcs/tests.md`. Depends on 2.2 and 3.1.
+  - Verify: `yarn gates:check` reports no uncovered scenario, no missing clause, no clause step that matches no clause,
+    and no assertion clause that breaks the verb rule for `client-v2-custom-rpcs`;
+    `yarn test-e2e e2e/client-v2-custom-rpcs.e2e.spec.ts` passes. Ticket to file.
 - [ ] 5.2 Remove the `client-v2-custom-rpcs` lines from `.claude/skills/quality-gates/excluded.txt`. Depends on 5.1.
   Verify: the `checks` job passes; renaming one `client-v2-custom-rpcs` step locally makes `yarn gates:check` exit
   with an error. Ticket to file.
 - [ ] 5.3 Pilot the vitest and node forms on `client-v2-build-server-endpoint`, whose 6 scenarios are all
-  `(manual)`. Rewrite the assertion clauses of `openspec/specs/client-v2-build-server-endpoint/spec.md` as 5.1 does.
-  A WHEN may be reworded to the condition the integration test reproduces, again without changing what the scenario
-  asserts: for "A fresh
-  checkout", `REACT_APP_SERVER_URL` unset and an empty stored profile replace `yarn dev` and a fresh profile. Write
-  "A fresh checkout", "The variable is set", and "A stored choice without the variable", which
-  `src/settings/server/default-endpoint.ts`, `src/settings/server/server.test.ts`, and
+  `(manual)` at `8c8d5460b`. Rewrite the clauses of `openspec/specs/client-v2-build-server-endpoint/spec.md` as 5.1
+  does. A WHEN may be reworded to the condition the integration test reproduces, again without changing what the
+  scenario asserts: for "A fresh checkout", `REACT_APP_SERVER_URL` unset and an empty stored profile replace `yarn dev`
+  and a fresh profile. Write "A fresh checkout", "The variable is set", and "A stored choice without the variable",
+  which `src/settings/server/default-endpoint.ts`, `src/settings/server/server.test.ts`, and
   `src/settings/stored-endpoint.ts` cite in comments, in `src/settings/server/build-server-endpoint.test.ts` as
   `describe(<scenario>) > describe("WHEN ...") > it("THEN ...")` (design.md, decision 1). Convert the two flat
   `test()` cases of `scripts/server-url-gate.test.mjs`, "A preview build without the variable" and "A CI build", to
   that shape with `node:test` (integration, design.md, decision 4). Drop the `(manual)` mark of those five
   scenarios; "The sources are searched" (a search of the tracked tree) keeps it. Remove the scenario comments from the
   unit-level in-source blocks of `default-endpoint.ts` and `stored-endpoint.ts`, keeping their tests, and from
-  `server.test.ts` once the new file checks that scenario. Remove any `client-v2-build-server-endpoint` lines from
-  `.claude/skills/quality-gates/excluded.txt`, and regenerate
+  `server.test.ts` once `build-server-endpoint.test.ts` checks that scenario. Remove any
+  `client-v2-build-server-endpoint` lines from `.claude/skills/quality-gates/excluded.txt`, and regenerate
   `openspec/specs/client-v2-build-server-endpoint/tests.md`.
   - Depends on 2.2 and 3.1; may run beside 5.1 and 5.2. Verify: `yarn gates:check` reports nothing for the
     capability; `yarn test-unit src/settings/server/build-server-endpoint.test.ts` and
@@ -143,7 +155,7 @@ the clause shape of design.md, decision 1. The checker is the scenario check
 - [ ] 6.1 In the archive PR, re-point the pointers 1.1 and 2.2 added from the change's delta to
   `openspec/specs/scenario-tests/spec.md`. Before deleting `tasks.md`, replace the `[tasks.md](tasks.md)` link in
   design.md, decision 11, with a permalink to `tasks.md` at its last commit (`client-v2/CLAUDE.md`, "Specs and
-  changes", step 5). Run `yarn spec:tests` so the new capability gets its `tests.md`. Leave
+  changes", step 5). Run `yarn spec:tests` so `scenario-tests` gets its `tests.md`. Leave
   `.claude/skills/quality-gates/excluded.txt` without a `scenario-tests` line, so the capability that defines the
   gate passes it with every scenario tested or manual. Depends on every other task. Verify: `yarn spec:tests --check`,
   `yarn spec:validate`, and `yarn gates:check` report nothing for `scenario-tests` beyond its manual scenarios.
