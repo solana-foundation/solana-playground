@@ -30,10 +30,10 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["src/setupTests.ts"],
-    // CRA's `testMatch`, so the same files are collected: not `e2e/`
-    // (Playwright), not `*.test.mjs` (`node --test`). The one exception is
-    // `e2e/**/*.test.mts`, the e2e helpers' own tests, which Playwright ignores.
+    // Client and API SDK-mocking tests, plus the e2e helpers' own tests.
+    // Playwright specs and *.test.mjs (node --test) are collected separately.
     include: [
+      "api/**/*.test.ts",
       "src/**/__tests__/**/*.{js,jsx,ts,tsx,mts}",
       "src/**/*.{spec,test}.{js,jsx,ts,tsx,mts}",
       "e2e/**/*.test.mts",
