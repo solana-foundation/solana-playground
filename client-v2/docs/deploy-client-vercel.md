@@ -37,7 +37,21 @@ as soon as the Root Directory points at `client-v2`.
      `api/agent.mjs`, `api/mcp.mjs`, `api/projects.mjs` and
      `api/conversations.mjs` answer its writes with `403`. A production build with `PG_AI_API_KEY` fails
      without it (`scripts/check-agent-env.mjs`).
+   - `SITE_URL`, optional: the origin the share card's `og:url` and
+     `og:image` name. Unset, the build takes Vercel's
+     `VERCEL_PROJECT_PRODUCTION_URL`, the project's production domain, which
+     Vercel sets on every build, previews included (`resolveSiteUrl` in
+     `scripts/brand-head.mjs`); a build outside Vercel takes
+     `https://playground.solana.com`. Set it only when the card must name
+     another origin, such as a Preview environment with a domain of its own.
    - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` — see step 3.
+   - `CACHE_SEAL_KEY`: `openssl rand -hex 32`, Production only, never on
+     Preview or Development, stored as Sensitive so nobody who can read the
+     project's variables can seal an archive. A production build fails
+     without it ([Sealed production cache](#sealed-production-cache)), so a
+     production built locally (`make deploy-client-to-vercel-production`),
+     which pulls a Sensitive variable as empty, stops at the install; deploy
+     production from Vercel's own build.
    - `CRON_SECRET`: generated for production; without it the daily
      retention job answers `503`
      ([Conversation and project sync](#conversation-and-project-sync)).
@@ -220,6 +234,21 @@ The supported crates (every other file in `public/crates`) are not cached. `yarn
 
 Remote Cache is reached through its [artifacts API](https://vercel.com/docs/rest-api/artifacts/upload-a-cache-artifact). The script expects the credentials in `VERCEL_ARTIFACTS_TOKEN` and `VERCEL_ARTIFACTS_OWNER`, and the build log says which of the two were set. Without the token only the local tar is used.
 
+### Sealed production cache
+
+Remote Cache is shared by every build of the team, and anything holding `VERCEL_ARTIFACTS_TOKEN` can write any entry: a preview build of a pull request, a CI job, a leaked token. Unpacking such an entry puts its code into the bundle. So a production build (`VERCEL_ENV=production`) takes back only archives a production build stored:
+
+- It stores its archives under artifact keys derived from `CACHE_SEAL_KEY` and the cache key, so a preview build never reads or overwrites one of them by accident. The keys are not secret (the build log prints them); the seal is the control against a deliberate write.
+- Beside each archive it stores a seal: HMAC-SHA256 over the artifact key and the archive's bytes under `CACHE_SEAL_KEY` (`scripts/cache-seal.mjs`), as `<archive>.seal` in Build Cache and as a second Remote Cache artifact named after the archive's content, so two overlapping production builds never pair one's archive with the other's seal.
+- Before unpacking any copy, from Build Cache or Remote Cache, it checks the seal. A copy without a seal is discarded and treated as a miss. A copy whose seal does not match stops the build with `does not match its seal`: someone other than a production build wrote it. So does a seal check that fails for any other reason.
+- Without `CACHE_SEAL_KEY`, or with one under 32 characters, a production build stops before it reads any cache.
+
+This covers the wasm packages and the default crates. Preview and local builds are unchanged and keep the unsealed keys.
+
+Build Cache is written by the project's builds, not through the cache token (unverified beyond Vercel's docs, which give no API to write it), so the restored `node_modules` is not sealed. Its install key holds the production cache name, so the first production build after the seal was introduced installs again from checked packages rather than reusing a tree installed from an unchecked archive.
+
+`CACHE_SEAL_KEY` is set for Production only, so no preview or CI job ever holds it. To recover from a seal that does not match, rotate it: every production key changes with it, so the next production build finds no entries and rebuilds (about an hour for the wasm packages, which may need a second deployment, as on any wasm miss). Rotating it is also the step after any suspected leak.
+
 Rust state (toolchains, cargo registry, and target dir) lives in `client-v2/.cache/rust`, outside `node_modules`. It is larger than the build cache size limit, so on Vercel it is empty at the start of every build. Locally it persists.
 
 ### wasm-bindgen
@@ -242,7 +271,7 @@ The version comes from the lockfile, the file wasm-pack reads, after `cargo meta
 
 ## Crawlers
 
-`scripts/update-static.mjs`, which every build runs, writes `robots.txt` per deployment (`scripts/robots.mjs`). The production site gets `Allow: /` and `Disallow: /api/`, and the log line says `allowed crawlers in robots.txt except /api/`. A preview (`VERCEL_ENV=preview`) disallows the whole site without any setting. A project that is not the public site but builds as production, such as a staging project or hoodies' `solana-playground` project, sets `DISALLOW_ROBOTS=true` (a build-time variable, not `REACT_APP_*`; only the exact value `true` counts) and gets the same disallow-all file; the log line then ends with `disallowed every crawler in robots.txt`. The variable is read at build time, so setting it takes a redeploy. Never set it on the Solana Foundation project that serves `playground.solana.com`: that domain would drop out of crawling.
+Every build writes `robots.txt` per deployment: `RobotsTxtPlugin` in `craco.config.js` emits the text `scripts/robots.mjs` gives, and `public/` holds no copy. The production site gets `Allow: /` and `Disallow: /api/`, and the build log says `allowed crawlers in robots.txt except /api/`. A preview (`VERCEL_ENV=preview`) disallows the whole site without any setting. A project that is not the public site but builds as production, such as a staging project or hoodies' `solana-playground` project, sets `DISALLOW_ROBOTS=true` (a build-time variable, not `REACT_APP_*`; only the exact value `true` counts) and gets the same disallow-all file; the build log then says `disallowed every crawler in robots.txt`. The variable is read at build time, so setting it takes a redeploy. Never set it on the Solana Foundation project that serves `playground.solana.com`: that domain would drop out of crawling.
 
 `vercel.json` also sends `X-Robots-Tag: noindex, nofollow` on every host but `playground.solana.com`, whatever the variable says, since `vercel.json` cannot read the environment. It covers a staging deployment before its project sets the variable, and every page a crawler fetches without reading `robots.txt`. Where `robots.txt` disallows the whole site, a crawler that obeys it never fetches a page and so never reads the header: `Disallow` stops crawling, not listing, and a URL linked from elsewhere can still appear in search results without a snippet.
 
@@ -257,6 +286,7 @@ Every `REACT_APP_*` variable a build sees is public: every visitor can read it i
 | `REACT_APP_{DEVNET,TESTNET,MAINNET}_READ_BUFFER_RPC_URL` | the RPC a deploy reads its program buffer through |
 | `REACT_APP_{DEVNET,TESTNET,MAINNET}_SEND_TX_PER_SECOND` | a deploy's buffer writes per second |
 | `REACT_APP_SENTRY_DSN` | Sentry's DSN, which is public by design; never an auth token |
+| `REACT_APP_SENTRY_TRACES_SAMPLE_RATE` | optional: the share of page loads and navigations Sentry traces, `0` to `1`; unset or empty, all of them, and `0` turns tracing off; anything other than a decimal from 0 to 1 fails the build |
 | `REACT_APP_GA_MEASUREMENT_ID` | the GA4 id |
 | `REACT_APP_LOG_LEVEL` | the console log level |
 | `REACT_APP_VERCEL_GIT_COMMIT_SHA`, `REACT_APP_VERCEL_ENV` | set by `scripts/vercel-build.sh`, which also unsets `REACT_APP_VERCEL_OBSERVABILITY_CLIENT_CONFIG`, added by Vercel for `@vercel/analytics` and `@vercel/speed-insights`, which the client does not install; never set them in the project |
@@ -266,7 +296,7 @@ Every other variable stays on the server, read by `api/*.mjs` through `src/share
 Two checks in `scripts/public-env.mjs` cover both sides:
 
 - **Before webpack runs**, in every production `craco build` (`build-fast` included), `craco.config.js` fails the build on a `REACT_APP_*` the client does not read, whatever its letter case (CRA matches the prefix that way), and on a public value that:
-  - is outside its variable's shape in `VALUE_SHAPES`: a log level, a GA4 id, a number, a sha, a Sentry DSN that is an `https` URL with a public key and no legacy secret key. A name the client reads without an entry there fails too, so a new public variable states what it may hold.
+  - is outside its variable's shape in `VALUE_SHAPES`: a log level, a GA4 id, a number, a trace sample rate that is a decimal from 0 to 1 (`SAMPLE_RATE` in `src/shared/lib/sample-rate.mjs`, which the browser's parser reads by too), a sha, a Sentry DSN that is an `https` URL with a public key and no legacy secret key. A name the client reads without an entry there fails too, so a new public variable states what it may hold.
   - is a URL with a user or password before the host, or with a query term, path segment or fragment that `src/shared/lib/url-secret.mjs` reads as a key, the same code the custom RPC list masks by. The query is judged as written, not decoded. Host labels are left out: a keyless provider hostname can hold a long label with a digit.
   - starts like a token (`sk-`, `sntrys_`, `ghp_`, `postgres://`, …), or equals a secret variable's value.
 - **After `craco build`**, in `build:bundle`, which every deployment runs, before the source maps go to Sentry: `node scripts/public-env.mjs check-build build` fails when any file in `build/` holds the value of a secret variable, as written or escaped inside a double- or single-quoted string literal. A secret variable is one whose name `isSecretName` matches, in any letter case (it contains `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE` or `BYPASS`, is `KEY` or ends in `_KEY`, or starts with `DATABASE_URL`), or one whose value is a URL with a password, such as `POSTGRES_URL`. It reads the process environment and the `.env` files CRA reads, parsed both by `util.parseEnv` and by CRA's dotenv with dotenv-expand. A local `vercel build` sees a Sensitive variable as empty and cannot look for its value; only the build on Vercel can.
@@ -721,7 +751,10 @@ until the program's first deploy. The Program id panel says so.
 The functions report to the same Sentry project as the browser, through
 `withObservability` (`src/features/api/server/with-observability.mjs`). They
 share the browser's `REACT_APP_SENTRY_DSN` and `SENTRY_PREVIEW_ENABLED`;
-`SENTRY_TRACES_SAMPLE_RATE` is theirs alone. All three are described in
+`SENTRY_TRACES_SAMPLE_RATE` alone sets their rate: the browser's rate is
+`REACT_APP_SENTRY_TRACES_SAMPLE_RATE`, and the browser sends no `sentry-trace`
+or `baggage` header that would carry its sampling decision to a function. All
+are described in
 `.env.example`. A function loads `@sentry/node` and sends to Sentry only with a
 DSN and a Production deployment, or a Preview one with
 `SENTRY_PREVIEW_ENABLED=true`; otherwise it does neither.
