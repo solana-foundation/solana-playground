@@ -885,7 +885,10 @@ Set once:
   `REACT_APP_SERVER_URL` (public, production's value is fine),
   `PG_AI_API_KEY` (`scripts/check-agent-env.mjs`; a key of its own with a low
   limit, never production's) and `SENTRY_AUTH_TOKEN`
-  (`scripts/upload-sourcemaps.mjs`; a token of its own).
+  (`scripts/upload-sourcemaps.mjs`; a token of its own). It is not the
+  public site, so it also sets `DISALLOW_ROBOTS=true` ([Crawlers](#crawlers))
+  and `SITE_URL=<staging origin>`, or its share card names
+  playground.solana.com.
 - **The Preview environment of the project previews build on:**
   `AUTH_OAUTH_PROXY_URL=<staging origin>`, the same `AUTH_OAUTH_PROXY_SECRET`,
   and the staging app's `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
