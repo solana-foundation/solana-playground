@@ -5,9 +5,11 @@
  */
 
 /**
- * What the toast, the view's callout and the crash screen say when the page
- * does not reload by itself: the one reload did not help, or the tab cannot
- * record that it reloaded
+ * What the toast, the view's callout and the crash screen say about a chunk
+ * that failed with a network. The callout and the crash screen show it for
+ * any such failure, also in the moment before the one automatic reload; the
+ * toast only when the page will not reload by itself (the one reload did not
+ * help, or the tab cannot record that it reloaded).
  */
 export const STALE_RELEASE_MESSAGE =
   "Part of Playground didn't load, likely because a new version is out. Reload to get it.";

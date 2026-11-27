@@ -17,9 +17,10 @@ const chunkDetails = (error: unknown) => {
  * Recovers from a chunk the deploy removed (`recoverFromStaleRelease`) and
  * logs what it did as `log`'s warning, with the error, webpack's `type` and
  * `request`, and `context` from the caller. A reload or an offline failure is
- * no bug: a breadcrumb only (HOO-3026). The page's first notice is reported:
- * the one reload did not bring the chunk back, which may be more than a
- * release changing under the tab.
+ * no bug: a breadcrumb only (HOO-3026). The page's first notice is reported,
+ * its `reason` saying which: `reloaded-recently` (the one reload did not bring
+ * the chunk back, which may be more than a release changing under the tab) or
+ * `storage-unavailable` (no reload happened; the tab cannot guard a loop).
  *
  * @param log the caller's logger
  * @param failure the error `isChunkLoadError` recognised, and what the

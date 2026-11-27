@@ -65,9 +65,11 @@ const isResizeObserverLoopNotice = (event: ErrorEvent) =>
 
 /**
  * Reports a failure that nothing above handles, as the global handler does
- * an unhandled rejection: a chunk the deploy removed goes to
- * `recoverFromStaleChunk`, which reloads the page or asks the user to; one
- * marked with `markExpected` is a warning; anything else a panic. For a
+ * an unhandled rejection: a chunk failure goes to `recoverFromStaleChunk`,
+ * which with a network reloads the page or asks the user to, and offline
+ * leaves a breadcrumb; it wins over `markExpected`, as the terminal marks
+ * every failed command. One marked with `markExpected` is a warning; anything
+ * else a panic. For a
  * promise with nowhere to go (the terminal's Enter), which
  * would otherwise reach the browser's console as "Uncaught (in promise)".
  *
@@ -90,9 +92,9 @@ export const reportUnhandled = (reason: unknown) => {
 /**
  * Sends uncaught errors and unhandled rejections to `panic`, except the
  * ResizeObserver loop notice, which is dropped, a rejection marked with
- * `markExpected`, which is logged at `warn`, and a chunk the deploy removed,
- * which reloads the page or asks the user to (`recoverFromStaleChunk`);
- * returns the uninstaller
+ * `markExpected`, which is logged at `warn`, and a chunk failure, which goes
+ * to `recoverFromStaleChunk` (with a network a reload or the notice, offline
+ * a breadcrumb); returns the uninstaller
  */
 export const installGlobalHandlers = () => {
   const onError = (event: ErrorEvent) => {

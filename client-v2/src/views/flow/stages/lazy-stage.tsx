@@ -224,7 +224,9 @@ export const lazyStage = <P extends object>(
         if (isOffline || current.why === "network" || hasRecovered) {
           log.warn("A stage's code did not load", { context });
         } else {
-          // Online, the file is most likely gone with a new release (HOO-3026)
+          // Online, the file is most likely gone with a new release (HOO-3026).
+          // The stage keeps its own copy and Try again: the toast or a reload
+          // speaks for the release, and a retry is harmless if it was not one
           hasRecovered = true;
           recoverFromStaleChunk(log, { error, context });
         }

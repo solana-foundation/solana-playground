@@ -159,6 +159,21 @@ describe("installGlobalHandlers", () => {
     ]);
   });
 
+  it("should recover from a removed chunk even when it was marked expected", () => {
+    // The terminal marks every failed command, a removed chunk's included
+    const error = chunkError();
+    markExpected(error);
+
+    reject(error);
+
+    expect(recover).toHaveBeenCalledOnce();
+    expect(logged.entries).toEqual([
+      expect.objectContaining({
+        message: "A chunk of an older release is gone",
+      }),
+    ]);
+  });
+
   it("should recover from a removed CSS chunk's error event without reporting it", () => {
     globalThis.dispatchEvent(
       new ErrorEvent("error", {

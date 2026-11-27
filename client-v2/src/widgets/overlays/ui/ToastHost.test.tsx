@@ -24,30 +24,42 @@ import { DEFAULT_TOAST_DURATION, PgView } from "@/utils/view";
 
 import { ToastHost } from "./ToastHost";
 
-// The page's recovery, on a tab that reloaded for a removed chunk a moment ago
-const reload = vi.hoisted(() => vi.fn<() => void>());
+// The page's recovery, on a tab that reloaded for a removed chunk a moment
+// ago; a fresh page per test (`newPage`), so a notice one test showed does
+// not stay shown for the next
+const { reload, stale } = vi.hoisted(() => ({
+  reload: vi.fn<() => void>(),
+  stale: {} as {
+    page?: { recover: () => unknown; setNotice: (show: never) => () => void };
+    newPage?: () => void;
+  },
+}));
 vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
   const { createStaleRelease, STALE_RELEASE_MESSAGE: message } =
     await importOriginal<typeof import("@/shared/lib/stale-release")>();
-  const page = createStaleRelease({
-    storage: () => ({
-      getItem: () => String(Date.now()),
-      setItem: () => {},
-    }),
-    reload,
-    now: () => Date.now(),
-    isOnline: () => true,
-  });
+  stale.newPage = () => {
+    stale.page = createStaleRelease({
+      storage: () => ({
+        getItem: () => String(Date.now()),
+        setItem: () => {},
+      }),
+      reload,
+      now: () => Date.now(),
+      isOnline: () => true,
+    }) as typeof stale.page;
+  };
+  stale.newPage();
   return {
     STALE_RELEASE_MESSAGE: message,
-    recoverFromStaleRelease: page.recover,
-    setStaleReleaseNotice: page.setNotice,
+    recoverFromStaleRelease: () => stale.page?.recover(),
+    setStaleReleaseNotice: (show: never) => stale.page?.setNotice(show),
   };
 });
 
 let sent: ReturnType<typeof memoryProvider>;
 let logs: ReturnType<typeof logMemory>;
 beforeEach(() => {
+  stale.newPage?.();
   vi.useFakeTimers();
   // jsdom has no matchMedia, which the host's width check listens on
   Object.defineProperty(window, "matchMedia", {
@@ -441,4 +453,17 @@ it("should offer a reload in a toast that stays, after the one reload for a remo
   expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
   act(() => screen.getByRole("button", { name: "Reload" }).click());
   expect(reload).toHaveBeenCalledOnce();
+});
+
+it("should show a notice that came due before the toast host was up", () => {
+  act(() => {
+    recoverFromStaleRelease();
+  });
+  render(<ToastHost />);
+  act(() => {
+    vi.advanceTimersByTime(0);
+  });
+
+  expect(reload).not.toHaveBeenCalled();
+  expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
 });

@@ -49,8 +49,9 @@ const Primary = () => {
         // (`isExpectedImportFailure`) is the link's or the network's doing,
         // and the GitHub route's `trackView` counts it: logged, not reported.
         if (isChunkLoadError(e)) {
-          // A deploy removed the view's chunk: reload once, else ask the
-          // user to; only the page's first ask is reported (HOO-3026)
+          // The view's chunk did not load. With a network a deploy removed
+          // it: reload once, else ask the user to; only the page's first ask
+          // is reported. Offline, a breadcrumb (HOO-3026)
           recoverFromStaleChunk(log, { error: e });
         } else if (isExpectedImportFailure(e)) {
           log.warn("view could not load", {

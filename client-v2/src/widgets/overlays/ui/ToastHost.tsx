@@ -130,7 +130,7 @@ export const ToastHost = () => {
   useSetStatic(PgView.events.TOAST_CLOSE, (id?: ToastId) => {
     toast.dismiss(id);
   });
-  // A chunk of an older release that the one reload did not bring back
+  // A chunk of an older release the page will not reload for by itself
   useEffect(
     () =>
       setStaleReleaseNotice((reload) =>

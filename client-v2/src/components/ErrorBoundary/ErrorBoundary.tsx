@@ -73,9 +73,10 @@ class ErrorBoundary extends Component<Props, State> {
   }
 
   /**
-   * A view's `lazy` chunk that a deploy removed goes to
-   * `recoverFromStaleChunk`, which reloads the page once or asks the user to
-   * (HOO-3026). What shows was decided in `getDerivedStateFromError`. An
+   * A view's `lazy` chunk that failed goes to `recoverFromStaleChunk`: with a
+   * network it reloads the page once or asks the user to (HOO-3026), offline
+   * it leaves a breadcrumb. What shows was decided in
+   * `getDerivedStateFromError`. An
    * error a panel hands in as `children` was logged by that panel.
    */
   componentDidCatch(error: Error) {

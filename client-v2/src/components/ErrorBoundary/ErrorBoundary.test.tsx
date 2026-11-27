@@ -121,3 +121,18 @@ it("should say a reload is needed for a removed chunk a panel hands it", () => {
   expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^refresh$/i })).toBeNull();
 });
+
+it("should leave a chunk a panel hands it offline to its fallback's Refresh", () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+
+  render(
+    <TooltipProvider>
+      <ErrorBoundary>
+        {{ error: chunkError(), refresh: async () => {} }}
+      </ErrorBoundary>
+    </TooltipProvider>
+  );
+
+  expect(screen.queryByText(STALE_RELEASE_MESSAGE)).toBeNull();
+  expect(screen.getByRole("button", { name: /^refresh$/i })).toBeTruthy();
+});

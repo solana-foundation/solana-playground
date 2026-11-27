@@ -25,9 +25,11 @@ interface State {
 
 /**
  * Sends a render error to `panic` and shows `fallback` in place of the tree.
- * A chunk the deploy removed (a `lazy` import of the old release) goes to
- * `recoverFromStaleChunk` and shows `staleFallback`; offline, no release is
- * to blame (`isStaleChunkError`) and `fallback` shows.
+ * A chunk failure (a `lazy` import) is no panic: it goes to
+ * `recoverFromStaleChunk`. With a network a deploy removed the chunk and
+ * `staleFallback` shows; offline, no release is to blame
+ * (`isStaleChunkError`), the recovery leaves a breadcrumb and `fallback`
+ * shows.
  */
 export class LoggerErrorBoundary extends Component<Props, State> {
   state: State = { status: "ok" };
