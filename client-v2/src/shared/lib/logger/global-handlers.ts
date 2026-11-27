@@ -1,9 +1,7 @@
-import {
-  isChunkLoadError,
-  recoverFromStaleRelease,
-} from "@/shared/lib/stale-release";
+import { isChunkLoadError } from "@/shared/lib/stale-release";
 
 import { createLogger } from "./logger";
+import { recoverFromStaleChunk } from "./stale-chunk";
 
 const log = createLogger("logger:global");
 
@@ -66,25 +64,17 @@ const isResizeObserverLoopNotice = (event: ErrorEvent) =>
   event.message === RESIZE_OBSERVER_LOOP_NOTICE;
 
 /**
- * Recovers from a chunk the deploy removed, which only a reload fixes, and
- * says so with a warning: a breadcrumb, never a report (HOO-3026)
- */
-const recoverFromChunk = () => {
-  const outcome = recoverFromStaleRelease();
-  log.warn("A chunk of an older release is gone", { context: { outcome } });
-};
-
-/**
  * Reports a failure that nothing above handles, as the global handler does
- * an unhandled rejection: a warning for one marked with `markExpected`, else
- * a panic. For a promise with nowhere to go (the terminal's Enter), which
+ * an unhandled rejection: a chunk the deploy removed goes to
+ * `recoverFromStaleChunk`, which reloads the page or asks the user to; one
+ * marked with `markExpected` is a warning; anything else a panic. For a promise with nowhere to go (the terminal's Enter), which
  * would otherwise reach the browser's console as "Uncaught (in promise)".
  *
  * @param reason what the promise rejected with
  */
 export const reportUnhandled = (reason: unknown) => {
   if (isChunkLoadError(reason)) {
-    recoverFromChunk();
+    recoverFromStaleChunk(log);
   } else if (
     typeof reason === "object" &&
     reason !== null &&
@@ -107,7 +97,7 @@ export const installGlobalHandlers = () => {
     if (isResizeObserverLoopNotice(event)) return;
     // A cross-origin script error carries only a message, no `error`
     const error = event.error ?? event.message;
-    if (isChunkLoadError(error)) recoverFromChunk();
+    if (isChunkLoadError(error)) recoverFromStaleChunk(log);
     else log.panic(error, { unhandled: true });
   };
   const onRejection = (event: PromiseRejectionEvent) =>

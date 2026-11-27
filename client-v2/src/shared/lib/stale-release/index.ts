@@ -4,6 +4,10 @@
  * Nothing in the page can fix that, but a reload brings the new release.
  */
 
+/** What the toast and the crash screen say once the one reload did not help */
+export const STALE_RELEASE_MESSAGE =
+  "Part of Playground didn't load, likely because a new version is out. Reload to get it.";
+
 /** webpack's message for a JS or a CSS chunk it could not load */
 const CHUNK_FAILED = /Loading (CSS )?chunk [\w-]+ failed/;
 
@@ -27,15 +31,26 @@ export const isChunkLoadError = (error: unknown): boolean => {
   );
 };
 
-/** What `recoverFromStaleRelease` did: reloaded the page, or asked the user to */
-export type StaleReleaseOutcome = "reload" | "notice";
+/**
+ * What a recovery did. `offline`: nothing, since a reload without a network
+ * loses the app (there is no service worker) and no release is to blame.
+ * `notice`: asked the user to reload, saying why it did not itself.
+ */
+export type StaleReleaseRecovery =
+  | { outcome: "reload" }
+  | { outcome: "offline" }
+  | { outcome: "notice"; reason: "reloaded-recently" | "storage-unavailable" };
 
 export interface StaleReleaseDeps {
   /** The tab's session storage; may throw where storage is blocked */
   storage: () => Pick<Storage, "getItem" | "setItem">;
   reload: () => void;
   now: () => number;
+  isOnline: () => boolean;
 }
+
+/** What shows the notice; it gets what its Reload button calls */
+export type ShowStaleReleaseNotice = (reload: () => void) => void;
 
 /** When this tab last reloaded for a removed chunk; per tab, so it outlives the reload */
 const RELOADED_AT_KEY = "pg:stale-release-reloaded-at";
@@ -46,82 +61,89 @@ const RELOADED_AT_KEY = "pg:stale-release-reloaded-at";
  */
 const RELOAD_GUARD_MS = 5 * 60 * 1000;
 
-const defaults: StaleReleaseDeps = {
+/** This page's progress: a reload under way, or the one notice owed or shown */
+type State =
+  | { kind: "idle" }
+  | { kind: "reloading" }
+  | { kind: "notice-due" }
+  | { kind: "notice-shown" };
+
+/**
+ * One page's recovery from removed chunks: reloads once, stamped in session
+ * storage, and asks the user after that. A stamp from the future (a clock set
+ * back) does not count as recent.
+ */
+export const createStaleRelease = (deps: StaleReleaseDeps) => {
+  let state: State = { kind: "idle" };
+  let show: ShowStaleReleaseNotice | undefined;
+
+  const showIfDue = () => {
+    if (state.kind !== "notice-due" || !show) return;
+    state = { kind: "notice-shown" };
+    show(deps.reload);
+  };
+
+  /** Stamps the reload, or says why it may not go ahead */
+  const stamp = () => {
+    try {
+      const store = deps.storage();
+      const age = deps.now() - Number(store.getItem(RELOADED_AT_KEY) ?? 0);
+      if (age >= 0 && age < RELOAD_GUARD_MS) return "reloaded-recently";
+      store.setItem(RELOADED_AT_KEY, String(deps.now()));
+      return "stamped";
+    } catch {
+      // Without a stamp the next load could not tell it reloaded: no guard, no reload
+      return "storage-unavailable";
+    }
+  };
+
+  /**
+   * Reloads the page once for a chunk the deploy removed. If this tab
+   * reloaded for one a moment ago, or cannot record that it did, it shows the
+   * notice instead, once per page. Call it only for an error
+   * `isChunkLoadError` recognised.
+   */
+  const recover = (): StaleReleaseRecovery => {
+    if (state.kind === "reloading") return { outcome: "reload" };
+    if (!deps.isOnline()) return { outcome: "offline" };
+    const stamped = stamp();
+    if (stamped === "stamped") {
+      state = { kind: "reloading" };
+      deps.reload();
+      return { outcome: "reload" };
+    }
+    if (state.kind === "idle") state = { kind: "notice-due" };
+    showIfDue();
+    return { outcome: "notice", reason: stamped };
+  };
+
+  /**
+   * Registers what shows the notice; a notice already due shows at once.
+   * Returns the unregister.
+   */
+  const setNotice = (next: ShowStaleReleaseNotice) => {
+    show = next;
+    showIfDue();
+    return () => {
+      if (show === next) show = undefined;
+    };
+  };
+
+  return { recover, setNotice };
+};
+
+const thisPage = createStaleRelease({
   storage: () => globalThis.sessionStorage,
   reload: () => globalThis.location.reload(),
   now: () => Date.now(),
-};
+  isOnline: () => globalThis.navigator.onLine,
+});
 
-/** What shows the notice; it gets what its Reload button calls */
-type ShowNotice = (reload: () => void) => void;
+/** `createStaleRelease`'s `recover` for this page */
+export const recoverFromStaleRelease = thisPage.recover;
 
-/** Whether this page has already started a reload */
-let reloading = false;
-/** The reload a notice this page owes would offer; unset while none is owed */
-let noticeDue: (() => void) | undefined;
-let noticeShown = false;
-let showNotice: ShowNotice | undefined;
-
-const notify = (reload: () => void) => {
-  noticeDue = reload;
-  if (noticeShown || !showNotice) return;
-  noticeShown = true;
-  showNotice(reload);
-};
-
-/** Stamps the reload and says whether it may go ahead; no storage, no guard, no reload */
-const mayReload = ({ storage, now }: StaleReleaseDeps) => {
-  try {
-    const store = storage();
-    const last = Number(store.getItem(RELOADED_AT_KEY));
-    if (last && now() - last < RELOAD_GUARD_MS) return false;
-    store.setItem(RELOADED_AT_KEY, String(now()));
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Reloads the page once for a chunk the deploy removed. If this tab reloaded
- * for one a moment ago, or cannot record that it did, it does not reload
- * again: it shows the notice `setStaleReleaseNotice` registered, once per page.
- * Call it only for an error `isChunkLoadError` recognised.
- */
-export const recoverFromStaleReleaseWith =
-  (deps: StaleReleaseDeps) => (): StaleReleaseOutcome => {
-    if (reloading) return "reload";
-    if (mayReload(deps)) {
-      reloading = true;
-      deps.reload();
-      return "reload";
-    }
-    notify(deps.reload);
-    return "notice";
-  };
-
-/** `recoverFromStaleReleaseWith` on this tab's storage, clock and reload */
-export const recoverFromStaleRelease = recoverFromStaleReleaseWith(defaults);
-
-/**
- * Registers what shows the "new version" notice; a notice already due shows
- * at once. Returns the unregister.
- */
-export const setStaleReleaseNotice = (show: ShowNotice) => {
-  showNotice = show;
-  if (noticeDue) notify(noticeDue);
-  return () => {
-    if (showNotice === show) showNotice = undefined;
-  };
-};
-
-/** Forgets this page's state, as a fresh page load would; tests only */
-export const resetStaleRelease = () => {
-  reloading = false;
-  noticeDue = undefined;
-  noticeShown = false;
-  showNotice = undefined;
-};
+/** `createStaleRelease`'s `setNotice` for this page */
+export const setStaleReleaseNotice = thisPage.setNotice;
 
 if (import.meta.vitest) {
   const { describe, it, expect, vi, beforeEach } = import.meta.vitest;
@@ -172,78 +194,108 @@ if (import.meta.vitest) {
       });
     });
 
-    describe("recoverFromStaleRelease", () => {
+    describe("createStaleRelease", () => {
       let store: Map<string, string>;
       let reload: ReturnType<typeof vi.fn<() => void>>;
       let clock: number;
-      const deps = (): StaleReleaseDeps => ({
-        storage: () => ({
-          // eslint-disable-next-line unicorn/no-null -- Storage's own answer for a missing key
-          getItem: (key) => store.get(key) ?? null,
-          setItem: (key, value) => void store.set(key, value),
-        }),
-        reload,
-        now: () => clock,
+      let online: boolean;
+      const tabStorage = () => ({
+        // eslint-disable-next-line unicorn/no-null -- Storage's own answer for a missing key
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => void store.set(key, value),
       });
+      /** A page load in this tab: fresh module state, the tab's storage */
+      const load = () =>
+        createStaleRelease({
+          storage: tabStorage,
+          reload,
+          now: () => clock,
+          isOnline: () => online,
+        });
 
       beforeEach(() => {
-        resetStaleRelease();
         store = new Map();
         reload = vi.fn<() => void>();
         clock = 1_000_000;
+        online = true;
       });
 
       it("should reload the first time", () => {
-        expect(recoverFromStaleReleaseWith(deps())()).toBe("reload");
-        expect(reload).toHaveBeenCalledTimes(1);
+        expect(load().recover()).toEqual({ outcome: "reload" });
+        expect(reload).toHaveBeenCalledOnce();
       });
 
       it("should not reload again when the reload brought no fix", () => {
-        recoverFromStaleReleaseWith(deps())();
-        // The reloaded page: a fresh module, the same tab's storage
-        resetStaleRelease();
-        clock += 3_000;
+        load().recover();
+        clock += 3000;
+        const page = load();
         const show = vi.fn();
-        setStaleReleaseNotice(show);
+        page.setNotice(show);
 
-        expect(recoverFromStaleReleaseWith(deps())()).toBe("notice");
-        expect(reload).toHaveBeenCalledTimes(1);
-        expect(show).toHaveBeenCalledTimes(1);
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "reloaded-recently",
+        });
+        expect(reload).toHaveBeenCalledOnce();
+        expect(show).toHaveBeenCalledWith(reload);
       });
 
       it("should reload again once the last reload is long past", () => {
-        recoverFromStaleReleaseWith(deps())();
-        resetStaleRelease();
+        load().recover();
         clock += 60 * 60 * 1000;
 
-        expect(recoverFromStaleReleaseWith(deps())()).toBe("reload");
+        expect(load().recover()).toEqual({ outcome: "reload" });
         expect(reload).toHaveBeenCalledTimes(2);
       });
 
-      it("should reload once when several chunks fail together", () => {
-        recoverFromStaleReleaseWith(deps())();
-        expect(recoverFromStaleReleaseWith(deps())()).toBe("reload");
-        expect(reload).toHaveBeenCalledTimes(1);
+      it("should reload when the stamp is from the future, as after a clock set back", () => {
+        store.set(RELOADED_AT_KEY, String(clock + 60_000));
+
+        expect(load().recover()).toEqual({ outcome: "reload" });
       });
 
-      it("should show the notice, not reload, when storage is unavailable", () => {
+      it("should reload once when several chunks fail together", () => {
+        const page = load();
+        page.recover();
+
+        expect(page.recover()).toEqual({ outcome: "reload" });
+        expect(reload).toHaveBeenCalledOnce();
+      });
+
+      it("should neither reload nor ask while offline", () => {
+        online = false;
+        const page = load();
         const show = vi.fn();
-        setStaleReleaseNotice(show);
-        const outcome = recoverFromStaleReleaseWith({
+        page.setNotice(show);
+
+        expect(page.recover()).toEqual({ outcome: "offline" });
+        expect(reload).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+        expect(store.size).toBe(0);
+      });
+
+      it("should ask, not reload, when storage is unavailable", () => {
+        const page = createStaleRelease({
           storage: () => {
             throw new DOMException("denied", "SecurityError");
           },
           reload,
           now: () => clock,
-        })();
+          isOnline: () => true,
+        });
+        const show = vi.fn();
+        page.setNotice(show);
 
-        expect(outcome).toBe("notice");
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "storage-unavailable",
+        });
         expect(reload).not.toHaveBeenCalled();
-        expect(show).toHaveBeenCalledWith(reload);
+        expect(show).toHaveBeenCalledOnce();
       });
 
-      it("should show the notice, not reload, when the stamp cannot be written", () => {
-        const outcome = recoverFromStaleReleaseWith({
+      it("should ask, not reload, when the stamp cannot be written", () => {
+        const page = createStaleRelease({
           storage: () => ({
             // eslint-disable-next-line unicorn/no-null -- Storage's own answer for a missing key
             getItem: () => null,
@@ -253,29 +305,42 @@ if (import.meta.vitest) {
           }),
           reload,
           now: () => clock,
-        })();
+          isOnline: () => true,
+        });
 
-        expect(outcome).toBe("notice");
+        expect(page.recover().outcome).toBe("notice");
         expect(reload).not.toHaveBeenCalled();
       });
 
       it("should show a notice raised before anyone listened once someone does", () => {
-        store.set("pg:stale-release-reloaded-at", String(clock));
-        recoverFromStaleReleaseWith(deps())();
+        store.set(RELOADED_AT_KEY, String(clock));
+        const page = load();
+        page.recover();
         const show = vi.fn();
-        setStaleReleaseNotice(show);
+        page.setNotice(show);
 
-        expect(show).toHaveBeenCalledTimes(1);
+        expect(show).toHaveBeenCalledOnce();
       });
 
       it("should show the notice once per page however many chunks fail", () => {
-        store.set("pg:stale-release-reloaded-at", String(clock));
+        store.set(RELOADED_AT_KEY, String(clock));
+        const page = load();
         const show = vi.fn();
-        setStaleReleaseNotice(show);
-        recoverFromStaleReleaseWith(deps())();
-        recoverFromStaleReleaseWith(deps())();
+        page.setNotice(show);
+        page.recover();
+        page.recover();
 
-        expect(show).toHaveBeenCalledTimes(1);
+        expect(show).toHaveBeenCalledOnce();
+      });
+
+      it("should not show the notice through an unregistered listener", () => {
+        store.set(RELOADED_AT_KEY, String(clock));
+        const page = load();
+        const show = vi.fn();
+        page.setNotice(show)();
+        page.recover();
+
+        expect(show).not.toHaveBeenCalled();
       });
     });
   });

@@ -1,3 +1,4 @@
+import { STALE_RELEASE_MESSAGE } from "@/shared/lib/stale-release";
 import { Button } from "@/shared/ui/button";
 
 type CrashFallbackProps = {
@@ -25,7 +26,7 @@ export const CrashFallback = ({
     <div role="alert" className="flex max-w-md flex-col items-start gap-3">
       <p>
         {stale
-          ? "A new version of Playground is out. Reload to get it."
+          ? STALE_RELEASE_MESSAGE
           : "Playground stopped for a reason we can't name. Reload the page."}
       </p>
       <Button variant="outline" onClick={reload}>

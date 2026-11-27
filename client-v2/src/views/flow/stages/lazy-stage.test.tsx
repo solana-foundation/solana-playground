@@ -10,6 +10,15 @@ import { memoryProvider } from "@/shared/lib/logger/providers/memory";
 
 import { BaseStageLoadFailed, lazyStage } from "./lazy-stage";
 
+// The page's recovery would reload jsdom; what it decides is its own test's
+const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
+vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
+  const { isChunkLoadError } = await importOriginal<
+    typeof import("@/shared/lib/stale-release")
+  >();
+  return { isChunkLoadError, recoverFromStaleRelease: recover };
+});
+
 type Module = { default: ComponentType };
 
 const Loaded = () => <p>stage content</p>;
@@ -112,13 +121,34 @@ describe("lazyStage", () => {
       expect(logged.entries.map((entry) => entry.report)).toEqual([false]);
     });
 
-    it("reports a failure with a network, once however often it is retried", async () => {
+    it("recovers from a failure with a network as a removed chunk, once however often it is retried", async () => {
+      recover.mockClear();
       vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
       await show(lazyStage(failed, "interact"));
       fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
       await screen.findByText(/Reload the page/);
-      expect(logged.entries.filter((entry) => entry.report)).toHaveLength(1);
-      expect(logged.entries[0].context).toEqual({ stage: "interact" });
+      expect(recover).toHaveBeenCalledOnce();
+      expect(
+        logged.entries.map(({ ns, level, report, context }) => ({
+          ns,
+          level,
+          report,
+          context,
+        }))
+      ).toEqual([
+        {
+          ns: "flow:stage-load",
+          level: "warn",
+          report: false,
+          context: { outcome: "reload" },
+        },
+        {
+          ns: "flow:stage-load",
+          level: "warn",
+          report: false,
+          context: { stage: "interact" },
+        },
+      ]);
     });
 
     it("does not report the retry a returning network starts, which often fails", async () => {

@@ -1,13 +1,10 @@
+import { STALE_RELEASE_MESSAGE } from "@/shared/lib/stale-release";
 import { Button } from "@/shared/ui/button";
 
 export interface StaleReleaseToastProps {
   /** Reloads the page */
   reload: () => void;
 }
-
-/** The words `CrashFallback`'s stale screen says too */
-const STALE_RELEASE_MESSAGE =
-  "A new version of Playground is out. Reload to get it.";
 
 /**
  * Shown when a chunk of the release this tab runs is gone and the one

@@ -1,12 +1,13 @@
 import { Component, type JSX, ReactNode } from "react";
 
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
 import {
   isChunkLoadError,
-  recoverFromStaleRelease,
+  STALE_RELEASE_MESSAGE,
 } from "@/shared/lib/stale-release";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { Callout, CalloutDescription } from "@/shared/ui/callout";
 import { Icon } from "@/shared/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
@@ -24,6 +25,11 @@ interface Props {
 interface State {
   /** Error that was thrown */
   error: Error | null;
+  /**
+   * The error is a chunk a deploy removed and the page did not reload for it:
+   * its Refresh cannot bring the chunk back, a page reload can
+   */
+  stale?: boolean;
 }
 
 /** What a panel may hand the boundary: content, or an error to show */
@@ -68,12 +74,14 @@ class ErrorBoundary extends Component<Props, State> {
 
   /**
    * A view's `lazy` chunk that a deploy removed: its Refresh cannot bring it
-   * back, a reload of the page can (HOO-3026)
+   * back, a reload of the page can (HOO-3026). The notice's toast may not
+   * show (under `AppLazy` its host is in the failed tree), so the fallback
+   * says it too.
    */
   componentDidCatch(error: Error) {
     if (!isChunkLoadError(error)) return;
-    const outcome = recoverFromStaleRelease();
-    log.warn("A chunk of an older release is gone", { context: { outcome } });
+    const { outcome } = recoverFromStaleChunk(log);
+    if (outcome === "notice") this.setState({ stale: true });
   }
 
   /** Render `fallback` if there is an error, `children` otherwise. */
@@ -85,12 +93,27 @@ class ErrorBoundary extends Component<Props, State> {
       return null;
     }
 
+    if (this.state.error && this.state.stale) {
+      return (
+        <Wrapper>
+          <Callout>
+            <CalloutDescription>{STALE_RELEASE_MESSAGE}</CalloutDescription>
+          </Callout>
+          <Button variant="ghost" onClick={() => window.location.reload()}>
+            <Icon name="refresh" data-icon="inline-start" />
+            Reload page
+          </Button>
+        </Wrapper>
+      );
+    }
+
     if (this.state.error) {
       const FbComponent = this.props.Fallback ?? Fallback;
       const FbElement = <FbComponent error={this.state.error} />;
 
       // Reset the state (without the error) in order to re-render
-      const refresh = () => this.setState((s) => ({ ...s, error: null }));
+      const refresh = () =>
+        this.setState((s) => ({ ...s, error: null, stale: false }));
 
       if (this.props.Fallback) {
         return (

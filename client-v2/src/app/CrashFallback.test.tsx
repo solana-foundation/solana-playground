@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { LoggerErrorBoundary } from "@/shared/lib/logger";
+import { STALE_RELEASE_MESSAGE } from "@/shared/lib/stale-release";
 
 import { CrashFallback } from "./CrashFallback";
 
@@ -30,7 +31,7 @@ it("should say a new version is out when the old one's chunk is gone", () => {
   render(<CrashFallback stale reload={reload} />);
 
   expect(screen.getByRole("alert").textContent).toContain(
-    "A new version of Playground is out. Reload to get it."
+    STALE_RELEASE_MESSAGE
   );
   fireEvent.click(screen.getByRole("button", { name: "Reload" }));
   expect(reload).toHaveBeenCalledOnce();

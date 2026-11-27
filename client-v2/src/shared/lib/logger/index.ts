@@ -12,6 +12,7 @@ export {
   reportUnhandled,
 } from "./global-handlers";
 export { LoggerErrorBoundary } from "./error-boundary";
+export { recoverFromStaleChunk } from "./stale-chunk";
 export { consoleProvider } from "./providers/console";
 export { memoryProvider } from "./providers/memory";
 export { sentryProvider } from "./providers/sentry";

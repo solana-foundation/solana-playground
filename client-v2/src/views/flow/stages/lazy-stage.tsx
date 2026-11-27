@@ -2,7 +2,8 @@ import type { ComponentType, FC, ReactNode } from "react";
 import { Component, lazy, useEffect, useRef } from "react";
 
 import { useOnline } from "@/shared/lib/hooks/use-online";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
+import { isChunkLoadError } from "@/shared/lib/stale-release";
 import { BrandButton } from "@/shared/ui/brand-button";
 import { Button } from "@/shared/ui/button";
 import {
@@ -27,12 +28,6 @@ class StageLoadError extends Error {
     super("A stage failed to load", { cause });
   }
 }
-
-/** How webpack rejects an `import()` whose script or stylesheet did not arrive */
-const isChunkLoadFailure = (error: unknown) =>
-  error instanceof Error &&
-  (error.name === "ChunkLoadError" ||
-    (error as { code?: unknown }).code === "CSS_CHUNK_LOAD_FAILED");
 
 /** Who asked for another load: what it says and reports depends on that */
 type Retry = "user" | "network" | "reopen";
@@ -219,15 +214,17 @@ export const lazyStage = <P extends object>(
   const attemptLoad = () =>
     lazy(() =>
       load().catch((error: unknown) => {
-        if (!isChunkLoadFailure(error)) throw error;
+        if (!isChunkLoadError(error)) throw error;
         const isOffline = !navigator.onLine;
         current = { ...current, failed: isOffline ? "offline" : "online" };
         const context = { stage };
         if (isOffline || current.why === "network" || isReported) {
           log.warn("A stage's code did not load", { context });
         } else {
+          // Online, the file is most likely gone with a new release: reload
+          // once, else ask, reporting that once (HOO-3026)
           isReported = true;
-          log.error(error, { report: true, context });
+          recoverFromStaleChunk(log);
         }
         throw new StageLoadError(error);
       })

@@ -5,7 +5,7 @@ import { installGlobalHandlers, markExpected } from "./global-handlers";
 import { initLogger, resetLogger } from "./logger";
 import { memoryProvider } from "./providers/memory";
 
-const recover = vi.hoisted(() => vi.fn(() => "reload"));
+const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
 vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
   const { isChunkLoadError } = await importOriginal<
     typeof import("@/shared/lib/stale-release")

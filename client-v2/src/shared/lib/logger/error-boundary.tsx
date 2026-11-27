@@ -1,12 +1,10 @@
 import type { ErrorInfo, ReactNode } from "react";
 import { Component } from "react";
 
-import {
-  isChunkLoadError,
-  recoverFromStaleRelease,
-} from "@/shared/lib/stale-release";
+import { isChunkLoadError } from "@/shared/lib/stale-release";
 
 import { createLogger } from "./logger";
+import { recoverFromStaleChunk } from "./stale-chunk";
 
 const log = createLogger("app:render");
 
@@ -25,8 +23,9 @@ interface State {
 
 /**
  * Sends a render error to `panic` and shows `fallback` in place of the tree.
- * A chunk the deploy removed (a `lazy` import of the old release) is no bug:
- * it reloads the page once, leaves a warning and shows `staleFallback`.
+ * A chunk the deploy removed (a `lazy` import of the old release) goes to
+ * `recoverFromStaleChunk` and shows `staleFallback`, or `fallback` when it
+ * failed offline and no release is to blame.
  */
 export class LoggerErrorBoundary extends Component<Props, State> {
   state = { failed: false, stale: false };
@@ -37,10 +36,8 @@ export class LoggerErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
     if (isChunkLoadError(error)) {
-      const outcome = recoverFromStaleRelease();
-      log.warn("A chunk of an older release is gone", {
-        context: { outcome },
-      });
+      const { outcome } = recoverFromStaleChunk(log);
+      if (outcome === "offline") this.setState({ stale: false });
       return;
     }
     log.panic(error, { context: { componentStack: info.componentStack } });

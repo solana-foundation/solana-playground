@@ -9,8 +9,8 @@ import {
   resetLogger,
 } from "@/shared/lib/logger";
 import {
-  recoverFromStaleReleaseWith,
-  resetStaleRelease,
+  recoverFromStaleRelease,
+  STALE_RELEASE_MESSAGE,
 } from "@/shared/lib/stale-release";
 import {
   initTelemetry,
@@ -23,6 +23,27 @@ import type { ToastChildProps } from "@/utils/view";
 import { DEFAULT_TOAST_DURATION, PgView } from "@/utils/view";
 
 import { ToastHost } from "./ToastHost";
+
+// The page's recovery, on a tab that reloaded for a removed chunk a moment ago
+const reload = vi.hoisted(() => vi.fn<() => void>());
+vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
+  const { createStaleRelease, STALE_RELEASE_MESSAGE: message } =
+    await importOriginal<typeof import("@/shared/lib/stale-release")>();
+  const page = createStaleRelease({
+    storage: () => ({
+      getItem: () => String(Date.now()),
+      setItem: () => {},
+    }),
+    reload,
+    now: () => Date.now(),
+    isOnline: () => true,
+  });
+  return {
+    STALE_RELEASE_MESSAGE: message,
+    recoverFromStaleRelease: page.recover,
+    setStaleReleaseNotice: page.setNotice,
+  };
+});
 
 let sent: ReturnType<typeof memoryProvider>;
 let logs: ReturnType<typeof logMemory>;
@@ -407,36 +428,17 @@ it("should put the toaster on the page's body, above any dialog", () => {
   expect(toaster.closest("section")?.parentElement).toBe(document.body);
 });
 
-describe("a chunk of an older release, after the one reload", () => {
-  beforeEach(() => {
-    resetStaleRelease();
-    // This tab reloaded for a removed chunk a moment ago
-    sessionStorage.setItem("pg:stale-release-reloaded-at", String(Date.now()));
+it("should offer a reload in a toast that stays, after the one reload for a removed chunk", () => {
+  render(<ToastHost />);
+  act(() => {
+    recoverFromStaleRelease();
   });
-  afterEach(() => {
-    sessionStorage.clear();
-    resetStaleRelease();
+  act(() => {
+    vi.advanceTimersByTime(60_000);
   });
 
-  it("should offer a reload in a toast that stays", () => {
-    const reload = vi.fn();
-    render(<ToastHost />);
-    act(() => {
-      recoverFromStaleReleaseWith({
-        storage: () => sessionStorage,
-        reload,
-        now: () => Date.now(),
-      })();
-    });
-    act(() => {
-      vi.advanceTimersByTime(60_000);
-    });
-
-    expect(reload).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("A new version of Playground is out. Reload to get it.")
-    ).toBeTruthy();
-    act(() => screen.getByRole("button", { name: "Reload" }).click());
-    expect(reload).toHaveBeenCalledOnce();
-  });
+  expect(reload).not.toHaveBeenCalled();
+  expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
+  act(() => screen.getByRole("button", { name: "Reload" }).click());
+  expect(reload).toHaveBeenCalledOnce();
 });

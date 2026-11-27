@@ -4,7 +4,8 @@ import {
   importReasonOf,
   isExpectedImportFailure,
 } from "@/features/project-files";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
+import { isChunkLoadError } from "@/shared/lib/stale-release";
 
 import ErrorBoundary, {
   type ErrorBoundaryChildren,
@@ -47,7 +48,10 @@ const Primary = () => {
         // A failure with an import reason other than `other`
         // (`isExpectedImportFailure`) is the link's or the network's doing,
         // and the GitHub route's `trackView` counts it: logged, not reported.
-        if (isExpectedImportFailure(e)) {
+        if (isChunkLoadError(e)) {
+          // A deploy removed the view's chunk: a reload, not a report (HOO-3026)
+          recoverFromStaleChunk(log);
+        } else if (isExpectedImportFailure(e)) {
           log.warn("view could not load", {
             context: { reason: importReasonOf(e), error: String(e) },
           });
