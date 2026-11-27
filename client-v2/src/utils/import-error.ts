@@ -31,6 +31,15 @@ export class GithubImportError extends Error {
     super(message);
     this.name = "GithubImportError";
   }
+
+  /**
+   * Every reason but `other` is the link's or the network's doing, which the
+   * user reads and acts on: a plain refusal (`isPlainRefusal`), shown and
+   * not reported. `other` is a failure nobody expected
+   */
+  get isPlain() {
+    return this.reason !== "other";
+  }
 }
 
 /**
@@ -53,6 +62,9 @@ export type ConversionReason = "unsupported" | "no-source";
  * reason")
  */
 export class ConversionError extends Error {
+  /** A repository that is no program is the user's to change: shown, not reported */
+  readonly isPlain = true;
+
   constructor(message: string, readonly reason: ConversionReason) {
     super(message);
     this.name = "ConversionError";
@@ -60,10 +72,15 @@ export class ConversionError extends Error {
 }
 
 if (import.meta.vitest) {
-  const { describe, expect, it } = import.meta.vitest;
-  const { isPlainRefusal } = await import("@/shared/lib/plain-refusal");
+  const { beforeAll, describe, expect, it } = import.meta.vitest;
 
   describe("utils/import-error", () => {
+    // Imported here, so the module itself stays dependency-free
+    let isPlainRefusal: typeof import("@/shared/lib/plain-refusal").isPlainRefusal;
+    beforeAll(async () => {
+      ({ isPlainRefusal } = await import("@/shared/lib/plain-refusal"));
+    });
+
     it("makes a GitHub refusal the user can act on a plain refusal", () => {
       for (const reason of [
         "not-found",

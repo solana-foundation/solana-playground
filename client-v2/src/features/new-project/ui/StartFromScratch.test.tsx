@@ -16,6 +16,12 @@ import {
 
 const utils = vi.hoisted(() => ({
   ExplorerLimitError: class ExplorerLimitError extends Error {},
+  WorkspaceNameTakenError: class WorkspaceNameTakenError extends Error {
+    readonly isPlain = true;
+    constructor() {
+      super("Already exists");
+    }
+  },
   getDefaultFiles: vi.fn(),
   PgExplorer: {
     isWorkspaceNameValid: (name: string) => !name.includes("("),
@@ -149,7 +155,10 @@ it("says a taken name before Start is pressed and makes nothing", async () => {
 });
 
 it("names an unnamed project past the framework's names already taken", async () => {
-  utils.PgExplorer.storedWorkspaceNames = ["anchor-project", "anchor-project-2"];
+  utils.PgExplorer.storedWorkspaceNames = [
+    "anchor-project",
+    "anchor-project-2",
+  ];
   render(<StartFromScratch />);
   expect(nameField()).toHaveProperty("placeholder", "anchor-project-3");
 
@@ -162,7 +171,7 @@ it("names an unnamed project past the framework's names already taken", async ()
 
 it("says a name taken meanwhile in the field and does not report it", async () => {
   utils.PgExplorer.createWorkspace.mockRejectedValueOnce(
-    Object.assign(new Error("Already exists"), { isPlain: true })
+    new utils.WorkspaceNameTakenError()
   );
   render(<StartFromScratch />);
   fireEvent.change(nameField(), { target: { value: "vault" } });

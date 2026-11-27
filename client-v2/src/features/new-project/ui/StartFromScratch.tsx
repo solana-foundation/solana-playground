@@ -1,7 +1,12 @@
 import { useState } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
-import { ExplorerLimitError, PgExplorer, PgFramework } from "@/utils";
+import {
+  ExplorerLimitError,
+  PgExplorer,
+  PgFramework,
+  WorkspaceNameTakenError,
+} from "@/utils";
 
 import { newProjectTelemetry } from "../model/telemetry";
 import type { Start } from "./BaseStartFromScratch";
@@ -12,6 +17,17 @@ const log = createLogger("new-project:start");
 /** What `PgExplorer.isWorkspaceNameValid` lets through, as the field says it */
 const NAME_RULE = "Use letters, numbers, spaces, - or _.";
 
+/** A name another project has, as the projects list's rename says it */
+const NAME_TAKEN = "A project already has that name.";
+
+/**
+ * Whether a project already has the name: the stored projects, which a
+ * temporary view (a repository or gist link) lists too, are what
+ * `PgExplorer.createWorkspace` checks the name against
+ */
+const isTaken = (name: string) =>
+  (PgExplorer.storedWorkspaceNames ?? []).includes(name);
+
 /**
  * The frameworks a new project can start from: all but Seahorse, which is
  * deprecated upstream and no longer offered for new projects. It stays a
@@ -20,8 +36,17 @@ const NAME_RULE = "Use letters, numbers, spaces, - or _.";
 const isOfferedForNew = (framework: { name: FrameworkName }) =>
   framework.name !== "Seahorse";
 
-const defaultName = (framework: FrameworkName) =>
-  `${framework.toLowerCase()}-project`;
+/**
+ * The name an unnamed project gets: the framework's, numbered past the ones
+ * already taken (`anchor-project`, `anchor-project-2`, ...), so leaving the
+ * field empty never names a project that exists
+ */
+const defaultName = (framework: FrameworkName) => {
+  const base = `${framework.toLowerCase()}-project`;
+  let name = base;
+  for (let n = 2; isTaken(name); n++) name = `${base}-${n}`;
+  return name;
+};
 
 export interface StartFromScratchProps {
   /**
@@ -67,6 +92,10 @@ const StartFromScratch = ({
       setStart({ state: "invalid", error: NAME_RULE });
       return;
     }
+    if (isTaken(projectName)) {
+      setStart({ state: "invalid", error: NAME_TAKEN });
+      return;
+    }
 
     setStart({ state: "creating" });
     onRunning?.(true);
@@ -76,6 +105,13 @@ const StartFromScratch = ({
       await PgExplorer.createWorkspace(projectName, { files, defaultOpenFile });
     } catch (e) {
       onRunning?.(false);
+      // A name taken meanwhile (another tab, a sync) is the field's to say,
+      // as before Start: nothing went wrong
+      if (e instanceof WorkspaceNameTakenError) {
+        log.warn("name taken meanwhile", { context: { framework } });
+        setStart({ state: "invalid", error: NAME_TAKEN });
+        return;
+      }
       // A template over a limit is the explorer refusing on purpose, and its
       // message is shown below; anything else is a failure to hear about
       if (e instanceof ExplorerLimitError) {
@@ -116,7 +152,13 @@ const StartFromScratch = ({
       name={name}
       onName={(next) => {
         setName(next);
-        if (start.state !== "creating") setStart({ state: "idle" });
+        if (start.state === "creating") return;
+        // Said as it is typed, so Start is never pressed on a taken name
+        setStart(
+          isTaken(next.trim())
+            ? { state: "invalid", error: NAME_TAKEN }
+            : { state: "idle" }
+        );
       }}
       placeholder={framework ? defaultName(framework) : "project name"}
       start={start}

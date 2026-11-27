@@ -27,6 +27,23 @@ interface LegacyWorkspaces {
   currentName?: string;
 }
 
+/** What `PgWorkspace.errors.ALREADY_EXISTS` says */
+const ALREADY_EXISTS = "Already exists";
+
+/**
+ * A name the user chose that another project already has: a plain refusal
+ * (`isPlainRefusal`), said where the name was typed and not reported. Its
+ * message stays `PgWorkspace.errors.ALREADY_EXISTS`, which callers compare
+ */
+export class WorkspaceNameTakenError extends Error {
+  readonly isPlain = true;
+
+  constructor() {
+    super(ALREADY_EXISTS);
+    this.name = "WorkspaceNameTakenError";
+  }
+}
+
 /**
  * Workspace functionality class that only exists in the memory state
  *
@@ -38,7 +55,7 @@ export class PgWorkspace {
 
   /** Workspace errors */
   static errors = {
-    ALREADY_EXISTS: "Already exists",
+    ALREADY_EXISTS,
     INVALID_NAME: "Invalid name",
     NOT_FOUND: "Workspace not found",
     CURRENT_NOT_FOUND: "Current workspace not found",
@@ -131,9 +148,7 @@ export class PgWorkspace {
    * converge -- the id has to travel with the project, not be re-derived.
    */
   create(name: string, id?: string) {
-    if (this.allNames.includes(name)) {
-      throw new Error(PgWorkspace.errors.ALREADY_EXISTS);
-    }
+    if (this.allNames.includes(name)) throw new WorkspaceNameTakenError();
 
     const entry = { id: id ?? PgWorkspace.mintId(name), name };
     this._state.workspaces.push(entry);
@@ -184,9 +199,7 @@ export class PgWorkspace {
    * @param from the workspace to rename; defaults to the current one
    */
   rename(newName: string, from?: string) {
-    if (this.allNames.includes(newName)) {
-      throw new Error(PgWorkspace.errors.ALREADY_EXISTS);
-    }
+    if (this.allNames.includes(newName)) throw new WorkspaceNameTakenError();
 
     const target = this._state.workspaces.find((w) =>
       from === undefined ? w.id === this._state.currentId : w.name === from

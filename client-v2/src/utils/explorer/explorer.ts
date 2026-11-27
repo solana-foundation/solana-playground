@@ -29,7 +29,7 @@ import type {
   Position,
   TupleFiles,
 } from "./types";
-import { PgWorkspace } from "./workspace";
+import { PgWorkspace, WorkspaceNameTakenError } from "./workspace";
 import { forgetFlushed, writeWorkspaceFile } from "./workspace-file";
 
 const log = createLogger("explorer:explorer");
@@ -1072,9 +1072,7 @@ export class PgExplorer {
       if (!list?.allNames.includes(from)) {
         throw new Error(PgWorkspace.errors.NOT_FOUND);
       }
-      if (list.allNames.includes(newName)) {
-        throw new Error(PgWorkspace.errors.ALREADY_EXISTS);
-      }
+      if (list.allNames.includes(newName)) throw new WorkspaceNameTakenError();
 
       const fromPath = PgCommon.joinPaths(this.PATHS.ROOT_DIR_PATH, from);
       const newPath = PgCommon.joinPaths(this.PATHS.ROOT_DIR_PATH, newName);
@@ -1127,7 +1125,7 @@ export class PgExplorer {
 
     const workspacePath = this.getRequiredCurrentWorkspacePath();
     if (this.allWorkspaceNames!.includes(newName)) {
-      throw new Error(PgWorkspace.errors.ALREADY_EXISTS);
+      throw new WorkspaceNameTakenError();
     }
 
     // Rename workspace folder
