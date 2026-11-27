@@ -9,6 +9,10 @@ import {
   resetLogger,
 } from "@/shared/lib/logger";
 import {
+  recoverFromStaleReleaseWith,
+  resetStaleRelease,
+} from "@/shared/lib/stale-release";
+import {
   initTelemetry,
   memoryProvider,
   resetTelemetry,
@@ -401,4 +405,38 @@ it("should put the toaster on the page's body, above any dialog", () => {
   expect(container.contains(toaster)).toBe(false);
   // Sonner wraps its list in a section; that section is the body's own child
   expect(toaster.closest("section")?.parentElement).toBe(document.body);
+});
+
+describe("a chunk of an older release, after the one reload", () => {
+  beforeEach(() => {
+    resetStaleRelease();
+    // This tab reloaded for a removed chunk a moment ago
+    sessionStorage.setItem("pg:stale-release-reloaded-at", String(Date.now()));
+  });
+  afterEach(() => {
+    sessionStorage.clear();
+    resetStaleRelease();
+  });
+
+  it("should offer a reload in a toast that stays", () => {
+    const reload = vi.fn();
+    render(<ToastHost />);
+    act(() => {
+      recoverFromStaleReleaseWith({
+        storage: () => sessionStorage,
+        reload,
+        now: () => Date.now(),
+      })();
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("A new version of Playground is out. Reload to get it.")
+    ).toBeTruthy();
+    act(() => screen.getByRole("button", { name: "Reload" }).click());
+    expect(reload).toHaveBeenCalledOnce();
+  });
 });

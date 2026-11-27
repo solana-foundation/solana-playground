@@ -1,5 +1,10 @@
 import { Component, type JSX, ReactNode } from "react";
 
+import { createLogger } from "@/shared/lib/logger";
+import {
+  isChunkLoadError,
+  recoverFromStaleRelease,
+} from "@/shared/lib/stale-release";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Icon } from "@/shared/ui/icon";
@@ -31,6 +36,8 @@ interface ChildrenError {
   refresh: () => Promise<Fn | void>;
 }
 
+const log = createLogger("app:panel");
+
 class ErrorBoundary extends Component<Props, State> {
   /** State of the component */
   state: State = { error: this.extractChildrenErrorProp("error") ?? null };
@@ -57,6 +64,16 @@ class ErrorBoundary extends Component<Props, State> {
   static getDerivedStateFromError(error: Error): State {
     // Update state so the next render will show the fallback UI.
     return { error };
+  }
+
+  /**
+   * A view's `lazy` chunk that a deploy removed: its Refresh cannot bring it
+   * back, a reload of the page can (HOO-3026)
+   */
+  componentDidCatch(error: Error) {
+    if (!isChunkLoadError(error)) return;
+    const outcome = recoverFromStaleRelease();
+    log.warn("A chunk of an older release is gone", { context: { outcome } });
   }
 
   /** Render `fallback` if there is an error, `children` otherwise. */

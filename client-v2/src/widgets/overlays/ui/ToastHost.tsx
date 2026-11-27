@@ -1,5 +1,5 @@
 import type { ErrorInfo, ReactNode } from "react";
-import { Component, useCallback, useSyncExternalStore } from "react";
+import { Component, useCallback, useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
@@ -8,6 +8,7 @@ import { useIsMobile } from "@/shared/lib/hooks/use-mobile";
 import { RAIL_WIDTH } from "@/shared/lib/hooks/use-viewport";
 import { uuid } from "@/shared/lib/ids";
 import { createLogger } from "@/shared/lib/logger";
+import { setStaleReleaseNotice } from "@/shared/lib/stale-release";
 import { Toaster, ToastProgress } from "@/shared/ui/sonner";
 import type { Elementable } from "@/utils/types";
 import type { ToastId, ToastOptions, ToastRequest } from "@/utils/view";
@@ -15,6 +16,7 @@ import { PgView } from "@/utils/view";
 import { DEFAULT_TOAST_DURATION } from "@/utils/view";
 
 import { overlayTelemetry } from "../model/telemetry";
+import StaleReleaseToast from "./StaleReleaseToast";
 
 const log = createLogger("overlays:toast-host");
 
@@ -128,6 +130,24 @@ export const ToastHost = () => {
   useSetStatic(PgView.events.TOAST_CLOSE, (id?: ToastId) => {
     toast.dismiss(id);
   });
+  // A chunk of an older release that the one reload did not bring back
+  useEffect(
+    () =>
+      setStaleReleaseNotice((reload) =>
+        show({
+          elementable: StaleReleaseToast,
+          props: {
+            componentProps: { reload },
+            options: {
+              name: "stale-release",
+              id: "stale-release",
+              duration: "persistent",
+            },
+          },
+        })
+      ),
+    [show]
+  );
 
   return createPortal(
     <Toaster

@@ -24,3 +24,14 @@ it("should name the app and offer a reload when a render throws", () => {
   fireEvent.click(screen.getByRole("button", { name: "Reload" }));
   expect(reload).toHaveBeenCalledOnce();
 });
+
+it("should say a new version is out when the old one's chunk is gone", () => {
+  const reload = vi.fn();
+  render(<CrashFallback stale reload={reload} />);
+
+  expect(screen.getByRole("alert").textContent).toContain(
+    "A new version of Playground is out. Reload to get it."
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+  expect(reload).toHaveBeenCalledOnce();
+});
