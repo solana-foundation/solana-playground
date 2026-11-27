@@ -104,7 +104,8 @@ const StartFromScratch = ({
     } catch (e) {
       onRunning?.(false);
       // A name taken meanwhile (another tab, a sync) is the field's to say,
-      // as before Start: nothing went wrong
+      // as before Start, and not reported: our code did nothing wrong. It is
+      // still a start that failed, counted and passed on like one
       if (e instanceof WorkspaceNameTakenError) {
         log.warn("name taken meanwhile", { context: { framework } });
         newProjectTelemetry.track("new_project_start_failed", { framework });
