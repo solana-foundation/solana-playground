@@ -27,13 +27,19 @@ interface LegacyWorkspaces {
   currentName?: string;
 }
 
+/** What the user reads for a name another project has */
+export const WORKSPACE_NAME_TAKEN = "A project already has that name.";
+
 /** What `PgWorkspace.errors.ALREADY_EXISTS` says */
 const ALREADY_EXISTS = "Already exists";
 
 /**
- * A name the user chose that another project already has: a plain refusal
- * (`isPlainRefusal`), said where the name was typed and not reported. Its
- * message stays `PgWorkspace.errors.ALREADY_EXISTS`, which callers compare
+ * A name another project already has: a plain refusal (`isPlainRefusal`),
+ * which a dialog shows and does not report. A name the user typed is the
+ * user's to change; a generated one (an import's) was checked free just
+ * before, so another tab took it meanwhile. Its message stays
+ * `PgWorkspace.errors.ALREADY_EXISTS`, which callers compare; a field says
+ * `WORKSPACE_NAME_TAKEN`
  */
 export class WorkspaceNameTakenError extends Error {
   readonly isPlain = true;

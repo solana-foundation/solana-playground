@@ -5,6 +5,7 @@ import {
   ExplorerLimitError,
   PgExplorer,
   PgFramework,
+  WORKSPACE_NAME_TAKEN,
   WorkspaceNameTakenError,
 } from "@/utils";
 
@@ -16,9 +17,6 @@ const log = createLogger("new-project:start");
 
 /** What `PgExplorer.isWorkspaceNameValid` lets through, as the field says it */
 const NAME_RULE = "Use letters, numbers, spaces, - or _.";
-
-/** A name another project has, as the projects list's rename says it */
-const NAME_TAKEN = "A project already has that name.";
 
 /**
  * Whether a project already has the name: the stored projects, which a
@@ -93,7 +91,7 @@ const StartFromScratch = ({
       return;
     }
     if (isTaken(projectName)) {
-      setStart({ state: "invalid", error: NAME_TAKEN });
+      setStart({ state: "invalid", error: WORKSPACE_NAME_TAKEN });
       return;
     }
 
@@ -109,7 +107,9 @@ const StartFromScratch = ({
       // as before Start: nothing went wrong
       if (e instanceof WorkspaceNameTakenError) {
         log.warn("name taken meanwhile", { context: { framework } });
-        setStart({ state: "invalid", error: NAME_TAKEN });
+        newProjectTelemetry.track("new_project_start_failed", { framework });
+        setStart({ state: "invalid", error: WORKSPACE_NAME_TAKEN });
+        onFailed?.(WORKSPACE_NAME_TAKEN);
         return;
       }
       // A template over a limit is the explorer refusing on purpose, and its
@@ -156,7 +156,7 @@ const StartFromScratch = ({
         // Said as it is typed, so Start is never pressed on a taken name
         setStart(
           isTaken(next.trim())
-            ? { state: "invalid", error: NAME_TAKEN }
+            ? { state: "invalid", error: WORKSPACE_NAME_TAKEN }
             : { state: "idle" }
         );
       }}

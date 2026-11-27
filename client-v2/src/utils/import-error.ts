@@ -51,6 +51,14 @@ export class GithubFileError extends GithubImportError {
     super(message, reason);
     this.name = "GithubFileError";
   }
+
+  /**
+   * A 404 on a file GitHub just listed is our request gone wrong, not the
+   * link's: reported, unlike a missing repository
+   */
+  override get isPlain() {
+    return super.isPlain && this.reason !== "not-found";
+  }
 }
 
 /** Why an import's files could not become a project, as telemetry reports it */
@@ -62,9 +70,6 @@ export type ConversionReason = "unsupported" | "no-source";
  * reason")
  */
 export class ConversionError extends Error {
-  /** A repository that is no program is the user's to change: shown, not reported */
-  readonly isPlain = true;
-
   constructor(message: string, readonly reason: ConversionReason) {
     super(message);
     this.name = "ConversionError";
@@ -94,16 +99,14 @@ if (import.meta.vitest) {
       expect(isPlainRefusal(new GithubFileError("x", "no-source"))).toBe(true);
     });
 
+    it("keeps a file missing from a tree GitHub just listed reportable", () => {
+      // The repository was found: a 404 on one of its files is our request
+      expect(isPlainRefusal(new GithubFileError("x", "not-found"))).toBe(false);
+    });
+
     it("keeps a GitHub failure nobody expected reportable", () => {
       expect(isPlainRefusal(new GithubImportError("x", "other"))).toBe(false);
       expect(isPlainRefusal(new GithubFileError("x", "other"))).toBe(false);
-    });
-
-    it("makes a repository that is no program a plain refusal", () => {
-      expect(isPlainRefusal(new ConversionError("x", "no-source"))).toBe(true);
-      expect(isPlainRefusal(new ConversionError("x", "unsupported"))).toBe(
-        true
-      );
     });
   });
 }

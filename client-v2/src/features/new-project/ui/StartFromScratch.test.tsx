@@ -16,6 +16,7 @@ import {
 
 const utils = vi.hoisted(() => ({
   ExplorerLimitError: class ExplorerLimitError extends Error {},
+  WORKSPACE_NAME_TAKEN: "A project already has that name.",
   WorkspaceNameTakenError: class WorkspaceNameTakenError extends Error {
     readonly isPlain = true;
     constructor() {
@@ -173,7 +174,9 @@ it("says a name taken meanwhile in the field and does not report it", async () =
   utils.PgExplorer.createWorkspace.mockRejectedValueOnce(
     new utils.WorkspaceNameTakenError()
   );
-  render(<StartFromScratch />);
+  const onRunning = vi.fn();
+  const onFailed = vi.fn();
+  render(<StartFromScratch onRunning={onRunning} onFailed={onFailed} />);
   fireEvent.change(nameField(), { target: { value: "vault" } });
 
   await act(async () => fireEvent.click(start()));
@@ -183,7 +186,12 @@ it("says a name taken meanwhile in the field and does not report it", async () =
   );
   expect(start()).toHaveProperty("disabled", true);
   expect(logged.entries.filter((e) => e.report)).toEqual([]);
-  expect(named("new_project_start_failed")).toEqual([]);
+  // The page is no longer held, and a page already left still hears of it
+  expect(onRunning.mock.calls).toEqual([[true], [false]]);
+  expect(onFailed.mock.calls).toEqual([["A project already has that name."]]);
+  expect(named("new_project_start_failed").map((e) => e.params)).toEqual([
+    { framework: "Anchor" },
+  ]);
 });
 
 it("makes one project for a double press", async () => {

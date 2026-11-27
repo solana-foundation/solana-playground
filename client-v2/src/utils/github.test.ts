@@ -456,6 +456,19 @@ describe("PgGithub.parseUrl", () => {
     }
   });
 
+  it("reads a repository followed by a space or a stray character", () => {
+    for (const url of [
+      "https://github.com/owner/repo ",
+      "https://github.com/owner/repo)",
+      "https://github.com/owner/repo.git ",
+    ]) {
+      expect(PgGithub.parseUrl(url)).toMatchObject({
+        owner: "owner",
+        repo: "repo",
+      });
+    }
+  });
+
   it("keeps a dot inside a repository's name", () => {
     expect(
       PgGithub.parseUrl("https://github.com/owner/web3.js/tree/main/src")

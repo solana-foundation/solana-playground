@@ -134,11 +134,12 @@ export class PgGithub {
    */
   static parseUrl(url: string) {
     // https://github.com/solana-labs/solana-program-library/tree/master/token/program
-    // The repository ends at a `/`, `?`, `#` or the end, and a clone URL's
-    // `.git` is not part of it: a dot inside a name (`web3.js`) is
+    // The repository ends at the first character a name cannot hold (`/`,
+    // `?`, a space, the end), and a clone URL's `.git` is not part of it: a
+    // dot inside a name (`web3.js`) is
     const regex =
-      // eslint-disable-next-line security/detect-unsafe-regex -- linear: no group repeats, the repository's lazy run stops at the first `/`, `?`, `#` or end, and the trailing `[\w-/.]*` always matches
-      /(https:\/\/)?(github\.com\/)([\w-]+)\/([\w.-]+?)(?:\.git)?(?=[/?#]|$)(\/)?((tree|blob)\/([\w-.]+))?(\/)?([\w-/.]*)/;
+      // eslint-disable-next-line security/detect-unsafe-regex -- linear: no group repeats, the repository's lazy run stops at the first character a name cannot hold, and the trailing `[\w-/.]*` always matches
+      /(https:\/\/)?(github\.com\/)([\w-]+)\/([\w.-]+?)(?:\.git)?(?![\w.-])(\/)?((tree|blob)\/([\w-.]+))?(\/)?([\w-/.]*)/;
     const res = regex.exec(url);
     if (!res) throw new Error("Invalid program url");
 

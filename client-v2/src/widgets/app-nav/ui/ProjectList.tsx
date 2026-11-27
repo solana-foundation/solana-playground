@@ -3,7 +3,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { useTutorialProgress } from "@/entities/tutorial";
 import { createLogger } from "@/shared/lib/logger";
 import { ExplorerLimitError, PgExplorer, PgTutorial, PgView } from "@/utils";
-import { PgWorkspace } from "@/utils/explorer/workspace";
+import { PgWorkspace, WORKSPACE_NAME_TAKEN } from "@/utils/explorer/workspace";
 import {
   DeleteWorkspace,
   ExportWorkspace,
@@ -45,8 +45,6 @@ const VERB: Record<ProjectAction, string> = {
 };
 
 const INVALID_NAME = "Use letters, numbers, spaces, - or _.";
-const NAME_TAKEN = "A project already has that name.";
-
 /**
  * A rename the explorer refused for a reason the user can act on: the project
  * went (renamed or deleted elsewhere) or the name was taken meanwhile. Said
@@ -58,7 +56,7 @@ const refusalOf = (error: unknown, entry: ProjectEntry) => {
     return `${entry.name} is no longer in your projects.`;
   }
   if (message === PgWorkspace.errors.ALREADY_EXISTS) {
-    return NAME_TAKEN;
+    return WORKSPACE_NAME_TAKEN;
   }
   return undefined;
 };
@@ -309,7 +307,7 @@ const ProjectList = ({
       return;
     }
     if (names.includes(newName)) {
-      setRenameError(NAME_TAKEN);
+      setRenameError(WORKSPACE_NAME_TAKEN);
       return;
     }
 

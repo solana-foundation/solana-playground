@@ -1,3 +1,3 @@
 export * from "./explorer";
 export * from "./types";
-export { WorkspaceNameTakenError } from "./workspace";
+export { WORKSPACE_NAME_TAKEN, WorkspaceNameTakenError } from "./workspace";
