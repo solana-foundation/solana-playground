@@ -9,7 +9,6 @@ import { promisify } from "node:util";
 import {
   extractScenarios,
   extractTestTitles,
-  parseExcluded,
   readScenarios,
   readTestTitles,
   run,
@@ -119,12 +118,6 @@ describe("spec:coverage", () => {
       got.find((s) => s.name === "Live").file,
       "specs/fixture-capability/spec.md"
     );
-  });
-
-  it("parses exclude lines without comments, blanks, or trailing spaces", () => {
-    assert.deepEqual(parseExcluded("# c\n\nfixture-capability: A  \n"), [
-      "fixture-capability: A",
-    ]);
   });
 
   it("fails the run on a --base ref git cannot read", async () => {

@@ -1,6 +1,6 @@
-# Quality tools: each keeps its code in .claude/skills/quality-<name>/; only the coverage gate is also a yarn script.
+# Quality tools: each keeps its code in .claude/skills/quality-<name>/; only the gates CI runs are also yarn scripts.
 
-.PHONY: quality-spec-coverage quality-spec-coverage-update quality-lint-gates
+.PHONY: quality-spec-coverage quality-spec-coverage-update quality-lint-gates quality-architecture quality-architecture-update quality-architecture-report
 
 quality-spec-coverage: ## Gate spec scenarios on tests and the exclude list; pass ARGS="--base <ref>" or ARGS=--strict
 	yarn --cwd client-v2 spec:coverage $(ARGS)
@@ -10,3 +10,12 @@ quality-spec-coverage-update: ## Rewrite the exclude list from the scenarios wit
 
 quality-lint-gates: ## Lint the weighted gates under .agents/gates
 	node .claude/skills/quality-gates/scripts/lint-gates.mjs .agents/gates
+
+quality-architecture: ## Gate slice cohesion, coupling, entry exports, and domain values on the exclude list; pass ARGS="--base <ref>"
+	yarn --cwd client-v2 arch:check $(ARGS)
+
+quality-architecture-update: ## Rewrite the architecture exclude list from the current findings
+	node .claude/skills/quality-architecture/scripts/architecture.mjs --update-excluded
+
+quality-architecture-report: ## Print afferent (Ca) and efferent (Ce) coupling per slice
+	node .claude/skills/quality-architecture/scripts/architecture.mjs --report

@@ -13,6 +13,13 @@ import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import { promisify } from "util";
 
+import {
+  addedLines as addedExcludedLines,
+  duplicateLines,
+  parseExcluded,
+  readExcludedAt,
+} from "../../quality-shared/scripts/exclude-list.mjs";
+
 const SCENARIO = /^#### Scenario: (.+)$/;
 const MANUAL = / \(manual\)$/i;
 const REMOVED = /^## REMOVED\b/;
@@ -48,12 +55,6 @@ export const extractScenarios = (markdown, capability, file = "") => {
 export const extractTestTitles = (source) =>
   Array.from(source.matchAll(TEST_TITLE), (m) => m[1]);
 
-export const parseExcluded = (text) =>
-  text
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter((line) => line && !line.startsWith("#"));
-
 // A `reported` scenario exists only in an active change; it owes a test once the archive moves it into openspec/specs/
 export const gate = (scenarios, titles, excluded) => {
   const have = new Set(titles);
@@ -64,9 +65,7 @@ export const gate = (scenarios, titles, excluded) => {
     missing: owed.filter((s) => !have.has(keyOf(s)) && !listed.has(keyOf(s))),
     covered: [...listed].filter((k) => owedKeys.has(k) && have.has(k)),
     unknown: [...listed].filter((k) => !owedKeys.has(k)),
-    duplicate: [
-      ...new Set(excluded.filter((k, i) => excluded.indexOf(k) !== i)),
-    ],
+    duplicate: duplicateLines(excluded),
     reported: scenarios.filter(
       (s) => !s.gated && !s.manual && !have.has(keyOf(s))
     ),
@@ -159,11 +158,8 @@ const EXCLUDED_PATH = ".claude/skills/quality-spec-coverage/excluded.txt";
  * Lines of `head` the base branch's list lacks, except keys `(manual)` on the base branch: dropping a wrong mark makes
  * a gap its PR must be able to list. A base branch without the file adds none.
  */
-export const addedLines = (manualOnBase) => (base, head) => {
-  if (base === undefined) return [];
-  const had = new Set(base);
-  return head.filter((k) => !had.has(k) && !manualOnBase.has(k));
-};
+export const addedLines = (manualOnBase) => (base, head) =>
+  addedExcludedLines(base, head, manualOnBase);
 
 // What git itself clears before it works in another repository (`git rev-parse --local-env-vars`),
 // the list sync-upstream's repoEnv strips too, plus GIT_INTERNAL_SUPER_PREFIX, which git 2.39 still
@@ -225,21 +221,8 @@ export const readBaseManualKeys = async (repoDir, ref) => {
   return keys;
 };
 
-export const readBaseExcluded = async (repoDir, ref) => {
-  const git = gitAt(repoDir);
-  // ls-tree prints nothing for a missing path and fails on a bad ref, as bundle-info-report.sh relies on
-  const { stdout: listed } = await git(
-    "ls-tree",
-    "--full-tree",
-    "--name-only",
-    ref,
-    "--",
-    EXCLUDED_PATH
-  );
-  if (!listed.trim()) return undefined;
-  const { stdout } = await git("show", `${ref}:${EXCLUDED_PATH}`);
-  return parseExcluded(stdout);
-};
+const readBaseExcluded = (repoDir, ref) =>
+  readExcludedAt(repoDir, ref, EXCLUDED_PATH);
 
 const EXCLUDED_HEADER = `# Scenarios of openspec/specs/ not yet up to standard, one \`<capability>: <scenario>\` per line.
 # The list only shrinks: a new scenario needs a test or the \`(manual)\` mark, not a line here.
