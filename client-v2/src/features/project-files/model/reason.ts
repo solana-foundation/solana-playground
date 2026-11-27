@@ -24,7 +24,8 @@ export const importReasonOf = (error: unknown): ImportReason => {
 /**
  * Whether an import or a GitHub link view failed for a reason the link or
  * the user's network caused: every reason but `other`, which is the failure
- * nobody expected, and a 404 on a file GitHub just listed, which is ours. Such a failure is logged, not reported, so telemetry's
+ * nobody expected, and a 404 on a file GitHub just listed, which is ours.
+ * Such an expected failure is logged, not reported, so telemetry's
  * `reason` is its only count: a regression that fails every link with one
  * reason (say, `no-source` from a broken file filter) shows as that reason's
  * share rising, not in error tracking.
