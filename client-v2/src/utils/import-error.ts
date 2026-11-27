@@ -58,3 +58,35 @@ export class ConversionError extends Error {
     this.name = "ConversionError";
   }
 }
+
+if (import.meta.vitest) {
+  const { describe, expect, it } = import.meta.vitest;
+  const { isPlainRefusal } = await import("@/shared/lib/plain-refusal");
+
+  describe("utils/import-error", () => {
+    it("makes a GitHub refusal the user can act on a plain refusal", () => {
+      for (const reason of [
+        "not-found",
+        "rate-limited",
+        "too-large",
+        "no-source",
+        "network",
+      ] as const) {
+        expect(isPlainRefusal(new GithubImportError("x", reason))).toBe(true);
+      }
+      expect(isPlainRefusal(new GithubFileError("x", "no-source"))).toBe(true);
+    });
+
+    it("keeps a GitHub failure nobody expected reportable", () => {
+      expect(isPlainRefusal(new GithubImportError("x", "other"))).toBe(false);
+      expect(isPlainRefusal(new GithubFileError("x", "other"))).toBe(false);
+    });
+
+    it("makes a repository that is no program a plain refusal", () => {
+      expect(isPlainRefusal(new ConversionError("x", "no-source"))).toBe(true);
+      expect(isPlainRefusal(new ConversionError("x", "unsupported"))).toBe(
+        true
+      );
+    });
+  });
+}

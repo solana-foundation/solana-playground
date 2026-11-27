@@ -441,6 +441,27 @@ describe("PgGithub.routePath", () => {
 });
 
 describe("PgGithub.parseUrl", () => {
+  it("reads a clone URL's .git as the end of the repository, not a folder", () => {
+    for (const url of [
+      "https://github.com/owner/repo.git",
+      "https://github.com/owner/repo.git/",
+      "github.com/owner/repo.git",
+    ]) {
+      expect(PgGithub.parseUrl(url)).toEqual({
+        owner: "owner",
+        repo: "repo",
+        ref: undefined,
+        path: "",
+      });
+    }
+  });
+
+  it("keeps a dot inside a repository's name", () => {
+    expect(
+      PgGithub.parseUrl("https://github.com/owner/web3.js/tree/main/src")
+    ).toEqual({ owner: "owner", repo: "web3.js", ref: "main", path: "src" });
+  });
+
   it("reads the URL the router folded as it reads the full one", () => {
     const url =
       "github.com/solana-foundation/program-examples/tree/main/basics";
