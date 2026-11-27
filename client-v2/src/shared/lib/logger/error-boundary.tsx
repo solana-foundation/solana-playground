@@ -1,7 +1,10 @@
 import type { ErrorInfo, ReactNode } from "react";
 import { Component } from "react";
 
-import { isChunkLoadError } from "@/shared/lib/stale-release";
+import {
+  isChunkLoadError,
+  isStaleChunkError,
+} from "@/shared/lib/stale-release";
 
 import { createLogger } from "./logger";
 import { recoverFromStaleChunk } from "./stale-chunk";
@@ -16,36 +19,32 @@ interface Props {
 }
 
 interface State {
-  failed: boolean;
-  /** Whether the failure is a chunk of an older release (HOO-3026) */
-  stale: boolean;
+  /** `stale`: the failure is a chunk of an older release (HOO-3026) */
+  status: "ok" | "crashed" | "stale";
 }
 
 /**
  * Sends a render error to `panic` and shows `fallback` in place of the tree.
  * A chunk the deploy removed (a `lazy` import of the old release) goes to
- * `recoverFromStaleChunk` and shows `staleFallback`, or `fallback` when it
- * failed offline and no release is to blame.
+ * `recoverFromStaleChunk` and shows `staleFallback`; offline, no release is
+ * to blame (`isStaleChunkError`) and `fallback` shows.
  */
 export class LoggerErrorBoundary extends Component<Props, State> {
-  state = { failed: false, stale: false };
+  state: State = { status: "ok" };
 
   static getDerivedStateFromError(error: unknown): State {
-    return { failed: true, stale: isChunkLoadError(error) };
+    return { status: isStaleChunkError(error) ? "stale" : "crashed" };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
-    if (isChunkLoadError(error)) {
-      const { outcome } = recoverFromStaleChunk(log);
-      if (outcome === "offline") this.setState({ stale: false });
-      return;
-    }
-    log.panic(error, { context: { componentStack: info.componentStack } });
+    if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
+    else log.panic(error, { context: { componentStack: info.componentStack } });
   }
 
   render() {
-    if (!this.state.failed) return this.props.children;
-    return this.state.stale && this.props.staleFallback !== undefined
+    const { status } = this.state;
+    if (status === "ok") return this.props.children;
+    return status === "stale" && this.props.staleFallback !== undefined
       ? this.props.staleFallback
       : this.props.fallback;
   }

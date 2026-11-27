@@ -41,11 +41,11 @@ vi.mock("../../../../components/Icons", () => ({ Refresh: () => undefined }));
 // The page's recovery would reload jsdom; what it decides is its own test's
 const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
 vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
-  const { isChunkLoadError, STALE_RELEASE_MESSAGE } = await importOriginal<
-    typeof import("@/shared/lib/stale-release")
-  >();
+  const { isChunkLoadError, isStaleChunkError, STALE_RELEASE_MESSAGE } =
+    await importOriginal<typeof import("@/shared/lib/stale-release")>();
   return {
     isChunkLoadError,
+    isStaleChunkError,
     STALE_RELEASE_MESSAGE,
     recoverFromStaleRelease: recover,
   };
@@ -110,7 +110,7 @@ it("reports a view whose route broke", async () => {
   expect(logs.entries.some((e) => e.report)).toBe(true);
 });
 
-it("reloads, without reporting, for a view whose chunk a deploy removed", async () => {
+it("reloads, without reporting, for a view whose chunk a deploy removed, and says a reload is due", async () => {
   const logs = memoryProvider();
   initLogger({ providers: [logs] });
   recover.mockClear();
@@ -122,14 +122,14 @@ it("reloads, without reporting, for a view whose chunk a deploy removed", async 
     });
   });
 
-  expect(await screen.findByText(/Loading chunk 812 failed/)).toBeTruthy();
+  expect(await screen.findByText(/a new version is out/)).toBeTruthy();
   expect(recover).toHaveBeenCalledOnce();
   expect(logs.entries).toContainEqual(
     expect.objectContaining({
       ns: "view:main-primary",
       level: "warn",
       report: false,
-      context: { outcome: "reload" },
+      context: expect.objectContaining({ outcome: "reload" }),
     })
   );
   // An earlier test's view, put back on this mount, may report its own failure

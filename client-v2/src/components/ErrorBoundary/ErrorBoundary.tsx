@@ -3,13 +3,13 @@ import { Component, type JSX, ReactNode } from "react";
 import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
 import {
   isChunkLoadError,
-  STALE_RELEASE_MESSAGE,
+  isStaleChunkError,
 } from "@/shared/lib/stale-release";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
 import { Icon } from "@/shared/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+import { StaleReleaseCallout } from "@/widgets/overlays";
 
 import type { Fn } from "../../utils";
 import Fallback from "./Fallback";
@@ -26,8 +26,8 @@ interface State {
   /** Error that was thrown */
   error: Error | null;
   /**
-   * The error is a chunk a deploy removed and the page did not reload for it:
-   * its Refresh cannot bring the chunk back, a page reload can
+   * The error is a chunk a deploy removed (`isStaleChunkError`): its Refresh
+   * cannot bring the chunk back, a page reload can
    */
   stale?: boolean;
 }
@@ -69,19 +69,17 @@ class ErrorBoundary extends Component<Props, State> {
    */
   static getDerivedStateFromError(error: Error): State {
     // Update state so the next render will show the fallback UI.
-    return { error };
+    return { error, stale: isStaleChunkError(error) };
   }
 
   /**
-   * A view's `lazy` chunk that a deploy removed: its Refresh cannot bring it
-   * back, a reload of the page can (HOO-3026). The notice's toast may not
-   * show (under `AppLazy` its host is in the failed tree), so the fallback
-   * says it too.
+   * A view's `lazy` chunk that a deploy removed goes to
+   * `recoverFromStaleChunk`, which reloads the page once or asks the user to
+   * (HOO-3026). What shows was decided in `getDerivedStateFromError`. An
+   * error a panel hands in as `children` was logged by that panel.
    */
   componentDidCatch(error: Error) {
-    if (!isChunkLoadError(error)) return;
-    const { outcome } = recoverFromStaleChunk(log);
-    if (outcome === "notice") this.setState({ stale: true });
+    if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
   }
 
   /** Render `fallback` if there is an error, `children` otherwise. */
@@ -89,23 +87,11 @@ class ErrorBoundary extends Component<Props, State> {
     const error = this.extractChildrenErrorProp("error");
     if (error && !this.usedErrorProp) {
       this.usedErrorProp = true;
-      this.setState((s) => ({ ...s, error }));
+      this.setState({ error, stale: isStaleChunkError(error) });
       return null;
     }
 
-    if (this.state.error && this.state.stale) {
-      return (
-        <Wrapper>
-          <Callout>
-            <CalloutDescription>{STALE_RELEASE_MESSAGE}</CalloutDescription>
-          </Callout>
-          <Button variant="ghost" onClick={() => window.location.reload()}>
-            <Icon name="refresh" data-icon="inline-start" />
-            Reload page
-          </Button>
-        </Wrapper>
-      );
-    }
+    if (this.state.error && this.state.stale) return <StaleReleaseCallout />;
 
     if (this.state.error) {
       const FbComponent = this.props.Fallback ?? Fallback;

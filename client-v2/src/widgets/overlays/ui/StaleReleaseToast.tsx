@@ -7,8 +7,10 @@ export interface StaleReleaseToastProps {
 }
 
 /**
- * Shown when a chunk of the release this tab runs is gone and the one
- * automatic reload did not bring it back (HOO-3026). It stays until the user
+ * Shown when a chunk of the release this tab runs is gone and the page will
+ * not reload by itself: the one automatic reload did not bring it back, or
+ * session storage, which guards against a reload loop, is unavailable
+ * (HOO-3026). It stays until the user
  * reloads or closes it: the part that failed to load will not come back
  * without a reload.
  */

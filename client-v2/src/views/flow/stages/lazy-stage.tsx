@@ -196,9 +196,12 @@ class StageLoadBoundary extends Component<BoundaryProps, { error?: Error }> {
  * import fails would hand React's synchronous re-render of the error a fresh
  * `lazy`, and so a new import, without end.
  *
- * With a network, a chunk that does not arrive is ours to know about, once per
- * stage per page load. The retry a returning network starts often fails too,
- * before the route is up, and says nothing about the release.
+ * With a network, a chunk that does not arrive most likely went with a new
+ * release: the first such failure per stage per page load goes to
+ * `recoverFromStaleChunk`, which reloads the page once or asks the user to.
+ * Later ones, and the retry a returning network starts (which often fails
+ * too, before the route is up, and says nothing about the release), are
+ * logged only.
  *
  * @param load the stage's dynamic import
  * @param stage the stage, which names it in the failed state
@@ -209,7 +212,7 @@ export const lazyStage = <P extends object>(
   stage: LazyStageName
 ): FC<P> => {
   let current: Attempt = { why: "first" };
-  let isReported = false;
+  let hasRecovered = false;
 
   const attemptLoad = () =>
     lazy(() =>
@@ -218,13 +221,12 @@ export const lazyStage = <P extends object>(
         const isOffline = !navigator.onLine;
         current = { ...current, failed: isOffline ? "offline" : "online" };
         const context = { stage };
-        if (isOffline || current.why === "network" || isReported) {
+        if (isOffline || current.why === "network" || hasRecovered) {
           log.warn("A stage's code did not load", { context });
         } else {
-          // Online, the file is most likely gone with a new release: reload
-          // once, else ask, reporting that once (HOO-3026)
-          isReported = true;
-          recoverFromStaleChunk(log);
+          // Online, the file is most likely gone with a new release (HOO-3026)
+          hasRecovered = true;
+          recoverFromStaleChunk(log, { error, context });
         }
         throw new StageLoadError(error);
       })

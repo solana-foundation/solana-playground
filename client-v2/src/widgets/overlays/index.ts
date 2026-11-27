@@ -9,6 +9,7 @@ export {
 export type { ModalFrameProps, ModalSubmit } from "./ui/ModalFrame";
 export type { ModalSize, OpenFocus, SubmitVariant } from "./ui/BaseModalFrame";
 export { ToastHost } from "./ui/ToastHost";
+export { StaleReleaseCallout } from "./ui/StaleReleaseCallout";
 export { ModalPages, modalPage } from "./ui/ModalPages";
 export type { ModalPage, ModalPageProps } from "./ui/ModalPages";
 export { overlayTelemetry } from "./model/telemetry";

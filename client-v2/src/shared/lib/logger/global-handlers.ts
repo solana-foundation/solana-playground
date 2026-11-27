@@ -67,14 +67,15 @@ const isResizeObserverLoopNotice = (event: ErrorEvent) =>
  * Reports a failure that nothing above handles, as the global handler does
  * an unhandled rejection: a chunk the deploy removed goes to
  * `recoverFromStaleChunk`, which reloads the page or asks the user to; one
- * marked with `markExpected` is a warning; anything else a panic. For a promise with nowhere to go (the terminal's Enter), which
+ * marked with `markExpected` is a warning; anything else a panic. For a
+ * promise with nowhere to go (the terminal's Enter), which
  * would otherwise reach the browser's console as "Uncaught (in promise)".
  *
  * @param reason what the promise rejected with
  */
 export const reportUnhandled = (reason: unknown) => {
   if (isChunkLoadError(reason)) {
-    recoverFromStaleChunk(log);
+    recoverFromStaleChunk(log, { error: reason });
   } else if (
     typeof reason === "object" &&
     reason !== null &&
@@ -90,14 +91,15 @@ export const reportUnhandled = (reason: unknown) => {
  * Sends uncaught errors and unhandled rejections to `panic`, except the
  * ResizeObserver loop notice, which is dropped, a rejection marked with
  * `markExpected`, which is logged at `warn`, and a chunk the deploy removed,
- * which reloads the page (`recoverFromStaleRelease`); returns the uninstaller
+ * which reloads the page or asks the user to (`recoverFromStaleChunk`);
+ * returns the uninstaller
  */
 export const installGlobalHandlers = () => {
   const onError = (event: ErrorEvent) => {
     if (isResizeObserverLoopNotice(event)) return;
     // A cross-origin script error carries only a message, no `error`
     const error = event.error ?? event.message;
-    if (isChunkLoadError(error)) recoverFromStaleChunk(log);
+    if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
     else log.panic(error, { unhandled: true });
   };
   const onRejection = (event: PromiseRejectionEvent) =>

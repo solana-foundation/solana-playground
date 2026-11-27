@@ -4,7 +4,11 @@
  * Nothing in the page can fix that, but a reload brings the new release.
  */
 
-/** What the toast and the crash screen say once the one reload did not help */
+/**
+ * What the toast, the view's callout and the crash screen say when the page
+ * does not reload by itself: the one reload did not help, or the tab cannot
+ * record that it reloaded
+ */
 export const STALE_RELEASE_MESSAGE =
   "Part of Playground didn't load, likely because a new version is out. Reload to get it.";
 
@@ -31,15 +35,29 @@ export const isChunkLoadError = (error: unknown): boolean => {
   );
 };
 
+/** Why the page asked the user to reload instead of reloading itself */
+type NoticeReason = "reloaded-recently" | "storage-unavailable";
+
+/**
+ * Whether `error` is a chunk a release removed: a chunk failure with a
+ * network. Offline, the network is to blame and the page's usual fallback
+ * stands; `navigator.onLine` is what `recover` goes by too.
+ *
+ * @param error what was thrown
+ */
+export const isStaleChunkError = (error: unknown): boolean =>
+  globalThis.navigator.onLine && isChunkLoadError(error);
+
 /**
  * What a recovery did. `offline`: nothing, since a reload without a network
  * loses the app (there is no service worker) and no release is to blame.
- * `notice`: asked the user to reload, saying why it did not itself.
+ * `notice`: asked the user to reload, saying why it did not itself; `first`
+ * is the page's first notice, the one worth a report.
  */
 export type StaleReleaseRecovery =
   | { outcome: "reload" }
   | { outcome: "offline" }
-  | { outcome: "notice"; reason: "reloaded-recently" | "storage-unavailable" };
+  | { outcome: "notice"; reason: NoticeReason; first: boolean };
 
 export interface StaleReleaseDeps {
   /** The tab's session storage; may throw where storage is blocked */
@@ -61,12 +79,15 @@ const RELOADED_AT_KEY = "pg:stale-release-reloaded-at";
  */
 const RELOAD_GUARD_MS = 5 * 60 * 1000;
 
-/** This page's progress: a reload under way, or the one notice owed or shown */
+/**
+ * This page's progress: a reload under way, or the one notice owed or shown.
+ * Both notice states are final for the page: the user decides when to reload.
+ */
 type State =
   | { kind: "idle" }
   | { kind: "reloading" }
-  | { kind: "notice-due" }
-  | { kind: "notice-shown" };
+  | { kind: "notice-due"; reason: NoticeReason }
+  | { kind: "notice-shown"; reason: NoticeReason };
 
 /**
  * One page's recovery from removed chunks: reloads once, stamped in session
@@ -79,7 +100,7 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
 
   const showIfDue = () => {
     if (state.kind !== "notice-due" || !show) return;
-    state = { kind: "notice-shown" };
+    state = { kind: "notice-shown", reason: state.reason };
     show(deps.reload);
   };
 
@@ -100,11 +121,15 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
   /**
    * Reloads the page once for a chunk the deploy removed. If this tab
    * reloaded for one a moment ago, or cannot record that it did, it shows the
-   * notice instead, once per page. Call it only for an error
+   * notice instead, once per page; after that it only answers `notice`, and
+   * never reloads or stamps again on its own. Call it only for an error
    * `isChunkLoadError` recognised.
    */
   const recover = (): StaleReleaseRecovery => {
     if (state.kind === "reloading") return { outcome: "reload" };
+    if (state.kind === "notice-due" || state.kind === "notice-shown") {
+      return { outcome: "notice", reason: state.reason, first: false };
+    }
     if (!deps.isOnline()) return { outcome: "offline" };
     const stamped = stamp();
     if (stamped === "stamped") {
@@ -112,9 +137,9 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
       deps.reload();
       return { outcome: "reload" };
     }
-    if (state.kind === "idle") state = { kind: "notice-due" };
+    state = { kind: "notice-due", reason: stamped };
     showIfDue();
-    return { outcome: "notice", reason: stamped };
+    return { outcome: "notice", reason: stamped, first: true };
   };
 
   /**
@@ -139,7 +164,10 @@ const thisPage = createStaleRelease({
   isOnline: () => globalThis.navigator.onLine,
 });
 
-/** `createStaleRelease`'s `recover` for this page */
+/**
+ * `createStaleRelease`'s `recover` for this page. Callers go through
+ * `recoverFromStaleChunk` (`shared/lib/logger`), which also logs it.
+ */
 export const recoverFromStaleRelease = thisPage.recover;
 
 /** `createStaleRelease`'s `setNotice` for this page */
@@ -194,6 +222,26 @@ if (import.meta.vitest) {
       });
     });
 
+    describe("isStaleChunkError", () => {
+      const goOnline = (isOnline: boolean) =>
+        vi.spyOn(navigator, "onLine", "get").mockReturnValue(isOnline);
+
+      it("should take a chunk failure online for a stale release", () => {
+        goOnline(true);
+        expect(isStaleChunkError(jsChunkError())).toBe(true);
+      });
+
+      it("should not blame a release for a chunk failure offline", () => {
+        goOnline(false);
+        expect(isStaleChunkError(jsChunkError())).toBe(false);
+      });
+
+      it("should not take another error for one", () => {
+        goOnline(true);
+        expect(isStaleChunkError(new Error("view broke"))).toBe(false);
+      });
+    });
+
     describe("createStaleRelease", () => {
       let store: Map<string, string>;
       let reload: ReturnType<typeof vi.fn<() => void>>;
@@ -235,6 +283,7 @@ if (import.meta.vitest) {
         expect(page.recover()).toEqual({
           outcome: "notice",
           reason: "reloaded-recently",
+          first: true,
         });
         expect(reload).toHaveBeenCalledOnce();
         expect(show).toHaveBeenCalledWith(reload);
@@ -289,6 +338,7 @@ if (import.meta.vitest) {
         expect(page.recover()).toEqual({
           outcome: "notice",
           reason: "storage-unavailable",
+          first: true,
         });
         expect(reload).not.toHaveBeenCalled();
         expect(show).toHaveBeenCalledOnce();
@@ -331,6 +381,33 @@ if (import.meta.vitest) {
         page.recover();
 
         expect(show).toHaveBeenCalledOnce();
+      });
+
+      it("should mark only the page's first notice as first", () => {
+        store.set(RELOADED_AT_KEY, String(clock));
+        const page = load();
+
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "reloaded-recently",
+          first: true,
+        });
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "reloaded-recently",
+          first: false,
+        });
+      });
+
+      it("should neither reload nor stamp once the notice is due, even when the guard has passed", () => {
+        store.set(RELOADED_AT_KEY, String(clock));
+        const page = load();
+        page.recover();
+        clock += 60 * 60 * 1000;
+
+        expect(page.recover().outcome).toBe("notice");
+        expect(reload).not.toHaveBeenCalled();
+        expect(store.get(RELOADED_AT_KEY)).toBe(String(clock - 60 * 60 * 1000));
       });
 
       it("should not show the notice through an unregistered listener", () => {

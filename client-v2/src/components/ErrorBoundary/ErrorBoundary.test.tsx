@@ -13,10 +13,14 @@ vi.mock("./ThrowError", () => ({ default: () => undefined }));
 
 const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
 vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
-  const { isChunkLoadError, STALE_RELEASE_MESSAGE: message } =
-    await importOriginal<typeof import("@/shared/lib/stale-release")>();
+  const {
+    isChunkLoadError,
+    isStaleChunkError,
+    STALE_RELEASE_MESSAGE: message,
+  } = await importOriginal<typeof import("@/shared/lib/stale-release")>();
   return {
     isChunkLoadError,
+    isStaleChunkError,
     STALE_RELEASE_MESSAGE: message,
     recoverFromStaleRelease: recover,
   };
@@ -28,6 +32,7 @@ beforeEach(() => {
   logged = memoryProvider();
   initLogger({ providers: [logged] });
   vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
 });
 afterEach(() => {
   resetLogger();
@@ -39,6 +44,12 @@ const throwing = (error: Error) => {
     throw error;
   };
   return Thrower;
+};
+
+const chunkError = () => {
+  const error = new Error("Loading chunk 812 failed.");
+  error.name = "ChunkLoadError";
+  return error;
 };
 
 const renderWith = (error: Error) => {
@@ -53,10 +64,7 @@ const renderWith = (error: Error) => {
 };
 
 it("should reload the page for a view whose chunk a deploy removed", () => {
-  const error = new Error("Loading chunk 812 failed.");
-  error.name = "ChunkLoadError";
-
-  renderWith(error);
+  renderWith(chunkError());
 
   expect(recover).toHaveBeenCalledOnce();
   expect(logged.entries).toEqual([
@@ -64,7 +72,7 @@ it("should reload the page for a view whose chunk a deploy removed", () => {
       ns: "app:panel",
       level: "warn",
       report: false,
-      context: { outcome: "reload" },
+      context: expect.objectContaining({ outcome: "reload" }),
     }),
   ]);
 });
@@ -73,6 +81,7 @@ it("should say a reload is needed when the page did not reload for it", () => {
   recover.mockReturnValueOnce({
     outcome: "notice",
     reason: "reloaded-recently",
+    first: true,
   } as never);
 
   renderWith(new Error("Loading CSS chunk 1076 failed."));
@@ -88,4 +97,27 @@ it("should leave any other failure to its fallback", () => {
   expect(recover).not.toHaveBeenCalled();
   expect(logged.entries).toEqual([]);
   expect(screen.getByRole("button", { name: /refresh/i })).toBeTruthy();
+});
+
+it("should leave a chunk that failed offline to its fallback's Refresh", () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  recover.mockReturnValueOnce({ outcome: "offline" } as never);
+
+  renderWith(chunkError());
+
+  expect(screen.queryByText(STALE_RELEASE_MESSAGE)).toBeNull();
+  expect(screen.getByRole("button", { name: /^refresh$/i })).toBeTruthy();
+});
+
+it("should say a reload is needed for a removed chunk a panel hands it", () => {
+  render(
+    <TooltipProvider>
+      <ErrorBoundary>
+        {{ error: chunkError(), refresh: async () => {} }}
+      </ErrorBoundary>
+    </TooltipProvider>
+  );
+
+  expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^refresh$/i })).toBeNull();
 });

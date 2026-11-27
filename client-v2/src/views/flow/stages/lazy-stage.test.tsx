@@ -140,7 +140,10 @@ describe("lazyStage", () => {
           ns: "flow:stage-load",
           level: "warn",
           report: false,
-          context: { outcome: "reload" },
+          context: expect.objectContaining({
+            outcome: "reload",
+            stage: "interact",
+          }),
         },
         {
           ns: "flow:stage-load",

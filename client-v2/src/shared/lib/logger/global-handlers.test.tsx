@@ -7,10 +7,14 @@ import { memoryProvider } from "./providers/memory";
 
 const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
 vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
-  const { isChunkLoadError } = await importOriginal<
+  const { isChunkLoadError, isStaleChunkError } = await importOriginal<
     typeof import("@/shared/lib/stale-release")
   >();
-  return { isChunkLoadError, recoverFromStaleRelease: recover };
+  return {
+    isChunkLoadError,
+    isStaleChunkError,
+    recoverFromStaleRelease: recover,
+  };
 });
 
 /** webpack's failure for a chunk the deploy removed */
@@ -150,7 +154,7 @@ describe("installGlobalHandlers", () => {
         ns: "logger:global",
         level: "warn",
         report: false,
-        context: { outcome: "reload" },
+        context: expect.objectContaining({ outcome: "reload" }),
       }),
     ]);
   });
@@ -227,6 +231,29 @@ describe("LoggerErrorBoundary", () => {
         level: "warn",
         report: false,
       }),
+    ]);
+  });
+
+  it("should show the fallback for a chunk that failed offline, without a panic", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    recover.mockReturnValueOnce({ outcome: "offline" } as never);
+    const Lazy = (): never => {
+      throw chunkError();
+    };
+
+    render(
+      <LoggerErrorBoundary
+        fallback={<p role="alert">fallback</p>}
+        staleFallback={<p role="alert">new version</p>}
+      >
+        <Lazy />
+      </LoggerErrorBoundary>
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe("fallback");
+    expect(logged.entries).toEqual([
+      expect.objectContaining({ level: "warn", report: false }),
     ]);
   });
 });
