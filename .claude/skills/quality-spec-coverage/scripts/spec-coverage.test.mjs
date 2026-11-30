@@ -484,23 +484,55 @@ describe("spec:coverage under a git hook", () => {
       count: await outerGit("rev-list", "--count", "--all"),
       tags: await outerGit("tag", "--list"),
       bare: await outerGit("config", "--get", "core.bare"),
+      index: await outerGit("ls-files", "--stage"),
     });
     const before = await state();
 
-    const saved = process.env.GIT_DIR;
-    process.env.GIT_DIR = path.join(outer, ".git");
+    // Mutates process.env across awaits: safe because node:test runs this file's tests serially
+    const hook = {
+      GIT_DIR: path.join(outer, ".git"),
+      GIT_WORK_TREE: outer,
+      GIT_INDEX_FILE: path.join(outer, ".git", "index"),
+    };
+    const saved = Object.fromEntries(
+      Object.keys(hook).map((name) => [name, process.env[name]])
+    );
+    Object.assign(process.env, hook);
     let result;
     try {
       const dir = await gitRepo("hooked", { titles: ["Tested"] });
       await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
       result = await run(dir, ["--base", "base"]);
     } finally {
-      if (saved === undefined) delete process.env.GIT_DIR;
-      else process.env.GIT_DIR = saved;
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
 
     assert.equal(result.code, 1);
     assert.deepEqual(group(result.output, ADDED), ["fixture-capability: Open"]);
     assert.deepEqual(await state(), before);
+  });
+
+  it("strips every variable git lists as pinning a repository", async () => {
+    const { stdout } = await promisify(execFile)(
+      "git",
+      ["rev-parse", "--local-env-vars"],
+      { env: gitEnv() }
+    );
+    const names = stdout.split("\n").filter(Boolean);
+    assert.ok(names.includes("GIT_DIR"));
+    const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+    for (const name of names) process.env[name] = "set-by-a-hook";
+    try {
+      const left = Object.keys(gitEnv()).filter((n) => names.includes(n));
+      assert.deepEqual(left, []);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 });

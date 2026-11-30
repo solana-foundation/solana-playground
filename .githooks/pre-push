@@ -9,9 +9,15 @@ root=$(git rev-parse --show-toplevel)
 node "$root/client-v2/scripts/lint-changed.mjs" --pushed ||
   echo "pre-push: lint-changed could not run" >&2
 # A hook exports GIT_DIR and friends, and they outrank a child's working directory: a test
-# that runs git in a temporary repository would act on this one (HOO-3045). The checks below
-# find the repository from their own directory, so clear what git clears before entering another.
-unset $(git rev-parse --local-env-vars)
+# that runs git in a temporary repository would act on this one. The checks below find the
+# repository from their own directory, so clear what git clears before entering another.
+# Split from `unset` so `set -e` sees a failing rev-parse; an empty list would leave them set.
+vars=$(git rev-parse --local-env-vars)
+if [ -z "$vars" ]; then
+  echo "pre-push: git rev-parse --local-env-vars printed nothing" >&2
+  exit 1
+fi
+unset $vars
 cd "$root/client-v2"
 if [ ! -d node_modules ]; then
   echo "pre-push: client-v2/node_modules missing; skipping check" >&2
