@@ -227,7 +227,17 @@ jobs:
       # A fresh runner has no `node_modules`, so nothing stale can survive.
       - name: Install
         if: ${{ !inputs.use-wasm-stubs }}
-        run: yarn install --frozen-lockfile
+        # No `--frozen-lockfile`: the flag keeps yarn from writing `yarn.lock`, and "Check yarn.lock is current" reads what this install writes.
+        run: yarn install
+
+      # Under `--frozen-lockfile`, yarn 1 accepts a `yarn.lock` left stale by a removed dependency, a changed `resolutions` entry, or a dependency added to a local `../wasm` package.
+      - name: Check yarn.lock is current
+        if: ${{ !inputs.use-wasm-stubs }}
+        run: |
+          git diff --exit-code -- yarn.lock || {
+            echo "::error::yarn.lock is stale: run 'yarn install' and commit yarn.lock"
+            exit 1
+          }
 
       # Same cheap chain as `yarn dev`'s `generate-fast`: static assets, export barrels,
       # package and tutorial data, assistant context, so type-check and tests
