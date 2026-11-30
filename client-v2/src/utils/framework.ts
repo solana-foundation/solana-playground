@@ -457,7 +457,9 @@ export class PgFramework {
       const { convertToPlayground } = await framework.import();
       const convertedFiles = await convertToPlayground(files);
       if (!convertedFiles.length) {
-        throw new ConversionError("Could not convert files", "unsupported");
+        throw new ConversionError("Could not convert files", "unsupported", {
+          ours: true,
+        });
       }
 
       return convertedFiles;

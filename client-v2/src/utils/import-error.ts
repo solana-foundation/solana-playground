@@ -70,9 +70,26 @@ export type ConversionReason = "unsupported" | "no-source";
  * reason")
  */
 export class ConversionError extends Error {
-  constructor(message: string, readonly reason: ConversionReason) {
+  /**
+   * @param options.ours the conversion itself failed: a framework recognised
+   * the files and converted them to nothing
+   */
+  constructor(
+    message: string,
+    readonly reason: ConversionReason,
+    private readonly options: { ours?: boolean } = {}
+  ) {
     super(message);
     this.name = "ConversionError";
+  }
+
+  /**
+   * A repository that is no program, or holds no code, is the user's to
+   * change: a plain refusal (`isPlainRefusal`), shown and not reported. A
+   * conversion that fails on its own side is ours
+   */
+  get isPlain() {
+    return !this.options.ours;
   }
 }
 
@@ -102,6 +119,18 @@ if (import.meta.vitest) {
     it("keeps a file missing from a tree GitHub just listed reportable", () => {
       // The repository was found: a 404 on one of its files is our request
       expect(isPlainRefusal(new GithubFileError("x", "not-found"))).toBe(false);
+    });
+
+    it("makes a repository that is no program a plain refusal", () => {
+      for (const reason of ["unsupported", "no-source"] as const) {
+        expect(isPlainRefusal(new ConversionError("x", reason))).toBe(true);
+      }
+    });
+
+    it("keeps a conversion that fails on its own side reportable", () => {
+      // A framework recognised the files, then converted them to nothing
+      const error = new ConversionError("x", "unsupported", { ours: true });
+      expect(isPlainRefusal(error)).toBe(false);
     });
 
     it("keeps a GitHub failure nobody expected reportable", () => {

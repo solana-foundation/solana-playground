@@ -54,6 +54,12 @@ type OpenOptions = {
  * so a caller can say more than the message without parsing it.
  */
 export class ExplorerLimitError extends Error {
+  /**
+   * A file or project over a limit is the user's to change: a plain refusal
+   * (`isPlainRefusal`), shown and not reported
+   */
+  readonly isPlain = true;
+
   constructor(readonly limit: ProjectLimitExceeded, message: string) {
     super(message);
     this.name = "ExplorerLimitError";

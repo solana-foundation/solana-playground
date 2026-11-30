@@ -1,3 +1,4 @@
+import { isPlainRefusal } from "@/shared/lib/plain-refusal";
 import {
   ConversionError,
   GithubFileError,
@@ -18,6 +19,12 @@ import type { ImportReason } from "./telemetry";
 export const importReasonOf = (error: unknown): ImportReason => {
   if (error instanceof GithubImportError) return error.reason;
   if (error instanceof ConversionError) return error.reason;
+  // By name: `ExplorerLimitError` lives in the utils barrel, which this
+  // module does not boot. A file over the explorer's limit is too large to
+  // import, as a tree GitHub truncated is
+  if (error instanceof Error && error.name === "ExplorerLimitError") {
+    return "too-large";
+  }
   return "other";
 };
 
@@ -33,15 +40,24 @@ export const importReasonOf = (error: unknown): ImportReason => {
  * @param error what the import threw
  */
 export const isExpectedImportFailure = (error: unknown) =>
-  // A GitHub failure answers for itself (`isPlain`), so this and a dialog's
+  // An import failure answers for itself (`isPlain`), so this and a dialog's
   // report decision cannot drift: a file GitHub just listed answering 404
-  // is `not-found` to telemetry, yet ours to hear about
-  error instanceof GithubImportError
-    ? error.isPlain
-    : importReasonOf(error) !== "other";
+  // is `not-found` to telemetry, yet ours to hear about, and so is a
+  // conversion that failed on its own side
+  isPlainRefusal(error) && importReasonOf(error) !== "other";
 
 if (import.meta.vitest) {
   const { describe, it, expect } = import.meta.vitest;
+
+  /** The explorer's refusal of a file over its size limit */
+  const limitError = () => {
+    const error = new Error("src/processor.rs is 165 KB.") as Error & {
+      isPlain: boolean;
+    };
+    error.name = "ExplorerLimitError";
+    error.isPlain = true;
+    return error;
+  };
 
   describe("features/project-files/model/reason", () => {
     it.each([
@@ -53,6 +69,7 @@ if (import.meta.vitest) {
       ["other", new GithubImportError("status 500", "other")],
       ["unsupported", new ConversionError("not a program", "unsupported")],
       ["no-source", new ConversionError("no code", "no-source")],
+      ["too-large", limitError()],
       ["other", new Error("Invalid program url")],
       ["other", new TypeError("Cannot read properties of undefined")],
       ["other", "a string"],
@@ -67,6 +84,9 @@ if (import.meta.vitest) {
       [true, new GithubImportError("limit", "rate-limited")],
       [true, new GithubImportError("truncated", "too-large")],
       [true, new ConversionError("not a program", "unsupported")],
+      [true, new ConversionError("no code", "no-source")],
+      [true, limitError()],
+      [false, new ConversionError("empty", "unsupported", { ours: true })],
       [false, new GithubImportError("status 500", "other")],
       // A file GitHub just listed answering 404 is our request gone wrong
       [false, new GithubFileError("missing", "not-found")],
