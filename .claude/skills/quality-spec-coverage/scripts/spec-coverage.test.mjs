@@ -2,21 +2,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { after, describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import {
-  addedLines,
   extractScenarios,
   extractTestTitles,
-  gate,
   parseExcluded,
-  readBaseExcluded,
-  readBaseManualKeys,
   readScenarios,
   readTestTitles,
+  run,
 } from "./spec-coverage.mjs";
 
 const SPEC = `## ADDED Requirements
@@ -124,80 +121,209 @@ describe("spec:coverage", () => {
       "specs/fixture-capability/spec.md"
     );
   });
-});
 
-const scenario = (name, manual, gated) => ({
-  capability: "fixture-capability",
-  name,
-  manual,
-  gated,
-  file: "",
-  line: 1,
-});
-const SCENARIOS = [
-  scenario("Open", false, true),
-  scenario("Tested", false, true),
-  scenario("By hand", true, true),
-  scenario("Proposed", false, false),
-];
-const TITLES = ["fixture-capability: Tested"];
-const keys = (group) =>
-  group.map((s) => (typeof s === "string" ? s : `${s.capability}: ${s.name}`));
-
-describe("spec:coverage exclude list", () => {
-  const cases = [
-    [
-      "an unmatched unlisted scenario is missing",
-      [],
-      "missing",
-      ["fixture-capability: Open"],
-    ],
-    [
-      "a listed matched scenario is covered",
-      ["fixture-capability: Open", "fixture-capability: Tested"],
-      "covered",
-      ["fixture-capability: Tested"],
-    ],
-    [
-      "a listed name with no scenario and a listed manual scenario are unknown",
-      [
-        "fixture-capability: Open",
-        "fixture-capability: Gone",
-        "fixture-capability: By hand",
-      ],
-      "unknown",
-      ["fixture-capability: Gone", "fixture-capability: By hand"],
-    ],
-    [
-      "a line twice is a duplicate",
-      ["fixture-capability: Open", "fixture-capability: Open"],
-      "duplicate",
-      ["fixture-capability: Open"],
-    ],
-    [
-      "a scenario only an active change adds is reported",
-      [],
-      "reported",
-      ["fixture-capability: Proposed"],
-    ],
-  ];
-  for (const [title, excluded, group, expected] of cases) {
-    it(title, () => {
-      assert.deepEqual(
-        keys(gate(SCENARIOS, TITLES, excluded)[group]),
-        expected
-      );
-    });
-  }
-
-  it("parses lines without comments, blanks, or trailing spaces", () => {
+  it("parses exclude lines without comments, blanks, or trailing spaces", () => {
     assert.deepEqual(parseExcluded("# c\n\nfixture-capability: A  \n"), [
       "fixture-capability: A",
     ]);
   });
 });
 
-const gitRepo = async (name) => {
+const EXCLUDED = ".claude/skills/quality-spec-coverage/excluded.txt";
+const GATED_SPEC =
+  "#### Scenario: Open\n#### Scenario: Tested\n#### Scenario: By hand (manual)\n";
+const MISSING = "Scenarios with no test";
+const COVERED = "Lines in excluded.txt whose scenario now has a test";
+const UNKNOWN = "Lines in excluded.txt that name no scenario";
+const DUPLICATE = "Lines in excluded.txt that appear more than once";
+const REPORTED = "Scenarios only an active change adds";
+const ADDED = "Lines in excluded.txt that base's list lacks";
+
+/** Writes `fixture-capability` with the given exclude lines and test titles, both scenario names */
+const layout = async (
+  dir,
+  { spec = GATED_SPEC, excluded = [], titles = [], proposed = false }
+) => {
+  const write = writeUnder(dir);
+  await write("openspec/specs/fixture-capability/spec.md", spec);
+  if (proposed) {
+    await write(
+      "openspec/changes/fixture-change/specs/fixture-capability/spec.md",
+      "#### Scenario: Proposed\n"
+    );
+  }
+  await write(
+    "client-v2/scripts/fixture.test.mjs",
+    titles.map((t) => `it("fixture-capability: ${t}", () => {});\n`).join("")
+  );
+  await write(
+    EXCLUDED,
+    excluded.map((k) => `fixture-capability: ${k}\n`).join("")
+  );
+};
+
+const runIn = async (name, options, args = []) => {
+  const dir = path.join(await root, name);
+  await layout(dir, options);
+  return run(dir, args);
+};
+
+/** The keys under the report heading that starts with `heading` */
+const group = (output, heading) => {
+  const lines = output.split("\n");
+  const at = lines.findIndex((l) => l.startsWith(heading));
+  if (at === -1) return [];
+  return lines
+    .slice(at + 1, lines.indexOf("", at))
+    .map((l) => l.trim().replace(/\s+\(.*\)$/, ""));
+};
+
+describe("scenario-tests: An uncovered scenario not on the exclude list", () => {
+  describe("WHEN a scenario of `openspec/specs/` has no test, no `(manual)` mark, and no line in the exclude list", () => {
+    let result;
+    before(async () => {
+      result = await runIn("uncovered", { titles: ["Tested"] });
+    });
+    it("THEN exits with an error, naming the scenario", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, MISSING), [
+        "fixture-capability: Open",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A listed scenario that now has a test", () => {
+  describe("WHEN a scenario on the exclude list is up to standard", () => {
+    let result;
+    before(async () => {
+      result = await runIn("listed-tested", {
+        excluded: ["Open", "Tested"],
+        titles: ["Tested"],
+      });
+    });
+    it("THEN exits with an error, naming the line to remove", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, COVERED), [
+        "fixture-capability: Tested",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A listed name that is no scenario", () => {
+  describe("WHEN the exclude list names a scenario that `openspec/specs/` does not hold", () => {
+    let result;
+    before(async () => {
+      result = await runIn("listed-gone", {
+        excluded: ["Open", "Gone"],
+        titles: ["Tested"],
+      });
+    });
+    it("THEN exits with an error, naming the line to remove", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, UNKNOWN), [
+        "fixture-capability: Gone",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A listed manual scenario", () => {
+  describe("WHEN the exclude list names a scenario whose heading ends with `(manual)`", () => {
+    let result;
+    before(async () => {
+      result = await runIn("listed-manual", {
+        excluded: ["Open", "By hand"],
+        titles: ["Tested"],
+      });
+    });
+    it("THEN exits with an error, naming the line to remove", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, UNKNOWN), [
+        "fixture-capability: By hand",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A duplicate line", () => {
+  describe("WHEN the exclude list holds one line twice", () => {
+    let result;
+    before(async () => {
+      result = await runIn("duplicate", {
+        excluded: ["Open", "Open"],
+        titles: ["Tested"],
+      });
+    });
+    it("THEN exits with an error, naming the line", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, DUPLICATE), [
+        "fixture-capability: Open",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A proposal adds a scenario", () => {
+  describe("WHEN an active change's delta adds a scenario and no test cites it", () => {
+    let result;
+    before(async () => {
+      result = await runIn("proposed", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+        proposed: true,
+      });
+    });
+    it("THEN reports the scenario as uncovered and exits without an error", () => {
+      assert.equal(result.code, 0);
+      assert.deepEqual(group(result.output, REPORTED), [
+        "fixture-capability: Proposed",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A proposal adds a scenario, with the strict flag", () => {
+  describe("WHEN `yarn spec:coverage --strict` runs and an active change's delta adds a scenario no test cites", () => {
+    let result;
+    before(async () => {
+      result = await runIn(
+        "proposed-strict",
+        { titles: ["Open", "Tested"], proposed: true },
+        ["--strict"]
+      );
+    });
+    it("THEN exits with an error, naming the scenario", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, REPORTED), [
+        "fixture-capability: Proposed",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A listed scenario with the strict flag", () => {
+  describe("WHEN `yarn spec:coverage --strict` runs and a scenario on the exclude list has no test", () => {
+    let result;
+    before(async () => {
+      result = await runIn(
+        "listed-strict",
+        { excluded: ["Open"], titles: ["Tested"] },
+        ["--strict"]
+      );
+    });
+    it("THEN exits with an error, naming the scenario", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, MISSING), [
+        "fixture-capability: Open",
+      ]);
+    });
+  });
+});
+
+/** A git repository whose commit tagged `base` holds `baseLayout` (none: an empty commit) */
+const gitRepo = async (name, baseLayout) => {
   const dir = path.join(await root, name);
   await fs.mkdir(dir, { recursive: true });
   const git = (...args) =>
@@ -215,64 +341,111 @@ const gitRepo = async (name) => {
       { cwd: dir }
     );
   await git("init", "--quiet");
-  return { dir, git };
+  if (baseLayout) await layout(dir, baseLayout);
+  await git("add", ".");
+  await git("commit", "--quiet", "--allow-empty", "-m", "base");
+  await git("tag", "base");
+  return dir;
 };
 
-describe("spec:coverage base comparison", () => {
-  const manualOnBase = new Set(["fixture-capability: Was manual"]);
-  const cases = [
-    ["a base branch without the list adds nothing", undefined, ["x"], []],
-    [
-      "a line the base lacks is added when its scenario was not manual there",
-      ["x"],
-      ["x", "y"],
-      ["y"],
-    ],
-    [
-      "a line for a scenario manual on the base is not added",
-      ["x"],
-      ["x", "fixture-capability: Was manual"],
-      [],
-    ],
-    ["a removed line adds nothing", ["x", "y"], ["x"], []],
-  ];
-  for (const [title, base, head, expected] of cases) {
-    it(title, () => {
-      assert.deepEqual(addedLines(manualOnBase)(base, head), expected);
+describe("scenario-tests: A line added to the list", () => {
+  describe("GIVEN a base branch whose exclude list lacks a line", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("added", { titles: ["Tested"] });
     });
-  }
-
-  it("reads the base branch's manual keys, and none on a ref without specs", async () => {
-    const { dir, git } = await gitRepo("manual-repo");
-    await git("commit", "--quiet", "--allow-empty", "-m", "without");
-    await git("tag", "without");
-    await writeUnder(dir)(
-      "openspec/specs/fixture-capability/spec.md",
-      "#### Scenario: Tested\n#### Scenario: By hand (manual)\n"
-    );
-    await git("add", ".");
-    await git("commit", "--quiet", "-m", "with");
-    assert.deepEqual(
-      [...(await readBaseManualKeys(dir, "HEAD"))],
-      ["fixture-capability: By hand"]
-    );
-    assert.equal((await readBaseManualKeys(dir, "without")).size, 0);
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over an exclude list that holds the line", () => {
+      let result;
+      before(async () => {
+        await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN exits with an error, naming the line", () => {
+        assert.equal(result.code, 1);
+        assert.deepEqual(group(result.output, ADDED), [
+          "fixture-capability: Open",
+        ]);
+      });
+    });
   });
+});
 
-  it("reads the base branch's list, and undefined on a ref without it", async () => {
-    const { dir, git } = await gitRepo("repo");
-    await git("commit", "--quiet", "--allow-empty", "-m", "without");
-    await git("tag", "without");
-    await writeUnder(dir)(
-      ".claude/skills/quality-spec-coverage/excluded.txt",
-      "# c\nfixture-capability: A\n"
-    );
-    await git("add", ".");
-    await git("commit", "--quiet", "-m", "with");
-    assert.deepEqual(await readBaseExcluded(dir, "HEAD"), [
-      "fixture-capability: A",
-    ]);
-    assert.equal(await readBaseExcluded(dir, "without"), undefined);
-    await assert.rejects(readBaseExcluded(dir, "no-such-ref"));
+describe("scenario-tests: A line added for a scenario manual on the base branch", () => {
+  describe("GIVEN a base branch whose exclude list lacks a line and whose `openspec/specs/` marks the line's scenario `(manual)`", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("added-manual", {
+        spec: "#### Scenario: Open (manual)\n#### Scenario: Tested\n",
+        titles: ["Tested"],
+      });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over an exclude list that holds the line", () => {
+      let result;
+      before(async () => {
+        await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN passes the comparison", () => {
+        assert.equal(result.code, 0);
+        assert.deepEqual(group(result.output, ADDED), []);
+      });
+    });
+  });
+});
+
+describe("scenario-tests: A line removed from the list", () => {
+  describe("GIVEN a base branch whose exclude list holds a line", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("removed", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+      });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over an exclude list without the line", () => {
+      let result;
+      before(async () => {
+        await layout(dir, { titles: ["Open", "Tested"] });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN passes the comparison", () => {
+        assert.equal(result.code, 0);
+      });
+    });
+  });
+});
+
+describe("scenario-tests: A base branch without the list", () => {
+  describe("WHEN `yarn spec:coverage --base <ref>` runs and the base branch has no exclude list", () => {
+    let result;
+    before(async () => {
+      const dir = await gitRepo("no-base-list");
+      await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
+      result = await run(dir, ["--base", "base"]);
+    });
+    it("THEN skips the comparison", () => {
+      assert.equal(result.code, 0);
+    });
+  });
+});
+
+describe("scenario-tests: A run without a base branch", () => {
+  describe("WHEN `yarn spec:coverage` runs without `--base`", () => {
+    let result;
+    before(async () => {
+      const dir = await gitRepo("no-base", { titles: ["Tested"] });
+      await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
+      result = await run(dir, []);
+    });
+    it("THEN compares no exclude lists", () => {
+      assert.equal(result.code, 0);
+    });
+  });
+});
+
+describe("spec:coverage --base", () => {
+  it("fails the run on a ref git cannot read", async () => {
+    const dir = await gitRepo("bad-ref", { titles: ["Tested"] });
+    await assert.rejects(run(dir, ["--base", "no-such-ref"]));
   });
 });

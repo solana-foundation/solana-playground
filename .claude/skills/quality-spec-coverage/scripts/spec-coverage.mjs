@@ -233,18 +233,17 @@ const summary = (scenarios, titles, excluded) => {
   return `${scenarios.length} scenarios: ${tested.length} tested, ${manual} manual, ${excluded.length} on the exclude list`;
 };
 
-const main = async () => {
-  const args = process.argv.slice(2);
-  const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-  // <root>/.claude/skills/quality-spec-coverage/scripts
-  const root = path.resolve(scriptDir, "../../../..");
-  const excludedFile = path.join(scriptDir, "..", "excluded.txt");
+/**
+ * Runs the gate over the repository at `root` with the command-line `args`; resolves to the exit code and the report.
+ * Code 2 is a usage error, and its `output` belongs on stderr.
+ */
+export const run = async (root, args) => {
+  const excludedFile = path.join(root, EXCLUDED_PATH);
   const openspecDir = path.join(root, "openspec");
   try {
     await fs.access(openspecDir);
   } catch {
-    console.error(`spec:coverage: no ${openspecDir}`);
-    process.exit(2);
+    return { code: 2, output: `spec:coverage: no ${openspecDir}` };
   }
   const scenarios = await readScenarios(openspecDir);
   const titles = await readTestTitles(path.join(root, "client-v2"));
@@ -255,13 +254,10 @@ const main = async () => {
       excludedFile,
       `${EXCLUDED_HEADER}${unmet.map((k) => `${k}\n`).join("")}`
     );
-    console.log(
-      `spec:coverage: wrote ${unmet.length} lines to ${path.relative(
-        root,
-        excludedFile
-      )}`
-    );
-    return;
+    return {
+      code: 0,
+      output: `spec:coverage: wrote ${unmet.length} lines to ${EXCLUDED_PATH}`,
+    };
   }
 
   const strict = args.includes("--strict");
@@ -281,8 +277,7 @@ const main = async () => {
   const baseAt = args.indexOf("--base");
   const base = baseAt === -1 ? undefined : args[baseAt + 1];
   if (baseAt !== -1 && !base) {
-    console.error("spec:coverage: --base needs a ref");
-    process.exit(2);
+    return { code: 2, output: "spec:coverage: --base needs a ref" };
   }
   const added =
     base && !strict
@@ -320,7 +315,6 @@ const main = async () => {
     ),
     summary(scenarios, titles, excluded),
   ];
-  console.log(lines.join("\n"));
   const failed =
     missing.length +
       covered.length +
@@ -329,12 +323,19 @@ const main = async () => {
       added.length >
       0 ||
     (strict && reported.length > 0);
-  if (failed) process.exit(1);
+  return { code: failed ? 1 : 0, output: lines.join("\n") };
 };
 
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  await main();
+  // <root>/.claude/skills/quality-spec-coverage/scripts
+  const root = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../../.."
+  );
+  const { code, output } = await run(root, process.argv.slice(2));
+  (code === 2 ? console.error : console.log)(output);
+  process.exitCode = code;
 }
