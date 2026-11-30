@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  # Finds which of `server/` and `wasm/` a pull request changes, so `checks` skips the jobs of an unchanged area; the workflow files count as a change to both, so a change to the jobs runs them.
+  # Finds which of `server/` and `wasm/` a pull request changes, so `checks` skips the jobs of an unchanged area; this file and `reusable-checks.yml` count as a change to both, so a change to the jobs runs them.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -34,6 +34,7 @@ jobs:
         id: diff
         if: github.event_name == 'pull_request'
         run: |
+          # Assumes HEAD is the PR's merge commit, which GitHub checks out for `pull_request`; under act HEAD is the last local commit, so the diff covers that commit alone
           workflows=(.github/workflows/ci.yml .github/workflows/reusable-checks.yml)
           for area in server wasm; do
             changed=$(git diff --name-only HEAD^1 HEAD -- "$area" "${workflows[@]}")
@@ -51,6 +52,6 @@ jobs:
     uses: ./.github/workflows/reusable-checks.yml # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
     with:
       build: false
-      # Only `false` skips: a push to `master` and a manual run leave the outputs empty, so every job runs.
+      # Only `false` skips: an event other than `pull_request` leaves the outputs empty, so the `server/` and `wasm/` jobs run, and a push to `master` is where a failure with no change in the repository shows.
       server: ${{ needs.changes.outputs.server != 'false' }}
       wasm: ${{ needs.changes.outputs.wasm != 'false' }}

@@ -2,9 +2,8 @@ name: "Upstream: reusable checks"
 
 # Reusable workflow shared by ci.yml (PR and master-push validation) and
 # cicd.yml (master deploy gate). Holds the format, clippy, and build steps
-# once, so ci.yml and cicd.yml run the same checks, except on a pull request,
-# where ci.yml skips the `server/` jobs or the `wasm/` jobs when its `changes`
-# job finds that area unchanged.
+# once, so ci.yml and cicd.yml run the same checks unless a caller passes
+# `server: false` or `wasm: false`.
 on:
   workflow_call:
     inputs:

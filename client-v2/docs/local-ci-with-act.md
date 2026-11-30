@@ -45,7 +45,7 @@ Drop the `$(grep ...)` part on an x86-64 host.
 | all of `ci.yml` | `act --trust-project-actrc workflow_dispatch -C .. -W .github/workflows/ci.yml` |
 | `cicd.yml` | `act --trust-project-actrc workflow_dispatch -C .. -W .github/workflows/cicd.yml` |
 
-`--input use-wasm-stubs=true`, when the stubs were asked for, skips the `wasm` job, as `client-v2-with-stubs.yml` does, and no stub job runs `wasm-pack`, so the arm64 overrides apply. The input has no default: a run without it fails before any job starts. Without `-W`, `-j checks` also matches the `checks` jobs of `ci.yml` and `cicd.yml`.
+`--input use-wasm-stubs=true`, when the stubs were asked for, skips the `wasm` job, as `client-v2-with-stubs.yml` does, and no stub job runs `wasm-pack`, so the arm64 overrides apply. The input has no default: a run without it fails before any job starts. Without `-W`, `-j checks` also matches the `checks` jobs of `ci.yml` and `cicd.yml`. The `ci.yml` row uses `workflow_dispatch`, which skips the steps of its `changes` job, so every `server/` and `wasm/` job runs; under `pull_request`, act diffs the last local commit against its parent.
 
 ## On the real packages
 
