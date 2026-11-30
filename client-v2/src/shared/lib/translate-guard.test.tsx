@@ -128,7 +128,7 @@ describe("shared/lib/translate-guard", () => {
     ]);
   });
 
-  it("still throws for an element that moved to another parent", () => {
+  it("throws for an element that moved to another parent", () => {
     uninstall = installTranslateGuard();
     const a = document.createElement("div");
     const b = document.createElement("div");
