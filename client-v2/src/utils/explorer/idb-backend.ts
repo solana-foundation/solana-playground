@@ -66,11 +66,41 @@ const claimMarker =
   };
 
 /**
- * How long an open may take before it fails. An open that never answers (a
+ * How long a reopen may take before it fails. A reopen that never answers (a
  * stalled WebKit) would otherwise hold every file operation forever, as the
- * wallet's keystore found.
+ * wallet's keystore found. The first open has no limit: it loads the folder
+ * tree, and lightning-fs keeps a failed load and rethrows it until a reload,
+ * so a slow disk must not turn a late open into a lost filesystem.
  */
-const OPEN_TIMEOUT_MS = 5000;
+const REOPEN_TIMEOUT_MS = 5000;
+
+/**
+ * `opening`, failed once it has taken longer than `REOPEN_TIMEOUT_MS`. A
+ * connection that opens after that is closed, so it cannot hold up a later
+ * deletion or upgrade.
+ */
+const timeLimitedFor = (dbName: string) => (opening: Promise<IDBDatabase>) =>
+  new Promise<IDBDatabase>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Opening ${dbName} timed out`));
+      // A late open's own failure has nobody left to tell: the timeout
+      // already reached the caller
+      opening.then(
+        (db) => db.close(),
+        () => undefined
+      );
+    }, REOPEN_TIMEOUT_MS);
+    opening.then(
+      (db) => {
+        clearTimeout(timer);
+        resolve(db);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
 
 /**
  * What an open does when it finds no database: creates what it needs, or
@@ -104,15 +134,10 @@ const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
   new Promise<IDBDatabase>((resolve, reject) => {
     let isSettled = false;
     const fail = (error: unknown) => {
-      clearTimeout(timeout);
       if (isSettled) return;
       isSettled = true;
       reject(error);
     };
-    const timeout = setTimeout(
-      () => fail(new Error(`Opening ${dbName} timed out`)),
-      OPEN_TIMEOUT_MS
-    );
     const request = indexedDB.open(dbName);
     request.onupgradeneeded = () => {
       const refusal = onMissing(request);
@@ -121,9 +146,8 @@ const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
       request.transaction?.abort();
     };
     request.onsuccess = () => {
-      clearTimeout(timeout);
-      // Opened after a timeout already failed it: close it, so it cannot
-      // hold up a later deletion or upgrade
+      // Opened after the open already failed: close it, so it cannot hold up
+      // a later deletion or upgrade
       if (isSettled) return request.result.close();
       isSettled = true;
       resolve(request.result);
@@ -340,8 +364,12 @@ class ReopeningIdbBackend implements IdbBackend {
    */
   private async _open(): Promise<Connection> {
     const identity = this._identity;
-    const onMissing = identity ? refuseDeleted : createStore(this._storeName);
-    const db = await openDatabaseWith(onMissing)(this._dbName);
+    // The first open waits as long as it takes; a reopen is time-limited
+    const db = await (identity
+      ? timeLimitedFor(this._dbName)(
+          openDatabaseWith(refuseDeleted)(this._dbName)
+        )
+      : openDatabaseWith(createStore(this._storeName))(this._dbName));
     try {
       if (!identity) {
         // The database the page loaded with is this backend's own, marked or not

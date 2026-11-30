@@ -134,6 +134,53 @@ describe("utils/explorer/idb-backend", () => {
     );
   });
 
+  it("waits for a slow first open however long it takes", async () => {
+    vi.useFakeTimers();
+    const factory = indexedDB;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal("indexedDB", {
+      open: (name: string) => {
+        const request = {} as IDBOpenDBRequest;
+        // Answers only once released, as a busy disk does
+        void held.then(() => {
+          const real = factory.open(name);
+          real.onupgradeneeded = (event) => {
+            Object.assign(request, { result: real.result });
+            request.onupgradeneeded?.(event as IDBVersionChangeEvent);
+          };
+          real.onsuccess = (event) => {
+            Object.assign(request, { result: real.result });
+            request.onsuccess?.(event);
+          };
+        });
+        return request;
+      },
+    });
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    const read = settled(backend.readFile(1));
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    release();
+
+    expect(await read).toBe("resolved");
+  });
+
+  it("fails a reopen that does not answer within 5 seconds", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await backend.close();
+    vi.useFakeTimers();
+    vi.stubGlobal("indexedDB", { open: () => ({} as IDBOpenDBRequest) });
+
+    const read = settled(backend.readFile(1));
+    await vi.advanceTimersByTimeAsync(5000);
+    vi.useRealTimers();
+
+    expect(String(((await read) as Error).message)).toContain("timed out");
+  });
+
   it("closes while its open is still pending and then fails", async () => {
     vi.stubGlobal("indexedDB", {
       open: () => {
