@@ -34,21 +34,26 @@ vi.mock("@/utils", () => {
   }
   class GithubFileError extends GithubImportError {}
   class ConversionError extends Error {
-    constructor(
-      message: string,
-      readonly reason: string,
-      readonly options: { ours?: boolean } = {}
-    ) {
+    constructor(message: string, readonly reason: string) {
       super(message);
     }
     get isPlain() {
-      return !this.options.ours;
+      return true;
+    }
+  }
+  class ConversionFailedError extends ConversionError {
+    constructor(message: string) {
+      super(message, "unsupported");
+    }
+    override get isPlain() {
+      return false;
     }
   }
   class ExplorerLimitError extends Error {
     readonly isPlain = true;
   }
   return {
+    ConversionFailedError,
     ExplorerLimitError,
     ImportCancelledError,
     GithubImportError,
@@ -70,6 +75,7 @@ import { GistImportError, GistUnreachableError } from "@/features/gist";
 import type { ConversionReason, GithubImportReason } from "@/utils";
 import {
   ConversionError,
+  ConversionFailedError,
   ExplorerLimitError,
   GithubFileError,
   GithubImportError,
@@ -224,11 +230,7 @@ describe("importLink says why an import failed", () => {
   );
 
   it("calls a conversion that fails on its own side unexpected", async () => {
-    failWith(
-      new ConversionError("Could not convert files", "unsupported", {
-        ours: true,
-      })
-    );
+    failWith(new ConversionFailedError("Could not convert files"));
     await expect(importLink(REPO)).resolves.toMatchObject({
       reason: "unexpected",
       message: "Could not convert files",

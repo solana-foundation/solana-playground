@@ -1,6 +1,7 @@
 import { isPlainRefusal } from "@/shared/lib/plain-refusal";
 import {
   ConversionError,
+  ConversionFailedError,
   GithubFileError,
   GithubImportError,
 } from "@/utils/import-error";
@@ -86,7 +87,7 @@ if (import.meta.vitest) {
       [true, new ConversionError("not a program", "unsupported")],
       [true, new ConversionError("no code", "no-source")],
       [true, limitError()],
-      [false, new ConversionError("empty", "unsupported", { ours: true })],
+      [false, new ConversionFailedError("empty")],
       [false, new GithubImportError("status 500", "other")],
       // A file GitHub just listed answering 404 is our request gone wrong
       [false, new GithubFileError("missing", "not-found")],
