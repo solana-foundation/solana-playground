@@ -25,7 +25,6 @@ const VITEST_FILE =
   /(?:\/__tests__\/.*|\.(?:spec|test))\.(?:js|jsx|ts|tsx|mts)$/;
 const SKIPPED_DIRS = new Set(["node_modules", "build"]);
 
-/** `#### Scenario:` headings of one spec file, with the `(manual)` mark read off */
 export const extractScenarios = (markdown, capability, file = "") => {
   const out = [];
   let removed = false;
@@ -45,21 +44,17 @@ export const extractScenarios = (markdown, capability, file = "") => {
   return out;
 };
 
-/** Literal double-quoted titles of `test`, `test.describe`, `it`, and `describe`, and their `.only` forms */
+// A title built at run time cannot be read without running the tests, so only a literal title cites a scenario
 export const extractTestTitles = (source) =>
   Array.from(source.matchAll(TEST_TITLE), (m) => m[1]);
 
-/** The keys of `excluded.txt`, without comment lines, blank lines, or trailing spaces */
 export const parseExcluded = (text) =>
   text
     .split("\n")
     .map((line) => line.trimEnd())
     .filter((line) => line && !line.startsWith("#"));
 
-/**
- * Sorts scenarios by the exclude list: `missing` and `covered` scenarios and `unknown` and `duplicate` lines fail the
- * run; `reported` scenarios, which only an active change names, do not.
- */
+// A `reported` scenario exists only in an active change; it owes a test once the archive moves it into openspec/specs/
 export const gate = (scenarios, titles, excluded) => {
   const have = new Set(titles);
   const listed = new Set(excluded);
@@ -135,7 +130,6 @@ export const readScenarios = async (openspecDir) => {
 
 const isNodeTest = (f) => f.endsWith(".test.mjs");
 
-/** Titles from `e2e/`, the vitest files, and the `*.test.mjs` files `yarn test-api` runs */
 export const readTestTitles = async (clientDir) => {
   const at = (rel) => path.join(clientDir, rel);
   const skills = path.join(clientDir, "..", ".claude", "skills");
@@ -209,7 +203,6 @@ const gitAt =
       maxBuffer: 16 << 20,
     });
 
-/** Keys of the `(manual)` scenarios of `openspec/specs/` at `ref`; empty when `ref` has no such folder */
 export const readBaseManualKeys = async (repoDir, ref) => {
   const git = gitAt(repoDir);
   const { stdout } = await git(
@@ -232,7 +225,6 @@ export const readBaseManualKeys = async (repoDir, ref) => {
   return keys;
 };
 
-/** The exclude list at `ref` in the repository at `repoDir`; `undefined` when `ref` has no such file */
 export const readBaseExcluded = async (repoDir, ref) => {
   const git = gitAt(repoDir);
   // ls-tree prints nothing for a missing path and fails on a bad ref, as bundle-info-report.sh relies on
@@ -266,10 +258,7 @@ const summary = (scenarios, titles, excluded) => {
   return `${scenarios.length} scenarios: ${tested.length} tested, ${manual} manual, ${excluded.length} on the exclude list`;
 };
 
-/**
- * Runs the gate over the repository at `root` with the command-line `args`; resolves to the exit code and the report.
- * Code 2 is a usage error, and its `output` belongs on stderr.
- */
+// Code 2 is a usage error, and its `output` belongs on stderr
 export const run = async (root, args) => {
   const excludedFile = path.join(root, EXCLUDED_PATH);
   const openspecDir = path.join(root, "openspec");

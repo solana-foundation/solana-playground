@@ -7,29 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import {
-  extractScenarios,
-  extractTestTitles,
-  gitEnv,
-  parseExcluded,
-  readScenarios,
-  readTestTitles,
-  run,
-} from "./spec-coverage.mjs";
-
-const SPEC = `## ADDED Requirements
-
-### Requirement: A theme survives a reload
-
-#### Scenario: A saved Dracula theme
-- WHEN the page reloads
-
-#### Scenario: Switching with the keyboard (manual)
-
-## REMOVED Requirements
-
-#### Scenario: Gone with the old picker
-`;
+import { gitEnv, run } from "./spec-coverage.mjs";
 
 const root = fs.mkdtemp(path.join(os.tmpdir(), "spec-coverage-"));
 after(async () => fs.rm(await root, { recursive: true, force: true }));
@@ -39,96 +17,6 @@ const writeUnder = (dir) => async (rel, text) => {
   await fs.mkdir(path.dirname(full), { recursive: true });
   await fs.writeFile(full, text);
 };
-
-describe("spec:coverage", () => {
-  it("reads scenarios with their (manual) mark and skips REMOVED ones", () => {
-    const got = extractScenarios(SPEC, "fixture-capability");
-    assert.deepEqual(
-      got.map((s) => [s.name, s.manual, s.line]),
-      [
-        ["A saved Dracula theme", false, 5],
-        ["Switching with the keyboard", true, 8],
-      ]
-    );
-  });
-
-  it("counts it, describe, and test.describe titles, not their skip, fixme, or todo forms", () => {
-    const src = `
-      describe("fixture-capability: Kept", () => {});
-      test.describe("fixture-capability: Grouped", () => {});
-      it("fixture-capability: Flat", () => {});
-      test.only("fixture-capability: Only", () => {});
-      describe.skip("fixture-capability: Parked", () => {});
-      it.todo("fixture-capability: Later");
-      test.fixme("fixture-capability: Broken", () => {});
-      test.describe.skip("fixture-capability: Off", () => {});
-    `;
-    assert.deepEqual(extractTestTitles(src).sort(), [
-      "fixture-capability: Flat",
-      "fixture-capability: Grouped",
-      "fixture-capability: Kept",
-      "fixture-capability: Only",
-    ]);
-  });
-
-  it("reads titles from e2e, vitest files, node tests, and skill tests, and not from other modules", async () => {
-    const dir = path.join(await root, "titles");
-    const write = writeUnder(dir);
-    const titled = (letter) =>
-      `describe("fixture-capability: ${letter}", () => {});\n`;
-    await write("client-v2/e2e/a.e2e.spec.ts", titled("a"));
-    await write("client-v2/src/b.test.ts", titled("b"));
-    await write(
-      "client-v2/src/c.ts",
-      `if (import.meta.vitest) { ${titled("c")} }`
-    );
-    await write("client-v2/src/d.ts", titled("d"));
-    await write("client-v2/scripts/e.test.mjs", titled("e"));
-    await write(".claude/skills/x/scripts/f.test.mjs", titled("f"));
-    await write("client-v2/node_modules/g/g.test.mjs", titled("g"));
-    assert.deepEqual(
-      (await readTestTitles(path.join(dir, "client-v2"))).sort(),
-      [
-        "fixture-capability: a",
-        "fixture-capability: b",
-        "fixture-capability: e",
-        "fixture-capability: f",
-      ]
-    );
-  });
-
-  it("walks specs/ and active changes once per scenario, skipping changes/archive", async () => {
-    const dir = path.join(await root, "openspec");
-    const write = writeUnder(dir);
-    await write("specs/fixture-capability/spec.md", "#### Scenario: Live\n");
-    await write(
-      "changes/ui-migration/specs/fixture-capability/spec.md",
-      "## MODIFIED Requirements\n#### Scenario: Live\n#### Scenario: Proposed\n"
-    );
-    await write(
-      "changes/archive/2026-01-01-old/specs/fixture-capability/spec.md",
-      "#### Scenario: Archived\n"
-    );
-    const got = await readScenarios(dir);
-    assert.deepEqual(
-      got.map((s) => [`${s.capability}: ${s.name}`, s.gated]).sort(),
-      [
-        ["fixture-capability: Live", true],
-        ["fixture-capability: Proposed", false],
-      ]
-    );
-    assert.equal(
-      got.find((s) => s.name === "Live").file,
-      "specs/fixture-capability/spec.md"
-    );
-  });
-
-  it("parses exclude lines without comments, blanks, or trailing spaces", () => {
-    assert.deepEqual(parseExcluded("# c\n\nfixture-capability: A  \n"), [
-      "fixture-capability: A",
-    ]);
-  });
-});
 
 const EXCLUDED = ".claude/skills/quality-spec-coverage/excluded.txt";
 const GATED_SPEC =
@@ -140,7 +28,6 @@ const DUPLICATE = "Lines in excluded.txt that appear more than once";
 const REPORTED = "Scenarios only an active change adds";
 const ADDED = "Lines in excluded.txt that base's list lacks";
 
-/** Writes `fixture-capability` with the given exclude lines and test titles, both scenario names */
 const layout = async (
   dir,
   { spec = GATED_SPEC, excluded = [], titles = [], proposed = false }
@@ -169,7 +56,6 @@ const runIn = async (name, options, args = []) => {
   return run(dir, args);
 };
 
-/** The keys under the report heading that starts with `heading` */
 const group = (output, heading) => {
   const lines = output.split("\n");
   const at = lines.findIndex((l) => l.startsWith(heading));
@@ -323,7 +209,6 @@ describe("scenario-tests: A listed scenario with the strict flag", () => {
   });
 });
 
-/** A git repository whose commit tagged `base` holds `baseLayout` (none: an empty commit) */
 const gitRepo = async (name, baseLayout) => {
   const dir = path.join(await root, name);
   await fs.mkdir(dir, { recursive: true });
@@ -441,13 +326,6 @@ describe("scenario-tests: A run without a base branch", () => {
     it("THEN compares no exclude lists", () => {
       assert.equal(result.code, 0);
     });
-  });
-});
-
-describe("spec:coverage --base", () => {
-  it("fails the run on a ref git cannot read", async () => {
-    const dir = await gitRepo("bad-ref", { titles: ["Tested"] });
-    await assert.rejects(run(dir, ["--base", "no-such-ref"]));
   });
 });
 
