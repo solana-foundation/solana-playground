@@ -181,7 +181,8 @@ The `## Review` section of the root `AGENTS.md` SHALL name `gates-review`, run o
 under `client/`, `server/`, and `wasm/` and on `chore(upstream): sync` pull requests. It SHALL name
 `.agents/gates/INDEX.md` as the contract of `gates-review` and SHALL hold the sentence
 `A violation of a gate of weight 1.0 blocks the merge.` Its `## Blast radius` section SHALL rate `.agents/gates/**`
-tier L. `greptile.json` SHALL give Greptile `AGENTS.md`, `.agents/gates/README.md`, and `.agents/gates/INDEX.md` as
+tier L, SHALL list the repository's modules on a `Modules:` line, and SHALL rate a pull request that changes more than
+three of them at least M on a `Spread:` line. `greptile.json` SHALL give Greptile `AGENTS.md`, `.agents/gates/README.md`, and `.agents/gates/INDEX.md` as
 context.
 
 #### Scenario: A pull request into client-v2 (manual)
@@ -198,6 +199,11 @@ context.
 
 - **WHEN** a review tool that reads `AGENTS.md` rates a pull request that changes a file under `.agents/gates/`
 - **THEN** rates its blast radius L or higher
+
+#### Scenario: A pull request across modules (manual)
+
+- **WHEN** a review tool that reads `AGENTS.md` rates a pull request that changes four modules of the `Modules:` line
+- **THEN** rates its blast radius M or higher
 
 #### Scenario: Greptile reviews a pull request (manual)
 
