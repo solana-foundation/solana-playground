@@ -775,6 +775,53 @@ describe("reconcile", () => {
     });
     expect(replace).not.toHaveBeenCalled();
   });
+
+  // A repository, gist or docs link (`/open`, `/new`) opens a temporary view,
+  // which holds no workspace list in memory: every account project would read
+  // as one this browser never had, and `importWorkspace` throws "Workspace not
+  // found" for each (HOO-3014, SOLANA-PLAYGROUND-11). Leaving the view
+  // switches workspace, which asks for the pass this one stood down from.
+  it("stands down beside a link's project, which holds no workspace list", async () => {
+    clearFailures();
+    withLocal({});
+    vi.spyOn(PgExplorer, "isTemporary", "get").mockReturnValue(true);
+    const created = stubCreation();
+    const push = vi.spyOn(PgProjectSync, "push").mockResolvedValue("ok");
+    serverHas([project("p1", "alpha"), project("p2", "beta")]);
+
+    const result = await reconcile();
+
+    expect(created).toEqual([]);
+    expect(push).not.toHaveBeenCalled();
+    expect(PgProjectSync.list).not.toHaveBeenCalled();
+    expect(result.imported).toEqual([]);
+    expect(getFailures()).toEqual([]);
+  });
+
+  it("stops at the next project when a link's project opens mid-pass", async () => {
+    clearFailures();
+    withLocal({});
+    const temporary = vi
+      .spyOn(PgExplorer, "isTemporary", "get")
+      .mockReturnValue(false);
+    const created: string[] = [];
+    vi.spyOn(PgExplorer, "importWorkspace").mockImplementation(
+      async (name: string) => {
+        created.push(name);
+        temporary.mockReturnValue(true);
+      }
+    );
+    serverHas([
+      project("p1", "alpha", "2026-01-02T00:00:00.000Z"),
+      project("p2", "beta", "2026-01-01T00:00:00.000Z"),
+    ]);
+
+    const result = await reconcile();
+
+    expect(created).toEqual(["alpha"]);
+    expect(result.imported).toEqual(["alpha"]);
+    expect(getFailures()).toEqual([]);
+  });
 });
 
 describe("releasing local projects at sign-out", () => {

@@ -254,6 +254,13 @@ const passUnlocked = async (): Promise<SyncResult> => {
   // so paying it for a browser that is not syncing at all is not cheap.
   if (!(await PgProjectSync.isAvailable())) return result;
 
+  // Beside a repository, gist or docs link (`/open`, `/new`) the explorer is a
+  // temporary view and holds no workspace list in memory, so every account
+  // project would read as one this browser never had, and importing it
+  // throws "Workspace not found". Nothing is decided here; leaving the view
+  // switches workspace, and the switch asks for the pass this one skips.
+  if (PgExplorer.isTemporary) return result;
+
   const server = await PgProjectSync.list();
   // Not knowing what the account holds is not the same as it holding nothing.
   // Everything below decides on absence, so without the list there is nothing
@@ -271,6 +278,8 @@ const passUnlocked = async (): Promise<SyncResult> => {
   );
 
   for (const project of newestFirst) {
+    // A link opened while this pass awaited: the list it read is gone (above)
+    if (PgExplorer.isTemporary) return result;
     PgProjectSync.rememberName(project.id, project.name);
     const local = PgExplorer.workspaceNameOf(project.id);
 
@@ -348,6 +357,9 @@ const passUnlocked = async (): Promise<SyncResult> => {
       report(`reconcile project ${project.id}`, e);
     }
   }
+
+  // The steps below look projects up by id in the same list
+  if (PgExplorer.isTemporary) return result;
 
   // Deletes first: a holder deleted on the other device frees its name for
   // a stand-in in the same pass
