@@ -1,7 +1,8 @@
 #!/usr/bin/env sh
 # Opt-in pre-push hook: `git config core.hooksPath .githooks` once per clone.
 # Runs client-v2's `check` script, the same list CI runs minus the production
-# build, so a push that CI would reject fails here first.
+# build and the `yarn.lock` and `db/schema.sql` checks, so a push that the
+# list would reject fails here first.
 set -e
 root=$(git rev-parse --show-toplevel)
 # Lint warnings of the pushed content no remote has; the script consumes git's stdin, so nothing before it may read stdin

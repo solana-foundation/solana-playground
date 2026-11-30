@@ -24,6 +24,8 @@ against it; dev-process changes go straight to `master`.
 
 `ci.yml` checks formatting for `client/`, `server/`, and `wasm/` and clippy
 for `server/` and `wasm/`, but not `client/`'s build or tests;
+on a PR it runs the `server/` jobs or the `wasm/` jobs only when its `changes`
+job finds that area changed;
 `client-v2.yml` guards `client-v2/` on the real wasm packages through
 `reusable-client-v2.yml`, whose `build` job runs the production build and the
 checks on what that build emits. To run these jobs locally, take the
@@ -96,7 +98,7 @@ yarn bundle:info           # rewrite bench/BUNDLE.md from build/; commit it when
 yarn check-format          # prettier; CI enforces this
 yarn lint                  # eslint over src/, api/, e2e/; CI enforces this
 yarn spec:validate         # openspec validate --all --strict; CI enforces this
-yarn run check             # everything CI runs, minus the production build;
+yarn run check             # what CI runs, minus the production build and the yarn.lock and db/schema.sql checks;
                            # `run` is required: yarn 1's built-in `check` shadows the script
 yarn db-migrate            # dbmate up; reads client-v2/.env
 yarn db-status             # which migrations are applied
