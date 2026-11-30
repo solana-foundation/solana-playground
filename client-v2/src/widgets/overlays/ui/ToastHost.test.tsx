@@ -46,6 +46,7 @@ vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
       reload,
       now: () => Date.now(),
       isOnline: () => true,
+      isLeaving: () => false,
     }) as typeof stale.page;
   };
   stale.newPage();

@@ -16,7 +16,7 @@ const chunkDetails = (error: unknown) => {
 /**
  * Recovers from a chunk the deploy removed (`recoverFromStaleRelease`) and
  * logs what it did as `log`'s warning, with the error, webpack's `type` and
- * `request`, and `context` from the caller. A reload or an offline failure is
+ * `request`, and `context` from the caller. A reload, an offline failure or a page going away is
  * no bug: a breadcrumb only (HOO-3026). The page's first notice is reported,
  * its `reason` saying which: `reloaded-recently` (the one reload did not bring
  * the chunk back, which may be more than a release changing under the tab) or

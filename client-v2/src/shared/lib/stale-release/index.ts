@@ -53,12 +53,15 @@ export const isStaleChunkError = (error: unknown): boolean =>
 /**
  * What a recovery did. `offline`: nothing, since a reload without a network
  * loses the app (there is no service worker) and no release is to blame.
+ * `leaving`: nothing, since the page is on its way out and its chunk loads
+ * fail with it; Firefox does that.
  * `notice`: asked the user to reload, saying why it did not itself; `first`
  * is the page's first notice, the one worth a report.
  */
 export type StaleReleaseRecovery =
   | { outcome: "reload" }
   | { outcome: "offline" }
+  | { outcome: "leaving" }
   | { outcome: "notice"; reason: NoticeReason; first: boolean };
 
 export interface StaleReleaseDeps {
@@ -67,6 +70,12 @@ export interface StaleReleaseDeps {
   reload: () => void;
   now: () => number;
   isOnline: () => boolean;
+  /**
+   * The page has started to go away (a reload, a link, a closed tab). Firefox
+   * then fails the chunks still loading, and a reload of ours would replace
+   * wherever the user was going.
+   */
+  isLeaving: () => boolean;
 }
 
 /** What shows the notice; it gets what its Reload button calls */
@@ -133,6 +142,7 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
       return { outcome: "notice", reason: state.reason, first: false };
     }
     if (!deps.isOnline()) return { outcome: "offline" };
+    if (deps.isLeaving()) return { outcome: "leaving" };
     const stamped = stamp();
     if (stamped === "stamped") {
       state = { kind: "reloading" };
@@ -159,11 +169,28 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
   return { recover, setNotice };
 };
 
+/**
+ * How long after `beforeunload` the page still counts as going away. The
+ * event can be cancelled and the page stay; a removed chunk in that window is
+ * then only logged, and the view's own fallback offers the reload.
+ */
+const LEAVING_GRACE_MS = 10 * 1000;
+
+let leftAt: number | undefined;
+globalThis.addEventListener?.("beforeunload", () => {
+  leftAt = Date.now();
+});
+globalThis.addEventListener?.("pageshow", () => {
+  leftAt = undefined;
+});
+
 const thisPage = createStaleRelease({
   storage: () => globalThis.sessionStorage,
   reload: () => globalThis.location.reload(),
   now: () => Date.now(),
   isOnline: () => globalThis.navigator.onLine,
+  isLeaving: () =>
+    leftAt !== undefined && Date.now() - leftAt < LEAVING_GRACE_MS,
 });
 
 /**
@@ -249,6 +276,7 @@ if (import.meta.vitest) {
       let reload: ReturnType<typeof vi.fn<() => void>>;
       let clock: number;
       let online: boolean;
+      let leaving: boolean;
       const tabStorage = () => ({
         // eslint-disable-next-line unicorn/no-null -- Storage's own answer for a missing key
         getItem: (key: string) => store.get(key) ?? null,
@@ -261,6 +289,7 @@ if (import.meta.vitest) {
           reload,
           now: () => clock,
           isOnline: () => online,
+          isLeaving: () => leaving,
         });
 
       beforeEach(() => {
@@ -268,6 +297,7 @@ if (import.meta.vitest) {
         reload = vi.fn<() => void>();
         clock = 1_000_000;
         online = true;
+        leaving = false;
       });
 
       it("should reload the first time", () => {
@@ -313,6 +343,28 @@ if (import.meta.vitest) {
         expect(reload).toHaveBeenCalledOnce();
       });
 
+      it("should leave a page that is going away alone", () => {
+        leaving = true;
+        const page = load();
+        const show = vi.fn();
+        page.setNotice(show);
+
+        expect(page.recover()).toEqual({ outcome: "leaving" });
+        expect(reload).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+        expect(store.size).toBe(0);
+      });
+
+      it("should still reload once the page stayed after all", () => {
+        leaving = true;
+        const page = load();
+        page.recover();
+        leaving = false;
+
+        expect(page.recover()).toEqual({ outcome: "reload" });
+        expect(reload).toHaveBeenCalledOnce();
+      });
+
       it("should neither reload nor ask while offline", () => {
         online = false;
         const page = load();
@@ -333,6 +385,7 @@ if (import.meta.vitest) {
           reload,
           now: () => clock,
           isOnline: () => true,
+          isLeaving: () => false,
         });
         const show = vi.fn();
         page.setNotice(show);
@@ -358,6 +411,7 @@ if (import.meta.vitest) {
           reload,
           now: () => clock,
           isOnline: () => true,
+          isLeaving: () => false,
         });
 
         expect(page.recover().outcome).toBe("notice");

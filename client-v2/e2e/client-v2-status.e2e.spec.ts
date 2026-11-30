@@ -296,16 +296,42 @@ test.describe("on a 1440 px window", () => {
     await expect(panel.getByRole("heading").first()).toBeVisible();
   });
 
-  test("client-v2-status: A stage whose code is gone points to a reload", async ({
+  test("client-v2-status: A stage whose code is gone reloads the page once", async ({
     seededPage: page,
   }) => {
-    // A new release removes the old hashed files: the chunk answers 404
+    // A new release removes the old hashed files: the chunk answers 404, once
+    const reloaded = page.waitForEvent("load");
+    await page.route(
+      "**/static/js/*.js",
+      (route) => route.fulfill({ status: 404 }),
+      { times: 1 }
+    );
+    await page.locator("#flow-stage-tab-deploy").click();
+
+    await reloaded;
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("pg:stale-release-reloaded-at")
+      )
+    ).not.toBeNull();
+  });
+
+  test("client-v2-status: A stage whose code is gone after the reload points to a reload", async ({
+    seededPage: page,
+  }) => {
+    // The one reload already happened, and the chunk is still gone
+    await page.evaluate(() =>
+      sessionStorage.setItem("pg:stale-release-reloaded-at", String(Date.now()))
+    );
     const chunks = "**/static/js/*.js";
     await page.route(chunks, (route) => route.fulfill({ status: 404 }));
     await page.locator("#flow-stage-tab-deploy").click();
 
     const panel = page.locator("#flow-stage-panel-deploy");
     await expect(panel.getByText("Deploy couldn't load")).toBeVisible();
+    await expect(
+      page.getByText("likely because a new version is out")
+    ).toBeVisible();
     await expect(
       panel.getByRole("button", { name: "Reload page" })
     ).toBeVisible();
