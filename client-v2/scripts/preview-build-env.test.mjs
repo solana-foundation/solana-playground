@@ -29,6 +29,8 @@ VERCEL_TARGET_ENV="preview"
 VERCEL_GIT_COMMIT_SHA=""
 VERCEL_OIDC_TOKEN="eyJmade.up.token"
 VERCEL_URL=""
+VERCEL_PROJECT_PRODUCTION_URL="playground.example.com"
+SITE_URL="https://staging.example.com"
 DB_PROVIDER="cloud-sql"
 NODE_OPTIONS="--max-old-space-size=4096"
 SENTRY_PREVIEW_ENABLED="true"
@@ -49,6 +51,8 @@ test("keeps public names verbatim", () => {
     'VERCEL="1"',
     'VERCEL_ENV="preview"',
     'VERCEL_TARGET_ENV="preview"',
+    'VERCEL_PROJECT_PRODUCTION_URL="playground.example.com"',
+    'SITE_URL="https://staging.example.com"',
     'VERCEL_GIT_COMMIT_SHA=""',
     'DB_PROVIDER="cloud-sql"',
     'NODE_OPTIONS="--max-old-space-size=4096"',

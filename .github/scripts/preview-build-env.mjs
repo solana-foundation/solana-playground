@@ -7,7 +7,10 @@
 // - A public name keeps its value: REACT_APP_* is compiled into the bundle, so
 //   it is public by construction; the VERCEL_* names below describe the
 //   deployment, not a credential; DB_PROVIDER names a kind of database;
-//   NODE_OPTIONS and NODE_ENV configure the build's tools; and the build reads
+//   NODE_OPTIONS and NODE_ENV configure the build's tools; SITE_URL and
+//   VERCEL_PROJECT_PRODUCTION_URL are the origin the build writes into
+//   index.html (client-v2/scripts/site-url.mjs), which refuses a placeholder
+//   as not a URL or would name the wrong domain; and the build reads
 //   SENTRY_PREVIEW_ENABLED and SOURCEMAPS_PREVIEW_ENABLED (scripts/sentry-gate.mjs,
 //   scripts/sourcemap-gate.mjs) as flags and PUBLIC_ENV_RESTRICTED_KEYS
 //   (scripts/public-env.mjs) as a list of names, which a placeholder would
@@ -43,6 +46,8 @@ const PUBLIC_NAMES = new Set([
   "VERCEL",
   "VERCEL_ENV",
   "VERCEL_TARGET_ENV",
+  "VERCEL_PROJECT_PRODUCTION_URL",
+  "SITE_URL",
   "DB_PROVIDER",
   "NODE_OPTIONS",
   "NODE_ENV",
