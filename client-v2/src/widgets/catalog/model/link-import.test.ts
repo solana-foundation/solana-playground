@@ -51,6 +51,9 @@ vi.mock("@/utils", () => {
   }
   class ExplorerLimitError extends Error {
     readonly isPlain = true;
+    constructor(readonly limit: unknown, message: string) {
+      super(message);
+    }
   }
   return {
     ConversionFailedError,
@@ -239,7 +242,8 @@ describe("importLink says why an import failed", () => {
 
   it("reads a file over the explorer's limit as too large, showing its message", async () => {
     const message = "src/processor.rs is 165 KB. A file can be at most 128 KB.";
-    failWith(new ExplorerLimitError(message));
+    // The limit itself is not read: the message says it
+    failWith(new ExplorerLimitError({} as never, message));
     await expect(importLink(REPO)).resolves.toMatchObject({
       reason: "too-large",
       message,
