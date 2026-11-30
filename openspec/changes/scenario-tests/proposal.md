@@ -73,8 +73,8 @@ None by delta. `client-v2-unit-tests` keeps its requirements, and a unit test ci
 
 The pilots edit two capabilities directly in `openspec/specs/`, for clause wording and `(manual)` marks only, with no
 change of behaviour: `client-v2-custom-rpcs` (task 5.1) and `client-v2-build-server-endpoint` (task 5.3). A delta
-would leave the old clauses in `openspec/specs/`, which the gate reads, until archive (design.md, decisions 10 and
-12).
+would leave the old clauses in `openspec/specs/`, which the gate reads, until archive
+([plans/4.1-exclude-list.md](plans/4.1-exclude-list.md), Decisions 10 and 12).
 
 ## Impact
 
