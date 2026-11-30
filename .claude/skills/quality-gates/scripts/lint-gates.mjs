@@ -14,6 +14,7 @@ const INDEX_HEADER =
   "in .agents/gates/ to Greptile through one entry in greptile.json. -->";
 
 const isGate = (file) => !NOT_GATES.includes(file);
+const idOf = (file) => file.replace(/\.md$/, "");
 
 // YAML quotes do not change a scalar's value, so `"1.0"` must compare as `1.0`
 const unquote = (value) => value.replace(/^(["'])(.*)\1$/, "$2");
@@ -33,7 +34,7 @@ const splitGate = (text) => {
 };
 
 const lintGate = (file, text) => {
-  const id = file.replace(/\.md$/, "");
+  const id = idOf(file);
   if (!file.includes("/")) {
     return [`${file}: a gate sits in a topic directory, as <topic>/<name>.md`];
   }
@@ -56,16 +57,16 @@ const lintGate = (file, text) => {
   return errors;
 };
 
-/** Every gate, sorted by id, under one header; the text `--write-index` writes to {@link INDEX} */
 export const renderIndex = (files) =>
   [
     INDEX_HEADER,
     ...Object.entries(files)
       .filter(([file]) => isGate(file))
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([file, text]) => {
+      .map(([file, text]) => [idOf(file), text])
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([id, text]) => {
         const { fields, body } = splitGate(text);
-        return `## ${file.replace(/\.md$/, "")}\n\nweight: ${fields.weight} · test: ${fields.test}\n\n${body.trim()}`;
+        return `## ${id}\n\nweight: ${fields.weight} · test: ${fields.test}\n\n${body.trim()}`;
       }),
   ].join("\n\n") + "\n";
 

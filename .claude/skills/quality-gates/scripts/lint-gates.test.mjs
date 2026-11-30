@@ -61,6 +61,13 @@ describe("quality-gates: A 1.0 gate settled by judgement", () => {
       assertOneError(lintGates(files), ["writing/a", "not judgement"]);
     });
   });
+
+  describe("WHEN the weight and the test are quoted, as `weight: \"1.0\"` and `test: 'judgement'`", () => {
+    it("THEN exits with the same error", () => {
+      const files = withIndex("writing/a.md", gate(`weight: "1.0"\ntest: 'judgement'`));
+      assertOneError(lintGates(files), ["writing/a", "not judgement"]);
+    });
+  });
 });
 
 describe("quality-gates: Writing the index", () => {
@@ -79,6 +86,16 @@ describe("quality-gates: Writing the index", () => {
       assert.ok(!index.includes("# Gates"), index);
     });
   });
+
+  describe("WHEN the gates linter writes the index over gates `writing/a-b` and `writing/a`", () => {
+    it("THEN writes them sorted by id, `writing/a` first", () => {
+      const index = renderIndex({
+        "writing/a-b.md": gate("weight: 0.8\ntest: judgement"),
+        "writing/a.md": gate("weight: 0.8\ntest: judgement"),
+      });
+      assert.ok(index.indexOf("## writing/a\n") < index.indexOf("## writing/a-b\n"), index);
+    });
+  });
 });
 
 describe("quality-gates: A gate the index misses", () => {
@@ -88,12 +105,5 @@ describe("quality-gates: A gate the index misses", () => {
       files["writing/b.md"] = gate("weight: 0.4\ntest: judgement");
       assertOneError(lintGates(files), [INDEX, "--write-index"]);
     });
-  });
-});
-
-describe("lintGates", () => {
-  it("rejects a quoted 1.0 gate settled by quoted judgement", () => {
-    const files = withIndex("writing/a.md", gate(`weight: "1.0"\ntest: 'judgement'`));
-    assertOneError(lintGates(files), ["writing/a", "not judgement"]);
   });
 });
