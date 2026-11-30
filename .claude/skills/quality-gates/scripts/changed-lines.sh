@@ -25,7 +25,14 @@ case $mode in
     every_line ${untracked[@]+"${untracked[@]}"}
     ;;
   files)
-    every_line "$@"
+    named=()
+    for path in "$@"; do
+      case $path in
+        client/* | server/* | wasm/*) echo "changed-lines.sh: skipped $path, upstream's code" >&2 ;;
+        *) named+=("$path") ;;
+      esac
+    done
+    every_line ${named[@]+"${named[@]}"}
     ;;
   *)
     echo "changed-lines.sh: unknown mode $mode; use pr or files" >&2

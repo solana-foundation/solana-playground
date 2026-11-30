@@ -67,7 +67,8 @@ line of each untracked file. `client/`, `server/`, and `wasm/` are upstream's an
 bash <skill>/scripts/changed-lines.sh pr <root> <merge-base> > <dir>/changed-lines.tsv
 ```
 
-**`files <path>...`**: every line of each named file, paths relative to `<root>`:
+**`files <path>...`**: every line of each named file, paths relative to `<root>`. A path under `client/`,
+`server/`, or `wasm/` is skipped with a message on stderr, as in `pr`:
 
 ```sh
 bash <skill>/scripts/changed-lines.sh files <root> <path>... > <dir>/changed-lines.tsv
