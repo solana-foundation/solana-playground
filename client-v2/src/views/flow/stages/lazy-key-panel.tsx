@@ -19,7 +19,7 @@ export const KEY_PANEL_LOAD_FAILED =
  * replaced it, or the network dropped) leaves a Save keypair that says so on
  * its click, rather than taking the deploy card down with it
  */
-export const loadKeyPanel =
+export const loadKeyPanelWith =
   (load: () => Promise<{ KeyPanel: LoadedKeyPanel }>) =>
   (): Promise<{ default: LoadedKeyPanel }> =>
     load().then(

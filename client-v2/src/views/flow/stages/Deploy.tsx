@@ -43,14 +43,14 @@ import IdlActions, {
   openInteract,
   useIdlName,
 } from "./IdlActions";
-import { loadKeyPanel } from "./lazy-key-panel";
+import { loadKeyPanelWith } from "./lazy-key-panel";
 import { markIfToldByStage } from "./stage-failure";
 
 const log = createLogger("flow:deploy");
 
 /** In its own chunk, apart from the deploy stage's */
 const KeyPanel = lazy(
-  loadKeyPanel(() => import("../../../components/Wallet/KeyPanel"))
+  loadKeyPanelWith(() => import("../../../components/Wallet/KeyPanel"))
 );
 
 /** This workspace's deployments, newest first */

@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { KEY_PANEL_LOAD_FAILED, loadKeyPanel } from "./lazy-key-panel";
+import { KEY_PANEL_LOAD_FAILED, loadKeyPanelWith } from "./lazy-key-panel";
 
 const PROPS = {
   action: "export" as const,
@@ -11,11 +11,11 @@ const PROPS = {
   onExported: () => {},
 };
 
-describe("loadKeyPanel", () => {
+describe("loadKeyPanelWith", () => {
   it("hands over the key panel its chunk holds", async () => {
     const KeyPanel = () => <span>the key page's button</span>;
 
-    const { default: Loaded } = await loadKeyPanel(() =>
+    const { default: Loaded } = await loadKeyPanelWith(() =>
       Promise.resolve({ KeyPanel })
     )();
 
@@ -25,7 +25,7 @@ describe("loadKeyPanel", () => {
   it("leaves a Save keypair that says the chunk did not load", async () => {
     const onError = vi.fn();
 
-    const { default: Loaded } = await loadKeyPanel(() =>
+    const { default: Loaded } = await loadKeyPanelWith(() =>
       Promise.reject(new Error("Loading chunk 42 failed"))
     )();
     render(<Loaded {...PROPS} onError={onError} />);
