@@ -166,6 +166,31 @@ it("keeps a newer view over an older one that fails after it", async () => {
   expect(screen.queryByText("Seahorse example is gone")).toBeNull();
 });
 
+it("leaves the page alone when an older view's chunk fails after a newer view", async () => {
+  recover.mockClear();
+  render(<Primary />);
+  let fail: ((e: Error) => void) | undefined;
+  void PgView.setMainPrimary(
+    async () =>
+      new Promise<ReactElement>((_, reject) => {
+        fail = reject;
+      })
+  );
+  await waitFor(() => expect(fail).toBeDefined());
+  void PgView.setMainPrimary(async () => <p>Working program</p>);
+  expect(await screen.findByText("Working program")).toBeTruthy();
+
+  fail?.(
+    Object.assign(new Error("Loading chunk 913 failed."), {
+      name: "ChunkLoadError",
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  expect(screen.getByText("Working program")).toBeTruthy();
+  expect(recover).not.toHaveBeenCalled();
+});
+
 it("drops a failed route's error when the next route brings a plain view", async () => {
   render(<Primary />);
   void PgView.setMainPrimary(async () => {

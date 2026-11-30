@@ -51,8 +51,9 @@ const Primary = () => {
         if (isChunkLoadError(e)) {
           // The view's chunk did not load. With a network a deploy removed
           // it: reload once, else ask the user to; only the page's first ask
-          // is reported. Offline, a breadcrumb (HOO-3026)
-          recoverFromStaleChunk(log, { error: e });
+          // is reported. Offline, a breadcrumb (HOO-3026). A view a newer one
+          // overtook is not on screen: its reload would take the working page
+          if (call === latest.current) recoverFromStaleChunk(log, { error: e });
         } else if (isExpectedImportFailure(e)) {
           log.warn("view could not load", {
             context: { reason: importReasonOf(e), error: String(e) },
