@@ -2,6 +2,22 @@ import { createLogger } from "@/shared/lib/logger";
 
 const log = createLogger("dom:translate-guard");
 
+/** Chrome marks a page it translated with `translated-ltr`/`translated-rtl` on `<html>`; extensions may not */
+const isTranslated = () =>
+  document.documentElement.className.includes("translated");
+
+/**
+ * Whether `child` is a node page translation took from under `parent`: not
+ * its child, and either detached (Chrome swaps the text node out) or a text
+ * node (a translator that wraps the text in place). An element that moved to
+ * another live parent is a real bug and still throws.
+ */
+const isStale = (parent: Node, child: Node) =>
+  child.parentNode !== parent &&
+  (child.parentNode === null || child.nodeType === Node.TEXT_NODE);
+
+let uninstall: (() => void) | undefined;
+
 /**
  * Keeps React alive on a page the browser has translated.
  *
@@ -9,36 +25,56 @@ const log = createLogger("dom:translate-guard");
  * React rendered for `<font>` elements and leaves the original detached.
  * React still holds the old node, so its next `removeChild` or
  * `insertBefore` around that text throws `NotFoundError` and the whole tree
- * unmounts. This makes those two calls tolerate a node that has already left
- * its parent: a removal of it is skipped, an insertion before it appends
- * instead. A call on a real child goes to the browser unchanged. The first
- * mismatch of a page is reported once, so the rate stays visible without
- * flooding error tracking.
+ * unmounts. This makes those two calls tolerate such a stale node: a removal
+ * of it is skipped, so its translated copy stays on screen until its parent
+ * re-renders, and an insertion before it appends instead, so the new node
+ * may sit out of order. Every other call goes to the browser unchanged.
  *
- * The workaround React's maintainers point to:
- * https://github.com/facebook/react/issues/11538
+ * Each kind of mismatch (the call, on a translated page or not) is reported
+ * once per page with the nodes involved, never their text: a mismatch on an
+ * untranslated page points at an extension or a bug of ours.
  *
- * @returns a function restoring the browser's own methods
+ * Based on the workaround in React issue 11538
+ * (https://github.com/facebook/react/issues/11538#issuecomment-417504600),
+ * which drops the insertion instead of appending it.
+ *
+ * @returns a function restoring the browser's own methods; a second install
+ * changes nothing and returns the first one's
  */
 export const installTranslateGuard = () => {
+  if (uninstall) return uninstall;
+
   const proto = Node.prototype;
   const { removeChild, insertBefore } = proto;
-  let reported = false;
+  const reported = new Set<string>();
 
-  const report = (call: string) => {
-    if (reported) return;
-    reported = true;
-    log.warn(`${call} on a node no longer in its parent; page translated?`, {
+  const report = ({
+    call,
+    parent,
+    child,
+  }: {
+    call: string;
+    parent: Node;
+    child: Node;
+  }) => {
+    const translated = isTranslated();
+    const kind = `${call}:${translated}`;
+    if (reported.has(kind)) return;
+    reported.add(kind);
+    log.warn(`${call} skipped a node React no longer owns`, {
       report: true,
       context: {
-        translated: document.documentElement.className.includes("translated"),
+        translated,
+        parent: parent.nodeName,
+        node: child.nodeName,
+        detached: child.parentNode === null,
       },
     });
   };
 
   proto.removeChild = function <T extends Node>(this: Node, child: T): T {
-    if (child.parentNode !== this) {
-      report("removeChild");
+    if (isStale(this, child)) {
+      report({ call: "removeChild", parent: this, child });
       return child;
     }
     return removeChild.call(this, child) as T;
@@ -50,16 +86,18 @@ export const installTranslateGuard = () => {
     node: T,
     child: Node | null
   ): T {
-    if (child && child.parentNode !== this) {
-      report("insertBefore");
+    if (child && isStale(this, child)) {
+      report({ call: "insertBefore", parent: this, child });
       // eslint-disable-next-line unicorn/no-null -- the DOM API's "append"
       return insertBefore.call(this, node, null) as T;
     }
     return insertBefore.call(this, node, child) as T;
   };
 
-  return () => {
+  uninstall = () => {
     proto.removeChild = removeChild;
     proto.insertBefore = insertBefore;
+    uninstall = undefined;
   };
+  return uninstall;
 };

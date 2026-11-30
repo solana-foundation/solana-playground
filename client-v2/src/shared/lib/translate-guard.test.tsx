@@ -57,18 +57,19 @@ describe("shared/lib/translate-guard", () => {
   const renderTranslatedThenChange = () => {
     act(() => root.render(<Label on={false} />));
     translate(container);
-    // React now removes the "Hello" text node and inserts <b> before it
+    // React removes the detached "Hello" (removeChild) and inserts <b>
+    // before the detached "world" (insertBefore)
     act(() => root.render(<Label on />));
   };
 
-  it("crashes React without the guard, as in production", () => {
+  it("reproduces the NotFoundError production sees, without the guard", () => {
     let thrown: unknown;
     try {
       renderTranslatedThenChange();
     } catch (error) {
       thrown = error;
     }
-    // React 19's `act` gathers the commit's errors into an AggregateError
+    // `act` rethrows one error as is, several wrapped in an AggregateError
     const errors = thrown instanceof AggregateError ? thrown.errors : [thrown];
     expect(errors.map((error) => (error as Error).name)).toContain(
       "NotFoundError"
@@ -81,19 +82,63 @@ describe("shared/lib/translate-guard", () => {
     expect(renderTranslatedThenChange).not.toThrow();
     expect(container.querySelector("b")?.textContent).toBe("new");
     expect(container.textContent).toContain("[world]");
+    // The accepted cost: the skipped removal leaves its translated copy
+    expect(container.textContent).toContain("[Hello]");
   });
 
-  it("reports the first mismatch once, not on every call", () => {
+  it("reports each kind of mismatch once, with the nodes involved", () => {
     uninstall = installTranslateGuard();
 
     renderTranslatedThenChange();
+    // inserts "Hello" before the detached "world" again
     act(() => root.render(<Label on={false} />));
 
     const entries = memory.entries.filter(
       (entry) => entry.ns === "dom:translate-guard"
     );
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ level: "warn", report: true });
+    expect(entries.map((entry) => entry.message)).toEqual([
+      "removeChild skipped a node React no longer owns",
+      "insertBefore skipped a node React no longer owns",
+    ]);
+    expect(entries[0]).toMatchObject({
+      level: "warn",
+      report: true,
+      context: {
+        translated: false,
+        parent: "DIV",
+        node: "#text",
+        detached: true,
+      },
+    });
+  });
+
+  it("reports a translated page apart from an untranslated one", () => {
+    uninstall = installTranslateGuard();
+    const parent = document.createElement("div");
+    const text = document.createTextNode("x");
+
+    parent.removeChild(text);
+    document.documentElement.classList.add("translated-ltr");
+    parent.removeChild(text);
+    document.documentElement.classList.remove("translated-ltr");
+
+    expect(memory.entries.map((entry) => entry.context?.translated)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it("still throws for an element that moved to another parent", () => {
+    uninstall = installTranslateGuard();
+    const a = document.createElement("div");
+    const b = document.createElement("div");
+    const child = document.createElement("span");
+    b.append(child);
+
+    expect(() => a.removeChild(child)).toThrow();
+    expect(() => a.insertBefore(document.createElement("i"), child)).toThrow();
+    expect(child.parentNode).toBe(b);
+    expect(memory.entries).toHaveLength(0);
   });
 
   it("leaves a call on a real child alone", () => {
@@ -116,5 +161,13 @@ describe("shared/lib/translate-guard", () => {
 
     expect(Node.prototype.removeChild).toBe(removeChild);
     expect(Node.prototype.insertBefore).toBe(insertBefore);
+  });
+
+  it("changes nothing on a second install", () => {
+    uninstall = installTranslateGuard();
+    const { removeChild } = Node.prototype;
+
+    expect(installTranslateGuard()).toBe(uninstall);
+    expect(Node.prototype.removeChild).toBe(removeChild);
   });
 });
