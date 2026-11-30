@@ -39,6 +39,12 @@ describe("lintGates", () => {
       ["writing/a", "1.0"],
     ],
     [
+      "rejects a quoted 1.0 gate settled by quoted judgement",
+      "writing/a.md",
+      `weight: "1.0"\ntest: 'judgement'`,
+      ["writing/a", "not judgement"],
+    ],
+    [
       "rejects a gate outside a topic directory",
       "a.md",
       "weight: 0.8\ntest: judgement",

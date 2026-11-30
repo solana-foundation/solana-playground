@@ -15,6 +15,9 @@ const INDEX_HEADER =
 
 const isGate = (file) => !NOT_GATES.includes(file);
 
+// YAML quotes do not change a scalar's value, so `"1.0"` must compare as `1.0`
+const unquote = (value) => value.replace(/^(["'])(.*)\1$/, "$2");
+
 const splitGate = (text) => {
   const lines = text.split("\n");
   const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
@@ -24,7 +27,7 @@ const splitGate = (text) => {
       .slice(1, end)
       .map((line) => line.match(/^(\w+):\s*(.*)$/))
       .filter(Boolean)
-      .map(([, key, value]) => [key, value.trim()])
+      .map(([, key, value]) => [key, unquote(value.trim())])
   );
   return { fields, body: lines.slice(end + 1).join("\n") };
 };
