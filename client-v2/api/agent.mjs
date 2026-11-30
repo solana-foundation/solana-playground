@@ -78,9 +78,10 @@ const log = createServerLogger("api:agent");
  * what `settle` returns, or `undefined` when it threw: nothing is left to
  * tell, since the response has ended.
  *
- * A settle that throws leaves the reservation spent for the day and the
- * turn's row `started`, until `settleStaleTurns` (`api/stale-turns.mjs`) ends
- * it: an overcharge, never an undercharge. The report carries the pool's
+ * A settle that throws leaves the turn's row `started` and its reservation
+ * held in `agent_spend.reserved`, counted against the cap, until
+ * `settleStaleTurns` (`api/stale-turns.mjs`) moves it into `spent`: an
+ * overcharge, never an undercharge. The report carries the pool's
  * state and timings when the failure was a connect (`ConnectContext`, on the
  * Cloud SQL provider only), for HOO-2996.
  *

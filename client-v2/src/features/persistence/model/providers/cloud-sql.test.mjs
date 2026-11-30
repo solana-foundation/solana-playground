@@ -43,19 +43,25 @@ class RefusedSocket extends Duplex {
   }
 }
 
+/** A socket that fails only when the case emits its error */
+class HeldSocket extends RefusedSocket {
+  connect() {}
+}
+
 /**
- * A stand-in connector: keeps the sockets it opened and counts its closes.
+ * A stand-in connector whose sockets are `Socket`s: keeps the sockets it
+ * opened and counts its closes.
  *
- * @param {number} id
+ * @param {typeof RefusedSocket} Socket
  */
-const fakeLink = (id) => {
+const linkOf = (Socket) => (id) => {
   const link = {
     id,
     /** @type {RefusedSocket[]} */
     sockets: [],
     closed: 0,
     stream: () => {
-      const socket = new RefusedSocket();
+      const socket = new Socket();
       link.sockets.push(socket);
       return socket;
     },
@@ -65,6 +71,12 @@ const fakeLink = (id) => {
   };
   return link;
 };
+
+/** A stand-in connector whose sockets fail as soon as `pg` connects them */
+const fakeLink = linkOf(RefusedSocket);
+
+/** A stand-in connector whose sockets fail when the case says so */
+const heldLink = linkOf(HeldSocket);
 
 /**
  * Replaces `connector.open` with one that hands out fake links in order;
@@ -327,6 +339,36 @@ describe("persistence/model/providers/cloud-sql", () => {
       linkAgeMs: 10 * MINUTE,
       renewMs: 0,
       connectMs: 0,
+    });
+  });
+
+  it("splits a failed connect's time between the renewal and the driver", async () => {
+    // A stale connector holds the connect until its renewal arrives 3 s
+    // later; the new connector's socket then fails 2 s after it opens
+    const first = fakeLink(1);
+    const second = heldLink(2);
+    const slow = slowLink(second);
+    openReturning([first, slow.promise]);
+    const pool = await createPool(ENV);
+    mock.timers.tick(74 * MINUTE);
+
+    const failed = pool.connect().then(
+      () => assert.fail("the held socket fails the connect"),
+      (e) => e
+    );
+    mock.timers.tick(3000);
+    slow.release();
+    while (second.sockets.length === 0) await after(5);
+    mock.timers.tick(2000);
+    second.sockets[0].emit("error", new Error("refused"));
+
+    assert.deepEqual((await failed).connect, {
+      idle: 0,
+      total: 0,
+      waiting: 0,
+      linkAgeMs: 74 * MINUTE,
+      renewMs: 3000,
+      connectMs: 2000,
     });
   });
 

@@ -802,8 +802,11 @@ merges after that. Migrations are written so the code already deployed keeps wor
   redeploys), check the new deployment is Current, then revoke the old one.
 - **Turns that never settled:** every 6 hours Vercel Cron calls `GET /api/stale-turns` with `CRON_SECRET`
   (`client-v2/vercel.json`, `crons`). It ends each turn still `started` an hour after its reserve as `unfinished`,
-  charged its reservation, so no user's budget changes. A `200` carries `{"staleTurns":n}`; a `500` means the sweep
-  failed, and Sentry has the `api:stale-turns` error. `503` and `401` mean what they mean for the retention job
+  charged its reservation, so no user's budget changes. A `200` carries `{"staleTurns":n}`; when `n` is above 0,
+  Sentry has the `api:stale-turns` warning "stale-turns ended turns that never settled", naming the turns and their
+  days: a turn whose function was killed at `maxDuration` reports nothing else. A `500` means the sweep failed, and
+  Sentry has the `api:stale-turns` error with the driver's `code` and, for a connect, its `connect` context. `503`
+  and `401` mean what they mean for the retention job
   ([Retention and account deletion](#retention-and-account-deletion)).
 
 ### Retention and account deletion

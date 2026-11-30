@@ -314,6 +314,12 @@ export const settle = async (query, turn) => {
 export const STALE_TURN_AGE = 60 * 60;
 
 /**
+ * @typedef {{ turnId: string; userId: string; day: string; charged: number }} StaleTurn
+ * A turn {@link settleStaleTurns} ended: its id, its user, its day as
+ * `YYYY-MM-DD`, and the reservation it was charged, in micro-USD.
+ */
+
+/**
  * End every turn still `started` {@link STALE_TURN_AGE} after its reserve as
  * `unfinished`, charged its reservation, and move that reservation into the
  * day's spend. Run by the cron route `api/stale-turns.mjs`.
@@ -331,8 +337,11 @@ export const STALE_TURN_AGE = 60 * 60;
  * {@link settle} that runs at the same moment waits on the turn's row lock
  * and then finds it no longer `started`, so a turn is charged once.
  *
+ * The ended turns are returned, so the route can report them: a turn whose
+ * function was killed reported nothing of its own.
+ *
  * @param {Query} query
- * @returns {Promise<number>} how many turns were ended
+ * @returns {Promise<StaleTurn[]>} the turns this sweep ended
  */
 export const settleStaleTurns = async (query) => {
   const { rows } = await query(
@@ -341,7 +350,7 @@ export const settleStaleTurns = async (query) => {
           set outcome = 'unfinished',
               settled_at = now()
         where outcome = 'started' and at < now() - make_interval(secs => $1)
-       returning user_id, day, charged
+       returning id, user_id, day, charged
      ),
      held as (
        select user_id, day, sum(charged)::bigint as reserved
@@ -355,10 +364,13 @@ export const settleStaleTurns = async (query) => {
          from held
         where s.user_id = held.user_id and s.day = held.day
      )
-     select count(*)::int as ended from ended`,
+     select id::text as "turnId", user_id as "userId",
+            to_char(day, 'YYYY-MM-DD') as day, charged::int as charged
+       from ended
+      order by id`,
     [STALE_TURN_AGE]
   );
-  return rows[0].ended;
+  return rows;
 };
 
 /**

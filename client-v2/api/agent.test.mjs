@@ -138,16 +138,30 @@ describe("settleOrReportWith", () => {
     };
   };
 
-  it("returns what the settle returns, and reports nothing", async () => {
+  /** A settle that keeps the turns it was given and answers `ended` */
+  const settleAnswering = (ended) => {
+    /** @type {unknown[]} */
+    const given = [];
+    return {
+      given,
+      settle: async (turn) => {
+        given.push(turn);
+        return ended;
+      },
+    };
+  };
+
+  it("settles the turn's id, charge and end, returns what the settle returns, and reports nothing", async () => {
     const { reports, log } = recording();
+    const { given, settle } = settleAnswering(true);
     const { settleOrReportWith } = await load();
 
-    const ended = await settleOrReportWith({
-      settle: async () => true,
-      log,
-    })(TURN);
+    const ended = await settleOrReportWith({ settle, log })(TURN);
 
     assert.equal(ended, true);
+    assert.deepEqual(given, [
+      { turnId: "41", charge: 6477, end: { kind: "unfinished" } },
+    ]);
     assert.deepEqual(reports, []);
   });
 
@@ -167,16 +181,22 @@ describe("settleOrReportWith", () => {
       new Error("Connection terminated due to connection timeout"),
       { connect }
     );
+    /** @type {unknown[]} */
+    const given = [];
     const { settleOrReportWith } = await load();
 
     const ended = await settleOrReportWith({
-      settle: async () => {
+      settle: async (turn) => {
+        given.push(turn);
         throw failure;
       },
       log,
     })(TURN);
 
     assert.equal(ended, undefined);
+    assert.deepEqual(given, [
+      { turnId: "41", charge: 6477, end: { kind: "unfinished" } },
+    ]);
     assert.equal(reports.length, 1);
     assert.equal(reports[0].error, failure);
     assert.equal(reports[0].entry.report, true);

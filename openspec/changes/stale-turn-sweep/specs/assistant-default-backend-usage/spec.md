@@ -92,6 +92,12 @@ settle. A row `started` for less than an hour is left to its route.
 - **WHEN** the sweep runs and a turn has been `started` for 59 minutes
 - **THEN** its row and its day's `agent_spend` are unchanged
 
+#### Scenario: A settled turn over an hour old (manual)
+
+- **WHEN** the sweep runs and a turn settled as `completed` was reserved over
+  an hour ago
+- **THEN** its row and its day's `agent_spend` are unchanged
+
 #### Scenario: A settle after the sweep (manual)
 
 - **WHEN** the sweep has ended a turn and its route's settle then runs
@@ -102,8 +108,10 @@ settle. A row `started` for less than an hour is left to its route.
 
 Vercel Cron SHALL call `GET /api/stale-turns` every 6 hours with
 `Authorization: Bearer $CRON_SECRET`. The route answers `200` with
-`{ "staleTurns": n }`, the number of turns the sweep ended; `500`, reported,
-when the sweep fails; `503`, reported, without running anything while
+`{ "staleTurns": n }`, the number of turns the sweep ended, and when `n` is
+above 0 reports a warning naming those turns and their days; `500`, reported
+with the driver's error code and, on the Cloud SQL provider, the connect's
+context, when the sweep fails; `503`, reported, without running anything while
 `CRON_SECRET` is unset; `405` with `Allow: GET` for another method; and
 `401` without the secret. The sweep is not a step of the retention job.
 
@@ -111,13 +119,21 @@ when the sweep fails; `503`, reported, without running anything while
 
 - **WHEN** the route is called with `GET` and the cron secret, and the sweep
   ends 2 turns
-- **THEN** it answers `200` with `{ "staleTurns": 2 }`
+- **THEN** it answers `200` with `{ "staleTurns": 2 }` and reports the warning
+  `stale-turns ended turns that never settled`, naming both turns and their
+  days
+
+#### Scenario: A run that ends no turn (manual)
+
+- **WHEN** the sweep ends no turn
+- **THEN** the route answers `200` with `{ "staleTurns": 0 }` and reports
+  nothing
 
 #### Scenario: A sweep that fails (manual)
 
 - **WHEN** the sweep's statement fails
 - **THEN** the route answers `500` without a `staleTurns` count and reports
-  the error `stale-turns sweep failed`
+  the error `stale-turns sweep failed` with the driver's error code
 
 #### Scenario: No secret on the deployment (manual)
 

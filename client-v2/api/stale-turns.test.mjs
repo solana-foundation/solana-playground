@@ -45,7 +45,15 @@ describe("/api/stale-turns", () => {
 
   after(() => resetServerLogger());
 
-  /** A sweep that counts its runs and ends `ended` turns */
+  /** A turn the sweep ended, for user `test-user` on 2026-10-29 */
+  const staleTurn = (turnId) => ({
+    turnId,
+    userId: "test-user",
+    day: "2026-10-29",
+    charged: 300,
+  });
+
+  /** A sweep that counts its runs and ends the turns `ended` lists */
   const sweepEnding = (ended) => {
     const sweep = async () => {
       sweep.runs += 1;
@@ -55,36 +63,91 @@ describe("/api/stale-turns", () => {
     return sweep;
   };
 
-  it("answers 200 with the number of turns the sweep ended", async () => {
-    const sweep = sweepEnding(2);
+  it("answers 200 with the number of turns the sweep ended, and reports them", async () => {
+    const sweep = sweepEnding([staleTurn("41"), staleTurn("42")]);
     const res = await call(handleWith({ sweep }), {
       authorization: `Bearer ${SECRET}`,
     });
     assert.equal(res.statusCode, 200);
     assert.deepEqual(JSON.parse(res.body), { staleTurns: 2 });
     assert.equal(sweep.runs, 1);
+    assert.deepEqual(
+      entries.map(({ level, report, message, context }) => ({
+        level,
+        report,
+        message,
+        context,
+      })),
+      [
+        {
+          level: "info",
+          report: false,
+          message: "stale-turns ran",
+          context: { staleTurns: 2 },
+        },
+        {
+          level: "warn",
+          report: true,
+          message: "stale-turns ended turns that never settled",
+          context: {
+            staleTurns: 2,
+            turns: [
+              { turnId: "41", day: "2026-10-29", charged: 300 },
+              { turnId: "42", day: "2026-10-29", charged: 300 },
+            ],
+          },
+        },
+      ]
+    );
   });
 
-  it("answers 500 and reports when the sweep fails", async () => {
+  it("reports nothing when the sweep ended no turn", async () => {
+    const res = await call(handleWith({ sweep: sweepEnding([]) }), {
+      authorization: `Bearer ${SECRET}`,
+    });
+    assert.deepEqual(JSON.parse(res.body), { staleTurns: 0 });
+    assert.deepEqual(
+      entries.filter(({ report }) => report),
+      []
+    );
+  });
+
+  it("answers 500 and reports when the sweep fails, with the driver's code and the connect", async () => {
+    const connect = {
+      idle: 0,
+      total: 1,
+      waiting: 0,
+      linkAgeMs: 120000,
+      renewMs: 3,
+      connectMs: 5001,
+    };
+    const failure = Object.assign(new Error("connection timeout"), {
+      code: "ETIMEDOUT",
+      connect,
+    });
     const handler = handleWith({
       sweep: async () => {
-        throw new Error("connection timeout");
+        throw failure;
       },
     });
     const res = await call(handler, { authorization: `Bearer ${SECRET}` });
     assert.equal(res.statusCode, 500);
     assert.equal("staleTurns" in JSON.parse(res.body), false);
     assert.deepEqual(
-      entries.map(({ level, report, error }) => ({
+      entries.map(({ level, report, error, context }) => ({
         level,
         report,
         message: error?.message,
+        cause: error?.cause,
+        context,
       })),
       [
         {
           level: "error",
           report: true,
           message: "stale-turns sweep failed",
+          cause: failure,
+          context: { code: "ETIMEDOUT", connect },
         },
       ]
     );
@@ -92,7 +155,7 @@ describe("/api/stale-turns", () => {
 
   it("answers 503, reports, and sweeps nothing while CRON_SECRET is unset", async () => {
     delete process.env.CRON_SECRET;
-    const sweep = sweepEnding(1);
+    const sweep = sweepEnding([staleTurn("1")]);
     const res = await call(handleWith({ sweep }), {
       authorization: `Bearer ${SECRET}`,
     });
@@ -115,7 +178,7 @@ describe("/api/stale-turns", () => {
   });
 
   it("answers 401 and sweeps nothing without the cron secret", async () => {
-    const sweep = sweepEnding(1);
+    const sweep = sweepEnding([staleTurn("1")]);
     const res = await call(handleWith({ sweep }), {
       authorization: "Bearer short",
     });
@@ -124,7 +187,7 @@ describe("/api/stale-turns", () => {
   });
 
   it("answers 405 with Allow: GET and sweeps nothing for another method", async () => {
-    const sweep = sweepEnding(1);
+    const sweep = sweepEnding([staleTurn("1")]);
     const res = await call(handleWith({ sweep }), {
       method: "POST",
       authorization: `Bearer ${SECRET}`,

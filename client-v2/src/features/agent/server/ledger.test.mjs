@@ -545,10 +545,15 @@ describe("ledger", { skip: !DB && "DATABASE_URL not set" }, () => {
       settled,
     }));
 
-  // The sweep ends every stale turn in the database, not only the test
-  // users', so these cases assert on the test users' rows and read the count
-  // it returns as a lower bound: a dev server killed mid-turn leaves a stale
-  // row of its own in the local database.
+  /**
+   * Runs the sweep and returns the test users' turns it ended. The sweep ends
+   * every stale turn in the database, and a dev server killed mid-turn leaves
+   * one of its own in the local database, so the rest are left out.
+   */
+  const sweep = async () =>
+    (await settleStaleTurns(query)).filter(({ userId }) =>
+      [NEW, OLD, OTHER].includes(userId)
+    );
 
   it("ends turns started over an hour ago as unfinished at their reservation", async () => {
     // HOO-2996: a settle that could not connect left the turn started and its
@@ -560,7 +565,10 @@ describe("ledger", { skip: !DB && "DATABASE_URL not set" }, () => {
     await backdate(first.turnId, "61 minutes");
     await backdate(second.turnId, "2 hours");
 
-    assert.ok((await settleStaleTurns(query)) >= 2);
+    assert.deepEqual(await sweep(), [
+      { turnId: String(first.turnId), userId: NEW, day: DAY, charged: 300 },
+      { turnId: String(second.turnId), userId: NEW, day: DAY, charged: 200 },
+    ]);
     assert.deepEqual(await endings(NEW), [
       { day: DAY, outcome: "unfinished", charged: 300, settled: true },
       { day: DAY, outcome: "unfinished", charged: 200, settled: true },
@@ -583,7 +591,7 @@ describe("ledger", { skip: !DB && "DATABASE_URL not set" }, () => {
     await take(OTHER, 9);
     for (const { turnId } of stale) await backdate(turnId, "2 hours");
 
-    assert.ok((await settleStaleTurns(query)) >= 4);
+    assert.equal((await sweep()).length, 4);
     assert.deepEqual(await row(NEW), { reserved: 0, spent: 500 });
     assert.deepEqual(await row(NEW, NEXT), { reserved: 5, spent: 70 });
     assert.deepEqual(await row(OLD), { reserved: 0, spent: 40 });
@@ -596,7 +604,7 @@ describe("ledger", { skip: !DB && "DATABASE_URL not set" }, () => {
   it("leaves a turn started within the hour to its route", async () => {
     const { turnId } = await take(NEW, 300);
     await backdate(turnId, "59 minutes");
-    await settleStaleTurns(query);
+    assert.deepEqual(await sweep(), []);
     assert.deepEqual(await endings(NEW), [
       { day: DAY, outcome: "started", charged: 300, settled: false },
     ]);
@@ -606,9 +614,29 @@ describe("ledger", { skip: !DB && "DATABASE_URL not set" }, () => {
   it("charges a swept turn once, whatever settles it after", async () => {
     const { turnId } = await take(NEW, 300);
     await backdate(turnId, "2 hours");
-    await settleStaleTurns(query);
+    assert.equal((await sweep()).length, 1);
     assert.equal(await close({ turnId, charge: 10 }), false);
-    await settleStaleTurns(query);
+    assert.deepEqual(await sweep(), []);
     assert.deepEqual(await row(NEW), { reserved: 0, spent: 300 });
+  });
+
+  it("leaves a settled turn alone, however old", async () => {
+    // A filter on any outcome but `started` would charge it a second time
+    const { turnId } = await take(OLD, 5000);
+    await close({
+      turnId,
+      charge: 1200,
+      end: {
+        kind: "completed",
+        usage: { prompt_tokens: 100, completion_tokens: 20 },
+      },
+    });
+    await backdate(turnId, "2 hours");
+
+    assert.deepEqual(await sweep(), []);
+    assert.deepEqual(await endings(OLD), [
+      { day: DAY, outcome: "completed", charged: 1200, settled: true },
+    ]);
+    assert.deepEqual(await row(OLD), { reserved: 0, spent: 1200 });
   });
 });
