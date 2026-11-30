@@ -29,7 +29,7 @@
       },
       {
         "path": "AGENTS.md",
-        "description": "Repository agent rules: the project reviewers, blast radius rows and modules, and the writing contract"
+        "description": "Repository agent rules: the project reviewers, blast radius rows and modules"
       },
       {
         "path": ".agents/gates/README.md",
