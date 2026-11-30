@@ -35,6 +35,8 @@ describe("PgTerm.fit", () => {
   it.each([
     { cols: Number.NaN, rows: 24 },
     { cols: 80, rows: Number.NaN },
+    { cols: Number.POSITIVE_INFINITY, rows: 24 },
+    { cols: 80.5, rows: 24 },
   ])("skips a size the container cannot measure: $cols x $rows", (dims) => {
     vi.spyOn(FitAddon.prototype, "proposeDimensions").mockReturnValue(dims);
     const fit = vi.spyOn(FitAddon.prototype, "fit");

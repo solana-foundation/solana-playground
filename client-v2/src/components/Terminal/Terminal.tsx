@@ -97,7 +97,8 @@ const Terminal: FC<React.PropsWithChildren<TerminalProps>> = ({
   useEffect(() => {
     const terminalEl = terminalRef.current!;
     // Off the page (the work kept under Home, a phone page not shown) the
-    // node measures 0 and xterm throws on the columns that gives; it is
+    // node cannot be measured and xterm throws on the size that gives; a
+    // detached node is skipped here, a hidden one by `PgTerm.fit`. It is
     // fitted again when it comes back and its size changes
     const observer = new ResizeObserver(
       PgCommon.throttle(() => {
