@@ -88,9 +88,9 @@ its lines as they come, then one summary line:
 quality-gates @ <short sha of HEAD>: highest open weight <w>, <n> violations
 ```
 
-`<w>` is the highest weight among the findings, or `none`. Violations are never summed into a score. A 1.0
-violation is reported here and blocks nothing; blocking belongs to a review tool that reads the `## Review` section
-of `AGENTS.md`.
+`<w>` is the highest of the `(weight <w>)` values in the findings, or `none`; `<n>` counts the findings. Violations
+are never summed into a score. A 1.0 violation is reported here with its `blocks:` field and blocks nothing;
+blocking belongs to a review tool that reads the `## Review` section of `AGENTS.md`.
 
 ## 6. Report only
 

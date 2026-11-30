@@ -6,6 +6,9 @@
 | --- | --- |
 | `gates-review` | always, except on paths under `server/` and `wasm/`, and on `chore(upstream): sync` PRs |
 
+The contract of `gates-review` is [`.agents/gates/INDEX.md`](.agents/gates/INDEX.md): every gate, with its weight.
+A violation of a gate of weight 1.0 blocks the merge.
+
 ## Blast radius
 
 | Paths | Tier | Reason |
