@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import {
   extractScenarios,
   extractTestTitles,
+  gitEnv,
   parseExcluded,
   readScenarios,
   readTestTitles,
@@ -338,7 +339,7 @@ const gitRepo = async (name, baseLayout) => {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd: dir }
+      { cwd: dir, env: gitEnv() }
     );
   await git("init", "--quiet");
   if (baseLayout) await layout(dir, baseLayout);
@@ -447,5 +448,59 @@ describe("spec:coverage --base", () => {
   it("fails the run on a ref git cannot read", async () => {
     const dir = await gitRepo("bad-ref", { titles: ["Tested"] });
     await assert.rejects(run(dir, ["--base", "no-such-ref"]));
+  });
+});
+
+describe("spec:coverage under a git hook", () => {
+  // A hook exports GIT_DIR, which outranks a child's working directory: a test's
+  // `git init`/`commit`/`tag` in its temporary folder then wrote to the pushing
+  // repository (core.bare=true, commits by "t", a `base` tag). The hook's
+  // repository here is a throwaway one, so a regression damages nothing.
+  it("leaves the repository of GIT_DIR untouched", async () => {
+    const outer = path.join(await root, "hook-outer");
+    await fs.mkdir(outer, { recursive: true });
+    const outerGit = async (...args) =>
+      (
+        await promisify(execFile)("git", ["-C", outer, ...args], {
+          env: gitEnv(),
+        })
+      ).stdout.trim();
+    await outerGit("init", "--quiet");
+    await outerGit(
+      "-c",
+      "user.name=o",
+      "-c",
+      "user.email=o@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "--allow-empty",
+      "-m",
+      "outer"
+    );
+    const state = async () => ({
+      head: await outerGit("rev-parse", "HEAD"),
+      count: await outerGit("rev-list", "--count", "--all"),
+      tags: await outerGit("tag", "--list"),
+      bare: await outerGit("config", "--get", "core.bare"),
+    });
+    const before = await state();
+
+    const saved = process.env.GIT_DIR;
+    process.env.GIT_DIR = path.join(outer, ".git");
+    let result;
+    try {
+      const dir = await gitRepo("hooked", { titles: ["Tested"] });
+      await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
+      result = await run(dir, ["--base", "base"]);
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved;
+    }
+
+    assert.equal(result.code, 1);
+    assert.deepEqual(group(result.output, ADDED), ["fixture-capability: Open"]);
+    assert.deepEqual(await state(), before);
   });
 });

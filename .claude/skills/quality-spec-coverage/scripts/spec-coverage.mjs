@@ -171,10 +171,41 @@ export const addedLines = (manualOnBase) => (base, head) => {
   return head.filter((k) => !had.has(k) && !manualOnBase.has(k));
 };
 
+// What git itself clears before it works in another repository (`git rev-parse --local-env-vars`),
+// the list sync-upstream's repoEnv strips too. A git hook exports GIT_DIR, and it outranks a child's
+// working directory: under pre-push, git run in a temporary repository acted on the pushing one.
+const REPO_VARS = new Set([
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_CONFIG",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_COUNT",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_GRAFT_FILE",
+  "GIT_INDEX_FILE",
+  "GIT_NO_REPLACE_OBJECTS",
+  "GIT_REPLACE_REF_BASE",
+  "GIT_PREFIX",
+  "GIT_SHALLOW_FILE",
+  "GIT_COMMON_DIR",
+]);
+
+/** The environment for a git child, without the variables that pin git to one repository */
+export const gitEnv = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !REPO_VARS.has(name))
+  );
+
 const gitAt =
   (repoDir) =>
   (...args) =>
-    promisify(execFile)("git", args, { cwd: repoDir, maxBuffer: 16 << 20 });
+    promisify(execFile)("git", args, {
+      cwd: repoDir,
+      env: gitEnv(),
+      maxBuffer: 16 << 20,
+    });
 
 /** Keys of the `(manual)` scenarios of `openspec/specs/` at `ref`; empty when `ref` has no such folder */
 export const readBaseManualKeys = async (repoDir, ref) => {
