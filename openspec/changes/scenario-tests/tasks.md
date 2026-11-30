@@ -43,7 +43,8 @@ the clause shape of design.md, decision 1. The checker is
   return to it ([the 4.1 plan](plans/4.1-exclude-list.md), Decision 8 and Risks); point the checker's docblock at the capability's spec instead of
   the rule's title; depends on 2.1 and 4.1; verify with `node --test <checker test>` covering the scenarios of the
   four clause requirements, "An assertion clause starts with a verb", and "The coverage report lists tests, levels,
-  missing clauses, and duplicates" (ticket to file)
+  missing clauses, and duplicates", and the scenarios "A missing clause in a scenario not on the exclude list" and "A
+  missing clause in a scenario on the exclude list" of "The exclude list gates every scenario" (ticket to file)
 - [ ] 2.3 Narrow `jest/valid-title`'s disallowed words ("unit", "integration", "e2e") in `client-v2/eslint.config.mjs`
   to `describe` titles that start with neither a clause keyword nor `<capability>: `, so a GIVEN, WHEN, or AND
   `describe` and a scenario `describe` such as `client-v2-unit-tests: <scenario>` may hold them; update the item "A
