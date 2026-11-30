@@ -14,13 +14,14 @@ repository; neither task waits for it.
   rest of the project's instructions and holds a `## Project tracking` section, and add the line `@AGENTS.md` under
   the title of the root `CLAUDE.md`, as `client-v2/CLAUDE.md` has it (design.md, decision 9); the section says when
   it applies (before an agent files, takes, relabels, re-prioritises, or moves a Linear issue of Solana Playground,
-  or creates a milestone or a label there) and links the spec as a relative link; it names no team and no Linear
-  project, and restates no requirement of the spec; the link points at
+  or creates a milestone or a label there), links the spec as a relative link, and sends the agent to the
+  project's document titled "Labels" in the tracker for the area labels; it names no team, no Linear project, and
+  no URL, and restates no requirement of the spec or label of the document; the link points at
   `openspec/changes/project-tracking/specs/project-tracking/spec.md` while the change is open, and at
   `openspec/specs/project-tracking/spec.md` when this PR also archives the change; `greptile.json` stays as it is,
   because the section holds no review rule; depends on 1.1; verify that the link resolves, that `git ls-files` lists
   `AGENTS.md`, and that a fresh Claude Code session at the repository root, asked which rules apply before it files
-  a Linear issue for Solana Playground, names the spec's path (ticket to file)
+  a Linear issue for Solana Playground, names the spec's path and the "Labels" document (ticket to file)
 
 ## Workflow follow-up
 

@@ -26,6 +26,8 @@ Linear's and Claude Code's documentation on 23 Nov 2026.
   it.
 - `client-v2/CLAUDE.md` opens with `@AGENTS.md`, so `client-v2/AGENTS.md` is the one copy of the rules both kinds of
   agent read there. The repository tracks no root `AGENTS.md`.
+- Read from Linear on 30 Nov 2026: the team's `spg-` labels sit in one label group, `spg`, which is multi-select, and
+  a document titled "Labels" in the project lists them with the milestones they were taken from.
 
 ## Goals / Non-Goals
 
@@ -76,7 +78,7 @@ Alternatives considered:
   next issue (spec, "The next issue comes from the first milestone with work") already puts the work on the first
   milestones.
 
-### 3. The product area is a team label `spg-<area>`, in a single-select group where the team allows it
+### 3. The product area is a team label `spg-<area>`, in the multi-select group `spg`
 
 Each product area is one label of the team that owns the project, whose name starts with `spg-`, short for Solana
 Playground.
@@ -85,45 +87,38 @@ Playground.
   likely to match a workspace label of another product, and a workspace label created later with the name of an area
   label would offer to absorb it.
 - The label belongs to the team, so the other teams of the workspace do not see it in their label pickers.
-- The labels go into one label group, `spg-area`, created from an issue's Add label flow as `spg-area/spg-<area>`.
-  Linear then allows one label of the group per issue, which enforces the spec's "at most one". Who may create a
-  team label, alone or in a group, is one setting of the team, so the group needs no right a flat label does not.
-- When the workspace refuses the group, the labels are created flat. The spec reads the same either way, because it
-  names the prefix and not the group, and the weekly update catches an issue with two area labels.
+- The labels sit in one label group, `spg`, which is multi-select. An issue that changes two parts carries both
+  area labels, so a view filtered on either part finds it.
 - Only the lead or the deputy decides on a new area label. An agent that created labels on its own would give one
-  part of the product two names, and an agent that reads the spec before the labels exist would create a set of its
-  own. An issue whose part has no label is filed without one, and its description names the part.
+  part of the product two names. An issue whose part has no label is filed without one, and its description names
+  the part.
 
 Alternatives considered:
 
+- A single-select group that allows one area per issue. Rejected: an issue that changes the deploy flow and its
+  hosting would be found under one part only, and the choice of which part would differ between people.
 - Reusing a label group the workspace has for another product's areas. Rejected: its labels describe that product.
 - Labels with plain names such as `infra` in the group. Rejected: the plain names collide.
 - A label named after each piece of work. Rejected: the milestone already records the piece of work, and such a
   label would end with the milestone, while the area has to outlast it.
 
-Unverified: whether the team's setting lets a member or a guest create a label or a group. The first attempt to
-create `spg-area` settles it.
+### 4. The list of area labels lives in the tracker
 
-### 4. The area labels
+The area labels, with their descriptions, are the team's labels in Linear, and the project's document titled
+"Labels" lists them. The repository holds no copy of the list. The set started from the existing milestones that
+named product areas, so each area outlives the milestone that named it once that milestone is replaced by pieces of
+work.
 
-| Label | Part of the product |
-| --- | --- |
-| `spg-assistant` | The assistant panel, its backends, tools, and MCP servers |
-| `spg-sync` | Sign-in, accounts, conversation history, and project sync |
-| `spg-sharing` | Gist and GitHub import and export, and share links |
-| `spg-interact` | Reading a program's IDL, the Interact stage, and seeds |
-| `spg-editor` | The Monaco editor, rust-analyzer, and the editor crates |
-| `spg-build-server` | `server/`, its build routes and toolchains, and the build-server proxy |
-| `spg-terminal` | The terminal and its commands, such as `solana`, `spl-token`, and `anchor` |
-| `spg-deploy` | The Deploy stage, program keypairs, and program authority |
-| `spg-wallet` | The built-in wallet, its key origin, and external wallets |
-| `spg-tutorials` | The tutorial flow, lessons, and lesson validation |
-| `spg-shell` | The four-column frame, Home, settings, themes, and the phone layout |
-| `spg-infra` | CI, the Vercel and GCP deploys, secrets, and observability |
+One label of the group is not an area: `spg-upstream` marks work synced from, or contributed back to, the upstream
+repository. It names no part of the product, so an issue carries it beside its area labels, and a view on it lists
+every piece of upstream work across areas.
 
-The second column is each label's description. The table is the set the labels start from; after that the team's
-labels in Linear are the list in force, and a part the table does not name gets a label when the lead or the deputy
-decides so (spec, "Only the lead or the deputy decides on an area label").
+Alternatives considered:
+
+- A table of labels in this design. Rejected: a second copy drifts from the labels in force, and a fork that tracks
+  its work elsewhere would inherit names it does not have.
+- Labels drawn from the parts of the code, such as the editor, the terminal, and the wallet. Rejected: the team
+  already plans by the areas its milestones name, and a second set of names would need a mapping between the two.
 
 ### 5. A kind of work keeps its workspace label
 
@@ -157,7 +152,8 @@ apart from a week in which nobody looked at the order.
 
 ### 9. Agents learn the format from the root `AGENTS.md`, which `CLAUDE.md` imports
 
-A `## Project tracking` section of the root `AGENTS.md` says when the spec applies and links it. The root `CLAUDE.md`
+A `## Project tracking` section of the root `AGENTS.md` says when the spec applies, links it, and names the project's
+"Labels" document in the tracker by its title, where an agent reads the area labels. The root `CLAUDE.md`
 gains the line `@AGENTS.md`, so Claude Code loads the same text, as `client-v2/CLAUDE.md` does with
 `client-v2/AGENTS.md`. Agents that read `AGENTS.md` and Claude Code then read one copy, and it is reviewed in a pull
 request. The section names no team and no Linear project, so it stays true for a fork that tracks its work
@@ -175,15 +171,14 @@ Alternatives considered:
 
 ## Risks / Trade-offs
 
-- [The workspace refuses the label group] → the labels are created flat, an issue may then carry two, and the weekly
-  update names such an issue (decision 3).
+- [The "Labels" document and the team's labels drift apart] → the weekly update names each `spg-` label the document
+  does not list (decision 4).
 - [The order stops being maintained] → the weekly update is a requirement, and its absence shows in the Updates
   tab.
 - [An agent files an issue by defaults that predate this change] → the root `AGENTS.md` points at the spec, and the
   root `CLAUDE.md` imports it (decision 9).
-- [The pointer reaches agents before the area labels exist] → an agent creates no label: it files the issue without
-  an `spg-` label and names the part in the description (spec, "An area label names the part of the product"). So
-  the pointer lands with the proposal and does not wait for the labels.
+- [An agent finds no area label for the part an issue changes] → it creates no label: it files the issue without one
+  for that part and names the part in the description (spec, "An area label names the part of the product").
 - [The import brings all of the root `AGENTS.md` into every Claude Code session] → the file holds the pointer and
   one line that sends other agents to `CLAUDE.md`, so the import adds a few lines to a session; whoever adds text to
   the file later adds it to every session.
@@ -192,12 +187,10 @@ Alternatives considered:
 ## Migration Plan
 
 None in this repository. A team that already tracks its work in Linear moves its issues and milestones to these
-rules on a plan of its own. The repository's tasks do not wait for that plan: until the area labels of decision 4
-exist in the Linear project, an agent that follows the spec files an issue without an area label and names the part
-in its description.
+rules on a plan of its own. The repository's tasks do not wait for that plan. The area labels and the "Labels"
+document already exist in the tracker (Context).
 
 ## Open Questions
 
-- Does the workspace let a member of the team create the group `spg-area`? Decision 3 holds either way.
 - Is a Slack channel selected for the project's updates? If it is not, the author pastes the update's link. Neither
   changes the spec.

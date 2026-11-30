@@ -39,7 +39,7 @@ NOT name a product area or a kind of work, because neither can be finished.
 
 - **WHEN** someone proposes to the lead a milestone named for a product area, such as "Deploys"
 - **THEN** gets no milestone
-- **AND** stays recorded by the `spg-` label of its issues
+- **AND** stays recorded by the area label of its issues
 
 ### Requirement: A finished milestone stays finished
 
@@ -139,35 +139,48 @@ such an issue SHALL set it without asking the lead.
 
 ### Requirement: An area label names the part of the product
 
-An open issue of the project SHALL carry at most one label whose name starts with `spg-`, and exactly one when an
-`spg-` label names the part of the product the issue changes. An issue that changes a part no `spg-` label names
-SHALL be filed without one, and its description SHALL say which part has no label.
+The area labels SHALL be the labels whose name starts with `spg-` that the document titled "Labels" in the project
+lists as areas. An open issue of the project SHALL carry each area label that names a part of the product the issue
+changes. An issue that changes a part no area label names SHALL be filed without one for that part, and its
+description SHALL say which part has no label.
 
 #### Scenario: An issue for a part that has a label (manual)
 
-- **WHEN** a person or an agent files an issue that changes a part an `spg-` label names
-- **THEN** sets that one `spg-` label on it
+- **WHEN** a person or an agent files an issue that changes a part an area label names
+- **THEN** sets that area label on it
 
 #### Scenario: An issue that changes two parts (manual)
 
-- **WHEN** a person or an agent files an issue that changes two parts of the product
-- **THEN** sets the one `spg-` label of the part where most of the change lands
+- **WHEN** a person or an agent files an issue that changes two parts of the product, each named by an area label
+- **THEN** sets both area labels on it
 
 #### Scenario: A part of the product without a label (manual)
 
-- **WHEN** a person or an agent files an issue and no `spg-` label names the part the issue changes
-- **THEN** files the issue without an `spg-` label
+- **WHEN** a person or an agent files an issue and no area label names the part the issue changes
+- **THEN** files the issue without an area label for that part
 - **AND** names the part that has no label in the issue's description
+
+### Requirement: An origin label marks upstream work
+
+An issue for work synced from, or contributed back to, the upstream repository SHALL carry the label `spg-upstream`
+beside its area labels. `spg-upstream` SHALL NOT count as an area label.
+
+#### Scenario: An upstream sync (manual)
+
+- **WHEN** a person or an agent files an issue to bring an upstream change into the fork
+- **THEN** sets `spg-upstream` and the area label of the part the change touches
 
 ### Requirement: Only the lead or the deputy decides on an area label
 
 An `spg-` label SHALL be created only when the project lead or the deputy decides so. It SHALL be a label of the team
-that owns the project, SHALL name a part of the product and never a piece of work, and SHALL carry a description.
+that owns the project, SHALL name a part of the product and never a piece of work, SHALL carry a description, and
+SHALL be listed in the project's "Labels" document.
 
 #### Scenario: A new area label (manual)
 
 - **WHEN** the lead or the deputy decides that a part of the product needs an `spg-` label
 - **THEN** adds a label of the team that owns the project, named `spg-<part>`, with a description
+- **AND** lists it in the project's "Labels" document
 - **AND** sets it on the open issues that were filed without one for that part
 
 #### Scenario: Someone else wants a label that does not exist (manual)
@@ -183,15 +196,15 @@ has. A kind of work SHALL NOT get an `spg-` label or a milestone of its own.
 
 #### Scenario: A technical-debt issue (manual)
 
-- **WHEN** a person or an agent files an issue that is technical debt in the build server
-- **THEN** sets the workspace's label for technical debt and the area label `spg-build-server`
+- **WHEN** a person or an agent files an issue that is technical debt in the language server
+- **THEN** sets the workspace's label for technical debt and the area label `spg-lsp`
 
 ### Requirement: A project update records each change to the milestones
 
 Each time a milestone is created, finished, or moved to another position, a Linear project update SHALL record it,
 naming the milestone and the reason. While the project is in progress, a project update SHALL be posted at least once
-a week, by the lead or, when the lead is away, by the deputy. The weekly update SHALL name each open issue that
-carries two `spg-` labels and SHALL count the open issues that carry none.
+a week, by the lead or, when the lead is away, by the deputy. The weekly update SHALL count the open issues that
+carry no area label, and SHALL name each `spg-` label of the team that the "Labels" document does not list.
 
 #### Scenario: The order changes (manual)
 
@@ -205,8 +218,8 @@ carries two `spg-` labels and SHALL count the open issues that carry none.
 
 #### Scenario: The weekly check (manual)
 
-- **WHEN** the author of the weekly update finds an open issue that carries two `spg-` labels
-- **THEN** names the issue in the update
+- **WHEN** the author of the weekly update finds an `spg-` label of the team that the "Labels" document does not list
+- **THEN** names the label in the update
 
 ### Requirement: A due date states an outside commitment
 

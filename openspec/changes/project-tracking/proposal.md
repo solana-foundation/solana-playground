@@ -23,20 +23,25 @@ lead was away, a contributor could not read from Linear which piece of work come
   open issue with no milestone is unplanned and waits for the lead's or the deputy's agreement.
 - Issue priority orders the issues of one milestone. Urgent is the exception: anyone sets it for an issue that stops
   production or a contributor's work today, and an Urgent issue is taken first wherever it sits.
-- The product area of an issue is one label named `spg-<area>`, a label of the team that owns the project. The
-  prefix keeps the name apart from the workspace's labels, which every team of the workspace shares. An issue
-  carries at most one. Only the lead or the deputy decides on a new area label; an issue whose part has no label is
-  filed without one, and its description names the part.
+- The product area of an issue is a label named `spg-<area>`, a label of the team that owns the project, in the
+  team's multi-select group `spg`. The prefix keeps the name apart from the workspace's labels, which every team of
+  the workspace shares. An issue carries the area label of each part it changes. The list of area labels lives in
+  the tracker, in the project's document titled "Labels", and the repository holds no copy. Only the lead or the
+  deputy decides on a new area label; an issue whose part has no label is filed without one, and its description
+  names the part.
+- `spg-upstream` marks work synced from, or contributed back to, the upstream repository. It sits beside the area
+  labels and is not one of them.
 - The kind of work uses a label the workspace already has, such as `Bug` or `Tech Debt`, and gets no `spg-` label and
   no milestone.
 - A Linear project update records each milestone that is created, finished, or moved, with the reason. A project
-  update is posted at least once a week while the project is in progress, and it names the open issues that carry
-  two area labels.
+  update is posted at least once a week while the project is in progress. It counts the open issues with no area
+  label and names each `spg-` label the "Labels" document does not list.
 - An issue carries a due date only for a date someone outside the team depends on. A planned finish is the
   milestone's target date.
 - `openspec/config.yaml` accepts `process` as a layer in the `**Area:**` line of a capability's Purpose.
 - The repository starts to track a root `AGENTS.md`, whose section `## Project tracking` points an agent at the
-  capability before it files, takes, relabels, re-prioritises, or moves a Linear issue. The root `CLAUDE.md` imports
+  capability and at the project's "Labels" document before it files, takes, relabels, re-prioritises, or moves a
+  Linear issue. The root `CLAUDE.md` imports
   it with `@AGENTS.md`, as `client-v2/CLAUDE.md` imports `client-v2/AGENTS.md`.
 - This change sets the rules only. Bringing an existing Linear project in line with them is the work of the team
   that tracks there, and is planned outside this repository.
@@ -53,7 +58,8 @@ the issue is planned.
 
 - `project-tracking`: how planned work on Solana Playground is recorded in Linear: what a milestone is and when it is
   finished, the priority order, which issue is taken next, what issue priority and a due date mean, the `spg-` area
-  labels, the deputy, and the project updates that record a change to the milestones.
+  labels and the origin label `spg-upstream`, the deputy, and the project updates that record a change to the
+  milestones.
 
 ### Modified Capabilities
 
@@ -65,8 +71,6 @@ None.
   of Solana Playground. No task of this change edits Linear.
 - Repository: `openspec/config.yaml` (the layer list of the `**Area:**` rule), a new root `AGENTS.md`, and one import
   line in the root `CLAUDE.md`. No code under `client-v2/`, `server/`, or `wasm/` changes.
-- Access: who may create a team label in Linear, alone or in a label group, is a setting of the team (design.md,
-  decision 3).
 - Order: the proposal, the `process` layer, and the two instruction-file edits land in one docs-only PR. Nothing in
   the repository waits for the Linear project to change.
 - Out of scope: moving existing issues, milestones, saved views, and due dates to these rules; the other projects of
