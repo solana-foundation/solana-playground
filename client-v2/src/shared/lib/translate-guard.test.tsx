@@ -1,0 +1,120 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { initLogger, memoryProvider, resetLogger } from "@/shared/lib/logger";
+
+import { installTranslateGuard } from "./translate-guard";
+
+/**
+ * What Chrome's page translation does to the DOM: each text node is swapped
+ * for `<font><font>translated</font></font>`, and the text node React holds
+ * is left detached.
+ */
+const translate = (container: HTMLElement) => {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) texts.push(walker.currentNode as Text);
+  for (const text of texts) {
+    const outer = document.createElement("font");
+    const inner = document.createElement("font");
+    inner.textContent = `[${text.data}]`;
+    outer.append(inner);
+    text.replaceWith(outer);
+  }
+};
+
+const Label = ({ on }: { on: boolean }) => (
+  <div>
+    {on && <b>new</b>}
+    {on ? undefined : "Hello"}
+    {"world"}
+  </div>
+);
+
+describe("shared/lib/translate-guard", () => {
+  let container: HTMLElement;
+  let root: Root;
+  let uninstall: (() => void) | undefined;
+  let memory: ReturnType<typeof memoryProvider>;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    memory = memoryProvider();
+    initLogger({ providers: [memory] });
+  });
+
+  afterEach(() => {
+    uninstall?.();
+    uninstall = undefined;
+    act(() => root.unmount());
+    container.remove();
+    resetLogger();
+  });
+
+  const renderTranslatedThenChange = () => {
+    act(() => root.render(<Label on={false} />));
+    translate(container);
+    // React now removes the "Hello" text node and inserts <b> before it
+    act(() => root.render(<Label on />));
+  };
+
+  it("crashes React without the guard, as in production", () => {
+    let thrown: unknown;
+    try {
+      renderTranslatedThenChange();
+    } catch (error) {
+      thrown = error;
+    }
+    // React 19's `act` gathers the commit's errors into an AggregateError
+    const errors = thrown instanceof AggregateError ? thrown.errors : [thrown];
+    expect(errors.map((error) => (error as Error).name)).toContain(
+      "NotFoundError"
+    );
+  });
+
+  it("keeps React running over a translated page", () => {
+    uninstall = installTranslateGuard();
+
+    expect(renderTranslatedThenChange).not.toThrow();
+    expect(container.querySelector("b")?.textContent).toBe("new");
+    expect(container.textContent).toContain("[world]");
+  });
+
+  it("reports the first mismatch once, not on every call", () => {
+    uninstall = installTranslateGuard();
+
+    renderTranslatedThenChange();
+    act(() => root.render(<Label on={false} />));
+
+    const entries = memory.entries.filter(
+      (entry) => entry.ns === "dom:translate-guard"
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ level: "warn", report: true });
+  });
+
+  it("leaves a call on a real child alone", () => {
+    uninstall = installTranslateGuard();
+    const parent = document.createElement("div");
+    const child = document.createElement("span");
+    const before = document.createElement("i");
+    parent.append(before);
+
+    parent.insertBefore(child, before);
+    expect(parent.firstChild).toBe(child);
+    expect(parent.removeChild(child)).toBe(child);
+    expect(child.parentNode).toBeNull();
+    expect(memory.entries).toHaveLength(0);
+  });
+
+  it("restores the browser's methods when uninstalled", () => {
+    const { removeChild, insertBefore } = Node.prototype;
+    installTranslateGuard()();
+
+    expect(Node.prototype.removeChild).toBe(removeChild);
+    expect(Node.prototype.insertBefore).toBe(insertBefore);
+  });
+});
