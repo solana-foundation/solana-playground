@@ -534,9 +534,10 @@ reason.
   green and the line names the PR's current head with 0 critical open.
   Green means every check the `ci.yml`, `client-v2.yml` and `security.yml`
   workflows report on that head passed, except `ci.yml`'s `checks / Build`,
-  which is always skipped because `ci.yml` passes `build: false`, and the
+  which is always skipped because `ci.yml` passes `build: false`, the
   `checks` jobs of `server/` or `wasm/`, skipped when the `changes` job of
-  `ci.yml` finds that area unchanged; any other
+  `ci.yml` finds that area unchanged, and a job whose `if:` runs it only on
+  a push (`smoke` in `client-v2.yml`); any other
   skipped check, and any pending, cancelled or missing one, is not green. A
   red or skipped Vercel preview does not hold the merge. The fleet's Dispatcher (the
   agent session that merges ready PRs) merges these PRs, never their author.
@@ -568,7 +569,8 @@ reason.
   never a draft PR. A draft PR is for work that will merge, such as an
   integration branch's landing PR.
 - **The `check` script is green before the push.** It runs what CI runs,
-  in CI's order, minus the production build. Opt in to running it on every
+  in CI's order, minus the production build and the steps "Check yarn.lock
+  is current" and "Check db/schema.sql is current". Opt in to running it on every
   push with `git config core.hooksPath .githooks` once per clone. The same
   setting adds a pre-commit hook, which fails a commit whose staged lines
   hold a value from a local `.env*` file (`scripts/check-env-leaks.mjs`),

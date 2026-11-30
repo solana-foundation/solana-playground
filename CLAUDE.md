@@ -95,7 +95,7 @@ yarn bundle:info           # rewrite bench/BUNDLE.md from build/; commit it when
 yarn check-format          # prettier; CI enforces this
 yarn lint                  # eslint over src/, api/, e2e/; CI enforces this
 yarn spec:validate         # openspec validate --all --strict; CI enforces this
-yarn run check             # everything CI runs, minus the production build;
+yarn run check             # what CI runs, minus the production build and the yarn.lock and db/schema.sql checks;
                            # `run` is required: yarn 1's built-in `check` shadows the script
 yarn db-migrate            # dbmate up; reads client-v2/.env
 yarn db-status             # which migrations are applied

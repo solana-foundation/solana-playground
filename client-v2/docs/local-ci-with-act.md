@@ -4,7 +4,7 @@ Requires act 0.2.95 or later, with `--trust-project-actrc` on every command, as 
 
 **Run on the real wasm packages, `--input use-wasm-stubs=false`, unless the person you are running it for asks
 for the stubs.** That is what `client-v2.yml` runs and every deployment ships; a run on the stubs leaves out the
-`@real-wasm` specs and the bundle checks, so it can pass where CI fails. The stubs only save the wasm build, and
+`@real-wasm` specs, the `yarn.lock` check, and the bundle checks, so it can pass where CI fails. The stubs only save the wasm build, and
 the commands below that use them are for a run where someone asked for exactly that. See
 [On the real packages](#on-the-real-packages) for the command.
 

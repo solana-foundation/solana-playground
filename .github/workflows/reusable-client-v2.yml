@@ -11,9 +11,10 @@ on:
   workflow_call:
     inputs:
       # `true` writes the wasm stubs (`USE_WASM_STUBS=true`) and leaves out
-      # what needs the real packages: the `@real-wasm` specs, the step "Check
-      # the bundle carries the real wasm packages", and the `bench/BUNDLE.md`
-      # snapshot test. `false` builds the real packages once, in the `wasm` job.
+      # what needs the real packages: the `@real-wasm` specs, the steps "Check
+      # yarn.lock is current" and "Check the bundle carries the real wasm
+      # packages", and the `bench/BUNDLE.md` snapshot test. `false` builds the
+      # real packages once, in the `wasm` job.
       use-wasm-stubs:
         type: boolean
         required: true
