@@ -11,7 +11,7 @@ import {
   describeHolders,
   queuePort,
 } from "./scripts/e2e-queue.mjs";
-import { CHROMIUM, FIREFOX } from "./scripts/e2e-projects.mjs";
+import { CHROMIUM, FIREFOX, WEBKIT } from "./scripts/e2e-projects.mjs";
 import { fullSuiteRefusal } from "./scripts/e2e-scope.mjs";
 import {
   ANALYTICS_CHOICE_KEY,
@@ -125,6 +125,14 @@ const shouldIncludeAllProjects = process.env[ALL_PROJECTS_ENV] === "1";
 
 /** Specs about a Firefox-only failure, which the `chromium` project leaves out */
 const FIREFOX_ONLY_SPECS = /-firefox\.e2e\.spec\.ts$/;
+
+/**
+ * Specs about WebKit's own behaviour, the only ones the `webkit` project
+ * runs: the suite is not kept green on WebKit, and these check what Safari
+ * users meet (IndexedDB connections it closes, HOO-3023). The other projects
+ * leave them out.
+ */
+const WEBKIT_ONLY_SPECS = /-webkit\.e2e\.spec\.ts$/;
 
 /** A saved layout with every column but the console open */
 const TREE_OPEN_LAYOUT = JSON.stringify({
@@ -279,10 +287,21 @@ export default defineConfig({
     {
       name: CHROMIUM,
       use: { browserName: CHROMIUM },
-      testIgnore: [...KEY_ORIGIN_IGNORE, FIREFOX_ONLY_SPECS],
+      testIgnore: [...KEY_ORIGIN_IGNORE, FIREFOX_ONLY_SPECS, WEBKIT_ONLY_SPECS],
     },
     ...(shouldIncludeAllProjects
-      ? [{ name: FIREFOX, use: { browserName: FIREFOX } }]
+      ? [
+          {
+            name: FIREFOX,
+            use: { browserName: FIREFOX },
+            testIgnore: [...KEY_ORIGIN_IGNORE, WEBKIT_ONLY_SPECS],
+          },
+          {
+            name: WEBKIT,
+            use: { browserName: WEBKIT },
+            testMatch: WEBKIT_ONLY_SPECS,
+          },
+        ]
       : []),
   ],
   webServer: {
