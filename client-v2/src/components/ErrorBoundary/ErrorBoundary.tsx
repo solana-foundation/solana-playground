@@ -29,7 +29,7 @@ interface State {
    * The error is a chunk a deploy removed (`isStaleChunkError`): its Refresh
    * cannot bring the chunk back, a page reload can
    */
-  stale?: boolean;
+  isStale?: boolean;
 }
 
 /** What a panel may hand the boundary: content, or an error to show */
@@ -69,7 +69,7 @@ class ErrorBoundary extends Component<Props, State> {
    */
   static getDerivedStateFromError(error: Error): State {
     // Update state so the next render will show the fallback UI.
-    return { error, stale: isStaleChunkError(error) };
+    return { error, isStale: isStaleChunkError(error) };
   }
 
   /**
@@ -88,11 +88,11 @@ class ErrorBoundary extends Component<Props, State> {
     const error = this.extractChildrenErrorProp("error");
     if (error && !this.usedErrorProp) {
       this.usedErrorProp = true;
-      this.setState({ error, stale: isStaleChunkError(error) });
+      this.setState({ error, isStale: isStaleChunkError(error) });
       return null;
     }
 
-    if (this.state.error && this.state.stale) return <StaleReleaseCallout />;
+    if (this.state.error && this.state.isStale) return <StaleReleaseCallout />;
 
     if (this.state.error) {
       const FbComponent = this.props.Fallback ?? Fallback;
@@ -100,7 +100,7 @@ class ErrorBoundary extends Component<Props, State> {
 
       // Reset the state (without the error) in order to re-render
       const refresh = () =>
-        this.setState((s) => ({ ...s, error: null, stale: false }));
+        this.setState((s) => ({ ...s, error: null, isStale: false }));
 
       if (this.props.Fallback) {
         return (

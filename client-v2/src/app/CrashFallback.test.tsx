@@ -28,7 +28,7 @@ it("should name the app and offer a reload when a render throws", () => {
 
 it("should say a new version is out when the old one's chunk is gone", () => {
   const reload = vi.fn();
-  render(<CrashFallback stale reload={reload} />);
+  render(<CrashFallback isStale reload={reload} />);
 
   expect(screen.getByRole("alert").textContent).toContain(
     STALE_RELEASE_MESSAGE
