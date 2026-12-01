@@ -54,7 +54,7 @@ class HeldSocket extends RefusedSocket {
  *
  * @param {typeof RefusedSocket} Socket
  */
-const linkOf = (Socket) => (id) => {
+const linkWith = (Socket) => (id) => {
   const link = {
     id,
     /** @type {RefusedSocket[]} */
@@ -73,10 +73,10 @@ const linkOf = (Socket) => (id) => {
 };
 
 /** A stand-in connector whose sockets fail as soon as `pg` connects them */
-const fakeLink = linkOf(RefusedSocket);
+const fakeLink = linkWith(RefusedSocket);
 
 /** A stand-in connector whose sockets fail when the case says so */
-const heldLink = linkOf(HeldSocket);
+const heldLink = linkWith(HeldSocket);
 
 /**
  * Replaces `connector.open` with one that hands out fake links in order;
