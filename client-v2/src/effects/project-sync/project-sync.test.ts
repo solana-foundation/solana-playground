@@ -729,6 +729,8 @@ describe("leaving a link's temporary view", () => {
     vi.spyOn(PgSyncMark, "markDirty").mockResolvedValue(undefined);
     vi.spyOn(PgSyncMark, "projectIds").mockResolvedValue([]);
     temporary = vi.spyOn(PgExplorer, "isTemporary", "get");
+    // Loaded, as after any init that left a view
+    vi.spyOn(PgExplorer, "allWorkspaceNames", "get").mockReturnValue(["one"]);
     Object.defineProperty(document, "visibilityState", {
       value: "visible",
       configurable: true,

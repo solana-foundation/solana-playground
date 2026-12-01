@@ -1,7 +1,10 @@
 import { PgSession } from "../../features/auth";
 import { PgAccountList } from "../../features/persistence/model/account-list";
 import { report } from "../../features/persistence/model/diagnostics";
-import { reconcile } from "../../features/persistence/model/project-restore";
+import {
+  isWorkspaceListMissing,
+  reconcile,
+} from "../../features/persistence/model/project-restore";
 import { PgProjectSync } from "../../features/persistence/model/project-sync";
 import {
   isSyncedWorkspaceFile,
@@ -334,7 +337,10 @@ export const projectSync = (): Disposable => {
     // being uploaded dozens of times a second.
     //
     // Dropping the second request rather than queueing it is right: a
-    // reconcile already in flight is about to read the same account.
+    // reconcile already in flight is about to read the same account. The one
+    // exception is a pass that stood down for want of the explorer's
+    // workspace list (a link's view); it read nothing, so `finally` below asks
+    // again once the list is back.
     //
     // Kept although `reconcile` now runs one pass at a time and queues the
     // rest, which is what keeps this effect's passes apart from the session's.
@@ -358,8 +364,11 @@ export const projectSync = (): Disposable => {
         refreshing = false;
         // The pass stood down beside a link's view that has closed since, and
         // whatever closed it may have asked while this one ran -- dropped
-        // above. Asked again, or the account waits for a refocus.
-        if (stoodDown && !PgExplorer.isTemporary) refresh(`${what} after link`);
+        // above. Asked again, or the account waits for a refocus. Not while
+        // the list is still loading: the init that ends the load asks.
+        if (stoodDown && !isWorkspaceListMissing()) {
+          refresh(`${what} after link`);
+        }
       });
   };
 

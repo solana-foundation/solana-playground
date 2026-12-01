@@ -879,8 +879,10 @@ describe("reconcile", () => {
       const temporary = temporaryView(false);
       const created = importsUntilLinkOpens(temporary);
       serverHas([project("p1", "alpha")]);
+      // Open for importFresh's one read, closed again by the pass's next
+      // check: only importFresh's own stand-down can flag this pass
       vi.spyOn(PgProjectSync, "fetch").mockImplementation(async () => {
-        temporary.mockReturnValue(true);
+        temporary.mockReturnValueOnce(true);
         return {
           snapshot: { files: { "src/lib.rs": "fetched" } },
           updatedAt: "t1",
@@ -891,6 +893,24 @@ describe("reconcile", () => {
 
       expect(created).toEqual([]);
       expect(result.imported).toEqual([]);
+      expect(result.stoodDown).toBe(true);
+      expect(getFailures()).toEqual([]);
+    });
+
+    it("stands down while a left view's workspace list is still loading", async () => {
+      // `_init` clears `isTemporary` before it reads the list from the store
+      clearFailures();
+      withLocal({});
+      temporaryView(false);
+      vi.spyOn(PgExplorer, "allWorkspaceNames", "get").mockReturnValue(
+        undefined
+      );
+      const created = stubCreation();
+      serverHas([project("p1", "alpha")]);
+
+      const result = await reconcile();
+
+      expect(created).toEqual([]);
       expect(result.stoodDown).toBe(true);
       expect(getFailures()).toEqual([]);
     });

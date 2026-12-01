@@ -41,9 +41,9 @@ export interface SyncResult {
    */
   latest: string | null;
   /**
-   * Set when the pass stopped because a link's temporary view was open
-   * (`PgExplorer.isTemporary`), so it decided nothing past that point. Whoever
-   * asked can ask again once the view is gone.
+   * Set when the pass stopped because the explorer had no workspace list (a
+   * link's temporary view, `isWorkspaceListMissing`), so it decided nothing
+   * past that point. Whoever asked can ask again once the list is back.
    */
   stoodDown?: true;
 }
@@ -236,6 +236,16 @@ const start = (): Promise<SyncResult> => {
  */
 const pass = (): Promise<SyncResult> => withSyncLock(passUnlocked);
 
+/**
+ * Whether the explorer has no workspace list to look projects up in.
+ *
+ * Beside a link (`PgExplorer.isTemporary`), and also for the one store read
+ * after leaving one: `_init` clears the flag before it loads the list, and a
+ * pass resuming in between would read every project as missing here.
+ */
+export const isWorkspaceListMissing = () =>
+  PgExplorer.isTemporary || !PgExplorer.allWorkspaceNames;
+
 const passUnlocked = async (): Promise<SyncResult> => {
   const result = empty();
 
@@ -274,9 +284,10 @@ const passUnlocked = async (): Promise<SyncResult> => {
   // temporary view and holds no workspace list in memory, so every account
   // project would read as one this browser never had, and importing it
   // throws "Workspace not found" (HOO-3014). The pass stands down and says
-  // so; the project-sync effect asks again when the view is left (on the
-  // explorer's init) or when a stood-down pass finds it already gone.
-  if (PgExplorer.isTemporary) return standDown(result);
+  // so; the project-sync effect asks again when the view is left (the
+  // explorer's init, or a switch from the project list) or when a stood-down
+  // pass finds the list already back.
+  if (isWorkspaceListMissing()) return standDown(result);
 
   const serverIds = new Set(server.map((project) => project.id));
 
@@ -289,7 +300,7 @@ const passUnlocked = async (): Promise<SyncResult> => {
   for (const project of newestFirst) {
     // A link opened while this pass awaited: the explorer's workspace list
     // it looks projects up in is gone (above)
-    if (PgExplorer.isTemporary) return standDown(result);
+    if (isWorkspaceListMissing()) return standDown(result);
     PgProjectSync.rememberName(project.id, project.name);
     const local = PgExplorer.workspaceNameOf(project.id);
 
@@ -372,7 +383,7 @@ const passUnlocked = async (): Promise<SyncResult> => {
   // `settleDeletes` reads a marked project missing from the explorer's list as
   // gone from both sides and drops its mark and chat link; with a link's view
   // open every project is missing from it
-  if (PgExplorer.isTemporary) return standDown(result);
+  if (isWorkspaceListMissing()) return standDown(result);
 
   // Deletes first: a holder deleted on the other device frees its name for
   // a stand-in in the same pass
@@ -384,7 +395,7 @@ const passUnlocked = async (): Promise<SyncResult> => {
   return result;
 };
 
-/** Mark a pass as stopped by a link's temporary view */
+/** Mark a pass as stopped for want of the explorer's workspace list */
 const standDown = (result: SyncResult): SyncResult => {
   result.stoodDown = true;
   return result;
@@ -535,6 +546,10 @@ const settleDivergence = async (
  * Nothing local is at risk here, so it needs no comparison -- but the snapshot
  * still has to be checked, because `importWorkspace` would otherwise write a
  * workspace whose files are whatever a malformed row happens to hold.
+ *
+ * Can end the pass: when the explorer's workspace list goes missing during
+ * the fetch (a link opened), it marks `result` stood down and returns `null`,
+ * and the caller stops there.
  */
 const importFresh = async (
   { id: projectId, name: serverName }: ServerProject,
@@ -544,7 +559,7 @@ const importFresh = async (
   // A link opened during the fetch: `importWorkspace` would throw "Workspace
   // not found". Stood down here, not by the pass's next check: the view may
   // close before that check runs, and only the flag makes the effect re-ask.
-  const linkOpened = PgExplorer.isTemporary;
+  const linkOpened = isWorkspaceListMissing();
   if (linkOpened) standDown(result);
   if (linkOpened || !isUsableSnapshot(full?.snapshot)) {
     // A null snapshot is an ordinary state, not a fault: a chat turn creates
@@ -591,7 +606,7 @@ const settleDeletes = async (serverIds: Set<string>, result: SyncResult) => {
     if (serverIds.has(projectId)) continue;
     // A link opened while this awaited: every project is now missing from
     // the explorer's list, and would read as gone from both sides
-    if (PgExplorer.isTemporary) {
+    if (isWorkspaceListMissing()) {
       standDown(result);
       return;
     }
