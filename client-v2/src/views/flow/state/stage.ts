@@ -326,9 +326,11 @@ export class PgFlow {
    * it (a file renamed since the build), changes nothing. A folder is told
    * by its missing content, not by its name: the explorer keeps folders in
    * `files` too, as `{}`, and a dot in a name is not a file's mark.
+   *
+   * No OpenSpec requirement states this yet: no change governs the Flow
+   * stages. The designers' file spec names these actions as ways in to a
+   * file, and the file can show only on Write.
    */
-  // No OpenSpec requirement yet: no change governs the Flow stages; Design
-  // alignment checked this against Spec 11 (PRJ-51, BUILD-01) and Spec 10
   static openFile(path: string) {
     if (PgExplorer.getFile(path)?.content === undefined) return;
     PgExplorer.openFile(path);
