@@ -304,6 +304,29 @@ const restoreClient = (wt, target) => {
   git(wt, "clean", "-fdq", "--", "client");
 };
 
+/** Merges `to` into `wt` without committing and drops upstream's client/ changes; conflicts stay for commitMerge to report. */
+export const mergeUpstream = (wt, to, target) => {
+  spawn(
+    "git",
+    [
+      "-C",
+      wt,
+      "merge",
+      "--quiet",
+      "--no-commit",
+      "--no-ff",
+      "-X",
+      "theirs",
+      // With renames on, git reads the fork's client/ deletion as a rename to client-v2/ and merges upstream's client/ changes there.
+      "-X",
+      "no-renames",
+      to,
+    ],
+    "inherit"
+  );
+  restoreClient(wt, target);
+};
+
 const guard = (wt, target) => {
   const hits = GUARDS.filter((entry) => {
     const file = entry.split(" ")[0];
@@ -478,26 +501,7 @@ const prepare = (repo) => {
       target
     )}; branch ${branch} in ${wt}`
   );
-  // A conflicting merge exits non-zero; the unmerged paths are reported by commitMerge.
-  spawn(
-    "git",
-    [
-      "-C",
-      wt,
-      "merge",
-      "--quiet",
-      "--no-commit",
-      "--no-ff",
-      "-X",
-      "theirs",
-      // With renames on, git reads the fork's client/ deletion as a rename to client-v2/ and merges upstream's client/ changes there.
-      "-X",
-      "no-renames",
-      to,
-    ],
-    "inherit"
-  );
-  restoreClient(wt, target);
+  mergeUpstream(wt, to, target);
   process.stdout.write(`\n${text}\n`);
   commitMerge(repo, wt);
 };
