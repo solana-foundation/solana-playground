@@ -285,7 +285,7 @@ describe("scripts/e2e-report", () => {
       ok: false,
       lines: [
         "chromium shards reported: 1 2 3 4 of 4",
-        `::error title=unknown project in known skips::[firfox] skips -- ${known} names [firfox], none of chromium, firefox`,
+        `::error title=unknown project in known skips::[firfox] skips -- ${known} names [firfox], none of chromium, firefox, webkit`,
       ],
     });
   });

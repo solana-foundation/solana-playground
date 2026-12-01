@@ -9,7 +9,11 @@ import { createRoot } from "react-dom/client";
 
 import App, { CrashFallback } from "./app";
 import { observabilityEnv } from "./shared/config/client-env";
+import { installTranslateGuard } from "./shared/lib/translate-guard";
 import { Observability } from "./widgets/observability";
+
+// Before the first render: a translated page must not unmount the app
+installTranslateGuard();
 
 const env = observabilityEnv();
 
