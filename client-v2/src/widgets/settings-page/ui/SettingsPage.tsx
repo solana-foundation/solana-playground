@@ -128,7 +128,7 @@ const LiveSettingsPage = ({
     const note =
       phone && setting.id === "editor.keybinding"
         ? PHONE_EDITOR_NOTE
-        : helpOn({ setting, help }, cluster);
+        : helpOn(cluster, { setting, help });
     const row = (
       <BaseSettingRow
         key={setting.id}

@@ -240,8 +240,8 @@ const position = (id: string) => {
  * through this, never from `ROWS`, which holds only its devnet wording.
  */
 export const helpOn = (
-  row: { setting: { id: string }; help: string },
-  cluster: string | null | undefined
+  cluster: string | null | undefined,
+  row: { setting: { id: string }; help: string }
 ): string =>
   row.setting.id === "wallet.automaticAirdrop"
     ? airdropHelp(cluster)
@@ -316,18 +316,18 @@ if (import.meta.vitest) {
 
     it("names the network's SOL in the airdrop help: testnet on Testnet, else devnet", () => {
       const airdrop = { setting: { id: "wallet.automaticAirdrop" }, help: "" };
-      expect(helpOn(airdrop, "testnet")).toBe(
+      expect(helpOn("testnet", airdrop)).toBe(
         "Top up your Playground wallet with testnet SOL when it runs low."
       );
       for (const cluster of ["devnet", "localnet", "mainnet", undefined])
-        expect(helpOn(airdrop, cluster)).toBe(
+        expect(helpOn(cluster, airdrop)).toBe(
           "Top up your Playground wallet with devnet SOL when it runs low."
         );
       expect(ROWS["wallet.automaticAirdrop"]?.help).toBe(
         "Top up your Playground wallet with devnet SOL when it runs low."
       );
       const wrap = { setting: { id: "editor.wordWrap" }, help: "Wrap." };
-      expect(helpOn(wrap, "testnet")).toBe("Wrap.");
+      expect(helpOn("testnet", wrap)).toBe("Wrap.");
     });
 
     it("keeps every help line to one line of 70 characters", () => {
