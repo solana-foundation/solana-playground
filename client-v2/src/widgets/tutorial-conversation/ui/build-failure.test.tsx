@@ -1,5 +1,5 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { TutorialDefinition } from "@/entities/tutorial";
@@ -198,6 +198,32 @@ describe("A build refused as busy (HOO-2920)", () => {
   it("takes a refusal saved without its time as over", () => {
     drawBusy(busyFor(undefined));
     expect(screen.getByText("Builds are busy, try again now")).toBeTruthy();
+  });
+
+  it("counts down while the wait runs, and stops its timer once it is over", () => {
+    vi.useFakeTimers();
+    try {
+      drawBusy(busyFor(28_000));
+      expect(screen.getByText("Builds are busy, retry in 2 s")).toBeTruthy();
+      expect(vi.getTimerCount()).toBe(1);
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.getByText("Builds are busy, try again now")).toBeTruthy();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps no timer for a wait that was over when the card was drawn", () => {
+    vi.useFakeTimers();
+    try {
+      drawBusy(busyFor(45_000));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows a clock, not the failure's cross", () => {

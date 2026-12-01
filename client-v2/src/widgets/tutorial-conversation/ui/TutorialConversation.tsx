@@ -18,6 +18,7 @@ import type {
   Turn,
 } from "@/features/tutorial-conversation";
 import {
+  isBusyBuild,
   isSignedOut,
   isUnconfirmed,
   isUnreachable,
@@ -502,15 +503,16 @@ const useSessionCheckOnRefusal = (live: Turn | undefined | null) => {
 
 /**
  * ⌘↵ on an open result: the card's one way on. A build server that never
- * answered builds again; a refusal for sign-in signs in, or builds once
- * someone is; a transaction devnet has not read back is checked again; any
- * other failure is explained.
+ * answered, or was busy, builds again; a refusal for sign-in signs in, or
+ * builds once someone is; a transaction devnet has not read back is checked
+ * again; any other failure is explained.
  */
 const pressResult = (beatId: string, result: RunResult) => {
   if (isUnconfirmed(result)) {
     PgConversation.recheck(beatId);
   } else if (
     isUnreachable(result) ||
+    isBusyBuild(result) ||
     (isSignedOut(result) && PgSession.get())
   ) {
     PgConversation.act(beatId);

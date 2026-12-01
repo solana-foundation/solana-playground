@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
 import { ChevronDown, CircleCheck, CircleX, Clock, LogIn } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { Text } from "@/entities/tutorial";
 import type {
@@ -8,7 +8,6 @@ import type {
   RunResult,
 } from "@/features/tutorial-conversation";
 import { busyBuildTitle, busyWaitLeft } from "@/shared/lib/busy-wait";
-import { useElapsed } from "@/shared/lib/hooks/use-elapsed";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
 import { AsyncButton } from "@/shared/ui/async-button";
@@ -127,8 +126,8 @@ const headOf = (
 };
 
 /**
- * The head's icon: a tick, a sign-in for a build refused for one, a clock
- * for a build refused as busy (HOO-2920), or a cross
+ * The head's icon. A build the server refused never reached the compiler,
+ * so it gets an icon of its own, never the failure's cross (HOO-2920)
  */
 const iconOf = (result: RunResult) => {
   if (result.ok) return CircleCheck;
@@ -139,19 +138,47 @@ const iconOf = (result: RunResult) => {
 };
 
 /**
- * When a build refused as busy was answered, so its card counts the wait
- * down; `undefined` for any other result, and for a busy one saved before
- * the time was kept, whose wait is then taken as over
+ * A busy refusal's wait, for its card to count down; `undefined` for any
+ * other result, and for a busy one saved before the refusal's time was kept,
+ * whose wait is then taken as over
  */
-const busyRefusedAtOf = (result: RunResult) =>
-  result.act === "build" && !result.ok && result.reason === "busy"
-    ? result.refusedAt
+const busyWaitOf = (result: RunResult) =>
+  result.act === "build" &&
+  !result.ok &&
+  result.reason === "busy" &&
+  result.refusedAt !== undefined
+    ? { seconds: result.retryAfterSeconds ?? 0, refusedAt: result.refusedAt }
     : undefined;
 
+/** The seconds left now of a wait of `seconds` from `refusedAt` */
+const busyWaitLeftNow = (seconds: number, refusedAt: number | undefined) =>
+  refusedAt === undefined ? 0 : busyWaitLeft(seconds, Date.now() - refusedAt);
+
+/**
+ * The seconds left of a wait of `seconds` from `refusedAt`, ticking once a
+ * second until it is over. The timer stops at zero: a past card stays mounted
+ * in the feed, and would otherwise redraw every second for good
+ */
+const useBusyWaitLeft = (seconds: number, refusedAt: number | undefined) => {
+  const [left, setLeft] = useState(() => busyWaitLeftNow(seconds, refusedAt));
+  useEffect(() => {
+    const now = busyWaitLeftNow(seconds, refusedAt);
+    setLeft(now);
+    if (now === 0) return;
+    const tick = setInterval(() => {
+      const next = busyWaitLeftNow(seconds, refusedAt);
+      setLeft(next);
+      if (next === 0) clearInterval(tick);
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [seconds, refusedAt]);
+  return left;
+};
+
 /** The icon's colour: a refusal for sign-in or a busy server is not a failure */
-const iconTone = (ok: boolean, refused: boolean) => {
+const iconTone = (ok: boolean, isRefused: boolean) => {
   if (ok) return "text-success";
-  return refused ? "text-muted-foreground" : "text-error";
+  return isRefused ? "text-muted-foreground" : "text-error";
 };
 
 /**
@@ -189,8 +216,8 @@ const BaseResultCard = ({
   const layout = usePhone();
   const { phone } = layout;
   // A busy refusal's wait counts down from its own time (HOO-2920)
-  const busyRefusedAt = busyRefusedAtOf(result);
-  const busyElapsedMs = useElapsed(busyRefusedAt);
+  const busyWait = busyWaitOf(result);
+  const busyLeft = useBusyWaitLeft(busyWait?.seconds ?? 0, busyWait?.refusedAt);
   // A Base component takes types only from the feature, so not `isStoppedRun`
   if (!result.ok && "reason" in result && result.reason === "stopped") {
     return <BaseStoppedCard act={result.act} />;
@@ -215,8 +242,8 @@ const BaseResultCard = ({
   // Not a failure: nothing is wrong with the code (Design alignment, 6 Nov)
   const signedOut = failedBuild?.reason === "signed_out";
   // The build never ran: one way on, nothing of the compiler's to read
-  const busy = failedBuild?.reason === "busy";
-  const hasNotRun = unreachable || signedOut || busy;
+  const isBusy = failedBuild?.reason === "busy";
+  const hasNotRun = unreachable || signedOut || isBusy;
   const Icon = iconOf(result);
   // Folded, it opens again only when there is something to read
   const foldable =
@@ -225,12 +252,7 @@ const BaseResultCard = ({
     !open &&
     (failedBuild.error !== null || failedBuild.log !== "");
   const expanded = open || (foldable && reopened);
-  // No time kept, the wait is taken as over: "try again now"
-  const busyLeft =
-    busyElapsedMs === undefined
-      ? 0
-      : busyWaitLeft(failedBuild?.retryAfterSeconds ?? 0, busyElapsedMs);
-  const { title, meta } = busy
+  const { title, meta } = isBusy
     ? { title: busyBuildTitle(busyLeft), meta: "" }
     : headOf(result, expanded);
   // The one action of a build that never ran, and its key: ⌘↵ presses it
@@ -251,7 +273,7 @@ const BaseResultCard = ({
         aria-hidden="true"
         className={cn(
           "size-4 shrink-0",
-          iconTone(result.ok, signedOut || busy)
+          iconTone(result.ok, signedOut || isBusy)
         )}
       />
       {/* One line: the meta beside it gives way, truncated */}
@@ -271,7 +293,7 @@ const BaseResultCard = ({
       role="status"
       className={cn(
         "overflow-hidden rounded-control border bg-surface-panel",
-        result.ok || signedOut || busy ? "border-border" : "border-error/40"
+        result.ok || signedOut || isBusy ? "border-border" : "border-error/40"
       )}
     >
       {foldable ? (
@@ -302,7 +324,7 @@ const BaseResultCard = ({
           </Button>
         </div>
       )}
-      {open && busy && (
+      {open && isBusy && (
         <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
           <p className={READ}>
             {failedBuild?.log ? `${failedBuild.log} ` : ""}Your code is
