@@ -18,14 +18,14 @@ interface PendingSave {
  *
  * @param opts -
  * - `delay`: how long an edit waits for the next one, in ms
- * - `save`: writes a file's content
+ * - `save`: writes a file's content; what it returns, `flush` hands back
  */
 export const createAutosave = ({
   delay,
   save,
 }: {
   delay: number;
-  save: (path: string, content: string) => void;
+  save: (path: string, content: string) => Promise<void> | void;
 }) => {
   let pending: PendingSave | undefined;
 
@@ -34,7 +34,7 @@ export const createAutosave = ({
     const { path, read, timer } = pending;
     pending = undefined;
     clearTimeout(timer);
-    save(path, read());
+    return save(path, read());
   };
 
   return {
@@ -46,7 +46,10 @@ export const createAutosave = ({
       if (pending) clearTimeout(pending.timer);
       pending = { path, read, timer: setTimeout(flush, delay) };
     },
-    /** Saves the pending edit now; does nothing when none is pending */
+    /**
+     * Saves the pending edit now, handing back the save's promise; does
+     * nothing when none is pending
+     */
     flush,
   };
 };
@@ -64,7 +67,7 @@ if (import.meta.vitest) {
       const buffers: Record<string, string> = {};
       const autosave = createAutosave({
         delay: DELAY,
-        save: (path, content) => saves.push([path, content]),
+        save: (path, content) => void saves.push([path, content]),
       });
       const edit = (path: string, content: string) => {
         buffers[path] = content;
@@ -98,6 +101,18 @@ if (import.meta.vitest) {
       expect(saves).toEqual([["/src/lib.rs", "a"]]);
       vi.advanceTimersByTime(DELAY);
       expect(saves).toEqual([["/src/lib.rs", "a"]]);
+    });
+
+    it("hands back the save the flush started, so a caller can wait for it", async () => {
+      let finish = () => {};
+      const written = new Promise<void>((resolve) => (finish = resolve));
+      const autosave = createAutosave({ delay: DELAY, save: () => written });
+      autosave.schedule(() => "a", "/src/lib.rs");
+
+      const flushed = autosave.flush();
+      expect(flushed).toBe(written);
+      finish();
+      await flushed;
     });
 
     it("does nothing on flush with no edit pending", () => {

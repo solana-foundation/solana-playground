@@ -227,9 +227,52 @@ export const setStaleReleaseBusy = (next: () => boolean) => {
   };
 };
 
+/**
+ * Saves that must land before this page reloads for a removed chunk: the
+ * editor's debounced autosave, which a reload would otherwise drop, since a
+ * reload never disposes the models it flushes on
+ */
+const beforeReload = new Set<() => Promise<void> | void>();
+
+/** How long a reload waits for those saves; a hung write must not keep it back */
+const SAVE_WAIT_MS = 2000;
+
+/**
+ * Registers a save the page's stale-release reload waits for, the automatic
+ * one and the notice's Reload alike. Returns the unregister.
+ */
+export const onBeforeStaleReload = (save: () => Promise<void> | void) => {
+  beforeReload.add(save);
+  return () => void beforeReload.delete(save);
+};
+
+/**
+ * Starts every save at once and resolves when all have settled, or after
+ * `waitMs`. A save that throws or rejects is not waited for: each save
+ * reports its own failure, and the reload goes ahead either way.
+ */
+export const settleBeforeReload = async (
+  saves: Iterable<() => Promise<void> | void>,
+  waitMs: number
+) => {
+  const started = [...saves].map(async (save) => save());
+  let stop = () => {};
+  await Promise.race([
+    Promise.allSettled(started),
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, waitMs);
+      stop = () => clearTimeout(timer);
+    }),
+  ]);
+  stop();
+};
+
 const thisPage = createStaleRelease({
   storage: () => globalThis.sessionStorage,
-  reload: () => globalThis.location.reload(),
+  reload: () =>
+    void settleBeforeReload(beforeReload, SAVE_WAIT_MS).then(() =>
+      globalThis.location.reload()
+    ),
   now: () => Date.now(),
   isOnline: () => globalThis.navigator.onLine,
   isLeaving: () =>
@@ -247,7 +290,8 @@ export const recoverFromStaleRelease = thisPage.recover;
 export const setStaleReleaseNotice = thisPage.setNotice;
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi, beforeEach } = import.meta.vitest;
+  const { describe, it, expect, vi, beforeEach, afterEach } = import.meta
+    .vitest;
 
   /** webpack's own shapes: `ChunkLoadError` for JS, `CSS_CHUNK_LOAD_FAILED` for CSS */
   const jsChunkError = () => {
@@ -563,6 +607,62 @@ if (import.meta.vitest) {
         page.recover();
 
         expect(show).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("settleBeforeReload", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("should start every save at once and wait for them", async () => {
+        let finish = () => {};
+        const save = vi.fn(
+          () => new Promise<void>((resolve) => (finish = resolve))
+        );
+        let settled = false;
+        void settleBeforeReload([save], 2000).then(() => (settled = true));
+
+        expect(save).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(settled).toBe(false);
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(settled).toBe(true);
+      });
+
+      it("should stop waiting for a save that hangs", async () => {
+        let settled = false;
+        void settleBeforeReload([() => new Promise<void>(() => {})], 2000).then(
+          () => (settled = true)
+        );
+
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(settled).toBe(true);
+      });
+
+      it("should not let a save that throws keep the others or the reload back", async () => {
+        const other = vi.fn();
+        let settled = false;
+        void settleBeforeReload(
+          [
+            () => {
+              throw new Error("disk full");
+            },
+            other,
+          ],
+          2000
+        ).then(() => (settled = true));
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(other).toHaveBeenCalledOnce();
+        expect(settled).toBe(true);
       });
     });
   });

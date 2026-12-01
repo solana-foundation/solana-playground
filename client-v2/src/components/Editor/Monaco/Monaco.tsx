@@ -5,6 +5,7 @@ import { editorFont } from "@/shared/lib/editor-font";
 import { usePgTheme } from "@/shared/lib/hooks/use-pg-theme";
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
 import { createLogger } from "@/shared/lib/logger";
+import { onBeforeStaleReload } from "@/shared/lib/stale-release";
 
 import { isMergeModel } from "../../../features/persistence/ui/merge-editor/scheme";
 import {
@@ -596,7 +597,8 @@ const Monaco = () => {
     };
     const autosave = createAutosave({
       delay: 500,
-      save: (path, content) => void save(path, content),
+      // `save` catches and logs its own failure, so its promise never rejects
+      save: (path, content) => save(path, content),
     });
 
     // The pending save reads its model's buffer when it runs, so it runs
@@ -623,6 +625,11 @@ const Monaco = () => {
     // rename because it runs operations in call order
     const willRename = PgExplorer.onWillRenameItem(() => autosave.flush());
 
+    // A reload for a removed chunk can come at any moment, a chunk the save
+    // shortcut's formatter asks for among them, and it disposes no model: the
+    // pending edit is saved first, and the reload waits for the write
+    const unregisterReload = onBeforeStaleReload(() => autosave.flush());
+
     return () => {
       // Unmounting disposes the models first, which has flushed already; this
       // covers a model that outlives the editor
@@ -630,6 +637,7 @@ const Monaco = () => {
       modelWillDispose?.dispose();
       content.dispose();
       willRename.dispose();
+      unregisterReload();
     };
   }, [editor]);
 
