@@ -11,11 +11,10 @@ import {
 
 /**
  * What the page's logger prints for an unhandled rejection with `null` and for
- * a project fetch that fails (HOO-3021): both reached Sentry as "Error: null".
+ * a project fetch that fails: both reached Sentry as "Error: null".
  * A `null` logged under a namespace is tested in
- * `src/components/Editor/Editor.test.tsx`: no browser path hands `null` to a
- * namespaced logger since an aborted IndexedDB write rejects with an
- * `AbortError` (HOO-3023).
+ * `src/components/Editor/Editor.test.tsx`: an aborted IndexedDB write rejects
+ * with an `AbortError`, so no browser setup here reproduces it.
  */
 
 /** A made-up id of a project the account lists and then answers 404 for */
