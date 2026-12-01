@@ -1,6 +1,7 @@
 import { initLogger, memoryProvider, resetLogger } from "../shared/lib/logger";
 import { PgExplorer } from "./explorer";
 import { writeWorkspaceFile } from "./explorer/workspace-file";
+import { WorkspaceGoneError } from "./explorer/workspace-gone";
 import { PgProgramInfo } from "./program-info";
 import { PgWeb3 } from "./web3";
 
@@ -80,6 +81,38 @@ describe("PgProgramInfo storage", () => {
       expect(logged.entries[0].ns).toBe("program-info:storage");
       expect(logged.entries[0].error?.message).toBe("disk full");
       expect(logged.entries[0].report).toBe(true);
+    } finally {
+      init.dispose();
+      resetLogger();
+    }
+  });
+
+  // A write that lands while a tutorial's workspace is current but its folder
+  // is not yet on disk, or after the workspace was deleted (HOO-2985)
+  it("warns without a report when the workspace's folder is gone", async () => {
+    const logged = memoryProvider();
+    initLogger({ providers: [logged] });
+    vi.spyOn(PgExplorer, "isInitialized", "get").mockReturnValue(true);
+    vi.spyOn(PgExplorer, "currentWorkspaceName", "get").mockReturnValue("w");
+    vi.spyOn(PgExplorer.fs, "readToJSON").mockRejectedValue(new Error("none"));
+    const write = vi.mocked(writeWorkspaceFile);
+
+    const init = await PgProgramInfo.init();
+    try {
+      await PgProgramInfo.refresh();
+      write.mockClear();
+      write.mockRejectedValueOnce(
+        new WorkspaceGoneError(
+          "/Zero Copy/.workspace/program-info.json",
+          new Error("ENOENT: /Zero Copy")
+        )
+      );
+
+      PgProgramInfo.uuid = "build-2";
+      await vi.waitFor(() => expect(logged.entries).toHaveLength(1));
+      expect(logged.entries[0].ns).toBe("program-info:storage");
+      expect(logged.entries[0].level).toBe("warn");
+      expect(logged.entries[0].report).toBeFalsy();
     } finally {
       init.dispose();
       resetLogger();

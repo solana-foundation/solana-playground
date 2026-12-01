@@ -13,6 +13,8 @@ import {
 import { requireFor } from "../../test-utils/require-for";
 import { PgExplorer } from "./explorer";
 import { PgWorkspace } from "./workspace";
+import { writeWorkspaceFile } from "./workspace-file";
+import { isWorkspaceGone } from "./workspace-gone";
 
 /**
  * The two states the explorer could not hold: no current workspace, and a
@@ -1852,5 +1854,124 @@ describe("PgExplorer.writeGeneratedFileWith", () => {
     ).__files;
     expect(generated.get(path)).toBe(content);
     expect(PgExplorer.files[path].content).toBe(content);
+  });
+});
+
+/**
+ * A save of a workspace file (program info, tutorial progress) that lands
+ * while a workspace is current but has no folder on purpose: one being
+ * created, before its first file; one being deleted, before its name goes.
+ * Refused as gone, so it is not reported as a fault (HOO-2985).
+ */
+describe("a save into a workspace with no folder yet or any more", () => {
+  beforeEach(reset);
+  afterEach(() => vi.restoreAllMocks());
+
+  /** The error a save of `fullPath` meets, with its folder missing */
+  const saveMissing = async (fullPath: string) => {
+    const missing = () =>
+      Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    const write = vi.spyOn(PgExplorer.fs, "writeFile");
+    const mkdir = vi.spyOn(PgExplorer.fs, "createDir");
+    write.mockRejectedValueOnce(missing());
+    mkdir.mockRejectedValueOnce(missing());
+    const error = await writeWorkspaceFile(fullPath, "{}")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    write.mockRestore();
+    mkdir.mockRestore();
+    return error;
+  };
+
+  it("is refused as gone while the workspace is being created", async () => {
+    await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
+    let during: unknown;
+    const write = PgExplorer.fs.writeFile.bind(PgExplorer.fs);
+    vi.spyOn(PgExplorer.fs, "writeFile").mockImplementation(
+      async (...args: Parameters<typeof write>) => {
+        if (args[0] === "/beta/src/lib.rs" && during === undefined) {
+          during = await saveMissing("/beta/.workspace/program-info.json");
+        }
+        await write(...args);
+      }
+    );
+
+    await PgExplorer.createWorkspace("beta", { files: files("beta") });
+
+    expect(isWorkspaceGone(during)).toBe(true);
+    // Once created, a listed workspace with no folder is a fault again
+    const after = await saveMissing("/beta/.workspace/program-info.json");
+    expect(isWorkspaceGone(after)).toBe(false);
+  });
+
+  // A mark left behind would turn every later lost save under that name,
+  // a rename's or a sync's, into a warning for the rest of the session
+  it("takes no mark for a create refused as a duplicate", async () => {
+    await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
+
+    await expect(
+      PgExplorer.createWorkspace("alpha", { files: files("alpha") })
+    ).rejects.toThrow(PgWorkspace.errors.ALREADY_EXISTS);
+
+    const after = await saveMissing("/alpha/.workspace/program-info.json");
+    expect(isWorkspaceGone(after)).toBe(false);
+  });
+
+  it("releases the create's mark when the create fails", async () => {
+    await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
+    const write = PgExplorer.fs.writeFile.bind(PgExplorer.fs);
+    vi.spyOn(PgExplorer.fs, "writeFile").mockImplementation(
+      async (...args: Parameters<typeof write>) => {
+        if (args[0] === "/beta/src/lib.rs") throw new Error("quota");
+        await write(...args);
+      }
+    );
+
+    await expect(
+      PgExplorer.createWorkspace("beta", { files: files("beta") })
+    ).rejects.toThrow("quota");
+    vi.restoreAllMocks();
+
+    const after = await saveMissing("/beta/.workspace/program-info.json");
+    expect(isWorkspaceGone(after)).toBe(false);
+  });
+
+  it("releases the delete's mark once the delete is done", async () => {
+    await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
+    await PgExplorer.createWorkspace("beta", { files: files("beta") });
+    await PgExplorer.deleteWorkspace("beta");
+    // The same name, made again: a listed workspace with no folder is a
+    // fault, not the old delete's window
+    await PgExplorer.createWorkspace("beta", { files: files("beta") });
+
+    const after = await saveMissing("/beta/.tutorial.json");
+    expect(isWorkspaceGone(after)).toBe(false);
+  });
+
+  it("releases the delete's mark when the delete fails", async () => {
+    await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
+    await PgExplorer.createWorkspace("beta", { files: files("beta") });
+    vi.spyOn(PgExplorer, "deleteItem").mockRejectedValue(new Error("quota"));
+
+    await expect(PgExplorer.deleteWorkspace("beta")).rejects.toThrow("quota");
+    vi.restoreAllMocks();
+
+    const after = await saveMissing("/beta/.tutorial.json");
+    expect(isWorkspaceGone(after)).toBe(false);
+  });
+
+  it("is refused as gone while the workspace is being deleted", async () => {
+    await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
+    await PgExplorer.createWorkspace("beta", { files: files("beta") });
+    let during: unknown;
+    const deleteItem = PgExplorer.deleteItem.bind(PgExplorer);
+    vi.spyOn(PgExplorer, "deleteItem").mockImplementation(async (path) => {
+      await deleteItem(path);
+      during = await saveMissing("/beta/.tutorial.json");
+    });
+
+    await PgExplorer.deleteWorkspace("beta");
+
+    expect(isWorkspaceGone(during)).toBe(true);
   });
 });

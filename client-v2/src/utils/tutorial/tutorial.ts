@@ -11,6 +11,7 @@ import {
 import { PgExplorer, TupleFiles } from "../explorer";
 import { PgWorkspace } from "../explorer/workspace";
 import { writeWorkspaceFile } from "../explorer/workspace-file";
+import { logSaveFailure } from "../explorer/workspace-gone";
 import { PgRouter } from "../router";
 import type {
   TutorialData,
@@ -68,11 +69,13 @@ const storage = {
     // tree would lose it.
     //
     // `updatable` calls this without awaiting it, so a failure is logged
-    // here; rethrown, it would be an unhandled rejection naming nothing
+    // here; rethrown, it would be an unhandled rejection naming nothing. A
+    // workspace deleted while it was current has nothing to save into
+    // (HOO-2985)
     try {
       await writeWorkspaceFile(this.PATH, JSON.stringify(state));
     } catch (e) {
-      storageLog.error(e, { report: true });
+      logSaveFailure(storageLog, e);
     }
   },
 };

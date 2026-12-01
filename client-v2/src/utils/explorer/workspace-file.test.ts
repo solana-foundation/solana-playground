@@ -5,7 +5,12 @@ import {
 } from "../../shared/lib/logger";
 import { PgCommon } from "../common";
 import { PgExplorer } from "./explorer";
-import { forgetFlushed, writeWorkspaceFile } from "./workspace-file";
+import {
+  forgetFlushed,
+  markFolderless,
+  writeWorkspaceFile,
+} from "./workspace-file";
+import { isWorkspaceGone } from "./workspace-gone";
 
 /** An error shaped like lightning-fs's, with its code */
 const fsError = (code: string) => Object.assign(new Error(code), { code });
@@ -81,36 +86,168 @@ describe("writeWorkspaceFile", () => {
     expect(calls).toEqual(["write /race/.workspace/a.json", "flush"]);
   });
 
+  /**
+   * The workspaces the explorer lists, by name, while the write starts and
+   * once it has failed; each keeps the id `id:<its first name>`
+   */
+  const listed = (before: string[], after: string[]) => {
+    let failed = false;
+    vi.spyOn(PgExplorer, "allWorkspaceNames", "get").mockImplementation(() =>
+      failed ? after : before
+    );
+    vi.spyOn(PgExplorer, "workspaceIdOf").mockImplementation((name) =>
+      (failed ? after : before).includes(name) ? `id:${name}` : undefined
+    );
+    vi.spyOn(PgExplorer, "workspaceNameOf").mockImplementation((id) => {
+      const names = failed ? after : before;
+      const index = before.indexOf(id.slice(3));
+      return index === -1 ? undefined : names[index];
+    });
+    return { fail: () => void (failed = true) };
+  };
+
   it("fails without writing when the workspace's folder is gone", async () => {
     const { calls, write, createDir } = recordFs();
-    write.mockRejectedValueOnce(enoent());
+    // Deleted while the write waited: its id is no longer listed
+    const list = listed(["deleted"], []);
+    write.mockImplementationOnce(async () => {
+      list.fail();
+      throw enoent();
+    });
     createDir.mockRejectedValueOnce(enoent());
 
-    await expect(
-      writeWorkspaceFile("/deleted/.workspace/a.json", "1")
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    const error = await writeWorkspaceFile("/deleted/.workspace/a.json", "1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    // Named as a gone workspace, so callers can tell it from a real failure
+    expect(isWorkspaceGone(error)).toBe(true);
+    expect(error).toMatchObject({ code: "ENOENT" });
     expect(write).toHaveBeenCalledTimes(1);
     expect(calls).not.toContain("flush");
   });
 
   it("fails without making a folder for a file at a gone workspace's root", async () => {
     const { calls, write, createDir } = recordFs();
-    write.mockRejectedValueOnce(enoent());
+    const list = listed(["rootless"], []);
+    write.mockImplementationOnce(async () => {
+      list.fail();
+      throw enoent();
+    });
 
-    await expect(
-      writeWorkspaceFile("/rootless/.tutorial.json", "1")
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    const error = await writeWorkspaceFile("/rootless/.tutorial.json", "1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    expect(isWorkspaceGone(error)).toBe(true);
+    expect(error).toMatchObject({ code: "ENOENT" });
     expect(createDir).not.toHaveBeenCalled();
     expect(calls).not.toContain("flush");
+  });
+
+  // `createWorkspace` makes a workspace current, and listed, before its first
+  // file lands (HOO-2985)
+  it("names a workspace marked folderless as gone while it is listed", async () => {
+    const { write, createDir } = recordFs();
+    listed(["creating"], ["creating"]);
+    write.mockRejectedValue(enoent());
+    createDir.mockRejectedValue(enoent());
+
+    const mark = markFolderless("/creating/");
+    const whileMarked = await writeWorkspaceFile(
+      "/creating/.tutorial.json",
+      "1"
+    )
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    mark.dispose();
+    const afterwards = await writeWorkspaceFile("/creating/.tutorial.json", "1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+
+    expect(isWorkspaceGone(whileMarked)).toBe(true);
+    expect(isWorkspaceGone(afterwards)).toBe(false);
+  });
+
+  // `replaceWorkspaceFiles` clears a listed workspace's folder, then writes
+  // it back: a save lost in between is a fault, and stays reported
+  it("keeps the filesystem's error for a listed workspace with no folder", async () => {
+    const { write } = recordFs();
+    listed(["replacing"], ["replacing"]);
+    const missing = enoent();
+    write.mockRejectedValueOnce(missing);
+
+    const error = await writeWorkspaceFile("/replacing/.tutorial.json", "1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+
+    expect(error).toBe(missing);
+    expect(isWorkspaceGone(error)).toBe(false);
+  });
+
+  // The workspace still exists under its new name: the save its move made
+  // fail is lost, and stays reported
+  it("keeps the filesystem's error for a workspace renamed while the write waited", async () => {
+    const { write } = recordFs();
+    const list = listed(["old"], ["new"]);
+    const missing = enoent();
+    write.mockImplementationOnce(async () => {
+      list.fail();
+      throw missing;
+    });
+
+    const error = await writeWorkspaceFile("/old/.tutorial.json", "1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+
+    expect(error).toBe(missing);
+    expect(isWorkspaceGone(error)).toBe(false);
+  });
+
+  it("keeps a folder marked while any of its marks is held", async () => {
+    const { write } = recordFs();
+    listed(["twice"], ["twice"]);
+    write.mockRejectedValue(enoent());
+    const attempt = () =>
+      writeWorkspaceFile("/twice/.tutorial.json", "1")
+        .then(() => undefined)
+        .catch((e: unknown) => e);
+
+    const first = markFolderless("/twice/");
+    const second = markFolderless("/twice/");
+    first.dispose();
+    first.dispose();
+    const withOneHeld = await attempt();
+    second.dispose();
+    const withNoneHeld = await attempt();
+
+    expect(isWorkspaceGone(withOneHeld)).toBe(true);
+    expect(isWorkspaceGone(withNoneHeld)).toBe(false);
+  });
+
+  // A repository or gist link's view holds no list, so no id has a name
+  it("keeps the filesystem's error when no workspace list is loaded", async () => {
+    const { write } = recordFs();
+    vi.spyOn(PgExplorer, "workspaceIdOf").mockReturnValue("id:linked");
+    vi.spyOn(PgExplorer, "workspaceNameOf").mockReturnValue(undefined);
+    vi.spyOn(PgExplorer, "allWorkspaceNames", "get").mockReturnValue(undefined);
+    const missing = enoent();
+    write.mockRejectedValueOnce(missing);
+
+    const error = await writeWorkspaceFile("/linked/.tutorial.json", "1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+
+    expect(error).toBe(missing);
   });
 
   it("rethrows a failure other than a missing folder", async () => {
     const { write, createDir } = recordFs();
     write.mockRejectedValueOnce(new Error("quota exceeded"));
 
-    await expect(
-      writeWorkspaceFile("/full/.workspace/a.json", "1")
-    ).rejects.toThrow("quota exceeded");
+    const error = await writeWorkspaceFile("/full/.workspace/a.json", "1")
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ message: "quota exceeded" });
+    expect(isWorkspaceGone(error)).toBe(false);
     expect(createDir).not.toHaveBeenCalled();
   });
 

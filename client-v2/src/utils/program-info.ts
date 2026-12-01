@@ -16,6 +16,7 @@ import {
 } from "./decorators";
 import { PgExplorer } from "./explorer";
 import { writeWorkspaceFile } from "./explorer/workspace-file";
+import { logSaveFailure } from "./explorer/workspace-gone";
 import type { Nullable } from "./types";
 import { PgWeb3 } from "./web3";
 
@@ -109,11 +110,14 @@ const storage = {
     };
 
     // `updatable` calls this without awaiting it, so a failure is logged
-    // here; rethrown, it would be an unhandled rejection naming nothing
+    // here; rethrown, it would be an unhandled rejection naming nothing.
+    // A workspace with no folder on purpose has nothing to save into: opening
+    // a tutorial makes its workspace current before its folder exists, and a
+    // delete removes the folder before the name (HOO-2985)
     try {
       await writeWorkspaceFile(this.PATH, JSON.stringify(serializedState));
     } catch (e) {
-      log.error(e, { report: true });
+      logSaveFailure(log, e);
     }
   },
 };

@@ -30,7 +30,11 @@ import type {
   TupleFiles,
 } from "./types";
 import { PgWorkspace } from "./workspace";
-import { forgetFlushed, writeWorkspaceFile } from "./workspace-file";
+import {
+  forgetFlushed,
+  markFolderless,
+  writeWorkspaceFile,
+} from "./workspace-file";
 
 const log = createLogger("explorer:explorer");
 
@@ -825,22 +829,33 @@ export class PgExplorer {
     // Only once the create held, as for `fromTemporary` above
     this._isTemporary = false;
 
-    // A failed save costs the workspace being left its place in the editor
-    // (cursor, top line, tabs, current file), not the new workspace
+    // Current from here, with no folder until its first file lands: a save
+    // reaching it meanwhile is refused as for a gone workspace, not reported.
+    // Taken once the create held, so a refused create leaves alone a mark a
+    // delete of the same name holds
+    const folderless = markFolderless(
+      PgCommon.appendSlash(PgCommon.joinPaths(this.PATHS.ROOT_DIR_PATH, name))
+    );
     try {
-      await this._writeMeta(leaving);
-    } catch (e) {
-      report("save the metadata of the workspace left", e);
-    }
-
-    // Create files
-    if (opts?.files) {
-      for (const [path, content] of opts.files) {
-        await this.fs.writeFile(path, content, { createParents: true });
+      // A failed save costs the workspace being left its place in the editor
+      // (cursor, top line, tabs, current file), not the new workspace
+      try {
+        await this._writeMeta(leaving);
+      } catch (e) {
+        report("save the metadata of the workspace left", e);
       }
 
-      // Set the default open file
-      opts.defaultOpenFile ??= this._getDefaultOpenFile(opts.files);
+      // Create files
+      if (opts?.files) {
+        for (const [path, content] of opts.files) {
+          await this.fs.writeFile(path, content, { createParents: true });
+        }
+
+        // Set the default open file
+        opts.defaultOpenFile ??= this._getDefaultOpenFile(opts.files);
+      }
+    } finally {
+      folderless.dispose();
     }
 
     await this.switchWorkspace(name, {
@@ -1175,30 +1190,38 @@ export class PgExplorer {
       PgCommon.appendSlash(workspaceName)
     );
 
-    // Delete from `indexedDB`. A folder already gone (a delete that removed
-    // the files and failed before saving, or a workspace another build listed)
-    // is no reason to keep its name: the name is what the user asked to drop
+    // Its folder goes before its name: a save reaching it in between is
+    // refused as for a gone workspace, not reported
+    const folderless = markFolderless(workspacePath);
     try {
-      if (this._workspace) {
-        await this.deleteItem(workspacePath);
-      } else {
-        // `deleteItem` acts on the open files alone in a temporary view
-        await this.fs.removeDir(workspacePath, { recursive: true });
-        await this._saveTree("a delete");
+      // Delete from `indexedDB`. A folder already gone (a delete that removed
+      // the files and failed before saving, or a workspace another build
+      // listed) is no reason to keep its name: the name is what the user asked
+      // to drop
+      try {
+        if (this._workspace) {
+          await this.deleteItem(workspacePath);
+        } else {
+          // `deleteItem` acts on the open files alone in a temporary view
+          await this.fs.removeDir(workspacePath, { recursive: true });
+          await this._saveTree("a delete");
+        }
+      } catch (e) {
+        if (!isMissing(e)) throw e;
+        report("delete a workspace whose folder is gone", e);
       }
-    } catch (e) {
-      if (!isMissing(e)) throw e;
-      report("delete a workspace whose folder is gone", e);
+
+      // Once more after the removal, so the list saved is the store's latest.
+      // A project opened from the list meanwhile holds the list now: the
+      // folder is gone, so its name goes from that one
+      if (!this._workspace) workspace = await this._readStoredList();
+      else workspace = this._workspace;
+
+      // Delete from state
+      workspace.delete(workspaceName);
+    } finally {
+      folderless.dispose();
     }
-
-    // Once more after the removal, so the list saved is the store's latest.
-    // A project opened from the list meanwhile holds the list now: the folder
-    // is gone, so its name goes from that one
-    if (!this._workspace) workspace = await this._readStoredList();
-    else workspace = this._workspace;
-
-    // Delete from state
-    workspace.delete(workspaceName);
 
     if (!this._workspace) {
       // The project open before the link may be the one deleted: another

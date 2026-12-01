@@ -1,5 +1,6 @@
 import { createLogger } from "../../shared/lib/logger";
 import { PgExplorer } from "./explorer";
+import { WorkspaceGoneError } from "./workspace-gone";
 
 const log = createLogger("explorer:workspace-file");
 
@@ -31,6 +32,61 @@ export const forgetFlushed = (dir: string) => {
   }
 };
 
+/**
+ * Roots, full paths with a trailing slash, of workspaces whose folder is
+ * missing on purpose for now, each with how many holders marked it:
+ * `createWorkspace` has made one current before its first file lands, or
+ * `deleteWorkspace` has removed its folder before dropping its name. Any
+ * other listed workspace with no folder is a fault, such as a write landing
+ * inside `replaceWorkspaceFiles` between clearing the folder and writing it
+ * back, or inside a rename between moving the folder and renaming the list,
+ * and stays reported.
+ */
+const folderless = new Map<string, number>();
+
+/**
+ * Mark a workspace's folder as missing on purpose until the returned
+ * disposable is disposed. See `folderless`. Marks nest: the folder stays
+ * marked until every holder has disposed its own.
+ *
+ * @param root full path of the workspace's folder, with its trailing slash
+ */
+export const markFolderless = (root: string) => {
+  folderless.set(root, (folderless.get(root) ?? 0) + 1);
+  let disposed = false;
+  return {
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      const count = (folderless.get(root) ?? 1) - 1;
+      if (count > 0) folderless.set(root, count);
+      else folderless.delete(root);
+    },
+  };
+};
+
+/** The name of the workspace holding `fullPath`, and its folder */
+const workspaceOf = (fullPath: string) => {
+  const rootDir = PgExplorer.PATHS.ROOT_DIR_PATH;
+  const name = fullPath.slice(rootDir.length).split("/")[0];
+  return { name, root: `${rootDir}${name}/` };
+};
+
+/**
+ * Whether the workspace a write was aimed at has no folder on purpose: it is
+ * marked folderless, or the workspace the write resolved to (`id`, taken
+ * before the write started) is no longer listed under any name, so it was
+ * deleted. Decided by id, not by name: a rename keeps the id, and a save its
+ * move made fail is a lost save of a workspace that still exists.
+ */
+const isWorkspaceFolderGone = (fullPath: string, id: string | undefined) => {
+  if (folderless.has(workspaceOf(fullPath).root)) return true;
+  // With no list loaded (a repository or gist link's view) no id has a name,
+  // which says nothing about this one
+  if (id === undefined || !PgExplorer.allWorkspaceNames) return false;
+  return PgExplorer.workspaceNameOf(id) === undefined;
+};
+
 /** Whether `e` is a filesystem error with the given code */
 const hasCode = (e: unknown, code: string) =>
   e instanceof Error && "code" in e && e.code === code;
@@ -50,8 +106,11 @@ const hasCode = (e: unknown, code: string) =>
  *
  * A missing folder is created on its own, never its parents, and never when
  * it is the workspace's root. A workspace that was deleted or renamed while
- * the write waited has no root, so the write fails instead of bringing its
- * folder back with stale files in it.
+ * the write waited has no root, nor has one `createWorkspace` has made current
+ * but not yet written, so the write fails instead of bringing its folder back
+ * with stale files in it: with a `WorkspaceGoneError` when the workspace has
+ * no folder on purpose (being created or deleted, or deleted), else with the
+ * filesystem's error, as for a rename, where the save is lost.
  *
  * A failed flush is reported here and does not fail the write: the content
  * landed, only its survival of a reload in the next 500 ms is at risk, and
@@ -71,6 +130,35 @@ export const writeWorkspaceFile = async (path: string, data: string) => {
 
   // Resolved once, so a switch while this waits cannot move the write
   const fullPath = PgExplorer.convertToFullPath(path);
+  // Taken now, so a delete is told from a rename once the write has failed
+  const id = PgExplorer.workspaceIdOf(workspaceOf(fullPath).name);
+  try {
+    await writeMakingFolder(fullPath, data);
+  } catch (e) {
+    // `writeMakingFolder` makes the file's own folder only, so a missing
+    // folder left over is the workspace's root or, for a deeper path, a parent
+    // of that folder. Named as gone only when the workspace is known to have
+    // no folder; anything else is a fault and keeps the filesystem's error
+    if (hasCode(e, "ENOENT") && isWorkspaceFolderGone(fullPath, id)) {
+      throw new WorkspaceGoneError(fullPath, e);
+    }
+    throw e;
+  }
+
+  if (flushed.has(fullPath)) return;
+  try {
+    await PgExplorer.fs.flush();
+    flushed.add(fullPath);
+  } catch (e) {
+    log.error(e, { report: true });
+  }
+};
+
+/**
+ * Write `fullPath`, making its folder first if that folder is missing and is
+ * not the workspace's root.
+ */
+const writeMakingFolder = async (fullPath: string, data: string) => {
   try {
     await PgExplorer.fs.writeFile(fullPath, data);
   } catch (e) {
@@ -89,13 +177,5 @@ export const writeWorkspaceFile = async (path: string, data: string) => {
       if (!hasCode(mkdirError, "EEXIST")) throw mkdirError;
     }
     await PgExplorer.fs.writeFile(fullPath, data);
-  }
-
-  if (flushed.has(fullPath)) return;
-  try {
-    await PgExplorer.fs.flush();
-    flushed.add(fullPath);
-  } catch (e) {
-    log.error(e, { report: true });
   }
 };
