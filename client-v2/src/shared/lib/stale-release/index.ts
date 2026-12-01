@@ -374,9 +374,9 @@ if (import.meta.vitest) {
       let store: Map<string, string>;
       let reload: ReturnType<typeof vi.fn<() => void>>;
       let clock: number;
-      let online: boolean;
-      let leaving: boolean;
-      let busy: boolean;
+      let isPageOnline: boolean;
+      let isPageLeaving: boolean;
+      let isRunning: boolean;
       const tabStorage = () => ({
         // eslint-disable-next-line unicorn/no-null -- Storage's own answer for a missing key
         getItem: (key: string) => store.get(key) ?? null,
@@ -388,18 +388,18 @@ if (import.meta.vitest) {
           storage: tabStorage,
           reload,
           now: () => clock,
-          isOnline: () => online,
-          isLeaving: () => leaving,
-          isBusy: () => busy,
+          isOnline: () => isPageOnline,
+          isLeaving: () => isPageLeaving,
+          isBusy: () => isRunning,
         });
 
       beforeEach(() => {
         store = new Map();
         reload = vi.fn<() => void>();
         clock = 1_000_000;
-        online = true;
-        leaving = false;
-        busy = false;
+        isPageOnline = true;
+        isPageLeaving = false;
+        isRunning = false;
       });
 
       it("should reload the first time", () => {
@@ -446,7 +446,7 @@ if (import.meta.vitest) {
       });
 
       it("should leave a page that is going away alone", () => {
-        leaving = true;
+        isPageLeaving = true;
         const page = load();
         const show = vi.fn();
         page.setNotice(show);
@@ -458,17 +458,17 @@ if (import.meta.vitest) {
       });
 
       it("should still reload once the page stayed after all", () => {
-        leaving = true;
+        isPageLeaving = true;
         const page = load();
         page.recover();
-        leaving = false;
+        isPageLeaving = false;
 
         expect(page.recover()).toEqual({ outcome: "reload" });
         expect(reload).toHaveBeenCalledOnce();
       });
 
       it("should neither reload nor ask while offline", () => {
-        online = false;
+        isPageOnline = false;
         const page = load();
         const show = vi.fn();
         page.setNotice(show);
@@ -571,7 +571,7 @@ if (import.meta.vitest) {
       });
 
       it("should ask, not reload, while a build or deploy runs", () => {
-        busy = true;
+        isRunning = true;
         const page = load();
         const show = vi.fn();
         page.setNotice(show);
@@ -623,21 +623,21 @@ if (import.meta.vitest) {
 
     describe("reloadAfterSaves", () => {
       let reload: ReturnType<typeof vi.fn<() => void>>;
-      let leaving: boolean;
+      let isPageLeaving: boolean;
       const run = (saves: Array<() => Promise<void> | void>) => {
-        let settled = false;
+        let hasSettled = false;
         void reloadAfterSaves(2000, {
           saves,
-          isLeaving: () => leaving,
+          isLeaving: () => isPageLeaving,
           reload,
-        }).then(() => (settled = true));
-        return () => settled;
+        }).then(() => (hasSettled = true));
+        return () => hasSettled;
       };
 
       beforeEach(() => {
         vi.useFakeTimers();
         reload = vi.fn();
-        leaving = false;
+        isPageLeaving = false;
       });
 
       afterEach(() => {
@@ -684,14 +684,14 @@ if (import.meta.vitest) {
 
       it("should not reload over a navigation the user started during the wait", async () => {
         let finish = () => {};
-        const settled = run([
+        const hasSettled = run([
           () => new Promise<void>((resolve) => (finish = resolve)),
         ]);
-        leaving = true;
+        isPageLeaving = true;
         finish();
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(settled()).toBe(true);
+        expect(hasSettled()).toBe(true);
         expect(reload).not.toHaveBeenCalled();
       });
     });
