@@ -17,12 +17,6 @@ import {
   run,
 } from "./spec-coverage.mjs";
 
-// A git hook (the opt-in pre-push runs this suite) exports GIT_DIR and friends, which would point the
-// throwaway repositories below at the repository being pushed: "this operation must be run in a work tree"
-for (const key of Object.keys(process.env)) {
-  if (key.startsWith("GIT_")) delete process.env[key];
-}
-
 const SPEC = `## ADDED Requirements
 
 ### Requirement: A theme survives a reload
