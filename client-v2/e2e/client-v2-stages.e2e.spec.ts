@@ -11,7 +11,14 @@ import {
   seedWorkspace,
   test,
 } from "./fixtures";
-import { DESK, DOCK_DESK, openPhonePreview, PHONE } from "./viewports";
+import {
+  DESK,
+  DOCK_DESK,
+  openPhoneMenu,
+  openPhonePreview,
+  PHONE,
+  waitForPhonePage,
+} from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
@@ -272,6 +279,25 @@ test.describe("client-v2-stages", () => {
     await diagnostic.getByRole("button", { name: "Open in editor" }).click();
 
     await expect(page.getByRole("radio", { name: "Code" })).toBeChecked();
+    await expect(page.locator(".monaco-editor")).toBeInViewport();
+  });
+
+  test("client-v2-stages: a file picked on a phone's menu page shows its code", async ({
+    seededPage: page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await openPhonePreview(page);
+    await page.getByRole("button", { name: "Back to the code" }).click();
+    await openPhoneMenu(page);
+
+    // Files opens from any page the work is not covered on
+    await page.keyboard.press("ControlOrMeta+e");
+    const files = page.getByRole("dialog", { name: "Files" });
+    await expect(files).toBeVisible();
+    await files.getByRole("button", { name: "lib.rs" }).click();
+
+    await waitForPhonePage(page, "Work");
+    await expect(files).toHaveCount(0);
     await expect(page.locator(".monaco-editor")).toBeInViewport();
   });
 

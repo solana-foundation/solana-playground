@@ -327,6 +327,8 @@ export class PgFlow {
    * by its missing content, not by its name: the explorer keeps folders in
    * `files` too, as `{}`, and a dot in a name is not a file's mark.
    */
+  // No OpenSpec requirement yet: no change governs the Flow stages; Design
+  // alignment checked this against Spec 11 (PRJ-51, BUILD-01) and Spec 10
   static openFile(path: string) {
     if (PgExplorer.getFile(path)?.content === undefined) return;
     PgExplorer.openFile(path);
