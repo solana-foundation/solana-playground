@@ -299,10 +299,14 @@ test.describe("on a 1440 px window", () => {
   test("client-v2-status: A stage whose code is gone reloads the page once", async ({
     seededPage: page,
   }) => {
-    // A new release removes the old hashed files: the chunk answers 404, once
+    // A new release removes the old hashed files: the stage's chunk answers
+    // 404, once. Only that chunk: on a slow runner the editor is still
+    // fetching its own (the rust-analyzer worker), and a 404 spent on one of
+    // them leaves the stage to load fine. The name is the dev server's, which
+    // every e2e run uses.
     const reloaded = page.waitForEvent("load");
     await page.route(
-      "**/static/js/*.js",
+      "**/static/js/*flow_stages_Deploy_tsx.chunk.js",
       (route) => route.fulfill({ status: 404 }),
       { times: 1 }
     );
