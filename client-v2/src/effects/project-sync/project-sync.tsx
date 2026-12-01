@@ -135,6 +135,9 @@ export const projectSync = (): Disposable => {
     }
   };
 
+  /** Whether the explorer showed a link's view at its last init or switch */
+  let wasTemporary = PgExplorer.isTemporary;
+
   // Contents, then the shape of the tree. A rename or delete changes what the
   // snapshot should contain just as much as an edit does.
   //
@@ -193,6 +196,7 @@ export const projectSync = (): Disposable => {
     // reconcile unable to take the server's copy silently and turned an
     // ordinary "the other device is ahead" into a question.
     PgExplorer.onDidSwitchWorkspace(() => {
+      wasTemporary = PgExplorer.isTemporary;
       flush();
       // A different project, so whatever was flagged was the last one's
       flagged = false;
@@ -360,11 +364,13 @@ export const projectSync = (): Disposable => {
   };
 
   /**
-   * Leaving a link's view re-initialises the explorer, and does not always
-   * switch: with no stored workspace it fires only the init, so nothing else
-   * would ask for the pass that stood down beside the link.
+   * Leaving a link's view by navigation re-initialises the explorer, and does
+   * not always switch: with no stored workspace it fires only the init, so
+   * nothing else would ask for the pass that stood down beside the link.
+   * Leaving it from the project list switches, which the switch listener
+   * answers; it also resets `wasTemporary`, so a later init is not read as
+   * leaving a view.
    */
-  let wasTemporary = PgExplorer.isTemporary;
   subscriptions.push(
     PgExplorer.onDidInit(() => {
       const left = wasTemporary && !PgExplorer.isTemporary;

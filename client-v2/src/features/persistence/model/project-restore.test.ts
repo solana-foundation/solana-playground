@@ -871,10 +871,35 @@ describe("reconcile", () => {
       expect(getFailures()).toEqual([]);
     });
 
+    it("stands down when a link's view opens during a project's fetch", async () => {
+      // The Sentry path itself: without the check after the fetch,
+      // `importWorkspace` runs in the view and throws "Workspace not found"
+      clearFailures();
+      withLocal({});
+      const temporary = temporaryView(false);
+      const created = importsUntilLinkOpens(temporary);
+      serverHas([project("p1", "alpha")]);
+      vi.spyOn(PgProjectSync, "fetch").mockImplementation(async () => {
+        temporary.mockReturnValue(true);
+        return {
+          snapshot: { files: { "src/lib.rs": "fetched" } },
+          updatedAt: "t1",
+        } as never;
+      });
+
+      const result = await reconcile();
+
+      expect(created).toEqual([]);
+      expect(result.imported).toEqual([]);
+      expect(result.stoodDown).toBe(true);
+      expect(getFailures()).toEqual([]);
+    });
+
     it("hands nothing over when the view opens on the last project", async () => {
       // Nothing gone from the account, so `settleDeletes` has nothing to stop
-      // on: the check before the tail is what keeps `pushNeverSynced` from
-      // walking a list that is not the browser's
+      // on. Defensive: the real explorer lists nothing in a link's view, so
+      // `pushNeverSynced` would walk an empty list; this pins that the tail
+      // stops anyway rather than trusting that
       clearFailures();
       withLocal({ beta: "local-only" });
       withFiles("beta", { "src/lib.rs": "never uploaded" });

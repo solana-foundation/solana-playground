@@ -767,6 +767,21 @@ describe("leaving a link's temporary view", () => {
     expect(pass).not.toHaveBeenCalled();
   });
 
+  it("does not read a later init as leaving, once the project list left the view", async () => {
+    // Leaving from the project list switches; the switch's own pass covers it
+    temporary.mockReturnValue(true);
+    const pass = vi.spyOn(restore, "reconcile").mockResolvedValue(settled());
+    effect = projectSync();
+
+    temporary.mockReturnValue(false);
+    dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
+    await flushPromises();
+    dispatch(PgExplorer.events.ON_DID_INIT);
+    await flushPromises();
+
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+
   it("asks again when a pass stood down beside a view that is gone now", async () => {
     // The view closed while the pass ran, and the request that came with it
     // was dropped as re-entrant

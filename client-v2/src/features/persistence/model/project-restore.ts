@@ -303,7 +303,8 @@ const passUnlocked = async (): Promise<SyncResult> => {
 
     try {
       if (!local) {
-        const name = await importFresh(project.id, project.name);
+        const name = await importFresh(project, result);
+        if (result.stoodDown) return result;
         if (name) {
           result.imported.push(name);
           result.latest ??= name;
@@ -536,13 +537,15 @@ const settleDivergence = async (
  * workspace whose files are whatever a malformed row happens to hold.
  */
 const importFresh = async (
-  projectId: string,
-  serverName: string
+  { id: projectId, name: serverName }: ServerProject,
+  result: SyncResult
 ): Promise<string | null> => {
   const full = await PgProjectSync.fetch(projectId);
   // A link opened during the fetch: `importWorkspace` would throw "Workspace
-  // not found". The pass's next check stands it down.
+  // not found". Stood down here, not by the pass's next check: the view may
+  // close before that check runs, and only the flag makes the effect re-ask.
   const linkOpened = PgExplorer.isTemporary;
+  if (linkOpened) standDown(result);
   if (linkOpened || !isUsableSnapshot(full?.snapshot)) {
     // A null snapshot is an ordinary state, not a fault: a chat turn creates
     // the row before the project's first upload. Nothing to import yet.
