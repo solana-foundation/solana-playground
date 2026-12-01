@@ -10,17 +10,12 @@ import { promisify } from "node:util";
 import {
   extractScenarios,
   extractTestTitles,
+  gitEnv,
   parseExcluded,
   readScenarios,
   readTestTitles,
   run,
 } from "./spec-coverage.mjs";
-
-// A git hook (the opt-in pre-push runs this suite) exports GIT_DIR and friends, which would point the
-// throwaway repositories below at the repository being pushed: "this operation must be run in a work tree"
-for (const key of Object.keys(process.env)) {
-  if (key.startsWith("GIT_")) delete process.env[key];
-}
 
 const SPEC = `## ADDED Requirements
 
@@ -344,7 +339,7 @@ const gitRepo = async (name, baseLayout) => {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd: dir }
+      { cwd: dir, env: gitEnv() }
     );
   await git("init", "--quiet");
   if (baseLayout) await layout(dir, baseLayout);
@@ -453,5 +448,91 @@ describe("spec:coverage --base", () => {
   it("fails the run on a ref git cannot read", async () => {
     const dir = await gitRepo("bad-ref", { titles: ["Tested"] });
     await assert.rejects(run(dir, ["--base", "no-such-ref"]));
+  });
+});
+
+describe("spec:coverage under a git hook", () => {
+  // A hook exports GIT_DIR, which outranks a child's working directory: a test's
+  // `git init`/`commit`/`tag` in its temporary folder then wrote to the pushing
+  // repository (core.bare=true, commits by "t", a `base` tag). The hook's
+  // repository here is a throwaway one, so a regression damages nothing.
+  it("leaves the repository of GIT_DIR untouched", async () => {
+    const outer = path.join(await root, "hook-outer");
+    await fs.mkdir(outer, { recursive: true });
+    const outerGit = async (...args) =>
+      (
+        await promisify(execFile)("git", ["-C", outer, ...args], {
+          env: gitEnv(),
+        })
+      ).stdout.trim();
+    await outerGit("init", "--quiet");
+    await outerGit(
+      "-c",
+      "user.name=o",
+      "-c",
+      "user.email=o@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "--allow-empty",
+      "-m",
+      "outer"
+    );
+    const state = async () => ({
+      head: await outerGit("rev-parse", "HEAD"),
+      count: await outerGit("rev-list", "--count", "--all"),
+      tags: await outerGit("tag", "--list"),
+      bare: await outerGit("config", "--get", "core.bare"),
+      index: await outerGit("ls-files", "--stage"),
+    });
+    const before = await state();
+
+    // Mutates process.env across awaits: safe because node:test runs this file's tests serially
+    const hook = {
+      GIT_DIR: path.join(outer, ".git"),
+      GIT_WORK_TREE: outer,
+      GIT_INDEX_FILE: path.join(outer, ".git", "index"),
+    };
+    const saved = Object.fromEntries(
+      Object.keys(hook).map((name) => [name, process.env[name]])
+    );
+    Object.assign(process.env, hook);
+    let result;
+    try {
+      const dir = await gitRepo("hooked", { titles: ["Tested"] });
+      await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
+      result = await run(dir, ["--base", "base"]);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+
+    assert.equal(result.code, 1);
+    assert.deepEqual(group(result.output, ADDED), ["fixture-capability: Open"]);
+    assert.deepEqual(await state(), before);
+  });
+
+  it("strips every variable git lists as pinning a repository", async () => {
+    const { stdout } = await promisify(execFile)(
+      "git",
+      ["rev-parse", "--local-env-vars"],
+      { env: gitEnv() }
+    );
+    const names = stdout.split("\n").filter(Boolean);
+    assert.ok(names.includes("GIT_DIR"));
+    const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+    for (const name of names) process.env[name] = "set-by-a-hook";
+    try {
+      const left = Object.keys(gitEnv()).filter((n) => names.includes(n));
+      assert.deepEqual(left, []);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 });
