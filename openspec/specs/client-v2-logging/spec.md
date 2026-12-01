@@ -157,9 +157,11 @@ event carries a request body, a cookie, or a request header.
 The logger SHALL log with `Logger.panic` every uncaught error, unhandled
 promise rejection, and error thrown while rendering, and Sentry SHALL NOT
 capture them through any other path. There are two exceptions. The
-browser's `ResizeObserver loop completed with undelivered notifications.`
-error event, which carries no `error`, is dropped before it is logged; an
-event with any other message, or with an `error`, is logged (HOO-2125). A
+browser's ResizeObserver loop notice, an error event that carries no `error`
+and whose message is exactly `ResizeObserver loop completed with undelivered
+notifications.` or the older Chromium wording `ResizeObserver loop limit
+exceeded`, is dropped before it is logged; an event with any other message,
+or with an `error`, is logged (HOO-2125, HOO-3010). A
 rejection the terminal has printed as an expected outcome (its "Process
 error" line for an unknown command, a bad option or a declined wallet
 question, or the line a stop prints) is marked as expected and logged at
@@ -182,7 +184,8 @@ stays a `panic` even when the terminal printed it.
 #### Scenario: The browser's ResizeObserver loop notice (manual)
 
 - **WHEN** a fresh load of the development server lays out the panels and the
-  browser reports `ResizeObserver loop completed with undelivered notifications.`
+  browser reports `ResizeObserver loop completed with undelivered notifications.`,
+  or an older Chromium reports `ResizeObserver loop limit exceeded`
 - **THEN** the console shows no `logger:global` entry for it (C-4 in
   `docs/testing.md`)
 
