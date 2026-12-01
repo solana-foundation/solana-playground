@@ -119,16 +119,15 @@ export interface Verdicts {
  * refused for sign-in or a busy service. A stopped or refused run goes back
  * to the status it had before, which may be "done" or "failed" too, so the
  * status alone cannot tell. A stop of the build a deploy runs first is
- * recorded as the build's, and it ends that deploy as well; a refusal counts
- * only when it arrived with this change, not one left from before.
+ * recorded as the build's, and it ends that deploy as well. `build-start`
+ * clears a refusal, so one still there when a run ends is that run's, the
+ * refused build of a Build & deploy included: its deploy then ends "failed"
+ * with no refusal of its own.
  */
 const hasVerdict = (prev: RunStates, next: RunStates, run: RunKind) => {
   if (prev[run] !== "running") return false;
   if (next[run] !== "done" && next[run] !== "failed") return false;
-  const refused =
-    isBuildRefusal(next.buildFailure) &&
-    next.buildFailure !== prev.buildFailure;
-  return next.stopped === null && !refused;
+  return next.stopped === null && !isBuildRefusal(next.buildFailure);
 };
 
 /** What finished between two states, or null when nothing did */
@@ -487,20 +486,32 @@ if (import.meta.vitest) {
       expect(terminalStatus(network.facts).text).toBe("Ready");
     });
 
-    it("gives a verdict to a run after a refusal it answered", () => {
+    it("gives no verdict to a Build & deploy whose build was refused", () => {
+      // The tutorial's Build & deploy: the nested build is refused for
+      // sign-in (`build-finish`), then the deploy ends as failed with no
+      // refusal of its own (`deployFinished(false)`)
+      const signedOut: BuildFailure = { kind: "signed-out", message: "401" };
+      const steps = walk(
+        [
+          at("done", "done"),
+          at("done", "running"),
+          at("running", "running"),
+          at("done", "running", signedOut),
+          at("done", "failed", signedOut),
+        ],
+        DEPLOYED
+      );
+      expect(steps.at(-1)).toEqual({ facts: DEPLOYED, deployed: "keep" });
+    });
+
+    it("gives a verdict to a build after a refusal it answered", () => {
       const busy: BuildFailure = {
         kind: "busy",
         message: "429",
         retryAfterSeconds: 0,
         refusedAt: 0,
       };
-      // A refusal left on the state from before is not this run's
-      const [, deploy] = walk([
-        at("done", "active", busy),
-        at("done", "running", busy),
-        at("done", "failed", busy),
-      ]);
-      expect(deploy.facts.last).toEqual({ kind: "deploy", ok: false });
+      // `build-start` clears the refusal, so the next build speaks for itself
       const [, build] = walk([
         at("upcoming", "upcoming", busy),
         at("running", "upcoming"),
