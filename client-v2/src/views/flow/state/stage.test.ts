@@ -450,6 +450,30 @@ describe("PgFlow.reduce, a stopped run", () => {
     expect(isSignInRefusal(s.buildFailure)).toBe(true);
   });
 
+  it("a deploy refused as busy puts the wait on Build, not a failed deploy", () => {
+    const deploying = PgFlow.reduce(builtOnce(), {
+      type: "deploy-start",
+      from: "command",
+    });
+    const refusal = {
+      kind: "busy",
+      message: "Build server is busy.",
+      retryAfterSeconds: 30,
+      refusedAt: 1_000,
+    } as const;
+
+    const s = PgFlow.reduce(deploying, {
+      type: "deploy-finish",
+      ok: false,
+      from: "command",
+      refusal,
+    });
+
+    expect(s.deploy).toBe("active");
+    expect(s.stage).toBe("build");
+    expect(s.buildFailure).toEqual(refusal);
+  });
+
   it("a deploy refused with no build before it puts the sign-in on Build", () => {
     const deploying = PgFlow.reduce(builtOnce(), {
       type: "deploy-start",
@@ -719,6 +743,53 @@ describe("PgFlow.init wiring", () => {
     });
     expect(PgFlow.state.deploy).toBe(PgFlow.state.deployBeforeRun);
     expect(PgFlow.state.stopped).toBe("deploy");
+
+    sub.dispose();
+  });
+
+  // HOO-2919: the listener passed on only a sign-in refusal, so a busy one
+  // ended as "Deploy failed"
+  it("maps a deploy whose build was refused as busy to the wait on Build", async () => {
+    const { PgCommand, PgExplorer, PgGlobal } = await import("../../../utils");
+    PgGlobal.deployState = "ready";
+    const buildOutputModule = await mockedBuildOutput();
+    vi.mocked(buildOutputModule.PgBuildOutput.onDidChange).mockReturnValueOnce({
+      dispose: vi.fn(),
+    });
+    const deployStart: { cb?: (input: unknown) => void } = {};
+    vi.mocked(PgCommand.deploy.onDidStart).mockImplementationOnce((cb) => {
+      deployStart.cb = cb as (input: unknown) => void;
+      return { dispose: vi.fn() };
+    });
+    const deployFinish: { cb?: (r: { err: unknown }) => void } = {};
+    vi.mocked(PgCommand.deploy.onDidFinish).mockImplementationOnce((cb) => {
+      deployFinish.cb = cb as (r: { err: unknown }) => void;
+      return { dispose: vi.fn() };
+    });
+    vi.mocked(PgExplorer.onDidSwitchWorkspace).mockReturnValueOnce({
+      dispose: vi.fn(),
+    });
+
+    const sub = PgFlow.init();
+    requireFor("the deploy start listener PgFlow.init subscribed")(
+      deployStart.cb
+    )(undefined);
+    requireFor("the deploy finish listener PgFlow.init subscribed")(
+      deployFinish.cb
+    )({
+      err: Object.assign(new Error("Too many builds."), {
+        status: 429,
+        retryAfterSeconds: 30,
+      }),
+    });
+
+    expect(PgFlow.state.deploy).not.toBe("error");
+    expect(PgFlow.state.stage).toBe("build");
+    expect(PgFlow.state.buildFailure).toMatchObject({
+      kind: "busy",
+      message: "Too many builds.",
+      retryAfterSeconds: 30,
+    });
 
     sub.dispose();
   });

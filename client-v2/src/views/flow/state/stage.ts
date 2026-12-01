@@ -119,9 +119,10 @@ export type FlowEvent =
       type: "deploy-finish";
       ok: boolean;
       from: DeployFrom;
-      /** The deploy was refused for sign-in (HOO-2422): the build it ran
-       * first, or the download of a program built before */
-      refusal?: Extract<BuildFailure, { kind: "signed-out" }>;
+      /** The deploy was refused for sign-in (HOO-2422) or because the service
+       * is busy (HOO-2919): the build it ran first, or the download of a
+       * program built before */
+      refusal?: Extract<BuildFailure, { kind: "signed-out" | "busy" }>;
     }
   /** Someone signed in: a refusal for sign-in no longer holds */
   | { type: "signed-in" }
@@ -429,10 +430,11 @@ export class PgFlow {
         if (state.deploy !== "running") return state;
         return { ...state, deploy: state.deployBeforeRun ?? "active" };
       case "deploy-finish": {
-        // The route asked for sign-in: the deploy never started, and Build,
-        // where the sign-in is, is where the person goes. The refusal is
-        // kept here too: a download refused for a program built before ran
-        // no build, so nothing else would put the sign-in on Build.
+        // The route asked for sign-in or said it is busy: the deploy never
+        // started, and Build, where the sign-in or the wait is, is where the
+        // person goes. The refusal is kept here too: a download refused for a
+        // program built before ran no build, so nothing else would put it on
+        // Build.
         if (ev.refusal) {
           return {
             ...state,
@@ -585,7 +587,7 @@ export class PgFlow {
           type: "deploy-finish",
           ok: !("err" in result),
           from: "command",
-          refusal: isSignInRefusal(failure) ? failure : undefined,
+          refusal: isBuildRefusal(failure) ? failure : undefined,
         });
       }),
       PgCommand.airdrop.onDidStart(() =>
