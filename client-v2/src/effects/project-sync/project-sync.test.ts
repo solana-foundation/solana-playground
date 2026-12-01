@@ -700,3 +700,105 @@ describe("deleting a workspace here", () => {
     expect(remove).not.toHaveBeenCalled();
   });
 });
+
+describe("leaving a link's temporary view", () => {
+  // A pass beside a link (`/open`, `/github/...`, `/gist/...`) stands down:
+  // the explorer lists no workspace there (HOO-3014). Something has to ask
+  // again once the view is gone, and a switch does not always happen.
+  let effect: Disposable | null;
+  let temporary: MockInstance;
+
+  const settled = (stoodDown?: true) => ({
+    imported: [],
+    replaced: [],
+    removed: [],
+    pushed: [],
+    conflicts: [],
+    latest: null,
+    stoodDown,
+  });
+
+  const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  beforeEach(() => {
+    effect = null;
+    vi.spyOn(PgProjectSync, "pushCurrent").mockResolvedValue("ok" as never);
+    vi.spyOn(PgProjectSync, "holdPushes").mockImplementation(() => {});
+    vi.spyOn(PgProjectSync, "releasePushes").mockImplementation(() => {});
+    vi.spyOn(PgSyncMark, "markDirty").mockResolvedValue(undefined);
+    vi.spyOn(PgSyncMark, "projectIds").mockResolvedValue([]);
+    temporary = vi.spyOn(PgExplorer, "isTemporary", "get");
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    effect?.dispose();
+    vi.restoreAllMocks();
+  });
+
+  it("reconciles when the explorer re-initialises out of the view", async () => {
+    // With no stored workspace, leaving the view fires only the init
+    temporary.mockReturnValue(true);
+    const pass = vi.spyOn(restore, "reconcile").mockResolvedValue(settled());
+    effect = projectSync();
+
+    temporary.mockReturnValue(false);
+    dispatch(PgExplorer.events.ON_DID_INIT);
+    await flushPromises();
+
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reconcile on an init that was not leaving a view", async () => {
+    temporary.mockReturnValue(false);
+    const pass = vi.spyOn(restore, "reconcile").mockResolvedValue(settled());
+    effect = projectSync();
+
+    dispatch(PgExplorer.events.ON_DID_INIT);
+    // Opening another link: into a view, not out of one
+    temporary.mockReturnValue(true);
+    dispatch(PgExplorer.events.ON_DID_INIT);
+    await flushPromises();
+
+    expect(pass).not.toHaveBeenCalled();
+  });
+
+  it("asks again when a pass stood down beside a view that is gone now", async () => {
+    // The view closed while the pass ran, and the request that came with it
+    // was dropped as re-entrant
+    temporary.mockReturnValue(true);
+    let calls = 0;
+    const pass = vi.spyOn(restore, "reconcile").mockImplementation(async () => {
+      calls++;
+      if (calls === 1) {
+        temporary.mockReturnValue(false);
+        return settled(true);
+      }
+      return settled();
+    });
+    effect = projectSync();
+
+    dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
+    await flushPromises();
+    await flushPromises();
+
+    expect(pass).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask again while the view is still open", async () => {
+    temporary.mockReturnValue(true);
+    const pass = vi
+      .spyOn(restore, "reconcile")
+      .mockResolvedValue(settled(true));
+    effect = projectSync();
+
+    dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
+    await flushPromises();
+    await flushPromises();
+
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+});

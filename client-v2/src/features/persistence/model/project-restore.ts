@@ -40,6 +40,12 @@ export interface SyncResult {
    * and is looking at nothing in particular.
    */
   latest: string | null;
+  /**
+   * Set when the pass stopped because a link's temporary view was open
+   * (`PgExplorer.isTemporary`), so it decided nothing past that point. Whoever
+   * asked can ask again once the view is gone.
+   */
+  stoodDown?: true;
 }
 
 const empty = (): SyncResult => ({
@@ -254,21 +260,24 @@ const passUnlocked = async (): Promise<SyncResult> => {
   // so paying it for a browser that is not syncing at all is not cheap.
   if (!(await PgProjectSync.isAvailable())) return result;
 
-  // Beside a repository, gist or docs link (`/open`, `/new`) the explorer is a
-  // temporary view and holds no workspace list in memory, so every account
-  // project would read as one this browser never had, and importing it
-  // throws "Workspace not found". Nothing is decided here; leaving the view
-  // switches workspace, and the switch asks for the pass this one skips.
-  if (PgExplorer.isTemporary) return result;
-
   const server = await PgProjectSync.list();
   // Not knowing what the account holds is not the same as it holding nothing.
   // Everything below decides on absence, so without the list there is nothing
   // it can safely decide; the next reconcile will have one.
   if (!server) return result;
   // Home waits on this to tell a signed-in account with nothing in it from a
-  // browser this pass has not filled yet
+  // browser this pass has not filled yet. Before the link check below: the
+  // account's size does not depend on what the explorer shows.
   PgAccountList.listed(server.length);
+
+  // Beside a link (`/open`, `/github/...`, `/gist/...`) the explorer is a
+  // temporary view and holds no workspace list in memory, so every account
+  // project would read as one this browser never had, and importing it
+  // throws "Workspace not found" (HOO-3014). The pass stands down and says
+  // so; the project-sync effect asks again when the view is left (on the
+  // explorer's init) or when a stood-down pass finds it already gone.
+  if (PgExplorer.isTemporary) return standDown(result);
+
   const serverIds = new Set(server.map((project) => project.id));
 
   // Newest first. The server orders its answer this way already; sorting here
@@ -278,8 +287,9 @@ const passUnlocked = async (): Promise<SyncResult> => {
   );
 
   for (const project of newestFirst) {
-    // A link opened while this pass awaited: the list it read is gone (above)
-    if (PgExplorer.isTemporary) return result;
+    // A link opened while this pass awaited: the explorer's workspace list
+    // it looks projects up in is gone (above)
+    if (PgExplorer.isTemporary) return standDown(result);
     PgProjectSync.rememberName(project.id, project.name);
     const local = PgExplorer.workspaceNameOf(project.id);
 
@@ -358,15 +368,24 @@ const passUnlocked = async (): Promise<SyncResult> => {
     }
   }
 
-  // The steps below look projects up by id in the same list
-  if (PgExplorer.isTemporary) return result;
+  // `settleDeletes` reads a marked project missing from the explorer's list as
+  // gone from both sides and drops its mark and chat link; with a link's view
+  // open every project is missing from it
+  if (PgExplorer.isTemporary) return standDown(result);
 
   // Deletes first: a holder deleted on the other device frees its name for
   // a stand-in in the same pass
   await settleDeletes(serverIds, result);
+  if (result.stoodDown) return result;
   await settleSteppedNames(server);
   await pushNeverSynced(serverIds, result);
 
+  return result;
+};
+
+/** Mark a pass as stopped by a link's temporary view */
+const standDown = (result: SyncResult): SyncResult => {
+  result.stoodDown = true;
   return result;
 };
 
@@ -521,6 +540,9 @@ const importFresh = async (
   serverName: string
 ): Promise<string | null> => {
   const full = await PgProjectSync.fetch(projectId);
+  // A link opened during the fetch: `importWorkspace` would throw "Workspace
+  // not found". The pass's next check stands it down.
+  if (PgExplorer.isTemporary) return null;
   if (!isUsableSnapshot(full?.snapshot)) {
     // A null snapshot is an ordinary state, not a fault: a chat turn creates
     // the row before the project's first upload. Nothing to import yet.
@@ -562,6 +584,12 @@ const importFresh = async (
 const settleDeletes = async (serverIds: Set<string>, result: SyncResult) => {
   for (const projectId of await PgSyncMark.projectIds()) {
     if (serverIds.has(projectId)) continue;
+    // A link opened while this awaited: every project is now missing from
+    // the explorer's list, and would read as gone from both sides
+    if (PgExplorer.isTemporary) {
+      standDown(result);
+      return;
+    }
 
     try {
       const local = PgExplorer.workspaceNameOf(projectId);

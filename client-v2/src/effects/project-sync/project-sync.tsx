@@ -341,13 +341,37 @@ export const projectSync = (): Disposable => {
     refreshing = true;
 
     PgProjectSync.holdPushes();
+    let stoodDown = false;
     void reconcile()
-      .catch((e) => report(`reconcile on ${what}`, e))
+      .then(
+        (result) => {
+          stoodDown = !!result.stoodDown;
+        },
+        (e) => report(`reconcile on ${what}`, e)
+      )
       .finally(() => {
         PgProjectSync.releasePushes();
         refreshing = false;
+        // The pass stood down beside a link's view that has closed since, and
+        // whatever closed it may have asked while this one ran -- dropped
+        // above. Asked again, or the account waits for a refocus.
+        if (stoodDown && !PgExplorer.isTemporary) refresh(`${what} after link`);
       });
   };
+
+  /**
+   * Leaving a link's view re-initialises the explorer, and does not always
+   * switch: with no stored workspace it fires only the init, so nothing else
+   * would ask for the pass that stood down beside the link.
+   */
+  let wasTemporary = PgExplorer.isTemporary;
+  subscriptions.push(
+    PgExplorer.onDidInit(() => {
+      const left = wasTemporary && !PgExplorer.isTemporary;
+      wasTemporary = PgExplorer.isTemporary;
+      if (left) refresh("leave link");
+    })
+  );
 
   const onVisibilityChange = () => {
     if (!isVisible()) return flush();

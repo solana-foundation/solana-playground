@@ -776,51 +776,144 @@ describe("reconcile", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  // A repository, gist or docs link (`/open`, `/new`) opens a temporary view,
-  // which holds no workspace list in memory: every account project would read
-  // as one this browser never had, and `importWorkspace` throws "Workspace not
-  // found" for each (HOO-3014, SOLANA-PLAYGROUND-11). Leaving the view
-  // switches workspace, which asks for the pass this one stood down from.
-  it("stands down beside a link's project, which holds no workspace list", async () => {
-    clearFailures();
-    withLocal({});
-    vi.spyOn(PgExplorer, "isTemporary", "get").mockReturnValue(true);
-    const created = stubCreation();
-    const push = vi.spyOn(PgProjectSync, "push").mockResolvedValue("ok");
-    serverHas([project("p1", "alpha"), project("p2", "beta")]);
+  // A link (`/open`, `/github/...`, `/gist/...`) opens a temporary view, which
+  // holds no workspace list in memory: every account project would read as
+  // one this browser never had, and `importWorkspace` throws "Workspace not
+  // found" for each (HOO-3014, SOLANA-PLAYGROUND-11). The stubs throw it while
+  // the view is open, so "no failures" means "no Sentry report".
+  describe("beside a link's temporary view", () => {
+    afterEach(() => PgAccountList.forget());
 
-    const result = await reconcile();
+    const temporaryView = (initial: boolean) =>
+      vi.spyOn(PgExplorer, "isTemporary", "get").mockReturnValue(initial);
 
-    expect(created).toEqual([]);
-    expect(push).not.toHaveBeenCalled();
-    expect(PgProjectSync.list).not.toHaveBeenCalled();
-    expect(result.imported).toEqual([]);
-    expect(getFailures()).toEqual([]);
-  });
+    /** Import as the explorer does: refused while a link's view is open */
+    const importsUntilLinkOpens = (
+      temporary: ReturnType<typeof temporaryView>
+    ) => {
+      const created: string[] = [];
+      vi.spyOn(PgExplorer, "importWorkspace").mockImplementation(
+        async (name: string) => {
+          if (PgExplorer.isTemporary) throw new Error("Workspace not found");
+          created.push(name);
+          temporary.mockReturnValue(true);
+        }
+      );
+      return created;
+    };
 
-  it("stops at the next project when a link's project opens mid-pass", async () => {
-    clearFailures();
-    withLocal({});
-    const temporary = vi
-      .spyOn(PgExplorer, "isTemporary", "get")
-      .mockReturnValue(false);
-    const created: string[] = [];
-    vi.spyOn(PgExplorer, "importWorkspace").mockImplementation(
-      async (name: string) => {
-        created.push(name);
-        temporary.mockReturnValue(true);
-      }
-    );
-    serverHas([
-      project("p1", "alpha", "2026-01-02T00:00:00.000Z"),
-      project("p2", "beta", "2026-01-01T00:00:00.000Z"),
-    ]);
+    it("stands down, and still tells Home what the account holds", async () => {
+      clearFailures();
+      withLocal({});
+      const temporary = temporaryView(true);
+      const created = importsUntilLinkOpens(temporary);
+      const push = vi.spyOn(PgProjectSync, "push").mockResolvedValue("ok");
+      serverHas([project("p1", "alpha"), project("p2", "beta")]);
 
-    const result = await reconcile();
+      const result = await reconcile();
 
-    expect(created).toEqual(["alpha"]);
-    expect(result.imported).toEqual(["alpha"]);
-    expect(getFailures()).toEqual([]);
+      expect(created).toEqual([]);
+      expect(push).not.toHaveBeenCalled();
+      expect(result.imported).toEqual([]);
+      expect(result.stoodDown).toBe(true);
+      expect(PgAccountList.state).toBe("holds");
+      expect(getFailures()).toEqual([]);
+    });
+
+    it("marks an empty account empty while standing down", async () => {
+      withLocal({});
+      temporaryView(true);
+      serverHas([]);
+
+      const result = await reconcile();
+
+      expect(result.stoodDown).toBe(true);
+      expect(PgAccountList.state).toBe("empty");
+    });
+
+    it("stops at the next project when a link's view opens mid-pass", async () => {
+      clearFailures();
+      withLocal({});
+      const created = importsUntilLinkOpens(temporaryView(false));
+      serverHas([
+        project("p1", "alpha", "2026-01-02T00:00:00.000Z"),
+        project("p2", "beta", "2026-01-01T00:00:00.000Z"),
+      ]);
+
+      const result = await reconcile();
+
+      expect(created).toEqual(["alpha"]);
+      expect(result.imported).toEqual(["alpha"]);
+      expect(result.stoodDown).toBe(true);
+      // beta was never fetched
+      expect(PgProjectSync.read).toHaveBeenCalledTimes(1);
+      expect(getFailures()).toEqual([]);
+    });
+
+    it("keeps the marks of projects gone from the account when the view opens on the last project", async () => {
+      // `settleDeletes` would read p9 as gone from both sides -- it is
+      // missing from the explorer's list as every project is beside a link --
+      // and drop its mark and chat link
+      clearFailures();
+      withLocal({});
+      await agreed("p9", { files: { "src/lib.rs": "kept" } }, "t1", "gone");
+      const forget = vi.spyOn(PgThreadIndex, "forget");
+      const push = vi.spyOn(PgProjectSync, "push").mockResolvedValue("ok");
+      importsUntilLinkOpens(temporaryView(false));
+      serverHas([project("p1", "alpha")]);
+
+      const result = await reconcile();
+
+      expect(result.stoodDown).toBe(true);
+      expect(await PgSyncMark.read("p9")).not.toBeNull();
+      expect(forget).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+      expect(getFailures()).toEqual([]);
+    });
+
+    it("hands nothing over when the view opens on the last project", async () => {
+      // Nothing gone from the account, so `settleDeletes` has nothing to stop
+      // on: the check before the tail is what keeps `pushNeverSynced` from
+      // walking a list that is not the browser's
+      clearFailures();
+      withLocal({ beta: "local-only" });
+      withFiles("beta", { "src/lib.rs": "never uploaded" });
+      const push = vi.spyOn(PgProjectSync, "push").mockResolvedValue("ok");
+      importsUntilLinkOpens(temporaryView(false));
+      serverHas([project("p1", "alpha")]);
+
+      const result = await reconcile();
+
+      expect(result.stoodDown).toBe(true);
+      expect(push).not.toHaveBeenCalled();
+      expect(getFailures()).toEqual([]);
+    });
+
+    it("stops settling deletes when the view opens between them", async () => {
+      withLocal({ gamma: "p8", delta: "p9" });
+      withFiles("gamma", { "src/lib.rs": "g" });
+      withFiles("delta", { "src/lib.rs": "d" });
+      await agreed("p8", { files: { "src/lib.rs": "g" } }, "t1", "gamma");
+      await agreed("p9", { files: { "src/lib.rs": "d" } }, "t1", "delta");
+      const temporary = temporaryView(false);
+      const deleted = vi
+        .spyOn(PgExplorer, "deleteWorkspace")
+        .mockImplementation(async () => {
+          temporary.mockReturnValue(true);
+        });
+      serverHas([]);
+
+      const result = await reconcile();
+
+      expect(deleted).toHaveBeenCalledTimes(1);
+      expect(result.removed).toHaveLength(1);
+      expect(result.stoodDown).toBe(true);
+      const marks = [
+        await PgSyncMark.read("p8"),
+        await PgSyncMark.read("p9"),
+      ].filter(Boolean);
+      expect(marks).toHaveLength(1);
+    });
   });
 });
 
