@@ -154,6 +154,42 @@ describe("lazyStage", () => {
       ]);
     });
 
+    it("does not recover for a stage the router left before its code failed, and loads it anew when opened again", async () => {
+      // A copy of its own: the router's report outlives this test in the module
+      vi.resetModules();
+      const fresh = await import("./lazy-stage");
+      const { useShownStage } = fresh;
+      recover.mockClear();
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+      let fail: (error: Error) => void = () => undefined;
+      const load = vi.fn<() => Promise<Module>>(
+        () =>
+          new Promise<Module>((_, reject) => {
+            fail = reject;
+          })
+      );
+      const Deploy = fresh.lazyStage(load, "deploy");
+      /** `StageRouter` as far as the stage cares: what it shows, and the stage when it is Deploy */
+      const Router = ({ stage }: { stage: "write" | "deploy" }) => {
+        useShownStage(stage);
+        return (
+          <Suspense fallback={<p>loading</p>}>
+            {stage === "deploy" && <Deploy />}
+          </Suspense>
+        );
+      };
+      const view = render(<Router stage="deploy" />);
+      view.rerender(<Router stage="write" />);
+      await act(async () => fail(chunkError()));
+
+      expect(recover).not.toHaveBeenCalled();
+
+      load.mockImplementation(loaded);
+      view.rerender(<Router stage="deploy" />);
+      expect(await screen.findByText("stage content")).toBeTruthy();
+      view.unmount();
+    });
+
     it("does not report the retry a returning network starts, which often fails", async () => {
       await show(lazyStage(failed, "deploy"));
       await screen.findByText("Deploy needs a connection");

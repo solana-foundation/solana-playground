@@ -38,6 +38,31 @@ type Attempt = {
   failed?: "offline" | "online";
   /** The failure reached the screen, so opening the stage again is a new try */
   isFailureShown?: boolean;
+  /** It failed after the router had left the stage; opening it again is a new try */
+  isAbandoned?: boolean;
+};
+
+/**
+ * The stage `StageRouter` shows, `"none"` once it unmounted, and `undefined`
+ * where no router reports one (a stage rendered on its own)
+ */
+let shownStage: Stage | "none" | undefined;
+
+/**
+ * Reports the stage the router shows, so that a stage the user left while its
+ * code loaded does not reload the page when that load fails (HOO-3026). A
+ * stage's own tree cannot say so: a mount that suspends is never committed,
+ * so leaving it runs no unmount.
+ *
+ * @param stage the stage on screen
+ */
+export const useShownStage = (stage: Stage) => {
+  useEffect(() => {
+    shownStage = stage;
+    return () => {
+      shownStage = "none";
+    };
+  }, [stage]);
 };
 
 type BaseStageLoadFailedProps = {
@@ -221,7 +246,13 @@ export const lazyStage = <P extends object>(
         const isOffline = !navigator.onLine;
         current = { ...current, failed: isOffline ? "offline" : "online" };
         const context = { stage };
-        if (isOffline || current.why === "network" || hasRecovered) {
+        if (shownStage !== undefined && shownStage !== stage) {
+          // Nobody waits for this stage any more: a reload would replace what they went to
+          current = { ...current, isAbandoned: true };
+          log.warn("A stage's code did not load after it was left", {
+            context,
+          });
+        } else if (isOffline || current.why === "network" || hasRecovered) {
           log.warn("A stage's code did not load", { context });
         } else {
           // Online, the file is most likely gone with a new release (HOO-3026).
@@ -249,7 +280,7 @@ export const lazyStage = <P extends object>(
       hasFailedOffline={() => current.failed === "offline"}
       reset={reset}
       onOpen={() => {
-        if (current.isFailureShown) reset("reopen");
+        if (current.isFailureShown || current.isAbandoned) reset("reopen");
       }}
       onFailureShown={() => {
         current = { ...current, isFailureShown: true };
