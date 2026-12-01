@@ -172,8 +172,9 @@ export const addedLines = (manualOnBase) => (base, head) => {
 };
 
 // What git itself clears before it works in another repository (`git rev-parse --local-env-vars`),
-// the list sync-upstream's repoEnv strips too. A git hook exports GIT_DIR, and it outranks a child's
-// working directory: under pre-push, git run in a temporary repository acted on the pushing one.
+// the list sync-upstream's repoEnv strips too, plus GIT_INTERNAL_SUPER_PREFIX, which git 2.39 still
+// lists. A git hook exports GIT_DIR, and it outranks a child's working directory: under pre-push,
+// git run in a temporary repository acted on the pushing one.
 const REPO_VARS = new Set([
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
   "GIT_CONFIG",
@@ -188,6 +189,7 @@ const REPO_VARS = new Set([
   "GIT_NO_REPLACE_OBJECTS",
   "GIT_REPLACE_REF_BASE",
   "GIT_PREFIX",
+  "GIT_INTERNAL_SUPER_PREFIX",
   "GIT_SHALLOW_FILE",
   "GIT_COMMON_DIR",
 ]);
