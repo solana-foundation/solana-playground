@@ -44,6 +44,8 @@ export const GUARDS = [
   "compose.yaml ^  client(-prod|-standalone)?:",
   "client-v2/scripts/update-static.mjs",
   "server/src/routes/share.rs",
+  ".gitmodules",
+  ".github/workflows/reusable-checks.yml \\bclient(/|$)",
 ];
 
 export const ASSETS_URL = "https://github.com/solana-playground/assets.git";
@@ -292,7 +294,7 @@ const readState = (state, name) =>
 const writeState = (state, name, value) =>
   writeFileSync(path.join(state, name), value);
 
-// client/ is upstream's client, which the fork keeps at its own state until it is deleted.
+// client/ is upstream's client, which the fork deleted, so upstream's changes there are dropped.
 const restoreClient = (wt, target) => {
   git(wt, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", "client");
   if (succeeds("git", ["-C", wt, "cat-file", "-e", `${target}:client`])) {
@@ -366,7 +368,7 @@ const commitMerge = (repo, wt) => {
       `client/ differs from ${short(
         repo,
         target
-      )}; restore it with: git -C ${wt} checkout ${target} -- client`
+      )}; remove it with: git -C ${wt} rm -r --cached -q -- client`
     );
   guard(wt, target);
 
@@ -488,6 +490,9 @@ const prepare = (repo) => {
       "--no-ff",
       "-X",
       "theirs",
+      // With renames on, git reads the fork's client/ deletion as a rename to client-v2/ and merges upstream's client/ changes there.
+      "-X",
+      "no-renames",
       to,
     ],
     "inherit"

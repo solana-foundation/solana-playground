@@ -9,7 +9,8 @@ apply to everyone working in this folder, people and agents alike.
 
 `client-v2` is not synced with upstream's frontend. Edit any file here as the
 work needs. Something wanted from upstream comes in as a feature with its own
-ticket. `client/` stays byte-identical to upstream; never edit it.
+ticket. The fork deleted upstream's `client/`, and an upstream sync drops
+upstream's changes to it.
 
 ## Layers
 
@@ -544,12 +545,11 @@ reason.
   approval once it has no conflict, no human has requested changes, CI is
   green and the line names the PR's current head with 0 critical open.
   Green means every check the `ci.yml`, `client-v2.yml` and `security.yml`
-  workflows report on that head passed, except `ci.yml`'s `checks / Build`,
-  which is always skipped because `ci.yml` passes `build: false`, the
-  `checks` jobs of `server/` or `wasm/`, skipped when the `changes` job of
-  `ci.yml` finds that area unchanged, and a job whose `if:` runs it only on
-  a push (`smoke` in `client-v2.yml`); any other
-  skipped check, and any pending, cancelled or missing one, is not green. A
+  workflows report on that head passed, except the `checks` jobs of
+  `server/` or `wasm/`, skipped when the `changes` job of `ci.yml` finds that
+  area unchanged, and a job whose `if:` runs it only on a push (`smoke` in
+  `client-v2.yml`); any other skipped check, and any pending, cancelled or
+  missing one, is not green. A
   red or skipped Vercel preview does not hold the merge. The fleet's Dispatcher (the
   agent session that merges ready PRs) merges these PRs, never their author.
   Without the line, with a stale one or with any critical open, and for any

@@ -163,6 +163,9 @@ describe("sync-upstream", () => {
 
   const compose = GUARDS.find((entry) => entry.startsWith("compose.yaml ^  "));
   const share = GUARDS.find((entry) => entry === "server/src/routes/share.rs");
+  const checks = GUARDS.find((entry) =>
+    entry.startsWith(".github/workflows/reusable-checks.yml ")
+  );
   for (const [name, entry, merged, target, hit] of [
     [
       "a service line after the first line",
@@ -180,6 +183,20 @@ describe("sync-upstream", () => {
     ],
     ["a path the target lacks", share, "", undefined, true],
     ["a path the target has", share, "", "", false],
+    [
+      "a job back in client/",
+      checks,
+      "      run:\n        working-directory: client\n",
+      "",
+      true,
+    ],
+    [
+      "a client-v2/ path",
+      checks,
+      "          node-version-file: client-v2/.nvmrc\n",
+      "",
+      false,
+    ],
   ])
     it(`guard: ${name} is ${hit ? "a hit" : "no hit"}`, () => {
       assert.equal(isGuardHit(entry, merged, target), hit);

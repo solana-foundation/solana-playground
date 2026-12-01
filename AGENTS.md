@@ -4,7 +4,7 @@
 
 | Reviewer | Run when |
 | --- | --- |
-| `gates-review` | always, except on paths under `client/`, `server/`, and `wasm/`, and on `chore(upstream): sync` PRs |
+| `gates-review` | always, except on paths under `server/` and `wasm/`, and on `chore(upstream): sync` PRs |
 
 ## Blast radius
 

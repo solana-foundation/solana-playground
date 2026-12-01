@@ -1,9 +1,7 @@
 **/node_modules
 **/target
-**/client/package.ts
 **/generated.ts
 */build
-server/mongodb
 # Generated in the image; a local copy would make the crate generators skip
 client-v2/public/crates
 client-v2/public/packages
