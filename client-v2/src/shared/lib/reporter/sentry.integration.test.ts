@@ -261,7 +261,13 @@ describe("reporter scrub", () => {
     fingerprint?: string[];
     tags?: Record<string, unknown>;
     breadcrumbs?: { category?: string; message?: string }[];
-    exception?: { values?: { value?: string }[] };
+    exception?: {
+      values?: {
+        type?: string;
+        value?: string;
+        mechanism?: { synthetic?: boolean };
+      }[];
+    };
     extra?: Record<string, unknown>;
     contexts?: { feedback?: Record<string, unknown> };
   }
@@ -669,6 +675,79 @@ describe("reporter scrub", () => {
     expect(event.exception?.values?.[0].value).toBe(
       "Unexpected token in [redacted]"
     );
+  });
+
+  describe("an error without a stack of its own", () => {
+    // Chrome's DOMExceptions (a fetch's TimeoutError, IndexedDB's UnknownError) carry no `stack`
+    const stackless = (name: string, message: string): Error =>
+      Object.create(DOMException.prototype, {
+        name: { value: name },
+        message: { value: message },
+      });
+    const captureAs = (ns: `${string}:${string}`, error: Error) =>
+      reporter.capture({
+        ns,
+        level: "error",
+        error,
+        report: true,
+        unhandled: false,
+      });
+
+    it("should group by namespace, since every such report shares the capture site's frames", async () => {
+      captureAs(
+        "persistence:diagnostics",
+        stackless("TimeoutError", "signal timed out")
+      );
+      captureAs(
+        "assistant:connect",
+        stackless("TimeoutError", "signal timed out")
+      );
+      await Sentry.flush();
+
+      expect(eventsOf().map((event) => event.fingerprint)).toEqual([
+        ["persistence:diagnostics", "TimeoutError", "signal timed out"],
+        ["assistant:connect", "TimeoutError", "signal timed out"],
+      ]);
+    });
+
+    it("should send the error's own name and message as its type and value, not a synthetic exception", async () => {
+      captureAs(
+        "home:start",
+        stackless("UnknownError", "Database deleted by request of the user")
+      );
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(exception).toMatchObject({
+        type: "UnknownError",
+        value: "Database deleted by request of the user",
+      });
+      expect(exception?.mechanism?.synthetic).not.toBe(true);
+    });
+
+    it("should leave an error with its own stack to Sentry's default grouping", async () => {
+      captureAs("wallet:connect", new Error("bad"));
+      await Sentry.flush();
+
+      expect(eventsOf()[0].fingerprint).toBeUndefined();
+    });
+  });
+
+  it("should group a message by namespace and text", async () => {
+    reporter.capture({
+      ns: "ai:run-turn",
+      level: "error",
+      message: "model request failed",
+      report: true,
+      unhandled: false,
+    });
+    await Sentry.flush();
+
+    expect(eventsOf()[0].fingerprint).toEqual([
+      "ai:run-turn",
+      "message",
+      "model request failed",
+    ]);
   });
 
   it("should drop the console breadcrumbs even with the Console integration on", async () => {

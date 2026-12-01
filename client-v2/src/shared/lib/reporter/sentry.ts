@@ -89,6 +89,22 @@ const init = (config: ReporterConfig) => {
   Sentry.init(sentryOptions(config));
 };
 
+/**
+ * An error Sentry would describe by a stack made at the capture: a DOMException
+ * without `stack` (Chrome's fetch timeouts and IndexedDB failures) or an error
+ * whose stack is empty. Sentry then titles it by the capture site, so every such
+ * report from every slice groups into one "withScope" issue
+ */
+const lacksOwnStack = (error: Error) =>
+  typeof error.stack !== "string" || error.stack === "";
+
+/** The same name and message as a plain `Error`, so Sentry sends them as the exception's type and value */
+const asPlainError = (error: Error) => {
+  const plain = new Error(error.message);
+  plain.name = error.name;
+  return plain;
+};
+
 const capture = (entry: LogEntry) =>
   Sentry.withScope((scope) => {
     scope.setLevel(SEVERITY[entry.level]);
@@ -97,14 +113,21 @@ const capture = (entry: LogEntry) =>
     if (entry.context) scope.setExtras(entry.context);
 
     if (entry.error) {
+      const { error } = entry;
+      const stackless = lacksOwnStack(error);
+      // Without a stack of its own the frames are the logger's, the same for every caller
+      if (stackless)
+        scope.setFingerprint([entry.ns, error.name, error.message]);
       Sentry.captureException(
-        entry.error,
+        stackless ? asPlainError(error) : error,
         entry.unhandled
           ? { mechanism: { handled: false, type: "auto.logger.global" } }
           : undefined
       );
     } else {
-      Sentry.captureMessage(`[${entry.ns}] ${entry.message ?? ""}`);
+      const message = entry.message ?? "";
+      scope.setFingerprint([entry.ns, "message", message]);
+      Sentry.captureMessage(`[${entry.ns}] ${message}`);
     }
   });
 
