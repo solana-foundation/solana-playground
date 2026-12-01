@@ -14,11 +14,21 @@ const chunkDetails = (error: unknown) => {
 };
 
 /**
+ * The notices worth a report: the one reload did not help, or the tab cannot
+ * guard a loop. A run under way or a reload the user cancelled is no bug.
+ */
+const REPORTED: ReadonlySet<string> = new Set([
+  "reloaded-recently",
+  "storage-unavailable",
+]);
+
+/**
  * Recovers from a chunk the deploy removed (`recoverFromStaleRelease`) and
  * logs what it did as `log`'s warning, with the error, webpack's `type` and
  * `request`, and `context` from the caller. A reload, an offline failure or a page going away is
- * no bug: a breadcrumb only (HOO-3026). The page's first notice is reported,
- * its `reason` saying which: `reloaded-recently` (the one reload did not bring
+ * no bug: a breadcrumb only (HOO-3026), and so is a notice for a run under way
+ * or a cancelled reload. Otherwise the page's first notice is reported, its
+ * `reason` saying which: `reloaded-recently` (the one reload did not bring
  * the chunk back, which may be more than a release changing under the tab) or
  * `storage-unavailable` (no reload happened; the tab cannot guard a loop).
  *
@@ -33,7 +43,10 @@ export const recoverFromStaleChunk = (
 ): StaleReleaseRecovery => {
   const recovery = recoverFromStaleRelease();
   log.warn("A chunk of an older release is gone", {
-    report: recovery.outcome === "notice" && recovery.first,
+    report:
+      recovery.outcome === "notice" &&
+      recovery.first &&
+      REPORTED.has(recovery.reason),
     context: {
       ...recovery,
       error: String(error),

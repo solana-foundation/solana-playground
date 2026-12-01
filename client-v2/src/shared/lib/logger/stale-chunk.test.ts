@@ -30,6 +30,14 @@ describe("recoverFromStaleChunk", () => {
   it.each<[string, StaleReleaseRecovery]>([
     ["a reload", { outcome: "reload" }],
     ["an offline failure", { outcome: "offline" }],
+    [
+      "a notice held back for a running build or deploy",
+      { outcome: "notice", reason: "run-under-way", first: true },
+    ],
+    [
+      "a notice after a reload the user cancelled",
+      { outcome: "notice", reason: "reload-cancelled", first: true },
+    ],
   ])("should not report %s", (_, recovery) => {
     recover.mockReturnValue(recovery);
     const { log, warn } = fakeLog();

@@ -37,8 +37,17 @@ export const isChunkLoadError = (error: unknown): boolean => {
   );
 };
 
-/** Why the page asked the user to reload instead of reloading itself */
-type NoticeReason = "reloaded-recently" | "storage-unavailable";
+/**
+ * Why the page asked the user to reload instead of reloading itself:
+ * `run-under-way` is a build or deploy a reload would cut off, and
+ * `reload-cancelled` a reload of ours the page outlived (a `beforeunload`
+ * prompt the user answered by staying)
+ */
+type NoticeReason =
+  | "reloaded-recently"
+  | "storage-unavailable"
+  | "run-under-way"
+  | "reload-cancelled";
 
 /**
  * Whether `error` is a chunk a release removed: a chunk failure with a
@@ -76,6 +85,11 @@ export interface StaleReleaseDeps {
    * wherever the user was going.
    */
   isLeaving: () => boolean;
+  /**
+   * A build or deploy is running. A reload would cut it off partway, and a
+   * deploy cut off leaves its buffer account funded, so the page asks instead.
+   */
+  isBusy: () => boolean;
 }
 
 /** What shows the notice; it gets what its Reload button calls */
@@ -91,12 +105,19 @@ const RELOADED_AT_KEY = "pg:stale-release-reloaded-at";
 const RELOAD_GUARD_MS = 5 * 60 * 1000;
 
 /**
+ * How long a page may take to go away after `reload()`, and after
+ * `beforeunload`. Past it the page has stayed: the reload or the leaving was
+ * cancelled.
+ */
+const LEAVING_GRACE_MS = 10 * 1000;
+
+/**
  * This page's progress: a reload under way, or the one notice owed or shown.
  * Both notice states are final for the page: the user decides when to reload.
  */
 type State =
   | { kind: "idle" }
-  | { kind: "reloading" }
+  | { kind: "reloading"; since: number }
   | { kind: "notice-due"; reason: NoticeReason }
   | { kind: "notice-shown"; reason: NoticeReason };
 
@@ -131,27 +152,38 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
 
   /**
    * Reloads the page once for a chunk the deploy removed. If this tab
-   * reloaded for one a moment ago, or cannot record that it did, it shows the
-   * notice instead, once per page; after that it only answers `notice`, and
+   * reloaded for one a moment ago, cannot record that it did, or is running a
+   * build or deploy, it shows the notice instead; so it does if the page is
+   * still here `LEAVING_GRACE_MS` after its reload. It shows it once per page; after that it only answers `notice`, and
    * never reloads or stamps again on its own. Call it only for an error
    * `isChunkLoadError` recognised.
    */
   const recover = (): StaleReleaseRecovery => {
-    if (state.kind === "reloading") return { outcome: "reload" };
+    if (state.kind === "reloading") {
+      if (deps.now() - state.since < LEAVING_GRACE_MS) {
+        return { outcome: "reload" };
+      }
+      return ask("reload-cancelled");
+    }
     if (state.kind === "notice-due" || state.kind === "notice-shown") {
       return { outcome: "notice", reason: state.reason, first: false };
     }
     if (!deps.isOnline()) return { outcome: "offline" };
     if (deps.isLeaving()) return { outcome: "leaving" };
+    // Before the stamp: no reload happens, so none is recorded
+    if (deps.isBusy()) return ask("run-under-way");
     const stamped = stamp();
-    if (stamped === "stamped") {
-      state = { kind: "reloading" };
-      deps.reload();
-      return { outcome: "reload" };
-    }
-    state = { kind: "notice-due", reason: stamped };
+    if (stamped !== "stamped") return ask(stamped);
+    state = { kind: "reloading", since: deps.now() };
+    deps.reload();
+    return { outcome: "reload" };
+  };
+
+  /** Owes the page's one notice, and shows it if something listens */
+  const ask = (reason: NoticeReason): StaleReleaseRecovery => {
+    state = { kind: "notice-due", reason };
     showIfDue();
-    return { outcome: "notice", reason: stamped, first: true };
+    return { outcome: "notice", reason, first: true };
   };
 
   /**
@@ -169,13 +201,10 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
   return { recover, setNotice };
 };
 
-/**
- * How long after `beforeunload` the page still counts as going away. The
- * event can be cancelled and the page stay; a removed chunk in that window is
- * then only logged, and the view's own fallback offers the reload.
+/*
+ * A removed chunk within `LEAVING_GRACE_MS` of `beforeunload` is only logged;
+ * if the page stayed after all, the view's own fallback offers the reload.
  */
-const LEAVING_GRACE_MS = 10 * 1000;
-
 let leftAt: number | undefined;
 globalThis.addEventListener?.("beforeunload", () => {
   leftAt = Date.now();
@@ -184,6 +213,20 @@ globalThis.addEventListener?.("pageshow", () => {
   leftAt = undefined;
 });
 
+/** No run until the flow registers its own check */
+let isBusy = () => false;
+
+/**
+ * Registers what says a build or deploy is running; the flow's state lives
+ * above this layer. Returns the unregister.
+ */
+export const setStaleReleaseBusy = (next: () => boolean) => {
+  isBusy = next;
+  return () => {
+    if (isBusy === next) isBusy = () => false;
+  };
+};
+
 const thisPage = createStaleRelease({
   storage: () => globalThis.sessionStorage,
   reload: () => globalThis.location.reload(),
@@ -191,6 +234,7 @@ const thisPage = createStaleRelease({
   isOnline: () => globalThis.navigator.onLine,
   isLeaving: () =>
     leftAt !== undefined && Date.now() - leftAt < LEAVING_GRACE_MS,
+  isBusy: () => isBusy(),
 });
 
 /**
@@ -277,6 +321,7 @@ if (import.meta.vitest) {
       let clock: number;
       let online: boolean;
       let leaving: boolean;
+      let busy: boolean;
       const tabStorage = () => ({
         // eslint-disable-next-line unicorn/no-null -- Storage's own answer for a missing key
         getItem: (key: string) => store.get(key) ?? null,
@@ -290,6 +335,7 @@ if (import.meta.vitest) {
           now: () => clock,
           isOnline: () => online,
           isLeaving: () => leaving,
+          isBusy: () => busy,
         });
 
       beforeEach(() => {
@@ -298,6 +344,7 @@ if (import.meta.vitest) {
         clock = 1_000_000;
         online = true;
         leaving = false;
+        busy = false;
       });
 
       it("should reload the first time", () => {
@@ -386,6 +433,7 @@ if (import.meta.vitest) {
           now: () => clock,
           isOnline: () => true,
           isLeaving: () => false,
+          isBusy: () => false,
         });
         const show = vi.fn();
         page.setNotice(show);
@@ -412,6 +460,7 @@ if (import.meta.vitest) {
           now: () => clock,
           isOnline: () => true,
           isLeaving: () => false,
+          isBusy: () => false,
         });
 
         expect(page.recover().outcome).toBe("notice");
@@ -464,6 +513,46 @@ if (import.meta.vitest) {
         expect(page.recover().outcome).toBe("notice");
         expect(reload).not.toHaveBeenCalled();
         expect(store.get(RELOADED_AT_KEY)).toBe(String(clock - 60 * 60 * 1000));
+      });
+
+      it("should ask, not reload, while a build or deploy runs", () => {
+        busy = true;
+        const page = load();
+        const show = vi.fn();
+        page.setNotice(show);
+
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "run-under-way",
+          first: true,
+        });
+        expect(reload).not.toHaveBeenCalled();
+        expect(show).toHaveBeenCalledOnce();
+        expect(store.size).toBe(0);
+      });
+
+      it("should ask once the page is still here a while after its reload", () => {
+        const page = load();
+        const show = vi.fn();
+        page.setNotice(show);
+        page.recover();
+        clock += 10 * 1000;
+
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "reload-cancelled",
+          first: true,
+        });
+        expect(reload).toHaveBeenCalledOnce();
+        expect(show).toHaveBeenCalledOnce();
+      });
+
+      it("should not ask while its reload may still be on its way", () => {
+        const page = load();
+        page.recover();
+        clock += 9 * 1000;
+
+        expect(page.recover()).toEqual({ outcome: "reload" });
       });
 
       it("should not show the notice through an unregistered listener", () => {

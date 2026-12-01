@@ -1,5 +1,6 @@
 import { PgSession } from "@/features/auth";
 import { createLogger } from "@/shared/lib/logger";
+import { setStaleReleaseBusy } from "@/shared/lib/stale-release";
 
 import { emptyFileOf } from "../../../commands/build/empty-source";
 import { NetworkRefusedError } from "../../../commands/deploy/network-refused";
@@ -711,3 +712,10 @@ export class PgFlow {
   private static _built?: BuiltSource;
   private static readonly _listeners = new Set<(s: FlowState) => void>();
 }
+
+/** A build or deploy is running, which a reload of the page would cut off */
+export const isRunUnderWay = (state: FlowState) =>
+  state.build === "running" || state.deploy === "running";
+
+// A chunk an older release lost asks instead of reloading mid-run (HOO-3026)
+setStaleReleaseBusy(() => isRunUnderWay(PgFlow.state));
