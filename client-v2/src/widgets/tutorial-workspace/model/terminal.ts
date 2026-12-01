@@ -122,7 +122,7 @@ export interface Verdicts {
  * recorded as the build's, and it ends that deploy as well; a refusal counts
  * only when it arrived with this change, not one left from before.
  */
-const ended = (prev: RunStates, next: RunStates, run: RunKind) => {
+const hasVerdict = (prev: RunStates, next: RunStates, run: RunKind) => {
   if (prev[run] !== "running") return false;
   if (next[run] !== "done" && next[run] !== "failed") return false;
   const refused =
@@ -137,12 +137,12 @@ const finished = (
   next: RunStates,
   read: Verdicts
 ): LastRun | null => {
-  if (ended(prev, next, "build")) {
+  if (hasVerdict(prev, next, "build")) {
     return next.build === "failed"
       ? { kind: "build", ok: false, line: read.failedLine }
       : { kind: "build", ok: true, instructions: read.instructions };
   }
-  if (ended(prev, next, "deploy")) {
+  if (hasVerdict(prev, next, "deploy")) {
     return { kind: "deploy", ok: next.deploy === "done" };
   }
   return null;
@@ -226,11 +226,11 @@ export const autoOpenReason = ({
   next,
   deployedBefore,
 }: AutoOpen): TerminalReason | null => {
-  if (ended(prev, next, "build") && next.build === "failed") {
+  if (hasVerdict(prev, next, "build") && next.build === "failed") {
     return "build_failed";
   }
   if (
-    ended(prev, next, "deploy") &&
+    hasVerdict(prev, next, "deploy") &&
     next.deploy === "done" &&
     !deployedBefore
   ) {
