@@ -244,6 +244,26 @@ test("a file picked in the tree from another stage opens on Write, its tab curre
   await expect.poll(() => currentName(page)).toBe("lib.rs");
 });
 
+test("a file created in the tree from another stage opens on Write", async ({
+  seededPage: page,
+}) => {
+  const write = page.locator("#flow-stage-panel-write");
+  const tree = page.locator("#root-dir");
+  await page.locator("#flow-stage-tab-build").click();
+  await expect(write).toBeHidden();
+
+  // The editor head's + shows only on Write; the tree's menu is everywhere
+  await tree.getByText("src", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /New File/ }).click();
+  const input = tree.getByRole("textbox");
+  await expect(input).toBeFocused();
+  await input.fill("made.rs");
+  await page.keyboard.press("Enter");
+
+  await expect(write).toBeVisible(LONG);
+  await expect.poll(() => currentName(page)).toBe("made.rs");
+});
+
 test("a tab's frame is not focusable: the trigger is the one tab stop", async ({
   seededPage: page,
 }) => {

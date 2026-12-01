@@ -235,6 +235,14 @@ test.describe("client-v2-stages", () => {
   }) => {
     // CI has no build server: the request is answered here
     await page.route("**/build", (route) => json(route, FAILED));
+    const current = page.locator('#tabs [role="tab"][aria-selected="true"]');
+
+    // Another file is current, so the button has to switch the tab too
+    await page.getByRole("button", { name: "New file" }).click();
+    await expect(page.locator("#root-dir input")).toBeFocused();
+    await page.keyboard.type("other.rs");
+    await page.keyboard.press("Enter");
+    await expect(current).toHaveText("other.rs", LONG);
 
     await page.locator("#flow-stage-tab-build").click();
     const panel = page.locator("#flow-stage-panel-build");
@@ -244,9 +252,7 @@ test.describe("client-v2-stages", () => {
 
     await diagnostic.getByRole("button", { name: "Open in editor" }).click();
     await expect(page.locator("#flow-stage-panel-write")).toBeVisible();
-    await expect(
-      page.locator('#tabs [role="tab"][aria-selected="true"]')
-    ).toHaveText("lib.rs");
+    await expect(current).toHaveText("lib.rs");
   });
 
   test("client-v2-stages: Build again keeps the action row in place", async ({

@@ -318,12 +318,17 @@ export class PgFlow {
   }
 
   /**
-   * A file the person picked to read (the project tree, a build error's
-   * "Open in editor"): its tab becomes current and Write comes back, since
-   * the tabs and the editor show only there. Also for the file that is
-   * already current, which `PgExplorer.openFile` leaves as it is.
+   * Open a file the person asked for from outside the editor: a click in
+   * the project tree, a file they created there, a build error's "Open in
+   * editor". Its tab becomes current and the stage goes to Write, the only
+   * stage that shows the tabs and the editor; the stage changes even when
+   * the file is already current. A folder, or a path with no file behind
+   * it (a file renamed since the build), changes nothing. The type check
+   * comes first: the explorer keeps a folder in `files` too, as `{}`.
    */
   static openFile(path: string) {
+    if (!PgExplorer.getItemTypeFromPath(path).file) return;
+    if (!PgExplorer.getFile(path)) return;
     PgExplorer.openFile(path);
     PgFlow.setStage("write");
   }

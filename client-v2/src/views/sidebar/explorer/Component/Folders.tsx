@@ -390,7 +390,8 @@ const RecursiveFolder: FC<React.PropsWithChildren<RecursiveFolderProps>> = ({
     if (PgExplorer.getItemTypeFromEl(el)?.folder) {
       PgExplorer.toggleFolder(el);
     } else {
-      PgFlow.openFile(PgExplorer.getItemPathFromEl(el)!);
+      const itemPath = PgExplorer.getItemPathFromEl(el);
+      if (itemPath) PgFlow.openFile(itemPath);
     }
   }, []);
 

@@ -34,6 +34,12 @@ vi.mock("../../../utils", () => ({
     onDidReloadFiles: vi.fn(() => ({ dispose: vi.fn() })),
     isInitialized: true,
     getRelativePath: (path: string) => path.replace(/^\/ws\//, ""),
+    getFile: vi.fn(),
+    // The explorer's own rule: a name with a dot is a file
+    getItemTypeFromPath: vi.fn((path: string) => ({
+      file: path.split("/").pop()?.includes(".") ?? false,
+    })),
+    openFile: vi.fn(),
   },
   PgFramework: {
     hasProgram: vi.fn(() => true),
@@ -1961,5 +1967,52 @@ describe("PgFlow source tracking", () => {
     w.switchWorkspace();
     expect(PgFlow.state.sourceChanged).toBe(false);
     w.sub.dispose();
+  });
+});
+
+describe("PgFlow.openFile", () => {
+  afterEach(() => PgFlow.setStage("write"));
+
+  test("opens the file and goes to Write", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    vi.mocked(PgExplorer.getFile).mockReturnValueOnce({
+      path: "/proj/src/lib.rs",
+      content: "",
+      meta: {},
+    });
+    PgFlow.setStage("build");
+
+    PgFlow.openFile("/proj/src/lib.rs");
+
+    expect(PgExplorer.openFile).toHaveBeenCalledWith("/proj/src/lib.rs");
+    expect(PgFlow.state.stage).toBe("write");
+  });
+
+  test("a path with no file behind it opens nothing and keeps the stage", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    vi.mocked(PgExplorer.openFile).mockClear();
+    PgFlow.setStage("build");
+
+    PgFlow.openFile("/proj/src/gone.rs");
+
+    expect(PgExplorer.openFile).not.toHaveBeenCalled();
+    expect(PgFlow.state.stage).toBe("build");
+  });
+});
+
+describe("PgFlow.openFile, a folder", () => {
+  test("a folder opens nothing and keeps the stage, though the explorer lists it", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    vi.mocked(PgExplorer.openFile).mockClear();
+    vi.mocked(PgExplorer.getFile).mockReturnValueOnce({
+      path: "/proj/src/dir",
+    });
+    PgFlow.setStage("build");
+
+    PgFlow.openFile("/proj/src/dir");
+
+    expect(PgExplorer.openFile).not.toHaveBeenCalled();
+    expect(PgFlow.state.stage).toBe("build");
+    PgFlow.setStage("write");
   });
 });
