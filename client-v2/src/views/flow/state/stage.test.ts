@@ -35,10 +35,6 @@ vi.mock("../../../utils", () => ({
     isInitialized: true,
     getRelativePath: (path: string) => path.replace(/^\/ws\//, ""),
     getFile: vi.fn(),
-    // The explorer's own rule: a name with a dot is a file
-    getItemTypeFromPath: vi.fn((path: string) => ({
-      file: path.split("/").pop()?.includes(".") ?? false,
-    })),
     openFile: vi.fn(),
   },
   PgFramework: {
@@ -2001,7 +1997,7 @@ describe("PgFlow.openFile", () => {
 });
 
 describe("PgFlow.openFile, a folder", () => {
-  test("a folder opens nothing and keeps the stage, though the explorer lists it", async () => {
+  test("a folder, kept by the explorer with no content, opens nothing and keeps the stage, though the explorer lists it", async () => {
     const { PgExplorer } = await import("../../../utils");
     vi.mocked(PgExplorer.openFile).mockClear();
     vi.mocked(PgExplorer.getFile).mockReturnValueOnce({

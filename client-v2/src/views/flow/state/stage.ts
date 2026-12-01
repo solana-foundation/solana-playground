@@ -323,12 +323,12 @@ export class PgFlow {
    * editor". Its tab becomes current and the stage goes to Write, the only
    * stage that shows the tabs and the editor; the stage changes even when
    * the file is already current. A folder, or a path with no file behind
-   * it (a file renamed since the build), changes nothing. The type check
-   * comes first: the explorer keeps a folder in `files` too, as `{}`.
+   * it (a file renamed since the build), changes nothing. A folder is told
+   * by its missing content, not by its name: the explorer keeps folders in
+   * `files` too, as `{}`, and a dot in a name is not a file's mark.
    */
   static openFile(path: string) {
-    if (!PgExplorer.getItemTypeFromPath(path).file) return;
-    if (!PgExplorer.getFile(path)) return;
+    if (PgExplorer.getFile(path)?.content === undefined) return;
     PgExplorer.openFile(path);
     PgFlow.setStage("write");
   }
