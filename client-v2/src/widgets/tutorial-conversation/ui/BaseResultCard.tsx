@@ -1,5 +1,5 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import { ChevronDown, CircleCheck, CircleX, LogIn } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleX, Clock, LogIn } from "lucide-react";
 import { useState } from "react";
 
 import type { Text } from "@/entities/tutorial";
@@ -7,6 +7,8 @@ import type {
   AccountOnCard,
   RunResult,
 } from "@/features/tutorial-conversation";
+import { busyBuildTitle, busyWaitLeft } from "@/shared/lib/busy-wait";
+import { useElapsed } from "@/shared/lib/hooks/use-elapsed";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
 import { AsyncButton } from "@/shared/ui/async-button";
@@ -124,16 +126,32 @@ const headOf = (
   return { title: titles[r.reason], meta: r.message };
 };
 
-/** The head's icon: a tick, a cross, or a sign-in for a build refused for one */
-const iconOf = (ok: boolean, signedOut: boolean) => {
-  if (ok) return CircleCheck;
-  return signedOut ? LogIn : CircleX;
+/**
+ * The head's icon: a tick, a sign-in for a build refused for one, a clock
+ * for a build refused as busy (HOO-2920), or a cross
+ */
+const iconOf = (result: RunResult) => {
+  if (result.ok) return CircleCheck;
+  if (result.act !== "build") return CircleX;
+  if (result.reason === "signed_out") return LogIn;
+  if (result.reason === "busy") return Clock;
+  return CircleX;
 };
 
-/** The icon's colour: a refusal for sign-in is not a failure */
-const iconTone = (ok: boolean, signedOut: boolean) => {
+/**
+ * When a build refused as busy was answered, so its card counts the wait
+ * down; `undefined` for any other result, and for a busy one saved before
+ * the time was kept, whose wait is then taken as over
+ */
+const busyRefusedAtOf = (result: RunResult) =>
+  result.act === "build" && !result.ok && result.reason === "busy"
+    ? result.refusedAt
+    : undefined;
+
+/** The icon's colour: a refusal for sign-in or a busy server is not a failure */
+const iconTone = (ok: boolean, refused: boolean) => {
   if (ok) return "text-success";
-  return signedOut ? "text-muted-foreground" : "text-error";
+  return refused ? "text-muted-foreground" : "text-error";
 };
 
 /**
@@ -141,7 +159,8 @@ const iconTone = (ok: boolean, signedOut: boolean) => {
  * is the shell: the head, and for a failed build the compiler's line, its
  * location as a link, the definition's line when it plans the failure, and
  * Explain and "I'll fix it myself" while it is open. A build that never ran
- * has one way on instead: Try again when its server did not answer, and
+ * has one way on instead: Try again when its server did not answer or was
+ * busy (the head says how long to wait, HOO-2920), and
  * "Sign in with GitHub", then Build, when the server asked for a sign-in.
  * The run tickets (4.1 to 4.3) fill the bodies each result carries.
  *
@@ -169,6 +188,9 @@ const BaseResultCard = ({
   const [reopened, setReopened] = useState(false);
   const layout = usePhone();
   const { phone } = layout;
+  // A busy refusal's wait counts down from its own time (HOO-2920)
+  const busyRefusedAt = busyRefusedAtOf(result);
+  const busyElapsedMs = useElapsed(busyRefusedAt);
   // A Base component takes types only from the feature, so not `isStoppedRun`
   if (!result.ok && "reason" in result && result.reason === "stopped") {
     return <BaseStoppedCard act={result.act} />;
@@ -193,8 +215,9 @@ const BaseResultCard = ({
   // Not a failure: nothing is wrong with the code (Design alignment, 6 Nov)
   const signedOut = failedBuild?.reason === "signed_out";
   // The build never ran: one way on, nothing of the compiler's to read
-  const hasNotRun = unreachable || signedOut;
-  const Icon = iconOf(result.ok, signedOut);
+  const busy = failedBuild?.reason === "busy";
+  const hasNotRun = unreachable || signedOut || busy;
+  const Icon = iconOf(result);
   // Folded, it opens again only when there is something to read
   const foldable =
     !!failedBuild &&
@@ -202,7 +225,14 @@ const BaseResultCard = ({
     !open &&
     (failedBuild.error !== null || failedBuild.log !== "");
   const expanded = open || (foldable && reopened);
-  const { title, meta } = headOf(result, expanded);
+  // No time kept, the wait is taken as over: "try again now"
+  const busyLeft =
+    busyElapsedMs === undefined
+      ? 0
+      : busyWaitLeft(failedBuild?.retryAfterSeconds ?? 0, busyElapsedMs);
+  const { title, meta } = busy
+    ? { title: busyBuildTitle(busyLeft), meta: "" }
+    : headOf(result, expanded);
   // The one action of a build that never ran, and its key: ⌘↵ presses it
   const primary = cn(
     ACTION,
@@ -219,7 +249,10 @@ const BaseResultCard = ({
     <>
       <Icon
         aria-hidden="true"
-        className={cn("size-4 shrink-0", iconTone(result.ok, signedOut))}
+        className={cn(
+          "size-4 shrink-0",
+          iconTone(result.ok, signedOut || busy)
+        )}
       />
       {/* One line: the meta beside it gives way, truncated */}
       <span className="shrink-0 text-[0.8125rem] font-label whitespace-nowrap text-foreground">
@@ -238,7 +271,7 @@ const BaseResultCard = ({
       role="status"
       className={cn(
         "overflow-hidden rounded-control border bg-surface-panel",
-        result.ok || signedOut ? "border-border" : "border-error/40"
+        result.ok || signedOut || busy ? "border-border" : "border-error/40"
       )}
     >
       {foldable ? (
@@ -263,6 +296,18 @@ const BaseResultCard = ({
       {open && unreachable && (
         <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
           <p className={READ}>{UNREACHABLE}</p>
+          <Button className={primary} onClick={onRetry}>
+            Try again
+            {keyHint}
+          </Button>
+        </div>
+      )}
+      {open && busy && (
+        <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
+          <p className={READ}>
+            {failedBuild?.log ? `${failedBuild.log} ` : ""}Your code is
+            unchanged.
+          </p>
           <Button className={primary} onClick={onRetry}>
             Try again
             {keyHint}

@@ -175,6 +175,33 @@ describe("features/tutorial-conversation/model/runners/build", () => {
     });
   });
 
+  it("returns busy with its wait, and reports nothing, when the build service is busy", async () => {
+    h.execute.mockRejectedValue(
+      Object.assign(new Error("Too many builds."), {
+        status: 429,
+        retryAfterSeconds: 30,
+      })
+    );
+    expect(await run().result).toMatchObject({
+      act: "build",
+      ok: false,
+      reason: "busy",
+      error: null,
+      log: "Too many builds.",
+      retryAfterSeconds: 30,
+      refusedAt: expect.any(Number),
+    });
+    expect(h.logError).not.toHaveBeenCalled();
+  });
+
+  it("keeps a 503 with no Retry-After an ordinary, reported failure", async () => {
+    h.execute.mockRejectedValue(
+      Object.assign(new Error("No build server."), { status: 503 })
+    );
+    expect(await run().result).toMatchObject({ reason: "compiler" });
+    expect(h.logError).toHaveBeenCalled();
+  });
+
   it("calls a build the learner stopped stopped, and reports nothing", async () => {
     h.execute.mockRejectedValue(new StoppedError("Stopped."));
     expect(await run().result).toEqual({

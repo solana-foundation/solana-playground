@@ -144,6 +144,69 @@ describe("Hello Anchor's planned failure", () => {
   });
 });
 
+describe("A build refused as busy (HOO-2920)", () => {
+  /** A busy refusal answered `agoMs` before the card is drawn */
+  const busyFor = (agoMs: number | undefined): RunResult => ({
+    act: "build",
+    ok: false,
+    seconds: 1,
+    reason: "busy",
+    error: null,
+    log: "Too many builds.",
+    retryAfterSeconds: 30,
+    refusedAt: agoMs === undefined ? undefined : Date.now() - agoMs,
+  });
+  const drawBusy = (result: RunResult) =>
+    draw({
+      id: "result:x:0",
+      kind: "result",
+      step: step1.id,
+      at: 1,
+      whole: true,
+      beatId: "s1.build",
+      act: "build",
+      result,
+      took: 1000,
+      planned: null,
+      open: true,
+    });
+
+  it("shows the wait and Try again, never a compiler failure", () => {
+    const on = drawBusy(busyFor(0));
+    expect(screen.getByText("Builds are busy, retry in 30 s")).toBeTruthy();
+    expect(
+      screen.getByText(/Too many builds\. Your code is unchanged\./)
+    ).toBeTruthy();
+    expect(screen.queryByText("Build failed")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Explain the error" })
+    ).toBeNull();
+    screen.getByRole("button", { name: /Try again/ }).click();
+    expect(on.act).toHaveBeenCalledWith("s1.build");
+  });
+
+  it("counts the wait from the refusal, not from when the card is drawn", () => {
+    drawBusy(busyFor(12_000));
+    expect(screen.getByText("Builds are busy, retry in 18 s")).toBeTruthy();
+  });
+
+  it("says to try again now once the wait is over", () => {
+    drawBusy(busyFor(45_000));
+    expect(screen.getByText("Builds are busy, try again now")).toBeTruthy();
+  });
+
+  it("takes a refusal saved without its time as over", () => {
+    drawBusy(busyFor(undefined));
+    expect(screen.getByText("Builds are busy, try again now")).toBeTruthy();
+  });
+
+  it("shows a clock, not the failure's cross", () => {
+    drawBusy(busyFor(0));
+    expect(document.querySelector("svg.lucide-clock")).toBeTruthy();
+    expect(document.querySelector("svg.lucide-circle-x")).toBeNull();
+  });
+});
+
 describe("An act the learner stopped (HOO-2822)", () => {
   const stopped: RunResult = {
     act: "build",
