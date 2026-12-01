@@ -46,6 +46,7 @@ export const GUARDS = [
   "server/src/routes/share.rs",
   ".gitmodules",
   ".github/workflows/reusable-checks.yml \\bclient(/|$)",
+  "wasm/build.sh \\bclient\\b(?!-)",
 ];
 
 export const ASSETS_URL = "https://github.com/solana-playground/assets.git";

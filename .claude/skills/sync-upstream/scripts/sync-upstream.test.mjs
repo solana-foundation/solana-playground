@@ -236,6 +236,7 @@ describe("sync-upstream", () => {
   const checks = GUARDS.find((entry) =>
     entry.startsWith(".github/workflows/reusable-checks.yml ")
   );
+  const build = GUARDS.find((entry) => entry.startsWith("wasm/build.sh "));
   for (const [name, entry, merged, target, hit] of [
     [
       "a service line after the first line",
@@ -264,6 +265,20 @@ describe("sync-upstream", () => {
       "a client-v2/ path",
       checks,
       "          node-version-file: client-v2/.nvmrc\n",
+      "",
+      false,
+    ],
+    [
+      "the update step back in wasm/build.sh",
+      build,
+      "cd $root_dir/client && yarn install --frozen-lockfile\n",
+      "",
+      true,
+    ],
+    [
+      "a client-v2/ path in wasm/build.sh",
+      build,
+      ". ../client-v2/scripts/wasm-stubs.sh\n",
       "",
       false,
     ],
