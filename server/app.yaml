@@ -13,7 +13,8 @@ automatic_scaling:
 # header matches one entry. Each client of the server holds its own entry, so
 # one can be rotated or revoked alone: the client deployment's
 # /api/build-server route holds one as PG_BUILD_SERVER_API_KEY. PG_API_KEY, a
-# single key, is read only while PG_API_KEYS holds no key.
+# single key, is read only while PG_API_KEYS is unset; a PG_API_KEYS
+# without a key stops the server at start.
 env_variables:
   # Each cargo-build-sbf peaks ~3.7GB and ~1 core; sized with resources below for 10 concurrent builds, leaving 2 cores for serving.
   # Keep equal to BUILD_SLOTS in the Dockerfile, which warms that many build slots.

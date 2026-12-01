@@ -26,8 +26,8 @@ pub struct Config {
     pub build_queue: QueueLimits,
     /// Keys the build, deploy and unstable routes accept in `x-api-key`, if
     /// any: `PG_API_KEYS`, comma-separated, one per client, or, only when it
-    /// holds none, `PG_API_KEY`, a single key, which deployments set before
-    /// the list existed
+    /// is unset, `PG_API_KEY`, a single key, which deployments set before the
+    /// list existed
     pub api_keys: Option<ApiKeys>,
     /// Unstable build configuration
     pub unstable_build: BuildConfig,
@@ -220,10 +220,33 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_variable_fails() {
-        assert!(
-            api_keys_from(|_| Err(anyhow!("PG_API_KEYS is set but is not valid UTF-8"))).is_err()
-        );
+    fn a_blank_list_fails_whatever_the_single_key_holds() {
+        let error = api_keys_with(&[("API_KEYS", " \n"), ("API_KEY", "legacy")]).unwrap_err();
+        assert!(error.to_string().starts_with("PG_API_KEYS "), "{error}");
+    }
+
+    #[test]
+    fn an_invalid_single_key_fails_while_the_list_is_set() {
+        let error = api_keys_with(&[("API_KEYS", "a"), ("API_KEY", "")]).unwrap_err();
+        assert!(error.to_string().starts_with("PG_API_KEY "), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_value_that_is_not_utf8_fails() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+        let name = "PG_READ_ENV_TEST_NOT_UTF8";
+        std::env::set_var(name, OsString::from_vec(vec![0x66, 0xff, 0x6f]));
+        let result = read_env("READ_ENV_TEST_NOT_UTF8");
+        std::env::remove_var(name);
+        let error = result.unwrap_err();
+        assert!(error.to_string().contains(name), "{error}");
+    }
+
+    #[test]
+    fn an_unset_variable_reads_as_none() {
+        assert!(read_env("READ_ENV_TEST_UNSET").unwrap().is_none());
     }
 
     #[test]
