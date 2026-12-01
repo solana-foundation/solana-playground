@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 
 import { Github } from "@/components/Icons";
 import Link from "@/components/Link";
+import { useSelectedConnection } from "@/entities/cluster";
 import { useBlockExplorer, useProgramInfo, useWallet } from "@/hooks";
 import { useOnline } from "@/shared/lib/hooks/use-online";
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
@@ -25,6 +26,7 @@ import type { GroupId, SectionId, SettingRow } from "../model/sections";
 import {
   ANALYTICS_ROW,
   GROUPS,
+  helpOn,
   SECTION_DESCRIPTIONS,
   SECTION_ORDER,
   sectionTitle,
@@ -110,6 +112,7 @@ const LiveSettingsPage = ({
 }: SettingsPageProps) => {
   const phone = useViewport() === "phone";
   const online = useOnline();
+  const { cluster } = useSelectedConnection();
   const [current, setCurrent] = useState<SectionId>(NETWORK);
 
   // A modal opened from the page (Import from GitHub or files, a setting's
@@ -123,7 +126,9 @@ const LiveSettingsPage = ({
   const rowOf = ({ setting, label, help, tag, disabled, notReady }: Row) => {
     const controlId = `setting-${setting.id}`;
     const note =
-      phone && setting.id === "editor.keybinding" ? PHONE_EDITOR_NOTE : help;
+      phone && setting.id === "editor.keybinding"
+        ? PHONE_EDITOR_NOTE
+        : helpOn({ setting, help }, cluster);
     const row = (
       <BaseSettingRow
         key={setting.id}

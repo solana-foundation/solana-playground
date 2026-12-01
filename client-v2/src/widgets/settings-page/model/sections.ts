@@ -1,5 +1,15 @@
 import { createLogger } from "@/shared/lib/logger";
 
+/**
+ * The SOL a non-mainnet network's faucet gives, in a sentence: testnet SOL
+ * on Testnet, devnet SOL on every other one, as before Testnet was offered
+ */
+export const freeSolOn = (cluster: string | null | undefined): string =>
+  cluster === "testnet" ? "testnet SOL" : "devnet SOL";
+
+const airdropHelp = (cluster: string | null | undefined) =>
+  `Top up your Playground wallet with ${freeSolOn(cluster)} when it runs low.`;
+
 const log = createLogger("settings-page:sections");
 
 /**
@@ -142,7 +152,7 @@ export const ROWS: Record<string, RowCopy | undefined> = {
   "wallet.automaticAirdrop": {
     section: "wallet",
     label: "Automatic airdrop",
-    help: "Top up your Playground wallet with devnet SOL when it runs low.",
+    help: airdropHelp(undefined),
   },
   "ui.theme": {
     section: "appearance",
@@ -220,6 +230,19 @@ const position = (id: string) => {
 };
 
 /**
+ * A row's help line on this cluster. The airdrop row names the network's
+ * SOL, since a top-up comes from that network's faucet; every other row
+ * reads the same on every network.
+ */
+export const helpOn = (
+  row: { setting: { id: string }; help: string },
+  cluster: string | null | undefined
+): string =>
+  row.setting.id === "wallet.automaticAirdrop"
+    ? airdropHelp(cluster)
+    : row.help;
+
+/**
  * `PgSettings.all` as the page's rows, by section and in `ROWS` order. A
  * setting `ROWS` does not know goes to the end of Advanced under its own
  * name, and is reported once so that it gets designed rather than going
@@ -284,6 +307,22 @@ if (import.meta.vitest) {
     it("draws no row for the endpoint, which the network chips set", () => {
       const rows = settingRows([setting("connection.endpoint")]);
       expect([...rows.values()].flat()).toEqual([]);
+    });
+
+    it("names the network's SOL in the airdrop help: testnet on Testnet, else devnet", () => {
+      const airdrop = { setting: { id: "wallet.automaticAirdrop" }, help: "" };
+      expect(helpOn(airdrop, "testnet")).toBe(
+        "Top up your Playground wallet with testnet SOL when it runs low."
+      );
+      for (const cluster of ["devnet", "localnet", "mainnet", undefined])
+        expect(helpOn(airdrop, cluster)).toBe(
+          "Top up your Playground wallet with devnet SOL when it runs low."
+        );
+      expect(ROWS["wallet.automaticAirdrop"]?.help).toBe(
+        "Top up your Playground wallet with devnet SOL when it runs low."
+      );
+      const wrap = { setting: { id: "editor.wordWrap" }, help: "Wrap." };
+      expect(helpOn(wrap, "testnet")).toBe("Wrap.");
     });
 
     it("keeps every help line to one line of 70 characters", () => {

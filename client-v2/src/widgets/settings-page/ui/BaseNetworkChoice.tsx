@@ -6,11 +6,13 @@ import type { CustomRpc } from "@/entities/cluster";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
 import { StatusDot } from "@/shared/ui/status-dot";
 
+import { freeSolOn } from "../model/sections";
+
 const NO_DEPLOYS = "Not available for deploys";
 
 /**
- * A chip. An offered network says how a deploy works there (free SOL only on
- * devnet, following Spec 03; none at all on mainnet in the beta), with an
+ * A chip. An offered network says how a deploy works there (free SOL from
+ * its faucet, following Spec 03, named testnet SOL on Testnet; none at all on mainnet in the beta), with an
  * amber dot where SOL is real; a saved custom RPC says neither, since its
  * cluster is unknown.
  */
@@ -27,7 +29,7 @@ const NETWORKS: ReadonlyArray<Chip> = OFFERED.map(
     foot:
       cluster === "mainnet"
         ? { line: NO_DEPLOYS, isRealSol: true }
-        : { line: "Deploys with free devnet SOL", isRealSol: false },
+        : { line: `Deploys with free ${freeSolOn(cluster)}`, isRealSol: false },
   })
 );
 
