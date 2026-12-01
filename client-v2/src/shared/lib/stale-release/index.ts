@@ -247,15 +247,21 @@ export const onBeforeStaleReload = (save: () => Promise<void> | void) => {
 };
 
 /**
- * Starts every save at once and resolves when all have settled, or after
- * `waitMs`. A save that throws or rejects is not waited for: each save
- * reports its own failure, and the reload goes ahead either way.
+ * Starts every save at once, waits until all have settled or `waitMs` has
+ * passed, then reloads, unless the page has started to go away meanwhile:
+ * a link the user followed during the wait is where they are going, and a
+ * reload would replace it. A save that throws or rejects is not waited for:
+ * each save reports its own failure, and the reload goes ahead either way.
  */
-export const settleBeforeReload = async (
-  saves: Iterable<() => Promise<void> | void>,
-  waitMs: number
+export const reloadAfterSaves = async (
+  waitMs: number,
+  page: {
+    saves: Iterable<() => Promise<void> | void>;
+    isLeaving: () => boolean;
+    reload: () => void;
+  }
 ) => {
-  const started = [...saves].map(async (save) => save());
+  const started = [...page.saves].map(async (save) => save());
   let stop = () => {};
   await Promise.race([
     Promise.allSettled(started),
@@ -265,18 +271,23 @@ export const settleBeforeReload = async (
     }),
   ]);
   stop();
+  if (!page.isLeaving()) page.reload();
 };
+
+const isLeaving = () =>
+  leftAt !== undefined && Date.now() - leftAt < LEAVING_GRACE_MS;
 
 const thisPage = createStaleRelease({
   storage: () => globalThis.sessionStorage,
   reload: () =>
-    void settleBeforeReload(beforeReload, SAVE_WAIT_MS).then(() =>
-      globalThis.location.reload()
-    ),
+    void reloadAfterSaves(SAVE_WAIT_MS, {
+      saves: beforeReload,
+      isLeaving,
+      reload: () => globalThis.location.reload(),
+    }),
   now: () => Date.now(),
   isOnline: () => globalThis.navigator.onLine,
-  isLeaving: () =>
-    leftAt !== undefined && Date.now() - leftAt < LEAVING_GRACE_MS,
+  isLeaving,
   isBusy: () => isBusy(),
 });
 
@@ -610,59 +621,78 @@ if (import.meta.vitest) {
       });
     });
 
-    describe("settleBeforeReload", () => {
+    describe("reloadAfterSaves", () => {
+      let reload: ReturnType<typeof vi.fn<() => void>>;
+      let leaving: boolean;
+      const run = (saves: Array<() => Promise<void> | void>) => {
+        let settled = false;
+        void reloadAfterSaves(2000, {
+          saves,
+          isLeaving: () => leaving,
+          reload,
+        }).then(() => (settled = true));
+        return () => settled;
+      };
+
       beforeEach(() => {
         vi.useFakeTimers();
+        reload = vi.fn();
+        leaving = false;
       });
 
       afterEach(() => {
         vi.useRealTimers();
       });
 
-      it("should start every save at once and wait for them", async () => {
+      it("should start every save at once and reload once they land", async () => {
         let finish = () => {};
         const save = vi.fn(
           () => new Promise<void>((resolve) => (finish = resolve))
         );
-        let settled = false;
-        void settleBeforeReload([save], 2000).then(() => (settled = true));
+        run([save]);
 
         expect(save).toHaveBeenCalledOnce();
         await vi.advanceTimersByTimeAsync(100);
-        expect(settled).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
         finish();
         await vi.advanceTimersByTimeAsync(0);
-        expect(settled).toBe(true);
+        expect(reload).toHaveBeenCalledOnce();
       });
 
       it("should stop waiting for a save that hangs", async () => {
-        let settled = false;
-        void settleBeforeReload([() => new Promise<void>(() => {})], 2000).then(
-          () => (settled = true)
-        );
+        run([() => new Promise<void>(() => {})]);
 
         await vi.advanceTimersByTimeAsync(1999);
-        expect(settled).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
-        expect(settled).toBe(true);
+        expect(reload).toHaveBeenCalledOnce();
       });
 
       it("should not let a save that throws keep the others or the reload back", async () => {
         const other = vi.fn();
-        let settled = false;
-        void settleBeforeReload(
-          [
-            () => {
-              throw new Error("disk full");
-            },
-            other,
-          ],
-          2000
-        ).then(() => (settled = true));
+        run([
+          () => {
+            throw new Error("disk full");
+          },
+          other,
+        ]);
 
         await vi.advanceTimersByTimeAsync(0);
         expect(other).toHaveBeenCalledOnce();
-        expect(settled).toBe(true);
+        expect(reload).toHaveBeenCalledOnce();
+      });
+
+      it("should not reload over a navigation the user started during the wait", async () => {
+        let finish = () => {};
+        const settled = run([
+          () => new Promise<void>((resolve) => (finish = resolve)),
+        ]);
+        leaving = true;
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(settled()).toBe(true);
+        expect(reload).not.toHaveBeenCalled();
       });
     });
   });
