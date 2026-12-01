@@ -90,18 +90,25 @@ const init = (config: ReporterConfig) => {
 };
 
 /**
- * An error Sentry would describe by a stack made at the capture: a DOMException
- * without `stack` (Chrome's fetch timeouts and IndexedDB failures) or an error
- * whose stack is empty. Sentry then titles it by the capture site, so every such
- * report from every slice groups into one "withScope" issue
+ * Whether the error's stack holds no frame Sentry can parse. Chrome's
+ * DOMExceptions (a fetch's TimeoutError, IndexedDB's UnknownError) come with
+ * no `stack` or with only their header line; Sentry then attaches frames made
+ * at the capture, which are the logger's and the same for every caller, so
+ * every such report grouped into one issue titled "withScope"
  */
-const lacksOwnStack = (error: Error) =>
-  typeof error.stack !== "string" || error.stack === "";
+const lacksOwnFrames = (error: Error) =>
+  Sentry.defaultStackParser(error.stack ?? "").length === 0;
 
-/** The same name and message as a plain `Error`, so Sentry sends them as the exception's type and value */
-const asPlainError = (error: Error) => {
-  const plain = new Error(error.message);
+/**
+ * The same name, message and cause as a plain `Error` with an empty stack:
+ * Sentry sends a plain error's name and message as the exception's type and
+ * value, and attaches no capture-site frames to it, which would name the
+ * reporter as the source
+ */
+const asFramelessError = (error: Error) => {
+  const plain = new Error(error.message, { cause: error.cause });
   plain.name = error.name;
+  plain.stack = "";
   return plain;
 };
 
@@ -114,18 +121,19 @@ const capture = (entry: LogEntry) =>
 
     if (entry.error) {
       const { error } = entry;
-      const stackless = lacksOwnStack(error);
-      // Without a stack of its own the frames are the logger's, the same for every caller
-      if (stackless)
+      const frameless = lacksOwnFrames(error);
+      // With no frames to group by, the namespace is what tells causes apart
+      if (frameless)
         scope.setFingerprint([entry.ns, error.name, error.message]);
       Sentry.captureException(
-        stackless ? asPlainError(error) : error,
+        frameless ? asFramelessError(error) : error,
         entry.unhandled
           ? { mechanism: { handled: false, type: "auto.logger.global" } }
           : undefined
       );
     } else {
       const message = entry.message ?? "";
+      // A message's frames are the capture's too; its text groups it, so a reported message keeps variable parts in `context`
       scope.setFingerprint([entry.ns, "message", message]);
       Sentry.captureMessage(`[${entry.ns}] ${message}`);
     }

@@ -4,7 +4,11 @@ import { expect, it, vi } from "vitest";
 import type { LogEntry } from "../types";
 import { sentryProvider } from "./sentry";
 
-vi.mock("@sentry/react", () => {
+vi.mock("@sentry/react", async (importOriginal) => {
+  // The real parser: the reporter reads an error's frames with it
+  const { defaultStackParser } = await importOriginal<
+    typeof import("@sentry/react")
+  >();
   const scope = {
     setLevel: vi.fn(),
     setTag: vi.fn(),
@@ -13,6 +17,7 @@ vi.mock("@sentry/react", () => {
   };
   return {
     init: vi.fn(),
+    defaultStackParser,
     browserTracingIntegration: vi.fn(() => ({ name: "BrowserTracing" })),
     withStaticSpan: vi.fn((callback: unknown) => callback),
     captureException: vi.fn(),

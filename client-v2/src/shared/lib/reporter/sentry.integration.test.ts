@@ -265,7 +265,8 @@ describe("reporter scrub", () => {
       values?: {
         type?: string;
         value?: string;
-        mechanism?: { synthetic?: boolean };
+        mechanism?: { synthetic?: boolean; handled?: boolean; type?: string };
+        stacktrace?: unknown;
       }[];
     };
     extra?: Record<string, unknown>;
@@ -677,12 +678,21 @@ describe("reporter scrub", () => {
     );
   });
 
-  describe("an error without a stack of its own", () => {
-    // Chrome's DOMExceptions (a fetch's TimeoutError, IndexedDB's UnknownError) carry no `stack`
-    const stackless = (name: string, message: string): Error =>
-      Object.create(DOMException.prototype, {
+  describe("an error without frames of its own", () => {
+    // The two shapes Chrome's DOMExceptions reached production in: no `stack` at all, and a header line alone.
+    // `Object.create` runs no constructor, so nothing attaches a `stack`
+    const domException = (name: string, message: string) => {
+      const error: Error = Object.create(DOMException.prototype, {
         name: { value: name },
         message: { value: message },
+      });
+      expect(error.stack).toBeUndefined();
+      return error;
+    };
+    const timeout = () => domException("TimeoutError", "signal timed out");
+    const timeoutWithHeaderLine = () =>
+      Object.defineProperty(timeout(), "stack", {
+        value: "TimeoutError: signal timed out",
       });
     const captureAs = (ns: `${string}:${string}`, error: Error) =>
       reporter.capture({
@@ -693,27 +703,27 @@ describe("reporter scrub", () => {
         unhandled: false,
       });
 
-    it("should group by namespace, since every such report shares the capture site's frames", async () => {
-      captureAs(
-        "persistence:diagnostics",
-        stackless("TimeoutError", "signal timed out")
-      );
-      captureAs(
-        "assistant:connect",
-        stackless("TimeoutError", "signal timed out")
-      );
-      await Sentry.flush();
+    it.each([
+      ["no stack", timeout],
+      ["a header line alone", timeoutWithHeaderLine],
+    ])(
+      "should group by namespace one with %s, since its frames would be the capture's",
+      async (_, make) => {
+        captureAs("persistence:diagnostics", make());
+        captureAs("assistant:connect", make());
+        await Sentry.flush();
 
-      expect(eventsOf().map((event) => event.fingerprint)).toEqual([
-        ["persistence:diagnostics", "TimeoutError", "signal timed out"],
-        ["assistant:connect", "TimeoutError", "signal timed out"],
-      ]);
-    });
+        expect(eventsOf().map((event) => event.fingerprint)).toEqual([
+          ["persistence:diagnostics", "TimeoutError", "signal timed out"],
+          ["assistant:connect", "TimeoutError", "signal timed out"],
+        ]);
+      }
+    );
 
-    it("should send the error's own name and message as its type and value, not a synthetic exception", async () => {
+    it("should send its own name and message as the type and value, with no frames of the reporter's", async () => {
       captureAs(
         "home:start",
-        stackless("UnknownError", "Database deleted by request of the user")
+        domException("UnknownError", "Database deleted by request of the user")
       );
       await Sentry.flush();
 
@@ -721,11 +731,55 @@ describe("reporter scrub", () => {
       expect(exception).toMatchObject({
         type: "UnknownError",
         value: "Database deleted by request of the user",
+        mechanism: { handled: true },
       });
-      expect(exception?.mechanism?.synthetic).not.toBe(true);
+      expect(exception?.mechanism?.synthetic).toBeUndefined();
+      expect(exception?.stacktrace).toBeUndefined();
     });
 
-    it("should leave an error with its own stack to Sentry's default grouping", async () => {
+    it("should keep an unhandled one marked unhandled", async () => {
+      reporter.capture({
+        ns: "logger:global",
+        level: "panic",
+        error: domException("AbortError", "The operation was aborted."),
+        report: true,
+        unhandled: true,
+      });
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(exception?.mechanism).toMatchObject({
+        type: "auto.logger.global",
+        handled: false,
+      });
+    });
+
+    it("should keep its cause as a linked exception", async () => {
+      const error = domException("AbortError", "aborted");
+      Object.defineProperty(error, "cause", { value: new Error("the reason") });
+      captureAs("persistence:sync", error);
+      await Sentry.flush();
+
+      const values = eventsOf()[0].exception?.values ?? [];
+      expect(values.map((value) => value.value)).toEqual([
+        "the reason",
+        "aborted",
+      ]);
+    });
+
+    it("should redact a secret key in the fingerprint as everywhere else", async () => {
+      captureAs("wallet:import", domException("DataError", `bad key ${KEY}`));
+      await Sentry.flush();
+
+      expect(eventsOf()[0].fingerprint).toEqual([
+        "wallet:import",
+        "DataError",
+        "bad key [redacted]",
+      ]);
+      expect(JSON.stringify(envelopes)).not.toContain(KEY);
+    });
+
+    it("should leave an error with frames of its own to Sentry's default grouping", async () => {
       captureAs("wallet:connect", new Error("bad"));
       await Sentry.flush();
 
@@ -733,22 +787,24 @@ describe("reporter scrub", () => {
     });
   });
 
-  it("should group a message by namespace and text", async () => {
-    reporter.capture({
-      ns: "ai:run-turn",
-      level: "error",
-      message: "model request failed",
-      report: true,
-      unhandled: false,
-    });
-    await Sentry.flush();
+  it.each([
+    ["persistence:sync", ["persistence:sync", "message", "slow push"]],
+    ["assistant:connect", ["assistant:connect", "message", "slow push"]],
+  ])(
+    "should not merge a message from %s with the same text from another namespace",
+    async (ns, fingerprint) => {
+      reporter.capture({
+        ns: ns as `${string}:${string}`,
+        level: "warn",
+        message: "slow push",
+        report: true,
+        unhandled: false,
+      });
+      await Sentry.flush();
 
-    expect(eventsOf()[0].fingerprint).toEqual([
-      "ai:run-turn",
-      "message",
-      "model request failed",
-    ]);
-  });
+      expect(eventsOf()[0].fingerprint).toEqual(fingerprint);
+    }
+  );
 
   it("should drop the console breadcrumbs even with the Console integration on", async () => {
     await Sentry.close();
