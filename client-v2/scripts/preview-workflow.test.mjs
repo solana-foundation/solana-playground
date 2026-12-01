@@ -48,7 +48,7 @@ const INSTALL_OR_BUILD =
   /\b(yarn|pnpm|bun|make)\b|\bnpm (ci|i|install)\b|vercel-install|vercel-build|"\$\{?cli\}?" build|submodules: true|setup-node/i;
 
 // A value, not `secrets.VERCEL_TOKEN != ''`, which gives a job only whether it is set
-const holdsVercelToken = (name) =>
+const hasVercelToken = (name) =>
   /secrets[.[]['"]?VERCEL_TOKEN\b(?!['"]?\]?\s*!=)/.test(code(name));
 
 test("gives no credential to every job at once", () => {
@@ -70,7 +70,7 @@ test("makes job build check its environment for credentials first", () => {
 });
 
 test("gives the Vercel token only to prepare and deploy", () => {
-  assert.deepEqual([...jobs.keys()].filter(holdsVercelToken).sort(), [
+  assert.deepEqual(Array.from(jobs.keys()).filter(hasVercelToken).sort(), [
     "deploy",
     "prepare",
   ]);
@@ -94,7 +94,9 @@ for (const name of ["prepare", "deploy"]) {
     const block = code(name);
     assert.match(block, /sparse-checkout-cone-mode: false/);
     // Only the workflow's own scripts and the CLI's version, never client-v2
-    const paths = [...block.matchAll(/^\s+(\/[^\s]+)$/gm)].map(([, p]) => p);
+    const paths = Array.from(block.matchAll(/^\s+(\/[^\s]+)$/gm)).map(
+      ([, p]) => p
+    );
     assert.ok(paths.length > 0, "no sparse-checkout paths");
     for (const p of paths)
       assert.match(
