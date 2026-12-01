@@ -1,5 +1,12 @@
 /* eslint-disable layers/curry-order, max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
-import type { StageStatus } from "@/views/flow/state/stage";
+// The predicate comes from its own module: `stage.ts` loads `PgFlow` and the
+// app's settings, which this model and its tests must not
+import { isBuildRefusal } from "@/views/flow/state/sign-in-refusal";
+import type {
+  BuildFailure,
+  RunKind,
+  StageStatus,
+} from "@/views/flow/state/stage";
 
 import type { TerminalReason } from "./telemetry";
 
@@ -84,10 +91,14 @@ export const terminalStatus = ({
   return lastText(last);
 };
 
-/** The two stage statuses the bar and the auto-open read, as `PgFlow` has them */
+/** What the bar and the auto-open read of `PgFlow`'s state */
 export interface RunStates {
   build: StageStatus;
   deploy: StageStatus;
+  /** Why the last build never reached the compiler, if it did not */
+  buildFailure: BuildFailure | null;
+  /** Which run the person stopped last */
+  stopped: RunKind | null;
 }
 
 /** Nothing has run in this workspace, or `PgFlow` was reset for another one */
@@ -102,18 +113,26 @@ export interface Verdicts {
   instructions: string[];
 }
 
-/** What finished between two states, or null when nothing did */
+/**
+ * What finished between two states, or null when nothing did. A build
+ * refused for sign-in or a busy service, and a run the person stopped, go
+ * back to the status they had before: no verdict, so the bar keeps its line.
+ */
 const finished = (
   prev: RunStates,
   next: RunStates,
   read: Verdicts
 ): LastRun | null => {
   if (prev.build === "running" && next.build !== "running") {
+    if (isBuildRefusal(next.buildFailure) || next.stopped === "build") {
+      return null;
+    }
     return next.build === "failed"
       ? { kind: "build", ok: false, line: read.failedLine }
       : { kind: "build", ok: true, instructions: read.instructions };
   }
   if (prev.deploy === "running" && next.deploy !== "running") {
+    if (next.stopped === "deploy") return null;
     return { kind: "deploy", ok: next.deploy === "done" };
   }
   return null;
@@ -272,10 +291,12 @@ if (import.meta.vitest) {
       ).toBe("Deploy failed");
     });
 
-    const at = (build: StageStatus, deploy: StageStatus): RunStates => ({
-      build,
-      deploy,
-    });
+    const at = (
+      build: StageStatus,
+      deploy: StageStatus,
+      buildFailure: BuildFailure | null = null,
+      stopped: RunKind | null = null
+    ): RunStates => ({ build, deploy, buildFailure, stopped });
 
     it("opens on a failed build and on the first deploy only", () => {
       const open = (prev: RunStates, next: RunStates, deployedBefore = false) =>
@@ -365,6 +386,58 @@ if (import.meta.vitest) {
         dirty
       );
       expect(reset).toEqual({ facts: READY, deployed: "drop" });
+    });
+
+    const DEPLOYED: TerminalFacts = {
+      running: null,
+      last: { kind: "deploy", ok: true },
+      changed: null,
+    };
+
+    it("leaves the bar where it was when a build is refused", () => {
+      const refusals: BuildFailure[] = [
+        { kind: "signed-out", message: "401" },
+        { kind: "busy", message: "429", retryAfterSeconds: 30, refusedAt: 0 },
+      ];
+      for (const buildFailure of refusals) {
+        const [, refused] = walk([
+          at("upcoming", "upcoming"),
+          at("running", "upcoming"),
+          at("upcoming", "upcoming", buildFailure),
+        ]);
+        expect(terminalStatus(refused.facts)).toEqual({
+          text: "Ready",
+          tone: "idle",
+        });
+        // After a deploy the bar keeps "Deployed", not a build verdict
+        const [, afterDeploy] = walk(
+          [
+            at("done", "done"),
+            at("running", "done"),
+            at("done", "done", buildFailure),
+          ],
+          DEPLOYED
+        );
+        expect(afterDeploy.facts.last).toEqual(DEPLOYED.last);
+      }
+    });
+
+    it("leaves the bar where it was when a run is stopped", () => {
+      const [, build] = walk([
+        at("upcoming", "upcoming"),
+        at("running", "upcoming"),
+        at("upcoming", "upcoming", null, "build"),
+      ]);
+      expect(terminalStatus(build.facts).text).toBe("Ready");
+      const [, deploy] = walk(
+        [
+          at("done", "done"),
+          at("done", "running"),
+          at("done", "done", null, "deploy"),
+        ],
+        DEPLOYED
+      );
+      expect(deploy).toEqual({ facts: DEPLOYED, deployed: "keep" });
     });
 
     it("lets a run in flight win over a stale deploy", () => {
