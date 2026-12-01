@@ -273,6 +273,8 @@ the `client-v2.yml` workflow on pushes to `master` and on every pull request.
 That workflow SHALL fail when a job it requires was skipped, so a skipped wasm
 build cannot pass as success. Neither `anchor-cli` nor `sugar-cli` SHALL be one of
 the packages.
+The browser suite on a draft pull request is the one exception to the
+skipped-job rule: it runs when the pull request is marked ready for review.
 
 #### Scenario: Setting up a checkout (manual)
 
@@ -314,6 +316,18 @@ the packages.
 - **THEN** the image takes its packages from the `wasm` image, which compiles
   them, and the service builds the bundle and checks it carries the real
   packages before it serves
+
+#### Scenario: A draft pull request (manual)
+
+- **WHEN** `client-v2.yml` runs on a draft pull request
+- **THEN** skips the `e2e`, `e2e-key-origin`, and `e2e-report` jobs, and its
+  `gate` job passes when every other job succeeded
+
+#### Scenario: A draft marked ready for review (manual)
+
+- **WHEN** a draft pull request is marked ready for review
+- **THEN** runs `client-v2.yml` on the same commit with the browser suite, and
+  its `gate` job fails unless the three browser-suite jobs succeed
 
 ### Requirement: A deployment never carries a wasm stub
 
