@@ -1,8 +1,11 @@
 import { createLogger } from "@/shared/lib/logger";
 
 /**
- * The SOL a non-mainnet network's faucet gives, in a sentence: testnet SOL
- * on Testnet, devnet SOL on every other one, as before Testnet was offered
+ * The free SOL a deploy is funded with, in a sentence: testnet SOL on
+ * Testnet, devnet SOL on every other network. Not
+ * `solOn(networkInSentence(...))`, which would print "localnet SOL": Localnet
+ * and Surfpool keep devnet SOL on purpose (HOO-2829 changed only Testnet).
+ * Mainnet's callers say no free SOL at all and never ask.
  */
 export const freeSolOn = (cluster: string | null | undefined): string =>
   cluster === "testnet" ? "testnet SOL" : "devnet SOL";
@@ -152,6 +155,7 @@ export const ROWS: Record<string, RowCopy | undefined> = {
   "wallet.automaticAirdrop": {
     section: "wallet",
     label: "Automatic airdrop",
+    // The devnet wording; the page shows the selected cluster's via `helpOn`
     help: airdropHelp(undefined),
   },
   "ui.theme": {
@@ -230,9 +234,10 @@ const position = (id: string) => {
 };
 
 /**
- * A row's help line on this cluster. The airdrop row names the network's
- * SOL, since a top-up comes from that network's faucet; every other row
- * reads the same on every network.
+ * A row's help line on this cluster. The airdrop row's SOL follows
+ * `freeSolOn`, since a top-up comes from the selected network's faucet; every
+ * other row reads the same on every network. Read the airdrop row's help
+ * through this, never from `ROWS`, which holds only its devnet wording.
  */
 export const helpOn = (
   row: { setting: { id: string }; help: string },

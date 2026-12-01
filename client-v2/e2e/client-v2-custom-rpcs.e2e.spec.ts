@@ -131,6 +131,26 @@ test("client-v2-custom-rpcs: Two saved RPCs survive a reload", async ({
   ).toHaveAttribute("aria-checked", "true");
 });
 
+test("client-v2-custom-rpcs: The airdrop help names testnet SOL on a testnet RPC", async ({
+  seededPage: page,
+}) => {
+  await stubRpcs(page);
+  const settings = await openSettings(page);
+  const help = settings.getByText(/^Top up your Playground wallet with/);
+  await expect(help).toHaveText(
+    "Top up your Playground wallet with devnet SOL when it runs low."
+  );
+  RESULTS.getGenesisHash = GENESIS_HASHES.testnet;
+  try {
+    await addRpc(page, { name: "Faucet", url: "https://testnet.rpc.test/" });
+    await expect(help).toHaveText(
+      "Top up your Playground wallet with testnet SOL when it runs low."
+    );
+  } finally {
+    RESULTS.getGenesisHash = GENESIS_HASHES.devnet;
+  }
+});
+
 test("client-v2-custom-rpcs: Picking a custom chip moves the connection", async ({
   seededPage: page,
 }) => {

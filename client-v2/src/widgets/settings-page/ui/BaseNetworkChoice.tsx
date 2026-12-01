@@ -11,10 +11,11 @@ import { freeSolOn } from "../model/sections";
 const NO_DEPLOYS = "Not available for deploys";
 
 /**
- * A chip. An offered network says how a deploy works there (free SOL from
- * its faucet, following Spec 03, named testnet SOL on Testnet; none at all on mainnet in the beta), with an
- * amber dot where SOL is real; a saved custom RPC says neither, since its
- * cluster is unknown.
+ * A chip. An offered network says how a deploy works there: free SOL from
+ * its faucet (`freeSolOn`), none at all on mainnet in the beta, with an amber
+ * dot where SOL is real. Spec 03 promises devnet SOL; Testnet names its own
+ * since HOO-2829. A saved custom RPC says neither, since its cluster is
+ * unknown.
  */
 interface Chip {
   label: string;
