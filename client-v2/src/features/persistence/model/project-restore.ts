@@ -542,11 +542,13 @@ const importFresh = async (
   const full = await PgProjectSync.fetch(projectId);
   // A link opened during the fetch: `importWorkspace` would throw "Workspace
   // not found". The pass's next check stands it down.
-  if (PgExplorer.isTemporary) return null;
-  if (!isUsableSnapshot(full?.snapshot)) {
+  const linkOpened = PgExplorer.isTemporary;
+  if (linkOpened || !isUsableSnapshot(full?.snapshot)) {
     // A null snapshot is an ordinary state, not a fault: a chat turn creates
     // the row before the project's first upload. Nothing to import yet.
-    if (full?.snapshot) report(`import ${projectId}: unusable snapshot`, null);
+    if (!linkOpened && full?.snapshot) {
+      report(`import ${projectId}: unusable snapshot`, null);
+    }
     return null;
   }
 

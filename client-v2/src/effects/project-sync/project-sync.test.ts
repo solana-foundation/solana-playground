@@ -43,11 +43,11 @@ const setVisibility = (state: "visible" | "hidden") => {
 
 describe("the project-sync effect", () => {
   let push: MockInstance;
-  let effect: Disposable | null;
+  let effect: Disposable | undefined;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    effect = null;
+    effect = undefined;
     push = vi
       .spyOn(PgProjectSync, "pushCurrent")
       .mockResolvedValue("ok" as never);
@@ -310,11 +310,11 @@ describe("the project-sync effect", () => {
 
 describe("a tab that is not in front", () => {
   let push: MockInstance;
-  let effect: Disposable | null;
+  let effect: Disposable | undefined;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    effect = null;
+    effect = undefined;
     push = vi
       .spyOn(PgProjectSync, "pushCurrent")
       .mockResolvedValue("ok" as never);
@@ -392,10 +392,10 @@ describe("a tab that is not in front", () => {
 });
 
 describe("opening a project", () => {
-  let effect: Disposable | null;
+  let effect: Disposable | undefined;
 
   beforeEach(() => {
-    effect = null;
+    effect = undefined;
     vi.spyOn(PgProjectSync, "pushCurrent").mockResolvedValue("ok" as never);
     vi.spyOn(PgSyncMark, "markDirty").mockResolvedValue(undefined);
     vi.spyOn(PgSyncMark, "projectIds").mockResolvedValue([]);
@@ -477,10 +477,10 @@ describe("opening a project", () => {
 });
 
 describe("deleting a workspace here", () => {
-  let effect: Disposable | null;
+  let effect: Disposable | undefined;
 
   beforeEach(() => {
-    effect = null;
+    effect = undefined;
     vi.spyOn(PgProjectSync, "pushCurrent").mockResolvedValue("ok" as never);
     Object.defineProperty(document, "visibilityState", {
       value: "visible",
@@ -705,23 +705,24 @@ describe("leaving a link's temporary view", () => {
   // A pass beside a link (`/open`, `/github/...`, `/gist/...`) stands down:
   // the explorer lists no workspace there (HOO-3014). Something has to ask
   // again once the view is gone, and a switch does not always happen.
-  let effect: Disposable | null;
+  let effect: Disposable | undefined;
   let temporary: MockInstance;
 
-  const settled = (stoodDown?: true) => ({
+  const settled = () => ({
     imported: [],
     replaced: [],
     removed: [],
     pushed: [],
     conflicts: [],
     latest: null,
-    stoodDown,
   });
+  const stoodDown = () =>
+    Object.assign(settled(), { stoodDown: true as const });
 
   const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   beforeEach(() => {
-    effect = null;
+    effect = undefined;
     vi.spyOn(PgProjectSync, "pushCurrent").mockResolvedValue("ok" as never);
     vi.spyOn(PgProjectSync, "holdPushes").mockImplementation(() => {});
     vi.spyOn(PgProjectSync, "releasePushes").mockImplementation(() => {});
@@ -775,7 +776,7 @@ describe("leaving a link's temporary view", () => {
       calls++;
       if (calls === 1) {
         temporary.mockReturnValue(false);
-        return settled(true);
+        return stoodDown();
       }
       return settled();
     });
@@ -790,9 +791,7 @@ describe("leaving a link's temporary view", () => {
 
   it("does not ask again while the view is still open", async () => {
     temporary.mockReturnValue(true);
-    const pass = vi
-      .spyOn(restore, "reconcile")
-      .mockResolvedValue(settled(true));
+    const pass = vi.spyOn(restore, "reconcile").mockResolvedValue(stoodDown());
     effect = projectSync();
 
     dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
