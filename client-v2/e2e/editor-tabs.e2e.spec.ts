@@ -217,6 +217,33 @@ test("a tab opened past the row's edge scrolls into view, and the wheel scrolls 
     .toBeGreaterThan(0);
 });
 
+test("a file picked in the tree from another stage opens on Write, its tab current", async ({
+  seededPage: page,
+}) => {
+  await newFile(page, "one.rs");
+  await expect.poll(() => currentName(page)).toBe("one.rs");
+  const tree = page.locator("#root-dir");
+  const write = page.locator("#flow-stage-panel-write");
+
+  // Another file: the pick moves the current tab and brings Write back
+  await page.locator("#flow-stage-tab-build").click();
+  await expect(write).toBeHidden();
+  await tree.getByText("lib.rs", { exact: true }).first().click();
+  await expect(write).toBeVisible();
+  await expect(page.locator("#flow-stage-tab-write")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await expect.poll(() => currentName(page)).toBe("lib.rs");
+
+  // The file that is already current: nothing to switch to but the stage
+  await page.locator("#flow-stage-tab-build").click();
+  await expect(write).toBeHidden();
+  await tree.getByText("lib.rs", { exact: true }).first().click();
+  await expect(write).toBeVisible();
+  await expect.poll(() => currentName(page)).toBe("lib.rs");
+});
+
 test("a tab's frame is not focusable: the trigger is the one tab stop", async ({
   seededPage: page,
 }) => {

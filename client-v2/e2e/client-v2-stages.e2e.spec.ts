@@ -183,6 +183,10 @@ const expectHeldStill = (frames: Edges[][]) => {
 // eslint-disable-next-line unicorn/no-null -- the build server's wire shape
 const BUILT = { stderr: "", uuid: null, idl: IDL };
 
+/** The build server's answer to a build that fails on `src/lib.rs` line 5 */
+// eslint-disable-next-line unicorn/no-null -- the build server's wire shape
+const FAILED = { stderr: FAILED_BUILD_STDERR, uuid: null, idl: null };
+
 /**
  * Holds every `/build` request, in place of the routes before it, until the
  * returned function is called, so a test can look at the stage while the
@@ -204,16 +208,7 @@ test.describe("client-v2-stages", () => {
     seededPage: page,
   }) => {
     // CI has no build server: the request is answered here
-    await page.route("**/build", (route) =>
-      route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          stderr: FAILED_BUILD_STDERR,
-          uuid: null,
-          idl: null,
-        }),
-      })
-    );
+    await page.route("**/build", (route) => json(route, FAILED));
 
     await page.locator("#flow-stage-tab-build").click();
     const panel = page.locator("#flow-stage-panel-build");
@@ -233,6 +228,25 @@ test.describe("client-v2-stages", () => {
       diagnostic.getByRole("button", { name: "Explain" })
     ).toBeVisible();
     await expect(diagnostic.getByRole("button", { name: "Fix" })).toBeVisible();
+  });
+
+  test("client-v2-stages: Open in editor goes to Write on the faulty file", async ({
+    seededPage: page,
+  }) => {
+    // CI has no build server: the request is answered here
+    await page.route("**/build", (route) => json(route, FAILED));
+
+    await page.locator("#flow-stage-tab-build").click();
+    const panel = page.locator("#flow-stage-panel-build");
+    await panel.getByRole("button", { name: /^Build$/ }).click();
+    const diagnostic = panel.locator('[data-slot="diagnostic"]');
+    await expect(diagnostic).toHaveCount(1, LONG);
+
+    await diagnostic.getByRole("button", { name: "Open in editor" }).click();
+    await expect(page.locator("#flow-stage-panel-write")).toBeVisible();
+    await expect(
+      page.locator('#tabs [role="tab"][aria-selected="true"]')
+    ).toHaveText("lib.rs");
   });
 
   test("client-v2-stages: Build again keeps the action row in place", async ({

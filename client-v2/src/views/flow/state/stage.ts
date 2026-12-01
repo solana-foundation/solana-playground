@@ -318,6 +318,17 @@ export class PgFlow {
   }
 
   /**
+   * A file the person picked to read (the project tree, a build error's
+   * "Open in editor"): its tab becomes current and Write comes back, since
+   * the tabs and the editor show only there. Also for the file that is
+   * already current, which `PgExplorer.openFile` leaves as it is.
+   */
+  static openFile(path: string) {
+    PgExplorer.openFile(path);
+    PgFlow.setStage("write");
+  }
+
+  /**
    * A deploy that does not go through `PgCommand.deploy` started: a
    * tutorial's deploy act (`tutorial-runs`). The terminal bar and the
    * drawer's first-deploy opening read the same state for both. The stage
