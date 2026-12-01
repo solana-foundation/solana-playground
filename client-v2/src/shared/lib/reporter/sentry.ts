@@ -90,14 +90,14 @@ const init = (config: ReporterConfig) => {
 };
 
 /**
- * Whether the error's stack holds no frame Sentry can parse. Chrome's
+ * Whether the error's stack holds a frame Sentry can parse. Chrome's
  * DOMExceptions (a fetch's TimeoutError, IndexedDB's UnknownError) come with
  * no `stack` or with only their header line; Sentry then attaches frames made
  * at the capture, which are the logger's and the same for every caller, so
  * every such report grouped into one issue titled "withScope"
  */
-const lacksOwnFrames = (error: Error) =>
-  Sentry.defaultStackParser(error.stack ?? "").length === 0;
+const hasOwnFrames = (error: Error) =>
+  Sentry.defaultStackParser(error.stack ?? "").length > 0;
 
 /**
  * The same name, message and cause as a plain `Error` with an empty stack:
@@ -121,12 +121,12 @@ const capture = (entry: LogEntry) =>
 
     if (entry.error) {
       const { error } = entry;
-      const frameless = lacksOwnFrames(error);
+      const isFrameless = !hasOwnFrames(error);
       // With no frames to group by, the namespace is what tells causes apart
-      if (frameless)
+      if (isFrameless)
         scope.setFingerprint([entry.ns, error.name, error.message]);
       Sentry.captureException(
-        frameless ? asFramelessError(error) : error,
+        isFrameless ? asFramelessError(error) : error,
         entry.unhandled
           ? { mechanism: { handled: false, type: "auto.logger.global" } }
           : undefined
