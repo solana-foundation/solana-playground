@@ -10,9 +10,12 @@ import {
 } from "./fixtures";
 
 /**
- * What the page's logger prints for a failure that carries `null` instead of
- * an `Error` (HOO-3021). Each one reached Sentry as "Error: null"; the logger
- * now names who logged it, and persistence diagnostics name what failed.
+ * What the page's logger prints for an unhandled rejection with `null` and for
+ * a project fetch that fails (HOO-3021): both reached Sentry as "Error: null".
+ * A `null` logged under a namespace is tested in
+ * `src/components/Editor/Editor.test.tsx`: no browser path hands `null` to a
+ * namespaced logger since an aborted IndexedDB write rejects with an
+ * `AbortError` (HOO-3023).
  */
 
 /** A made-up id of a project the account lists and then answers 404 for */
@@ -44,32 +47,6 @@ const errorsLoggedFor = (page: Page) => (ns: string) => {
   });
   return messages;
 };
-
-test("client-v2-logging: A null error is logged", async ({ page }) => {
-  test.setTimeout(120_000);
-  await seedWorkspace(page);
-  const errors = errorsLoggedFor(page)("editor:editor");
-
-  // Every IndexedDB transaction from now on aborts. An aborted transaction
-  // rejects lightning-fs's write with `transaction.error`, which is null, as
-  // the iOS in-app browsers did (SOLANA-PLAYGROUND-1F)
-  await page.evaluate(() => {
-    const open = IDBDatabase.prototype.transaction;
-    IDBDatabase.prototype.transaction = function (
-      this: IDBDatabase,
-      ...args: Parameters<IDBDatabase["transaction"]>
-    ) {
-      const transaction = open.apply(this, args);
-      queueMicrotask(() => transaction.abort());
-      return transaction;
-    };
-  });
-
-  // The editor saves its tabs every 5 s and logs the failed save
-  await expect
-    .poll(() => errors, LONG)
-    .toContain("editor:editor logged null instead of an Error");
-});
 
 test("client-v2-logging: A promise rejects with null and nothing catches it", async ({
   page,
