@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import pg from "pg";
 
 import {
   initServerLogger,
@@ -41,19 +43,25 @@ class RefusedSocket extends Duplex {
   }
 }
 
+/** A socket that fails only when the case emits its error */
+class HeldSocket extends RefusedSocket {
+  connect() {}
+}
+
 /**
- * A stand-in connector: keeps the sockets it opened and counts its closes.
+ * A stand-in connector whose sockets are `Socket`s: keeps the sockets it
+ * opened and counts its closes.
  *
- * @param {number} id
+ * @param {typeof RefusedSocket} Socket
  */
-const fakeLink = (id) => {
+const linkWith = (Socket) => (id) => {
   const link = {
     id,
     /** @type {RefusedSocket[]} */
     sockets: [],
     closed: 0,
     stream: () => {
-      const socket = new RefusedSocket();
+      const socket = new Socket();
       link.sockets.push(socket);
       return socket;
     },
@@ -63,6 +71,12 @@ const fakeLink = (id) => {
   };
   return link;
 };
+
+/** A stand-in connector whose sockets fail as soon as `pg` connects them */
+const fakeLink = linkWith(RefusedSocket);
+
+/** A stand-in connector whose sockets fail when the case says so */
+const heldLink = linkWith(HeldSocket);
 
 /**
  * Replaces `connector.open` with one that hands out fake links in order;
@@ -245,6 +259,133 @@ describe("persistence/model/providers/cloud-sql", () => {
     await draw(pool);
     assert.equal(open.mock.callCount(), 2);
     assert.equal(second.sockets.length, 1);
+  });
+
+  it("keeps a connection open unused for as long as a turn may run", async () => {
+    // HOO-2996: a settle 29 s after its reserve found the connection closed
+    // and could not open a new one in time. The agent route's `maxDuration`
+    // is the longest a turn runs.
+    const { functions } = JSON.parse(
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- reads the repository's own files
+      readFileSync(
+        new URL("../../../../../vercel.json", import.meta.url),
+        "utf8"
+      )
+    );
+    openReturning([fakeLink(1)]);
+    const pool = await createPool(ENV);
+    assert.ok(
+      pool.options.idleTimeoutMillis >=
+        functions["api/agent.mjs"].maxDuration * 1000
+    );
+  });
+
+  it("hands the client and its release to the callback form of connect", async () => {
+    // `pg-pool`'s `query` draws every client through this form
+    const client = { name: "client" };
+    const done = () => {};
+    mock.method(pg.Pool.prototype, "connect", (callback) =>
+      callback ? callback(undefined, client, done) : Promise.resolve(client)
+    );
+    openReturning([fakeLink(1)]);
+    const pool = await createPool(ENV);
+
+    const handed = await new Promise((resolve) => {
+      // eslint-disable-next-line max-params -- `pg-pool`'s connect callback defines this signature
+      pool.connect((error, given, release) =>
+        resolve({ error, given, release })
+      );
+    });
+
+    assert.deepEqual(handed, {
+      error: undefined,
+      given: client,
+      release: done,
+    });
+    assert.equal(await pool.connect(), client);
+    assert.equal("connect" in client, false);
+  });
+
+  it("puts the connect's context on a failed query", async () => {
+    // The route sees a failed connect through `query`, then `run`
+    openReturning([fakeLink(1)]);
+    const pool = await createPool(ENV);
+    const error = await pool.query("select 1").then(
+      () => assert.fail("the fake socket refuses every connect"),
+      (e) => e
+    );
+    assert.deepEqual(error.connect, {
+      idle: 0,
+      total: 0,
+      waiting: 0,
+      linkAgeMs: 0,
+      renewMs: 0,
+      connectMs: 0,
+    });
+  });
+
+  it("puts the pool's state and the connect's timings on a failed connect", async () => {
+    openReturning([fakeLink(1)]);
+    const pool = await createPool(ENV);
+    mock.timers.tick(10 * MINUTE);
+    const error = await pool.connect().then(
+      () => assert.fail("the fake socket refuses every connect"),
+      (e) => e
+    );
+    assert.deepEqual(error.connect, {
+      idle: 0,
+      total: 0,
+      waiting: 0,
+      linkAgeMs: 10 * MINUTE,
+      renewMs: 0,
+      connectMs: 0,
+    });
+  });
+
+  it("splits a failed connect's time between the renewal and the driver", async () => {
+    // A stale connector holds the connect until its renewal arrives 3 s
+    // later; the new connector's socket then fails 2 s after it opens
+    const first = fakeLink(1);
+    const second = heldLink(2);
+    const slow = slowLink(second);
+    openReturning([first, slow.promise]);
+    const pool = await createPool(ENV);
+    mock.timers.tick(74 * MINUTE);
+
+    const failed = pool.connect().then(
+      () => assert.fail("the held socket fails the connect"),
+      (e) => e
+    );
+    mock.timers.tick(3000);
+    slow.release();
+    while (second.sockets.length === 0) await after(5);
+    mock.timers.tick(2000);
+    second.sockets[0].emit("error", new Error("refused"));
+
+    assert.deepEqual((await failed).connect, {
+      idle: 0,
+      total: 0,
+      waiting: 0,
+      linkAgeMs: 74 * MINUTE,
+      renewMs: 3000,
+      connectMs: 2000,
+    });
+  });
+
+  it("puts the same on a failed connect through the callback form", async () => {
+    openReturning([fakeLink(1)]);
+    const pool = await createPool(ENV);
+    const error = await new Promise((resolve) => {
+      pool.connect((e) => resolve(e));
+    });
+    assert.deepEqual(error.connect, {
+      idle: 0,
+      total: 0,
+      waiting: 0,
+      linkAgeMs: 0,
+      renewMs: 0,
+      connectMs: 0,
+    });
   });
 
   it("waits for a slow renewal once the old connector is stale", async () => {
