@@ -1984,6 +1984,24 @@ describe("PgFlow.openFile", () => {
     expect(PgFlow.state.stage).toBe("write");
   });
 
+  test("tells its listeners which file the person opened, and only that", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    const opened = vi.fn();
+    const sub = PgFlow.onDidOpenFile(opened);
+    vi.mocked(PgExplorer.getFile).mockReturnValueOnce({
+      path: "/proj/src/lib.rs",
+      content: "",
+      meta: {},
+    });
+
+    PgFlow.openFile("/proj/src/lib.rs");
+    PgFlow.openFile("/proj/src/gone.rs");
+    sub.dispose();
+
+    expect(opened).toHaveBeenCalledOnce();
+    expect(opened).toHaveBeenCalledWith("/proj/src/lib.rs");
+  });
+
   test("a path with no file behind it opens nothing and keeps the stage", async () => {
     const { PgExplorer } = await import("../../../utils");
     vi.mocked(PgExplorer.openFile).mockClear();

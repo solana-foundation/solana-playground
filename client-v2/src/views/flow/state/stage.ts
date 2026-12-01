@@ -331,6 +331,18 @@ export class PgFlow {
     if (PgExplorer.getFile(path)?.content === undefined) return;
     PgExplorer.openFile(path);
     PgFlow.setStage("write");
+    for (const cb of PgFlow._fileListeners) cb(path);
+  }
+
+  /**
+   * A file the person opened through `openFile`. Not every open: sync, a
+   * restore or a workspace switch opens files too, and none of them may
+   * pull the person off what they look at. The phone shows the code for it
+   * when its conversation is in front.
+   */
+  static onDidOpenFile(cb: (path: string) => void): Disposable {
+    PgFlow._fileListeners.add(cb);
+    return { dispose: () => PgFlow._fileListeners.delete(cb) };
   }
 
   /**
@@ -726,4 +738,5 @@ export class PgFlow {
    * with both still on screen. */
   private static _built?: BuiltSource;
   private static readonly _listeners = new Set<(s: FlowState) => void>();
+  private static readonly _fileListeners = new Set<(path: string) => void>();
 }

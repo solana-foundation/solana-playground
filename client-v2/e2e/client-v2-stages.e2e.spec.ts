@@ -255,6 +255,26 @@ test.describe("client-v2-stages", () => {
     await expect(current).toHaveText("lib.rs");
   });
 
+  test("client-v2-stages: Open in editor on a phone shows the code, not the chat", async ({
+    seededPage: page,
+  }) => {
+    // CI has no build server: the request is answered here
+    await page.route("**/build", (route) => json(route, FAILED));
+    await page.setViewportSize(PHONE);
+    await page.getByRole("radio", { name: "Chat" }).click();
+    await expect(page.getByRole("radio", { name: "Chat" })).toBeChecked();
+
+    await openPhonePreview(page);
+    const panel = page.locator("#flow-stage-panel-build");
+    await panel.getByRole("button", { name: /^Build$/ }).click();
+    const diagnostic = panel.locator('[data-slot="diagnostic"]');
+    await expect(diagnostic).toHaveCount(1, LONG);
+    await diagnostic.getByRole("button", { name: "Open in editor" }).click();
+
+    await expect(page.getByRole("radio", { name: "Code" })).toBeChecked();
+    await expect(page.locator(".monaco-editor")).toBeInViewport();
+  });
+
   test("client-v2-stages: Build again keeps the action row in place", async ({
     seededPage: page,
   }) => {
