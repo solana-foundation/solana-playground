@@ -339,7 +339,8 @@ export const projectSync = (): Disposable => {
     // Dropping the second request rather than queueing it is right: a
     // reconcile already in flight is about to read the same account. The one
     // exception is a pass that stood down for want of the explorer's
-    // workspace list (a link's view); it read nothing, so `finally` below asks
+    // workspace list (a link's view); it decided nothing past where it stopped,
+    // so `finally` below asks
     // again once the list is back.
     //
     // Kept although `reconcile` now runs one pass at a time and queues the

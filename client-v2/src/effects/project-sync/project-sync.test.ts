@@ -755,6 +755,22 @@ describe("leaving a link's temporary view", () => {
     expect(pass).toHaveBeenCalledTimes(1);
   });
 
+  it("reconciles once for a link entered and left without a reload", async () => {
+    temporary.mockReturnValue(false);
+    const pass = vi.spyOn(restore, "reconcile").mockResolvedValue(settled());
+    effect = projectSync();
+
+    temporary.mockReturnValue(true);
+    dispatch(PgExplorer.events.ON_DID_INIT);
+    temporary.mockReturnValue(false);
+    dispatch(PgExplorer.events.ON_DID_INIT);
+    await flushPromises();
+    dispatch(PgExplorer.events.ON_DID_INIT);
+    await flushPromises();
+
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+
   it("does not reconcile on an init that was not leaving a view", async () => {
     temporary.mockReturnValue(false);
     const pass = vi.spyOn(restore, "reconcile").mockResolvedValue(settled());

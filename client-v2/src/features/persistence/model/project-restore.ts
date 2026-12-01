@@ -284,9 +284,10 @@ const passUnlocked = async (): Promise<SyncResult> => {
   // temporary view and holds no workspace list in memory, so every account
   // project would read as one this browser never had, and importing it
   // throws "Workspace not found" (HOO-3014). The pass stands down and says
-  // so; the project-sync effect asks again when the view is left (the
-  // explorer's init, or a switch from the project list) or when a stood-down
-  // pass finds the list already back.
+  // so. The project-sync effect asks again when the view is left: by the
+  // switch to a stored workspace (from `_init` or the project list), or by
+  // the init alone when nothing is stored; and when a stood-down pass finds
+  // the list already back.
   if (isWorkspaceListMissing()) return standDown(result);
 
   const serverIds = new Set(server.map((project) => project.id));
