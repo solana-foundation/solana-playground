@@ -2,21 +2,18 @@ import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { initLogger, memoryProvider, resetLogger } from "@/shared/lib/logger";
+import { PgExplorer } from "@/utils";
 
-// The utils barrel needs build-time globals the unit runner does not define;
-// `Editor` needs only these
-vi.mock("../../utils", async () => {
-  const { PgCommon } = await vi.importActual<
-    typeof import("../../utils/common")
-  >("../../utils/common");
-  const { PgExplorer } = await vi.importActual<
-    typeof import("../../utils/explorer")
-  >("../../utils/explorer");
-  return { PgCommon, PgExplorer };
+import { Editor } from "./Editor";
+
+// `utils` reads the settings the build injects, which only exist once the
+// app has booted
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
 });
 
-const { PgExplorer } = await import("../../utils");
-const { Editor } = await import("./Editor");
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
 
 describe("client-v2-logging: A null error is logged", () => {
   let logged: ReturnType<typeof memoryProvider>;
