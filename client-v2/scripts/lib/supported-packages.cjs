@@ -1,6 +1,5 @@
 // The packages scripts may import: upstream's root list, plus the ones only
-// client-v2 installs. The root file stays upstream's because upstream's client
-// reads it too, and would fail to build on imports it does not install.
+// client-v2 installs. The root file stays upstream's, so upstream syncs apply to it without conflicts.
 const fs = require("fs");
 const path = require("path");
 

@@ -2,7 +2,7 @@
 //
 // `docs/assistant-context.md` is the source of truth — it is what the team
 // maintains and what the assistant is loaded with. CRA's
-// `ModuleScopePlugin` stops `client/src` importing across the repo root, so it
+// `ModuleScopePlugin` stops `client-v2/src` importing across the repo root, so it
 // is copied in here instead.
 
 import fs from "fs/promises";

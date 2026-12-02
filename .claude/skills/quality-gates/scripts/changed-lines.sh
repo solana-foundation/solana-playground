@@ -7,7 +7,7 @@ set -euo pipefail
 mode=$1
 root=$2
 shift 2
-excludes=(':(exclude)client/' ':(exclude)server/' ':(exclude)wasm/' ':(exclude).github/reviews/')
+excludes=(':(exclude)server/' ':(exclude)wasm/' ':(exclude).github/reviews/')
 
 every_line() {
   for path in "$@"; do
@@ -28,7 +28,7 @@ case $mode in
     named=()
     for path in "$@"; do
       case $path in
-        client/* | server/* | wasm/*) echo "changed-lines.sh: skipped $path, upstream's code" >&2 ;;
+        server/* | wasm/*) echo "changed-lines.sh: skipped $path, upstream's code" >&2 ;;
         *) named+=("$path") ;;
       esac
     done

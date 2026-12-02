@@ -51,7 +51,6 @@ jobs:
     needs: changes
     uses: ./.github/workflows/reusable-checks.yml # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
     with:
-      build: false
       # Only `false` skips: an event other than `pull_request` leaves the outputs empty, so the `server/` and `wasm/` jobs run, and a push to `master` is where a failure with no change in the repository shows.
       server: ${{ needs.changes.outputs.server != 'false' }}
       wasm: ${{ needs.changes.outputs.wasm != 'false' }}

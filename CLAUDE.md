@@ -22,8 +22,7 @@ stage has an integration branch `scope/<stage>`, design polish has
 one PR. A feature branch comes off its integration branch and its PR goes
 against it; dev-process changes go straight to `master`.
 
-`ci.yml` checks formatting for `client/`, `server/`, and `wasm/` and clippy
-for `server/` and `wasm/`, but not `client/`'s build or tests;
+`ci.yml` checks formatting and clippy for `server/` and `wasm/`;
 on a PR it runs the `server/` jobs or the `wasm/` jobs only when its `changes`
 job finds that area changed;
 `client-v2.yml` guards `client-v2/` on the real wasm packages through
@@ -58,13 +57,14 @@ Greptile reviews only PRs into `master` on the foundation repository, as
 `greptile.json` configures. When adding a file of review rules, add it to `customContext.files` in
 `greptile.json`. Specs need no entry: its instructions point at `openspec/`.
 
-## Two clients
+## The client
 
-- `client/` — upstream's. Largely untouched here. Don't edit unless the task
-  says so.
-- `client-v2/` — **where the fork's work happens**: the AI assistant panel, the
-  Solana-brand theme, the four-column frame (`src/widgets/layout-shell`) and
-  the Flow view inside it. Default to this one.
+`client-v2/` is the fork's only frontend and **where the fork's work
+happens**: the AI assistant panel, the Solana-brand theme, the four-column
+frame (`src/widgets/layout-shell`) and the Flow view inside it. The fork
+deleted upstream's `client/` (HOO-2686); the `sync-upstream` skill drops
+upstream's changes to it, and an upstream `client/` feature the fork wants is
+ported to `client-v2/` by hand.
 
 `server/` and `wasm/` are upstream's and out of scope per the project's
 own principles ("No backend changes"), except for the fork-owned changes
