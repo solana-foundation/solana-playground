@@ -28,13 +28,24 @@ export const createAutosave = ({
   save: (path: string, content: string) => Promise<void> | void;
 }) => {
   let pending: PendingSave | undefined;
+  /** Writes started and not yet settled, by the timer or by a flush */
+  const unfinished = new Set<Promise<void>>();
 
   const flush = () => {
-    if (!pending) return;
-    const { path, read, timer } = pending;
-    pending = undefined;
-    clearTimeout(timer);
-    return save(path, read());
+    if (pending) {
+      const { path, read, timer } = pending;
+      pending = undefined;
+      clearTimeout(timer);
+      const write = Promise.resolve(save(path, read()));
+      unfinished.add(write);
+      const settle = () => void unfinished.delete(write);
+      write.then(settle, settle);
+    }
+    // A write the timer started a moment ago is still owed to the caller:
+    // a reload waiting only for the one started here would cut it off. It
+    // never rejects: the caller may ignore it, and `save` reports its own
+    if (unfinished.size === 0) return;
+    return Promise.allSettled(unfinished).then(() => {});
   };
 
   return {
@@ -47,8 +58,9 @@ export const createAutosave = ({
       pending = { path, read, timer: setTimeout(flush, delay) };
     },
     /**
-     * Saves the pending edit now, handing back the save's promise; does
-     * nothing when none is pending
+     * Saves the pending edit now, handing back a promise that resolves once
+     * every write started so far has settled; nothing when none is pending or
+     * under way
      */
     flush,
   };
@@ -103,16 +115,64 @@ if (import.meta.vitest) {
       expect(saves).toEqual([["/src/lib.rs", "a"]]);
     });
 
+    /** An autosave whose writes stay open until the test finishes them */
+    const slowSetup = () => {
+      const finishes: Array<() => void> = [];
+      const autosave = createAutosave({
+        delay: DELAY,
+        save: () => new Promise<void>((resolve) => finishes.push(resolve)),
+      });
+      /** Whether `promise` has settled, after letting it run */
+      const hasSettled = async (promise: Promise<void> | undefined) => {
+        let isDone = false;
+        void promise?.then(() => (isDone = true));
+        await vi.advanceTimersByTimeAsync(0);
+        return isDone;
+      };
+      return { autosave, finishes, hasSettled };
+    };
+
     it("hands back the save the flush started, so a caller can wait for it", async () => {
-      let finish = () => {};
-      const written = new Promise<void>((resolve) => (finish = resolve));
-      const autosave = createAutosave({ delay: DELAY, save: () => written });
+      const { autosave, finishes, hasSettled } = slowSetup();
       autosave.schedule(() => "a", "/src/lib.rs");
 
       const flushed = autosave.flush();
-      expect(flushed).toBe(written);
-      finish();
-      await flushed;
+      expect(await hasSettled(flushed)).toBe(false);
+      finishes[0]();
+      expect(await hasSettled(flushed)).toBe(true);
+    });
+
+    it("hands back a write the timer started and has not finished", async () => {
+      const { autosave, finishes, hasSettled } = slowSetup();
+      autosave.schedule(() => "a", "/src/lib.rs");
+      vi.advanceTimersByTime(DELAY);
+
+      const flushed = autosave.flush();
+      expect(flushed).toBeDefined();
+      expect(await hasSettled(flushed)).toBe(false);
+      finishes[0]();
+      expect(await hasSettled(flushed)).toBe(true);
+    });
+
+    it("hands back nothing once every write has finished", async () => {
+      const { autosave, finishes } = slowSetup();
+      autosave.schedule(() => "a", "/src/lib.rs");
+      vi.advanceTimersByTime(DELAY);
+      finishes[0]();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(autosave.flush()).toBeUndefined();
+    });
+
+    it("forgets a write that failed, so it keeps no later flush waiting", async () => {
+      const autosave = createAutosave({
+        delay: DELAY,
+        save: () => Promise.reject(new Error("disk full")),
+      });
+      autosave.schedule(() => "a", "/src/lib.rs");
+      await autosave.flush();
+
+      expect(autosave.flush()).toBeUndefined();
     });
 
     it("does nothing on flush with no edit pending", () => {
