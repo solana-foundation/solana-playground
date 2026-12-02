@@ -39,14 +39,16 @@ export const isChunkLoadError = (error: unknown): boolean => {
 
 /**
  * Why the page asked the user to reload instead of reloading itself:
- * `run-under-way` is a build or deploy a reload would cut off, and
- * `reload-cancelled` a reload of ours the page outlived (a `beforeunload`
+ * `run-under-way` is a build or deploy a reload would cut off,
+ * `unsaved-project` a project held only in memory that a reload would drop,
+ * and `reload-cancelled` a reload of ours the page outlived (a `beforeunload`
  * prompt the user answered by staying)
  */
 type NoticeReason =
   | "reloaded-recently"
   | "storage-unavailable"
   | "run-under-way"
+  | "unsaved-project"
   | "reload-cancelled";
 
 /**
@@ -76,7 +78,13 @@ export type StaleReleaseRecovery =
 export interface StaleReleaseDeps {
   /** The tab's session storage; may throw where storage is blocked */
   storage: () => Pick<Storage, "getItem" | "setItem">;
-  reload: () => void;
+  /**
+   * Reloads the page. The automatic reload passes `mayGoOn`, to call just
+   * before the page goes: whatever came before it (the editor's saves) can
+   * take a while, and a run started or a network lost meanwhile stops it.
+   * The notice's Reload is the user's own word and passes nothing.
+   */
+  reload: (mayGoOn?: () => boolean) => void;
   now: () => number;
   isOnline: () => boolean;
   /**
@@ -90,6 +98,11 @@ export interface StaleReleaseDeps {
    * deploy cut off leaves its buffer account funded, so the page asks instead.
    */
   isBusy: () => boolean;
+  /**
+   * The open project lives only in memory: a shared link not saved as a
+   * project. A reload fetches the link again and drops every edit made to it.
+   */
+  isUnsavedProject: () => boolean;
 }
 
 /** What shows the notice; it gets what its Reload button calls */
@@ -133,7 +146,7 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
   const showIfDue = () => {
     if (state.kind !== "notice-due" || !show) return;
     state = { kind: "notice-shown", reason: state.reason };
-    show(deps.reload);
+    show(() => deps.reload());
   };
 
   /** Stamps the reload, or says why it may not go ahead */
@@ -151,12 +164,32 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
   };
 
   /**
+   * The automatic reload's last word, once the saves before it are done: a
+   * run started during the wait asks instead, and a network lost during it
+   * leaves the page as `recover` would have offline. Its stamp stays, so a
+   * removed chunk soon after asks rather than reloads.
+   */
+  const mayGoOn = () => {
+    if (state.kind !== "reloading") return false;
+    if (!deps.isOnline()) {
+      state = { kind: "idle" };
+      return false;
+    }
+    if (deps.isBusy()) {
+      ask("run-under-way");
+      return false;
+    }
+    return true;
+  };
+
+  /**
    * Reloads the page once for a chunk the deploy removed. If this tab
-   * reloaded for one a moment ago, cannot record that it did, or is running a
-   * build or deploy, it shows the notice instead; so it does if the page is
-   * still here `LEAVING_GRACE_MS` after its reload. It shows it once per page; after that it only answers `notice`, and
-   * never reloads or stamps again on its own. Call it only for an error
-   * `isChunkLoadError` recognised.
+   * reloaded for one a moment ago, cannot record that it did, is running a
+   * build or deploy, or holds a project only in memory, it shows the notice
+   * instead; so it does if the page is still here `LEAVING_GRACE_MS` after
+   * its reload. It shows it once per page; after that it only answers
+   * `notice`, and never reloads or stamps again on its own. Call it only for
+   * an error `isChunkLoadError` recognised.
    */
   const recover = (): StaleReleaseRecovery => {
     if (state.kind === "reloading") {
@@ -172,10 +205,11 @@ export const createStaleRelease = (deps: StaleReleaseDeps) => {
     if (deps.isLeaving()) return { outcome: "leaving" };
     // Before the stamp: no reload happens, so none is recorded
     if (deps.isBusy()) return ask("run-under-way");
+    if (deps.isUnsavedProject()) return ask("unsaved-project");
     const stamped = stamp();
     if (stamped !== "stamped") return ask(stamped);
     state = { kind: "reloading", since: deps.now() };
-    deps.reload();
+    deps.reload(mayGoOn);
     return { outcome: "reload" };
   };
 
@@ -227,6 +261,20 @@ export const setStaleReleaseBusy = (next: () => boolean) => {
   };
 };
 
+/** No project held only in memory until the explorer registers its check */
+let isUnsavedProject = () => false;
+
+/**
+ * Registers what says the open project lives only in memory; the explorer
+ * lives above this layer. Returns the unregister.
+ */
+export const setStaleReleaseUnsaved = (next: () => boolean) => {
+  isUnsavedProject = next;
+  return () => {
+    if (isUnsavedProject === next) isUnsavedProject = () => false;
+  };
+};
+
 /**
  * Saves that must land before this page reloads for a removed chunk: the
  * editor's debounced autosave, which a reload would otherwise drop, since a
@@ -248,10 +296,11 @@ export const onBeforeStaleReload = (save: () => Promise<void> | void) => {
 
 /**
  * Starts every save at once, waits until all have settled or `waitMs` has
- * passed, then reloads, unless the page has started to go away meanwhile:
- * a link the user followed during the wait is where they are going, and a
- * reload would replace it. A save that throws or rejects is not waited for:
- * each save reports its own failure, and the reload goes ahead either way.
+ * passed, then reloads, unless the page has started to go away meanwhile (a
+ * link the user followed during the wait is where they are going, and a
+ * reload would replace it) or `mayGoOn` says no. A save that throws or
+ * rejects is not waited for: each save reports its own failure, and the
+ * reload goes ahead either way.
  */
 export const reloadAfterSaves = async (
   waitMs: number,
@@ -259,6 +308,7 @@ export const reloadAfterSaves = async (
     saves: Iterable<() => Promise<void> | void>;
     isLeaving: () => boolean;
     reload: () => void;
+    mayGoOn?: () => boolean;
   }
 ) => {
   const started = [...page.saves].map(async (save) => save());
@@ -271,7 +321,9 @@ export const reloadAfterSaves = async (
     }),
   ]);
   stop();
-  if (!page.isLeaving()) page.reload();
+  if (page.isLeaving()) return;
+  if (page.mayGoOn?.() === false) return;
+  page.reload();
 };
 
 const isLeaving = () =>
@@ -279,16 +331,18 @@ const isLeaving = () =>
 
 const thisPage = createStaleRelease({
   storage: () => globalThis.sessionStorage,
-  reload: () =>
+  reload: (mayGoOn) =>
     void reloadAfterSaves(SAVE_WAIT_MS, {
       saves: beforeReload,
       isLeaving,
       reload: () => globalThis.location.reload(),
+      mayGoOn,
     }),
   now: () => Date.now(),
   isOnline: () => globalThis.navigator.onLine,
   isLeaving,
   isBusy: () => isBusy(),
+  isUnsavedProject: () => isUnsavedProject(),
 });
 
 /**
@@ -372,11 +426,12 @@ if (import.meta.vitest) {
 
     describe("createStaleRelease", () => {
       let store: Map<string, string>;
-      let reload: ReturnType<typeof vi.fn<() => void>>;
+      let reload: ReturnType<typeof vi.fn<(mayGoOn?: () => boolean) => void>>;
       let clock: number;
       let isPageOnline: boolean;
       let isPageLeaving: boolean;
       let isRunning: boolean;
+      let isInMemory: boolean;
       const tabStorage = () => ({
         // eslint-disable-next-line unicorn/no-null -- Storage's own answer for a missing key
         getItem: (key: string) => store.get(key) ?? null,
@@ -391,15 +446,23 @@ if (import.meta.vitest) {
           isOnline: () => isPageOnline,
           isLeaving: () => isPageLeaving,
           isBusy: () => isRunning,
+          isUnsavedProject: () => isInMemory,
         });
+      /** What the automatic reload was told to ask before the page goes */
+      const lastMayGoOn = () => {
+        const mayGoOn = reload.mock.lastCall?.[0];
+        if (!mayGoOn) throw new Error("no automatic reload");
+        return mayGoOn;
+      };
 
       beforeEach(() => {
         store = new Map();
-        reload = vi.fn<() => void>();
+        reload = vi.fn<(mayGoOn?: () => boolean) => void>();
         clock = 1_000_000;
         isPageOnline = true;
         isPageLeaving = false;
         isRunning = false;
+        isInMemory = false;
       });
 
       it("should reload the first time", () => {
@@ -420,7 +483,10 @@ if (import.meta.vitest) {
           first: true,
         });
         expect(reload).toHaveBeenCalledOnce();
-        expect(show).toHaveBeenCalledWith(reload);
+        expect(show).toHaveBeenCalledOnce();
+        show.mock.calls[0][0]();
+        expect(reload).toHaveBeenCalledTimes(2);
+        expect(reload).toHaveBeenLastCalledWith();
       });
 
       it("should reload again once the last reload is long past", () => {
@@ -489,6 +555,7 @@ if (import.meta.vitest) {
           isOnline: () => true,
           isLeaving: () => false,
           isBusy: () => false,
+          isUnsavedProject: () => false,
         });
         const show = vi.fn();
         page.setNotice(show);
@@ -516,6 +583,7 @@ if (import.meta.vitest) {
           isOnline: () => true,
           isLeaving: () => false,
           isBusy: () => false,
+          isUnsavedProject: () => false,
         });
 
         expect(page.recover().outcome).toBe("notice");
@@ -584,6 +652,56 @@ if (import.meta.vitest) {
         expect(reload).not.toHaveBeenCalled();
         expect(show).toHaveBeenCalledOnce();
         expect(store.size).toBe(0);
+      });
+
+      it("should ask, not reload, over a project held only in memory", () => {
+        isInMemory = true;
+        const page = load();
+        const show = vi.fn();
+        page.setNotice(show);
+
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "unsaved-project",
+          first: true,
+        });
+        expect(reload).not.toHaveBeenCalled();
+        expect(show).toHaveBeenCalledOnce();
+        expect(store.size).toBe(0);
+      });
+
+      it("should let its reload go on when nothing changed during the wait", () => {
+        load().recover();
+
+        expect(lastMayGoOn()()).toBe(true);
+      });
+
+      it("should ask instead when a run started during the wait", () => {
+        const page = load();
+        const show = vi.fn();
+        page.setNotice(show);
+        page.recover();
+        isRunning = true;
+
+        expect(lastMayGoOn()()).toBe(false);
+        expect(show).toHaveBeenCalledOnce();
+        expect(page.recover()).toEqual({
+          outcome: "notice",
+          reason: "run-under-way",
+          first: false,
+        });
+      });
+
+      it("should stay put, as offline, when the network went during the wait", () => {
+        const page = load();
+        const show = vi.fn();
+        page.setNotice(show);
+        page.recover();
+        isPageOnline = false;
+
+        expect(lastMayGoOn()()).toBe(false);
+        expect(show).not.toHaveBeenCalled();
+        expect(page.recover()).toEqual({ outcome: "offline" });
       });
 
       it("should ask once the page is still here a while after its reload", () => {
@@ -680,6 +798,35 @@ if (import.meta.vitest) {
         await vi.advanceTimersByTimeAsync(0);
         expect(other).toHaveBeenCalledOnce();
         expect(reload).toHaveBeenCalledOnce();
+      });
+
+      it("should not reload when told not to go on", async () => {
+        const mayGoOn = vi.fn(() => false);
+        void reloadAfterSaves(2000, {
+          saves: [],
+          isLeaving: () => false,
+          reload,
+          mayGoOn,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(mayGoOn).toHaveBeenCalledOnce();
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it("should not ask whether to go on over a navigation already under way", async () => {
+        const mayGoOn = vi.fn(() => true);
+        isPageLeaving = true;
+        void reloadAfterSaves(2000, {
+          saves: [],
+          isLeaving: () => isPageLeaving,
+          reload,
+          mayGoOn,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(mayGoOn).not.toHaveBeenCalled();
+        expect(reload).not.toHaveBeenCalled();
       });
 
       it("should not reload over a navigation the user started during the wait", async () => {
