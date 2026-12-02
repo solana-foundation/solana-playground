@@ -124,8 +124,8 @@ describe("architecture-checks: A cluster name only in an in-source test block", 
     lacks("concept: cluster client-v2/src/utils/tested.ts"));
 });
 
-describe("scan", () => {
-  it("checks the else branch of an in-source test block, which production runs", () =>
+describe("architecture-checks: A cluster name in the else branch of an in-source test block", () => {
+  it("THEN reports concept: cluster <path> for the file", () =>
     has("concept: cluster client-v2/src/utils/branched.ts"));
 });
 
@@ -189,6 +189,53 @@ describe("architecture-checks: A duplicate line", () => {
     const { failed, lines } = await listRun("duplicate", [FINDING, FINDING]);
     assert.equal(failed, true);
     assert.ok(lines.includes(`  ${FINDING}`));
+  });
+});
+
+describe("architecture-checks: Rewriting the list", () => {
+  it("THEN writes every finding to the list, sorted, under a header comment", async () => {
+    const root = path.join(await tmp, "rewrite");
+    // The analysis yields concept lines before cohesion lines, so an unsorted write fails
+    await writeAll(root, {
+      ...ONE_FINDING,
+      ...src({
+        "features/split/model/a.ts": `export const a = 1;\n`,
+        "features/split/ui/B.tsx": `export const B = () => null;\n`,
+      }),
+      ...listOf(["concept: cluster client-v2/src/utils/gone.ts"]),
+    });
+    assert.equal((await run(root, ["--update-excluded"])).failed, false);
+    const [first, ...rest] = (
+      await fs.readFile(path.join(root, EXCLUDED_PATH), "utf8")
+    )
+      .trimEnd()
+      .split("\n");
+    assert.match(first, /^# /);
+    assert.deepEqual(
+      rest.filter((l) => !l.startsWith("#")),
+      ["cohesion: features/split", FINDING]
+    );
+  });
+});
+
+describe("architecture-checks: The coupling report", () => {
+  it("THEN prints the slice's row with Ca 1 and Ce 2, and exits 0", async () => {
+    const root = path.join(await tmp, "report");
+    await writeAll(root, {
+      ...ONE_FINDING,
+      ...src({
+        "entities/x/index.ts": `export const x = 1;\n`,
+        "entities/y/index.ts": `export const y = 1;\n`,
+        "features/hub/model/deps.ts": importsOf(["x", "y"]),
+        "utils/use.ts": `import "@/features/hub/model/deps";\n`,
+      }),
+    });
+    const { failed, lines } = await run(root, ["--report"]);
+    assert.equal(failed, false);
+    assert.ok(
+      lines.some((l) => /^features\/hub\s+1\s+2$/.test(l)),
+      lines.join("\n")
+    );
   });
 });
 

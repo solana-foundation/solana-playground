@@ -41,6 +41,9 @@ None.
 ## Impact
 
 - Code: `.claude/agents/gates-review.md`, `.claude/skills/quality-gates/SKILL.md`, and `AGENTS.md`.
+- `AGENTS.md` also gains the `Modules:` and `Spread:` lines of its `## Blast radius` section, so a review tool rates a
+  pull request across more than three modules at least M. `.claude/skills/quality-gates/scripts/agents-md.test.mjs`
+  checks them and the `## Review` sentence against the real file.
 - Out of scope: the gate format, the linter, and the weight scale in `.agents/gates/README.md`; the rows that
   `scripts/changed-lines.sh` writes; `/sx:review-pr` itself, which lives in the sx plugin; Greptile, which reads the
   same `AGENTS.md` and `INDEX.md` and keeps its own output.

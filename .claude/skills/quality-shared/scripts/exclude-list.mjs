@@ -50,7 +50,6 @@ export const gitEnv = () =>
     Object.entries(process.env).filter(([name]) => !REPO_VARS.has(name))
   );
 
-/** The list at `ref`, read with git from the repository at `repoDir`; `undefined` when `ref` has no such file */
 export const readExcludedAt = async (repoDir, ref, relPath) => {
   const git = (...args) =>
     promisify(execFile)("git", args, {

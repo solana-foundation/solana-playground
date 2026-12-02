@@ -77,11 +77,10 @@ rewrites it; `scripts/eslint-plugin-layers.test.mjs` tests it. `.mjs` files are
 exempt, because plain Node runs them and cannot resolve `@/`.
 
 **What the import graph shows** is judged by the gates under
-`.agents/gates/architecture/` and checked by `yarn arch:check` (CI, `yarn run check`):
-a slice of unconnected parts, a slice that imports too many others, an entry
-export no caller imports, a cluster name outside `entities/cluster`, and a new
-`.tsx` file under a legacy root. Its exclude list only shrinks; the
-`quality-architecture` skill says how to read and fix each finding.
+`.agents/gates/architecture/` and checked by `yarn arch:check`, because the
+layer lint judges one import at a time. CI and `yarn run check` run it, and
+its exclude list only shrinks. The `quality-architecture` skill names each
+kind of finding and how to fix it.
 
 A slice's segments: `ui/` for React, `model/` for logic, `lib/` for leaf
 helpers. Its public API is `index.ts` for browser code and `server.mjs` for

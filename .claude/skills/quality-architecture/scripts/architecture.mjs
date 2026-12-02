@@ -1,6 +1,6 @@
 /**
  * Reports the import-graph findings of the slices of `client-v2/src` against a shrink-only exclude list; the rules
- * are the `architecture-checks` spec (openspec/changes/architecture-checks/specs/architecture-checks/spec.md).
+ * are the `architecture-checks` spec (openspec/specs/architecture-checks/spec.md).
  *
  *   yarn arch:check                     # exit 1 on an unlisted finding or a stale or duplicate line
  *   yarn arch:check --base <ref>        # also exit 1 on a line <ref>'s list lacks and on a new legacy .tsx file
@@ -27,7 +27,7 @@ const ts = createRequire(
   new URL("../../../../client-v2/package.json", import.meta.url)
 )("typescript");
 
-/** The most other slices one slice may import; design.md of `architecture-checks` records how it was picked */
+// openspec/changes/archive/2026-12-02-architecture-checks/design.md records how the limit was picked
 export const COUPLING_LIMIT = 4;
 
 export const EXCLUDED_PATH = ".claude/skills/quality-architecture/excluded.txt";
@@ -180,7 +180,7 @@ const compilerOptions = (clientDir) => ({
   noEmit: true,
   noLib: true,
   types: [],
-  // The `@/` alias of client-v2/tsconfig.json
+  // Copies the `@/` alias of client-v2/tsconfig.json; change the two together
   paths: { "@/*": ["./src/*"] },
   pathsBasePath: clientDir,
 });
@@ -223,10 +223,6 @@ const connectedComponents = (nodes, edges) => {
   return new Set(nodes.map(find)).size;
 };
 
-/**
- * Every finding of the production files under `<root>/client-v2/src` and `api`, sorted, and Ca and Ce per slice.
- * `concepts` maps a concept name to its owner folder (repository-relative), literals, and patterns.
- */
 export const analyse = async (root, concepts) => {
   const clientDir = path.join(root, "client-v2");
   const files = [

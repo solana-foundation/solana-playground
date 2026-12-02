@@ -125,4 +125,6 @@ slice entries. CI and `yarn run check` reach it through `yarn arch:check`; devel
 - [ ] **Step 2:** `SKILL.md` says when to use the check and, per finding kind, what it means and how to fix it.
 - [ ] **Step 3:** `make help` lists the three targets; `yarn --cwd client-v2 run check` passes;
   `yarn --cwd client-v2 arch:check --base foundation/master` exits 0.
-- [ ] **Step 4:** tick tasks 1.1 to 1.4 in `tasks.md`; commit 2.
+- [ ] **Step 4:** tick tasks 1.1 to 1.4 in
+  [`tasks.md`](https://github.com/hoodieshq/solana-playground/blob/d032a76d4738559656d987d2e32c2c2028062227/openspec/changes/architecture-checks/tasks.md);
+  commit 2.

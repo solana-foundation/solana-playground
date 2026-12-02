@@ -178,12 +178,11 @@ open weight and the number of violations. It SHALL edit no file and block nothin
 ### Requirement: Review is routed to the gates
 
 The `## Review` section of the root `AGENTS.md` SHALL name `gates-review`, run on every pull request except on paths
-under `client/`, `server/`, and `wasm/` and on `chore(upstream): sync` pull requests. It SHALL name
-`.agents/gates/INDEX.md` as the contract of `gates-review` and SHALL hold the sentence
-`A violation of a gate of weight 1.0 blocks the merge.` Its `## Blast radius` section SHALL rate `.agents/gates/**`
-tier L, SHALL list the repository's modules on a `Modules:` line, and SHALL rate a pull request that changes more than
-three of them at least M on a `Spread:` line. `greptile.json` SHALL give Greptile `AGENTS.md`, `.agents/gates/README.md`, and `.agents/gates/INDEX.md` as
-context.
+under `server/` and `wasm/` and on `chore(upstream): sync` pull requests. It SHALL name `.agents/gates/INDEX.md` as
+the contract of `gates-review` and SHALL hold the sentence `A violation of a gate of weight 1.0 blocks the merge.` Its
+`## Blast radius` section SHALL rate `.agents/gates/**` tier L, SHALL list the repository's modules on a `Modules:`
+line, and SHALL rate a pull request that changes more than three of them at least M on a `Spread:` line.
+`greptile.json` SHALL give Greptile `AGENTS.md`, `.agents/gates/README.md`, and `.agents/gates/INDEX.md` as context.
 
 #### Scenario: A pull request into client-v2 (manual)
 
@@ -195,6 +194,12 @@ context.
 - **WHEN** a review tool looks in the `## Review` section of the root `AGENTS.md` for the sentence a `gates-review`
   finding quotes in its `blocks:` field
 - **THEN** finds `A violation of a gate of weight 1.0 blocks the merge.`
+
+#### Scenario: A review tool holds the merge on a 1.0 violation (manual)
+
+- **WHEN** `/sx:review-pr` gets a `gates-review` finding whose `blocks:` field quotes
+  `A violation of a gate of weight 1.0 blocks the merge.`
+- **THEN** holds the merge
 
 #### Scenario: The blast radius of a gate change (manual)
 

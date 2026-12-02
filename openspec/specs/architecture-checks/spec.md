@@ -1,14 +1,13 @@
-# Spec Delta
+# architecture-checks Specification
 
 ## Purpose
-
 **Area:** the architecture check over the slices of `client-v2/src`, which `yarn run check` and the `checks` job of
 `client-v2` run (CI).
 
 Reports the import-graph findings the layer lint cannot see, one line per finding, and holds the findings the code has
 today in an exclude list that only shrinks.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A slice's files form one connected group
 
@@ -32,7 +31,9 @@ and the `if (import.meta.vitest)` block of a production file SHALL NOT count, in
 ### Requirement: A slice imports few other slices
 
 `yarn arch:check` SHALL report `coupling: <layer>/<slice>` for a slice whose production files import more distinct
-other slices than the coupling limit that `design.md` records.
+other slices than the coupling limit, `COUPLING_LIMIT` in `.claude/skills/quality-architecture/scripts/architecture.mjs`.
+`yarn arch:check --report` SHALL print one row per slice with Ca, the other modules that import it, and Ce, the other
+slices it imports, and SHALL fail nothing.
 
 #### Scenario: A slice at the limit
 
@@ -43,6 +44,12 @@ other slices than the coupling limit that `design.md` records.
 
 - **WHEN** a slice imports one slice more than the limit
 - **THEN** reports `coupling: <layer>/<slice>`
+
+#### Scenario: The coupling report
+
+- **WHEN** `yarn arch:check --report` runs over a slice that imports two other slices and that one other module
+  imports
+- **THEN** prints the slice's row with Ca 1 and Ce 2, and exits 0
 
 ### Requirement: An entry exports only what callers import
 
@@ -75,7 +82,8 @@ import, or an `export *` of the entry SHALL count as importing every export. An 
 `yarn arch:check` SHALL report `concept: <concept> <path>` for each production file outside a concept's owner folder
 that holds a string literal equal to one of the concept's literals, or a string or template text matching one of its
 patterns, as `concepts.json` beside the check names them. A file under `src/shared/` SHALL produce the same line. A
-string inside the `if (import.meta.vitest)` block of a production file SHALL NOT count.
+string inside the `if (import.meta.vitest)` block of a production file SHALL NOT count; a string in the block's `else`
+branch SHALL, because production runs that branch.
 
 #### Scenario: A cluster name outside its owner
 
@@ -96,6 +104,12 @@ string inside the `if (import.meta.vitest)` block of a production file SHALL NOT
 
 - **WHEN** a file outside the owner holds the string `"devnet"` only inside its `if (import.meta.vitest)` block
 - **THEN** reports no `concept` line for the file
+
+#### Scenario: A cluster name in the else branch of an in-source test block
+
+- **WHEN** a file outside the owner holds the string `"devnet"` in the `else` branch of its `if (import.meta.vitest)`
+  block
+- **THEN** reports `concept: cluster <path>` for the file
 
 ### Requirement: The exclude list names every finding the code has
 
@@ -123,6 +137,11 @@ under a header comment.
 
 - **WHEN** a line appears twice in the list
 - **THEN** exits with an error naming the line
+
+#### Scenario: Rewriting the list
+
+- **WHEN** `yarn arch:check --update-excluded` runs over code whose findings the analysis yields out of order
+- **THEN** writes every finding to the list, sorted, under a header comment
 
 ### Requirement: The exclude list only shrinks
 
