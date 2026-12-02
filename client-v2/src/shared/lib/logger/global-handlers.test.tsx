@@ -97,6 +97,14 @@ describe("installGlobalHandlers", () => {
     expect(logged.entries).toEqual([]);
   });
 
+  it("should not log the older Chromium wording of the notice", () => {
+    globalThis.dispatchEvent(
+      new ErrorEvent("error", { message: "ResizeObserver loop limit exceeded" })
+    );
+
+    expect(logged.entries).toEqual([]);
+  });
+
   it("should not log the notice when the browser reports its error as null", () => {
     globalThis.dispatchEvent(
       new ErrorEvent("error", { message: NOTICE, error: null })
@@ -106,7 +114,7 @@ describe("installGlobalHandlers", () => {
   });
 
   [
-    "ResizeObserver loop limit exceeded",
+    "ResizeObserver loop limit exceeded.",
     "ResizeObserver loop completed with undelivered notifications",
   ].forEach((message) => {
     it(`should log another ResizeObserver error: ${message}`, () => {
