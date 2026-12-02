@@ -287,7 +287,9 @@ const SAVE_WAIT_MS = 2000;
 
 /**
  * Registers a save the page's stale-release reload waits for, the automatic
- * one and the notice's Reload alike. Returns the unregister.
+ * one and the notice's Reload alike. It hands back a promise while it has
+ * writing to do or under way, and nothing once it has none: the reload asks
+ * again until every save hands back nothing. Returns the unregister.
  */
 export const onBeforeStaleReload = (save: () => Promise<void> | void) => {
   beforeReload.add(save);
@@ -295,12 +297,14 @@ export const onBeforeStaleReload = (save: () => Promise<void> | void) => {
 };
 
 /**
- * Starts every save at once, waits until all have settled or `waitMs` has
- * passed, then reloads, unless the page has started to go away meanwhile (a
- * link the user followed during the wait is where they are going, and a
- * reload would replace it) or `mayGoOn` says no. A save that throws or
- * rejects is not waited for: each save reports its own failure, and the
- * reload goes ahead either way.
+ * Starts every save at once and waits until all have settled, then asks them
+ * again, in rounds, until a round finds none with anything to write: typing
+ * during a slow write is a new edit the first round never saw. Once a round
+ * comes back empty, or `waitMs` has passed since the first, it reloads,
+ * unless the page has started to go away meanwhile (a link the user followed
+ * during the wait is where they are going, and a reload would replace it) or
+ * `mayGoOn` says no. A save that throws or rejects counts as done: each save
+ * reports its own failure, and the reload goes ahead either way.
  */
 export const reloadAfterSaves = async (
   waitMs: number,
@@ -311,15 +315,23 @@ export const reloadAfterSaves = async (
     mayGoOn?: () => boolean;
   }
 ) => {
-  const started = [...page.saves].map(async (save) => save());
   let stop = () => {};
-  await Promise.race([
-    Promise.allSettled(started),
-    new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, waitMs);
-      stop = () => clearTimeout(timer);
-    }),
-  ]);
+  const outOfTime = new Promise<"out-of-time">((resolve) => {
+    const timer = setTimeout(() => resolve("out-of-time"), waitMs);
+    stop = () => clearTimeout(timer);
+  });
+  /** One round: whether any save had something to write */
+  const round = async () => {
+    const started = [...page.saves].map(async (save) => {
+      const work = save();
+      if (work === undefined) return false;
+      await work;
+      return true;
+    });
+    const settled = await Promise.allSettled(started);
+    return settled.some((one) => one.status === "fulfilled" && one.value);
+  };
+  while ((await Promise.race([round(), outOfTime])) === true);
   stop();
   if (page.isLeaving()) return;
   if (page.mayGoOn?.() === false) return;
@@ -752,6 +764,30 @@ if (import.meta.vitest) {
         return () => hasSettled;
       };
 
+      /**
+       * A save like the editor's: a write it holds open until `finish`, for
+       * each edit `edit` makes; nothing once none is waiting or under way
+       */
+      const slowSave = () => {
+        let edits = 1;
+        let writing: Promise<void> | undefined;
+        let finish = () => {};
+        const save = vi.fn(() => {
+          if (edits > 0) {
+            edits = 0;
+            writing = new Promise<void>((resolve) => (finish = resolve)).then(
+              () => (writing = undefined)
+            );
+          }
+          return writing;
+        });
+        return {
+          save,
+          edit: () => void (edits += 1),
+          finish: () => finish(),
+        };
+      };
+
       beforeEach(() => {
         vi.useFakeTimers();
         reload = vi.fn();
@@ -763,10 +799,7 @@ if (import.meta.vitest) {
       });
 
       it("should start every save at once and reload once they land", async () => {
-        let finish = () => {};
-        const save = vi.fn(
-          () => new Promise<void>((resolve) => (finish = resolve))
-        );
+        const { save, finish } = slowSave();
         run([save]);
 
         expect(save).toHaveBeenCalledOnce();
@@ -774,6 +807,32 @@ if (import.meta.vitest) {
         expect(reload).not.toHaveBeenCalled();
         finish();
         await vi.advanceTimersByTimeAsync(0);
+        expect(reload).toHaveBeenCalledOnce();
+      });
+
+      it("should save typing done during the wait before it reloads", async () => {
+        const { save, edit, finish } = slowSave();
+        run([save]);
+        edit();
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(save).toHaveBeenCalledTimes(2);
+        expect(reload).not.toHaveBeenCalled();
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(reload).toHaveBeenCalledOnce();
+      });
+
+      it("should reload at the deadline however long the typing goes on", async () => {
+        const { save, edit, finish } = slowSave();
+        run([save]);
+        for (let ms = 0; ms < 2000; ms += 100) {
+          edit();
+          finish();
+          await vi.advanceTimersByTimeAsync(100);
+        }
+
         expect(reload).toHaveBeenCalledOnce();
       });
 
@@ -830,10 +889,8 @@ if (import.meta.vitest) {
       });
 
       it("should not reload over a navigation the user started during the wait", async () => {
-        let finish = () => {};
-        const hasSettled = run([
-          () => new Promise<void>((resolve) => (finish = resolve)),
-        ]);
+        const { save, finish } = slowSave();
+        const hasSettled = run([save]);
         isPageLeaving = true;
         finish();
         await vi.advanceTimersByTimeAsync(0);
