@@ -6,7 +6,7 @@ members = [
     "spl-token-cli",
     "utils/*",
 ]
-exclude = ["rust-analyzer"]
+exclude = ["anchor-idl-convert", "rust-analyzer"]
 resolver = "2"
 
 [workspace.dependencies]
