@@ -51,7 +51,8 @@ rules:
       each parameter with its allowed values
     - A new capability's Purpose opens with one line, `**Area:** <where a
       person meets it, or which part of the system it governs> (<layer>)`,
-      the layer being client-v2 UI, client-v2 API, build, server or CI. An
+      the layer being client-v2 UI, client-v2 API, build, server, CI or
+      process. An
       existing spec may gain the line by a direct edit of
       openspec/specs/<capability>/spec.md, since archive ignores a Purpose
       in a delta when the spec already has one
