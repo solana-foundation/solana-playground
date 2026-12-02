@@ -47,8 +47,11 @@ export const markExpected = (error: unknown) => {
 const nameOf = (reason: object) =>
   reason instanceof Error ? reason.name : "a non-Error object";
 
-const RESIZE_OBSERVER_LOOP_NOTICE =
-  "ResizeObserver loop completed with undelivered notifications.";
+/** The current wording, and the one older Chromium builds still send */
+const RESIZE_OBSERVER_LOOP_NOTICES = [
+  "ResizeObserver loop completed with undelivered notifications.",
+  "ResizeObserver loop limit exceeded",
+];
 
 /**
  * The browser's report that a resize was delivered a frame late. Our own code
@@ -56,12 +59,13 @@ const RESIZE_OBSERVER_LOOP_NOTICE =
  * (`e2e/resize-observer-loop.e2e.spec.ts`, which counts it apart from this
  * filter); this stays as a backstop for a dependency, an extension or a later
  * interaction that does. It is harmless, and each one would otherwise reach
- * Sentry, once a DSN is set, as an unhandled panic. The match is exact, and a
- * thrown `Error` with the same text carries an `error` and is not matched.
+ * Sentry, once a DSN is set, as an unhandled panic. Each wording is matched
+ * exactly, and a thrown `Error` with the same text carries an `error` and is
+ * not matched.
  */
 const isResizeObserverLoopNotice = (event: ErrorEvent) =>
   (event.error === null || event.error === undefined) &&
-  event.message === RESIZE_OBSERVER_LOOP_NOTICE;
+  RESIZE_OBSERVER_LOOP_NOTICES.includes(event.message);
 
 /**
  * Reports a failure that nothing above handles, as the global handler does

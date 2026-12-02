@@ -13,6 +13,7 @@ import { IMPORT_FALLBACK } from "@/features/new-project";
 import type { GithubImportReason } from "@/utils";
 import {
   ConversionError,
+  ExplorerLimitError,
   GithubFileError,
   GithubImportError,
   ImportCancelledError,
@@ -76,7 +77,11 @@ const failed = ({
     return fail(GITHUB_REASONS[error.reason], error.message);
   }
   if (error instanceof ConversionError) {
-    return fail("no-program", error.message);
+    // A conversion that failed on its own side is ours, not the repository's
+    return fail(error.isPlain ? "no-program" : "unexpected", error.message);
+  }
+  if (error instanceof ExplorerLimitError) {
+    return fail("too-large", error.message);
   }
   if (error instanceof GistUnreachableError)
     return fail("network", UNREACHABLE);

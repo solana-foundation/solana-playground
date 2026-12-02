@@ -90,7 +90,7 @@ rejects.
 
 `reason` SHALL be `not-found` (GitHub answered 404), `rate-limited`
 (GitHub's hourly limit is spent), `too-large` (GitHub returned part of the
-file list), `no-source` (nothing in a supported language), `unsupported`
+file list, or a file is over the explorer's size limit), `no-source` (nothing in a supported language), `unsupported`
 (the layout matches no framework, or converts to nothing), `network` (the
 request got no answer), or `other`. The reason SHALL come from a typed
 error, never from an error message.

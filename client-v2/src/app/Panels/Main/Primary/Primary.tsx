@@ -45,9 +45,9 @@ const Primary = () => {
         // Shown in place of the view, but never thrown, so React and the
         // boundary do not see it: say it here. A view put back on a remount
         // (`PgView.announceMainPrimaryUnmount`) runs its route's loader again.
-        // A failure with an import reason other than `other`
-        // (`isExpectedImportFailure`) is the link's or the network's doing,
-        // and the GitHub route's `trackView` counts it: logged, not reported.
+        // A plain refusal with an import reason (`isExpectedImportFailure`)
+        // is the link's or the network's doing, and the GitHub route's
+        // `trackView` counts it: logged, not reported.
         if (isChunkLoadError(e)) {
           // The view's chunk did not load. With a network a deploy removed
           // it: reload once, else ask the user to; only the page's first ask

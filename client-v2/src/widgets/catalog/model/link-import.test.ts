@@ -37,8 +37,27 @@ vi.mock("@/utils", () => {
     constructor(message: string, readonly reason: string) {
       super(message);
     }
+    get isPlain() {
+      return true;
+    }
+  }
+  class ConversionFailedError extends ConversionError {
+    constructor(message: string) {
+      super(message, "unsupported");
+    }
+    override get isPlain() {
+      return false;
+    }
+  }
+  class ExplorerLimitError extends Error {
+    readonly isPlain = true;
+    constructor(readonly limit: unknown, message: string) {
+      super(message);
+    }
   }
   return {
+    ConversionFailedError,
+    ExplorerLimitError,
     ImportCancelledError,
     GithubImportError,
     GithubFileError,
@@ -59,6 +78,8 @@ import { GistImportError, GistUnreachableError } from "@/features/gist";
 import type { ConversionReason, GithubImportReason } from "@/utils";
 import {
   ConversionError,
+  ConversionFailedError,
+  ExplorerLimitError,
   GithubFileError,
   GithubImportError,
   ImportCancelledError,
@@ -210,6 +231,24 @@ describe("importLink says why an import failed", () => {
       });
     }
   );
+
+  it("calls a conversion that fails on its own side unexpected", async () => {
+    failWith(new ConversionFailedError("Could not convert files"));
+    await expect(importLink(REPO)).resolves.toMatchObject({
+      reason: "unexpected",
+      message: "Could not convert files",
+    });
+  });
+
+  it("reads a file over the explorer's limit as too large, showing its message", async () => {
+    const message = "src/processor.rs is 165 KB. A file can be at most 128 KB.";
+    // The limit itself is not read: the message says it
+    failWith(new ExplorerLimitError({} as never, message));
+    await expect(importLink(REPO)).resolves.toMatchObject({
+      reason: "too-large",
+      message,
+    });
+  });
 
   it("says GitHub could not be reached when the request never got an answer", async () => {
     failWith(new GithubImportError("GitHub did not answer.", "network"));
