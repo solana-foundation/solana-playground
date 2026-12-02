@@ -4,10 +4,10 @@ Both tasks land in one docs-only PR, 1.1 before 1.2. Neither waits for changes i
 
 ## 1. The rule lands in the repository
 
-- [ ] 1.1 Add `process` to the layers of the `**Area:**` rule under `rules.specs` in `openspec/config.yaml`. Verify
+- [x] 1.1 Add `process` to the layers of the `**Area:**` rule under `rules.specs` in `openspec/config.yaml`. Verify
   that `yarn spec:validate` passes and `openspec instructions specs --change project-tracking --json` lists
   `process`. Ticket to file.
-- [ ] 1.2 Add a `## Project tracking` section to the root `AGENTS.md` (design.md, decision 8). It applies before an
+- [x] 1.2 Add a `## Project tracking` section to the root `AGENTS.md` (design.md, decision 8). It applies before an
   agent files, relabels, or moves an issue, or creates a milestone or a label. It links the
   spec as a relative path and sends the agent to the project's "Labels" document. It names no team, project, or
   URL, and restates no requirement or label. Verify that the link resolves, and that a fresh Claude Code session
