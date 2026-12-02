@@ -190,20 +190,22 @@ context.
 - **WHEN** a review tool that reads `AGENTS.md` reviews a pull request that changes `client-v2/`
 - **THEN** runs `gates-review` on the changed lines
 
-#### Scenario: A 1.0 violation in a review tool (manual)
+#### Scenario: A 1.0 violation in a review tool
 
-- **WHEN** `/sx:review-pr` gets a `gates-review` finding with the `blocks:` field
-- **THEN** finds the quoted sentence in the `AGENTS.md` block of its rules bundle and holds the merge
+- **WHEN** a review tool looks in the `## Review` section of the root `AGENTS.md` for the sentence a `gates-review`
+  finding quotes in its `blocks:` field
+- **THEN** finds `A violation of a gate of weight 1.0 blocks the merge.`
 
 #### Scenario: The blast radius of a gate change (manual)
 
 - **WHEN** a review tool that reads `AGENTS.md` rates a pull request that changes a file under `.agents/gates/`
 - **THEN** rates its blast radius L or higher
 
-#### Scenario: A pull request across modules (manual)
+#### Scenario: A pull request across modules
 
-- **WHEN** a review tool that reads `AGENTS.md` rates a pull request that changes four modules of the `Modules:` line
-- **THEN** rates its blast radius M or higher
+- **WHEN** the `Spread:` line of the root `AGENTS.md` rates a pull request that changes four modules of its `Modules:`
+  line, each module an existing folder
+- **THEN** rates the pull request M or higher
 
 #### Scenario: Greptile reviews a pull request (manual)
 

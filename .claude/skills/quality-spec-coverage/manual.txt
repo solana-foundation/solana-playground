@@ -1,8 +1,6 @@
 # The reason of each (manual) scenario a PR adds, one `<capability>: <scenario> <url>` per line, the key without " (manual)".
 # The URL is a Linear issue or a pull request of the fork that says why no automated test can check the scenario.
 # The (manual) marks the base branch already holds need no line; a renamed scenario is a new key and needs one.
-quality-gates: A 1.0 violation in a review tool https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
-quality-gates: A pull request across modules https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
 quality-gates: A removed line https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
 quality-gates: A review context https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
 quality-gates: A violation of a 1.0 gate https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
