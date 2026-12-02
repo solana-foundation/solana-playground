@@ -3,7 +3,8 @@ name: quality-gates
 description: >
   Checks a PR, named files, or a draft text against the weighted gates under `.agents/gates/` and prints one line
   per violation with the gate id and weight, then a summary line. Report-only. Use for /quality-gates, "check the
-  gates", "does this break a gate", "check this draft against the writing gates".
+  gates", "does this break a gate", "check this draft against the writing gates", a red "Gates" step in CI, and
+  adding a gate.
 argument-hint: "[pr | files <path>... | draft] [--base <ref>]"
 ---
 
@@ -15,6 +16,23 @@ names another; the base is the default base of step 1 unless `--base <ref>` name
 `<root>` is `git rev-parse --show-toplevel`. `<dir>` is `<root>/.github/reviews/<branch>.gates/`, with `/` in the
 branch name replaced by `-`; create it, and overwrite what a previous run left there. `<skill>` is this skill's
 directory. Run each command with absolute paths and `git -C <root>`, never `cd`.
+
+## The deterministic tests
+
+`yarn gates:check` runs the test of every gate as [`settled-by.json`](settled-by.json) maps it, and its report names
+each finding's fix. The rules are the `quality-gates` spec and the `gates-engine` change.
+
+```sh
+make quality-gates-check                     # what `yarn run check` and CI's push runs run
+make quality-gates-check ARGS="--base <ref>" # what CI's pull request runs run, against the fetched base
+make quality-gates-update                    # rewrite excluded.txt; only on a branch that fixed findings
+make quality-gates-graph-report              # Ca and Ce per slice; gates nothing
+```
+
+A new gate needs its map entry in the same PR: `{ "check": "<name>" }` for a module under `checks/`,
+`{ "eslint": "<rule id>" }`, or `{ "judgement": true }`.
+
+The steps below are the `/quality-gates` review of changed lines.
 
 ## 1. Resolve the base
 
@@ -88,9 +106,8 @@ its lines as they come, then one summary line:
 quality-gates @ <short sha of HEAD>: highest open weight <w>, <n> violations
 ```
 
-`<w>` is the highest of the `(weight <w>)` values in the findings, or `none`; `<n>` counts the findings. Violations
-are never summed into a score. A 1.0 violation is reported here with its `blocks:` field and blocks nothing;
-blocking belongs to a review tool that reads the `## Review` section of `AGENTS.md`.
+`<w>` is the highest of the `(weight <w>)` values in the findings, or `none`; `<n>` counts the findings. This run
+blocks nothing, a 1.0 violation included.
 
 ## 6. Report only
 

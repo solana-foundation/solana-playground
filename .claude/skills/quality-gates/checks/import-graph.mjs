@@ -1,11 +1,8 @@
 /**
- * Reports the import-graph findings of the slices of `client-v2/src` against a shrink-only exclude list; the rules
- * are the `architecture-checks` spec (openspec/specs/architecture-checks/spec.md).
+ * The import-graph check of `yarn gates:check`: cohesion, coupling, unused entry exports, and new UI under a legacy
+ * root of `client-v2/src`; the rules are the `architecture-checks` spec (openspec/specs/architecture-checks/spec.md).
  *
- *   yarn arch:check                     # exit 1 on an unlisted finding or a stale or duplicate line
- *   yarn arch:check --base <ref>        # also exit 1 on a line <ref>'s list lacks and on a new legacy .tsx file
- *   yarn arch:check --update-excluded   # rewrite excluded.txt from the current findings
- *   yarn arch:check --report            # print Ca and Ce per slice; gates nothing
+ *   node .claude/skills/quality-gates/checks/import-graph.mjs --report   # print Ca and Ce per slice; gates nothing
  */
 import { execFile } from "child_process";
 import fs from "fs/promises";
@@ -14,13 +11,7 @@ import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import { promisify } from "util";
 
-import {
-  addedLines,
-  duplicateLines,
-  gitEnv,
-  parseExcluded,
-  readExcludedAt,
-} from "../../quality-shared/scripts/exclude-list.mjs";
+import { gitEnv } from "../../quality-shared/scripts/exclude-list.mjs";
 
 // The skill folder has no node_modules; client-v2 carries typescript, so a fixture outside the repository still loads it
 const ts = createRequire(
@@ -29,9 +20,6 @@ const ts = createRequire(
 
 // openspec/changes/archive/2026-12-02-architecture-checks/design.md records how the limit was picked
 export const COUPLING_LIMIT = 4;
-
-export const EXCLUDED_PATH = ".claude/skills/quality-architecture/excluded.txt";
-const CONCEPTS_PATH = ".claude/skills/quality-architecture/concepts.json";
 
 const SLICE_LAYERS = new Set(["widgets", "features", "entities"]);
 const LAYERS = new Set(["app", ...SLICE_LAYERS, "shared"]);
@@ -79,7 +67,7 @@ const firstName = (entity) =>
 
 const exportedName = (el) => (el.propertyName ?? el.name).text;
 
-// The production build drops this block, so its imports and strings are test code
+// The production build drops this block, so its imports are test code
 const isInSourceTestBlock = (node) =>
   ts.isIfStatement(node) &&
   ts.isPropertyAccessExpression(node.expression) &&
@@ -90,8 +78,6 @@ const isInSourceTestBlock = (node) =>
 // `names` is `*` when the import can reach every export: a namespace, a dynamic import, `require`, or `export *`
 const scan = (sourceFile) => {
   const imports = [];
-  const strings = [];
-  const templates = [];
   const take = (node, names) => imports.push({ spec: node.text, names });
   const visit = (node) => {
     if (isInSourceTestBlock(node)) {
@@ -154,22 +140,11 @@ const scan = (sourceFile) => {
         node.argument.literal,
         node.qualifier ? [firstName(node.qualifier)] : "*"
       );
-    } else if (
-      ts.isStringLiteral(node) ||
-      ts.isNoSubstitutionTemplateLiteral(node)
-    ) {
-      strings.push(node.text);
-    } else if (
-      ts.isTemplateHead(node) ||
-      ts.isTemplateMiddle(node) ||
-      ts.isTemplateTail(node)
-    ) {
-      templates.push(node.text);
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return { imports, strings, templates };
+  return imports;
 };
 
 const compilerOptions = (clientDir) => ({
@@ -223,7 +198,7 @@ const connectedComponents = (nodes, edges) => {
   return new Set(nodes.map(find)).size;
 };
 
-export const analyse = async (root, concepts) => {
+export const analyse = async (root) => {
   const clientDir = path.join(root, "client-v2");
   const files = [
     ...(await walk(path.join(clientDir, "src"))),
@@ -234,20 +209,13 @@ export const analyse = async (root, concepts) => {
   const options = compilerOptions(clientDir);
   const host = ts.createCompilerHost(options);
   const resolve = localResolver(clientDir, options, host);
-  const rules = Object.entries(concepts).map(([name, c]) => ({
-    name,
-    owner: `${c.owner}/`,
-    literals: new Set(c.literals ?? []),
-    patterns: (c.patterns ?? []).map((p) => new RegExp(p)),
-  }));
 
   const info = new Map();
   const findings = [];
   for (const file of files) {
     const clientRel = path.relative(clientDir, file).split(path.sep).join("/");
-    const repoRel = `client-v2/${clientRel}`;
     const text = await fs.readFile(file, "utf8");
-    const { imports, strings, templates } = scan(
+    const imports = scan(
       ts.createSourceFile(file, text, ts.ScriptTarget.Latest)
     );
     info.set(file, {
@@ -259,14 +227,6 @@ export const analyse = async (root, concepts) => {
         .map(({ spec, names }) => ({ target: resolve(spec, file), names }))
         .filter((i) => i.target && i.target !== file),
     });
-    for (const rule of rules) {
-      if (repoRel.startsWith(rule.owner)) continue;
-      const holds =
-        strings.some(
-          (s) => rule.literals.has(s) || rule.patterns.some((p) => p.test(s))
-        ) || templates.some((t) => rule.patterns.some((p) => p.test(t)));
-      if (holds) findings.push(`concept: ${rule.name} ${repoRel}`);
-    }
   }
 
   const slices = [
@@ -375,128 +335,72 @@ export const addedLegacyTsx = async (root, base) => {
   });
 };
 
-const EXCLUDED_HEADER = `# Architecture findings the code has, one per line; see the quality-architecture skill for each kind.
-# The list only shrinks: a new finding is fixed in the PR that adds it, not listed here.
-# Remove a line once its finding is fixed; \`make quality-architecture-update\` rewrites the list.
-`;
+const kindOf = (finding) => finding.slice(0, finding.indexOf(":"));
 
-const section = (heading, lines) =>
-  lines.length ? [heading, ...lines.map((l) => `  ${l}`), ""] : [];
-
-const count = (findings) => {
-  const kinds = new Map();
-  for (const f of findings) {
-    const kind = f.slice(0, f.indexOf(":"));
-    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-  }
-  return [...kinds].map(([k, n]) => `${n} ${k}`).join(", ") || "none";
+const FINDING_OF_KIND = {
+  cohesion: {
+    gate: "architecture/cohesive-module",
+    message:
+      "The slice's files, index.ts and server.mjs aside, form groups that never import each other: split the slice where the groups part, or move the stray group to the slice that uses it.",
+  },
+  coupling: {
+    gate: "architecture/narrow-coupling",
+    message: `The slice imports more than ${COUPLING_LIMIT} other slices, so a change in any of them can break it: move the composition up a layer, or merge the slices that always change together.`,
+  },
+  "unused-export": {
+    gate: "architecture/narrow-coupling",
+    message:
+      "No production file outside the slice imports this export of its index.ts, so the slice exposes more than its callers use: drop the export from index.ts, and keep the symbol if the slice's own files use it.",
+  },
 };
 
-export const run = async (root, args) => {
-  const excludedFile = path.join(root, EXCLUDED_PATH);
-  const concepts = JSON.parse(
-    await fs.readFile(path.join(root, CONCEPTS_PATH), "utf8")
-  );
-  const { findings, metrics } = await analyse(root, concepts);
+const LEGACY_MESSAGE =
+  "A new .tsx file under a legacy root of client-v2/src adds UI to a folder the code is leaving: move the component into a slice. The exclude list cannot hold it.";
 
-  if (args.includes("--report")) {
-    const width = Math.max(...metrics.map((m) => m.slice.length), 5);
-    return {
-      failed: false,
-      lines: [
-        `${"slice".padEnd(width)}  Ca  Ce`,
-        ...metrics.map(
-          (m) =>
-            `${m.slice.padEnd(width)}  ${String(m.ca).padStart(2)}  ${String(
-              m.ce
-            ).padStart(2)}`
-        ),
-        `Ce counts other slices; coupling fails above ${COUPLING_LIMIT}. Ca counts other modules, legacy roots included.`,
-      ],
-    };
-  }
-
-  if (args.includes("--update-excluded")) {
-    await fs.writeFile(
-      excludedFile,
-      `${EXCLUDED_HEADER}${findings.map((f) => `${f}\n`).join("")}`
-    );
-    return {
-      failed: false,
-      lines: [`arch:check: wrote ${findings.length} lines to ${EXCLUDED_PATH}`],
-    };
-  }
-
-  let excluded = [];
-  try {
-    excluded = parseExcluded(await fs.readFile(excludedFile, "utf8"));
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-  }
-  const baseAt = args.indexOf("--base");
-  const base = baseAt === -1 ? undefined : args[baseAt + 1];
-  if (baseAt !== -1 && !base) throw new Error("--base needs a ref");
-
-  const listed = new Set(excluded);
-  const found = new Set(findings);
-  const unlisted = findings.filter((f) => !listed.has(f));
-  const stale = [...listed].filter((l) => !found.has(l));
-  const duplicate = duplicateLines(excluded);
-  const added = base
-    ? addedLines(await readExcludedAt(root, base, EXCLUDED_PATH), excluded)
-    : [];
+/** The check's findings, as the gates-check engine reads them */
+export const run = async ({ root, base }) => {
+  const { findings } = await analyse(root);
   const legacy = base ? await addedLegacyTsx(root, base) : [];
-
-  const lines = [
-    ...section(
-      `Lines in excluded.txt that ${base}'s list lacks (the list only shrinks: fix the finding, do not list it):`,
-      added
-    ),
-    ...section(
-      "New .tsx files under a legacy root of client-v2/src (put new UI in a slice; the list cannot name these):",
-      legacy
-    ),
-    ...section(
-      "Findings with no line in excluded.txt (fix each; the quality-architecture skill says how):",
-      unlisted
-    ),
-    ...section(
-      "Lines in excluded.txt that name no current finding (remove the line):",
-      stale
-    ),
-    ...section(
-      "Lines in excluded.txt that appear more than once (remove the copies):",
-      duplicate
-    ),
-    `${findings.length} findings (${count(findings)}), ${
-      excluded.length
-    } lines on the exclude list`,
+  return [
+    ...findings.map((key) => ({
+      gate: FINDING_OF_KIND[kindOf(key)].gate,
+      key,
+      where: key.slice(key.indexOf(": ") + 2),
+      message: FINDING_OF_KIND[kindOf(key)].message,
+    })),
+    ...legacy.map((where) => ({
+      gate: "architecture/ui-in-current-structure",
+      key: undefined,
+      where,
+      message: LEGACY_MESSAGE,
+    })),
   ];
-  const failed =
-    added.length +
-      legacy.length +
-      unlisted.length +
-      stale.length +
-      duplicate.length >
-    0;
-  return { failed, lines };
+};
+
+/** Ca and Ce per slice, one row each */
+export const report = async (root) => {
+  const { metrics } = await analyse(root);
+  const width = Math.max(...metrics.map((m) => m.slice.length), 5);
+  return [
+    `${"slice".padEnd(width)}  Ca  Ce`,
+    ...metrics.map(
+      (m) =>
+        `${m.slice.padEnd(width)}  ${String(m.ca).padStart(2)}  ${String(
+          m.ce
+        ).padStart(2)}`
+    ),
+    `Ce counts other slices; coupling fails above ${COUPLING_LIMIT}. Ca counts other modules, legacy roots included.`,
+  ];
 };
 
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  // <root>/.claude/skills/quality-architecture/scripts
+  // <root>/.claude/skills/quality-gates/checks
   const root = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "../../../.."
   );
-  try {
-    const { failed, lines } = await run(root, process.argv.slice(2));
-    console.log(lines.join("\n"));
-    if (failed) process.exit(1);
-  } catch (e) {
-    console.error(`arch:check: ${e.message}`);
-    process.exit(2);
-  }
+  console.log((await report(root)).join("\n"));
 }

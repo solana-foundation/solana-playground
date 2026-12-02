@@ -1,0 +1,146 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Every gate names how it is settled
+
+A committed map in the `quality-gates` skill SHALL name, for every gate under `.agents/gates/`, exactly one way it is
+settled: a check of the skill, an ESLint rule, or judgement. `yarn gates:check` SHALL exit with an error on a gate
+the map does not name and on a map entry that names no gate. A gate SHALL be mapped to a check or a rule only when
+that tool settles all of it.
+
+#### Scenario: A gate with no map entry
+
+- **WHEN** `yarn gates:check` runs over a gate file that the map does not name
+- **THEN** exits with an error, naming the gate
+
+#### Scenario: A map entry with no gate
+
+- **WHEN** `yarn gates:check` runs over a map entry whose gate file does not exist
+- **THEN** exits with an error, naming the entry
+
+### Requirement: A run executes each check once
+
+`yarn gates:check` SHALL run each check the map names once, however many gates name it, and SHALL pass `--base <ref>`
+to it when given. Each finding SHALL name its gate, a stable key, where it is, and a message that says what is wrong,
+why, and the fix. The run SHALL exit with an error on a finding the exclude list does not name when the finding's gate
+weighs 0.6 or more.
+
+#### Scenario: Two gates settled by one check
+
+- **WHEN** two gates are mapped to one check
+- **THEN** runs the check once and reports each finding under its own gate
+
+#### Scenario: A finding the list lacks
+
+- **WHEN** a check returns a finding of a gate of weight 0.6 that has no line in the exclude list
+- **THEN** exits with an error, printing the finding's place and message under its gate
+
+### Requirement: A light gate's finding warns
+
+`yarn gates:check` SHALL print an unlisted finding of a gate that weighs less than 0.6 as a warning and SHALL NOT fail
+on it. The list's own errors and the map's errors SHALL fail the run whatever the gate weighs.
+
+#### Scenario: A finding of a 0.4 gate
+
+- **WHEN** a check returns a finding of a gate of weight 0.4 that has no line in the exclude list
+- **THEN** prints the finding as a warning under its gate and exits without an error
+
+#### Scenario: A stale line of a 0.4 gate
+
+- **WHEN** a line of the exclude list names a finding of a gate of weight 0.4 that no check returns
+- **THEN** exits with an error, naming the line
+
+### Requirement: An ESLint entry names a rule the lint turns on
+
+`yarn gates:check` SHALL exit with an error on a map entry that settles a gate by an ESLint rule when the lint
+configuration turns that rule on, at `warn` or `error`, for none of the files `yarn lint` lints. It SHALL read the
+configuration and lint nothing.
+
+#### Scenario: A rule the configuration turns on
+
+- **WHEN** a gate is mapped to an ESLint rule that is `error` for one linted file
+- **THEN** prints the gate as settled by `yarn lint` with the rule id
+
+#### Scenario: A rule nothing turns on
+
+- **WHEN** a gate is mapped to an ESLint rule that is off, or absent, for every linted file
+- **THEN** exits with an error, naming the gate and the rule
+
+### Requirement: Gates settled elsewhere are listed, not run
+
+`yarn gates:check` SHALL print a gate mapped to an ESLint rule as settled by `yarn lint` with the rule id, and a gate
+mapped to judgement as left to `gates-review`, and SHALL run nothing for either.
+
+#### Scenario: An ESLint gate
+
+- **WHEN** `yarn gates:check` runs over a gate mapped to an ESLint rule
+- **THEN** prints the gate as settled by `yarn lint` with the rule id, and runs no lint
+
+#### Scenario: A judgement gate
+
+- **WHEN** `yarn gates:check` runs over a gate mapped to judgement
+- **THEN** prints the gate as left to `gates-review`, and runs no check
+
+### Requirement: One exclude list holds the findings the code has
+
+A committed list, `.claude/skills/quality-gates/excluded.txt`, SHALL name listed findings as `<gate id>: <key>`, one
+per line, `#` starting a comment line. `yarn gates:check` SHALL exit with an error on a line that names no current
+finding, on a line written twice, and on a finding without a key, which no line can hold. `--update-excluded` SHALL
+rewrite the list from the current findings, sorted, under a header comment.
+
+#### Scenario: A stale line
+
+- **WHEN** a line names a finding no check returns
+- **THEN** exits with an error, naming the line to remove
+
+#### Scenario: A duplicate line
+
+- **WHEN** the list holds one line twice
+- **THEN** exits with an error, naming the line
+
+#### Scenario: A finding no line can hold
+
+- **WHEN** a check returns a finding without a key
+- **THEN** exits with an error whatever the list holds
+
+#### Scenario: Rewriting the list
+
+- **WHEN** `yarn gates:check --update-excluded` runs
+- **THEN** writes every current finding with a key to the list, sorted, under a header comment
+
+### Requirement: The exclude list only shrinks
+
+With `--base <ref>`, `yarn gates:check` SHALL exit with an error on a line the list at `<ref>` lacks, unless `<ref>`
+does not compare the line's gate, or the gate's check accepts the line as new. `<ref>` compares a gate its map names,
+and, until the reader of the old lists is removed, the gate whose old list it holds, read as `<gate id>: <key>` lines.
+
+#### Scenario: A line the base list lacks
+
+- **GIVEN** a base branch whose list lacks a line the head's list has, for a gate mapped there
+- **WHEN** `yarn gates:check --base <ref>` runs
+- **THEN** exits with an error, naming the line
+
+#### Scenario: The pull request that adds a scripted gate
+
+- **GIVEN** a base branch whose map does not name a gate and that holds no old list of it
+- **WHEN** `yarn gates:check --base <ref>` runs over lines for that gate
+- **THEN** passes the comparison
+
+#### Scenario: A base branch with only the old scenario list
+
+- **GIVEN** a base branch with no map and no shared list, whose old scenario list lacks a scenario's line
+- **WHEN** `yarn gates:check --base <ref>` runs over the shared list holding that scenario's line under
+  `specs/scenario-has-test`
+- **THEN** exits with an error, naming the line
+
+### Requirement: The report is one block per gate
+
+`yarn gates:check` SHALL print one block per gate, sorted by weight from highest, then by id, each headed by the gate
+id, its weight, and how it is settled, followed by its unlisted findings. The last line SHALL count the findings per
+gate and the lines on the list.
+
+#### Scenario: A failing gate's block
+
+- **WHEN** a check returns an unlisted finding for a gate of weight 0.8
+- **THEN** prints the gate id with `(weight 0.8)` above the finding's place and message

@@ -10,8 +10,9 @@ argument-hint: "<capability> | <capability>: <scenario> [--opus]"
 
 # quality-spec-tests
 
-`<root>` is `git rev-parse --show-toplevel`. `<list>` is
-`<root>/.claude/skills/quality-spec-coverage/excluded.txt`. Run commands with absolute paths, `git -C <root>`, or
+`<root>` is `git rev-parse --show-toplevel`. `<list>` is the lines of
+`<root>/.claude/skills/quality-gates/excluded.txt` that start with `specs/scenario-has-test: `, read without that
+prefix; removing a key removes its whole line. Run commands with absolute paths, `git -C <root>`, or
 `yarn --cwd <root>/client-v2`, never `cd`. The rules a test follows are the `scenario-tests` spec
 ([delta](../../../openspec/changes/scenario-tests/specs/scenario-tests/spec.md)) and `client-v2/AGENTS.md`.
 

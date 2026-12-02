@@ -38,6 +38,24 @@ The lowest layer, which every other layer may import, holds no value or rule of 
 Fails: a generic date helper in the lowest layer that also knows a trial plan lasts 14 days.
 Passes: the date helper takes the length as an argument, and the plan module passes 14.
 
+## architecture/ui-in-current-structure
+
+weight: 0.6 · test: a count of new UI files in folders being retired
+
+New UI goes into the current module structure, never into a folder the code is moving out of, because each such file is one more to move later.
+
+Fails: a new component file added to a retired `components/` folder while new UI lives in feature modules.
+Passes: the component added to the feature module that owns its data.
+
+## specs/scenario-has-test
+
+weight: 0.8 · test: a count of scenarios no test cites and no checked-by-hand mark covers
+
+Every scenario of a specification is checked by an automated test that names it, or is marked as checked by hand with a linked reason, because a scenario nothing checks is a claim nobody verifies.
+
+Fails: `` #### Scenario: A saved theme survives a reload `` with no test titled with it and no checked-by-hand mark.
+Passes: a test titled with the scenario's capability and name, whose steps are the scenario's clauses.
+
 ## specs/testable-scenario
 
 weight: 0.8 · test: judgement

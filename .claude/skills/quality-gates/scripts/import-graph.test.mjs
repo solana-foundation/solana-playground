@@ -4,24 +4,17 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import {
-  COUPLING_LIMIT,
-  EXCLUDED_PATH,
-  analyse,
-  run,
-} from "./architecture.mjs";
+import { COUPLING_LIMIT, analyse, report } from "../checks/import-graph.mjs";
+import { LIST_PATH, MAP_PATH, runWith } from "./gates-check.mjs";
 
-const CONCEPTS = {
-  cluster: {
-    owner: "client-v2/src/entities/cluster",
-    literals: ["devnet"],
-    patterns: ["api\\.(devnet|testnet|mainnet-beta)\\.solana\\.com"],
-  },
-};
+const CHECK_MODULE = fileURLToPath(
+  new URL("../checks/import-graph.mjs", import.meta.url)
+);
 
-const tmp = fs.mkdtemp(path.join(os.tmpdir(), "architecture-"));
+const tmp = fs.mkdtemp(path.join(os.tmpdir(), "import-graph-"));
 after(async () => fs.rm(await tmp, { recursive: true, force: true }));
 
 const writeAll = async (root, files) => {
@@ -41,6 +34,11 @@ const others = Array.from({ length: COUPLING_LIMIT + 1 }, (_, i) => `e${i}`);
 const importsOf = (names) =>
   names.map((n) => `import "@/entities/${n}";\n`).join("");
 
+const splitSlice = (slice) => ({
+  [`features/${slice}/model/a.ts`]: `export const a = 1;\n`,
+  [`features/${slice}/ui/B.tsx`]: `export const B = () => null;\n`,
+});
+
 const SLICES = src({
   "features/joined/index.ts": `export * from "./ui/View";\n`,
   "features/joined/ui/View.tsx": `import { state } from "../model/state";\nexport const View = () => state;\n`,
@@ -59,20 +57,17 @@ const SLICES = src({
   "features/caller/model/use.test.ts": `import { unused } from "@/entities/gamma";\n`,
   "entities/whole/index.ts": `export const one = 1;\nexport const two = 2;\n`,
   "utils/all.ts": `import * as whole from "@/entities/whole";\nexport const all = whole;\n`,
-  "utils/net.ts": `export const isDev = (c: string) => c === "devnet";\n`,
-  "entities/cluster/model/names.ts": `export const DEV = "devnet";\n`,
-  "views/rpc.ts":
-    "export const rpc = (p: string) => `https://api.devnet.solana.com/${p}`;\n",
   "entities/delta/index.ts": `export const inSource = 1;\n`,
-  "utils/tested.ts": `export const t = 1;\nif (import.meta.vitest) {\n  const { it, expect } = import.meta.vitest;\n  it("x", async () => expect((await import("@/entities/delta")).inSource).not.toBe("devnet"));\n}\n`,
-  "utils/branched.ts": `if (import.meta.vitest) {\n} else {\n  console.log("devnet");\n}\n`,
+  "utils/tested.ts": `export const t = 1;\nif (import.meta.vitest) {\n  const { it, expect } = import.meta.vitest;\n  it("x", async () => expect((await import("@/entities/delta")).inSource).toBe(1));\n}\n`,
+  "entities/epsilon/index.ts": `export const inElse = 1;\n`,
+  "utils/branched.ts": `if (import.meta.vitest) {\n} else {\n  import("@/entities/epsilon");\n}\n`,
 });
 
 let findings;
 before(async () => {
   const root = path.join(await tmp, "slices");
   await writeAll(root, SLICES);
-  ({ findings } = await analyse(root, CONCEPTS));
+  ({ findings } = await analyse(root));
 });
 
 const has = (line) => assert.ok(findings.includes(line), `missing ${line}`);
@@ -119,101 +114,136 @@ describe("architecture-checks: An export only an in-source test block imports", 
     has("unused-export: entities/delta#inSource"));
 });
 
-describe("architecture-checks: A cluster name only in an in-source test block", () => {
-  it("THEN reports no concept line for the file", () =>
-    lacks("concept: cluster client-v2/src/utils/tested.ts"));
+describe("architecture-checks: An export the else branch of an in-source test block imports", () => {
+  it("THEN reports no unused-export line for the slice", () =>
+    lacks("unused-export: entities/epsilon#"));
 });
 
-describe("architecture-checks: A cluster name in the else branch of an in-source test block", () => {
-  it("THEN reports concept: cluster <path> for the file", () =>
-    has("concept: cluster client-v2/src/utils/branched.ts"));
-});
-
-describe("architecture-checks: A cluster name outside its owner", () => {
-  it("THEN reports concept: cluster <path> for the file", () =>
-    has("concept: cluster client-v2/src/utils/net.ts"));
-});
-
-describe("architecture-checks: A cluster name inside its owner", () => {
-  it("THEN reports no concept line for the file", () =>
-    lacks("concept: cluster client-v2/src/entities/cluster/"));
-});
-
-describe("architecture-checks: A public RPC host in a template", () => {
-  it("THEN reports concept: cluster <path> for the file", () =>
-    has("concept: cluster client-v2/src/views/rpc.ts"));
-});
-
-const FINDING = "concept: cluster client-v2/src/utils/net.ts";
-const ONE_FINDING = {
-  ".claude/skills/quality-architecture/concepts.json": JSON.stringify(CONCEPTS),
-  ...src({
-    "utils/net.ts": `export const isDev = (c: string) => c === "devnet";\n`,
+const GATE_FILES = Object.fromEntries(
+  [
+    ["architecture/cohesive-module", 0.6],
+    ["architecture/narrow-coupling", 0.6],
+    ["architecture/ui-in-current-structure", 0.6],
+  ].map(([id, w]) => [
+    `.agents/gates/${id}.md`,
+    `---\nweight: ${w}\ntest: a count\n---\n\nA rule.\n`,
+  ])
+);
+const GRAPH = { check: "import-graph" };
+const SETUP = {
+  ...GATE_FILES,
+  [MAP_PATH]: JSON.stringify({
+    "architecture/cohesive-module": GRAPH,
+    "architecture/narrow-coupling": GRAPH,
+    "architecture/ui-in-current-structure": GRAPH,
   }),
+  ".claude/skills/quality-gates/checks/import-graph.mjs": `export * from ${JSON.stringify(
+    CHECK_MODULE
+  )};\n`,
 };
+
+const FINDING = "cohesion: features/split";
+const FINDING_LINE = `architecture/cohesive-module: ${FINDING}`;
+const ONE_FINDING = { ...SETUP, ...src(splitSlice("split")) };
+
+const listOf = (lines) => ({
+  [LIST_PATH]: `# header\n${lines.map((l) => `${l}\n`).join("")}`,
+});
+
+const noLint = async () => false;
+const gatesCheck = runWith(noLint);
 
 const listRun = async (name, lines, args = []) => {
   const root = path.join(await tmp, name);
-  await writeAll(root, {
-    ...ONE_FINDING,
-    [EXCLUDED_PATH]: `# header\n${lines.map((l) => `${l}\n`).join("")}`,
-  });
-  return run(root, args);
+  await writeAll(root, { ...ONE_FINDING, ...listOf(lines) });
+  return gatesCheck(root, args);
 };
 
 describe("architecture-checks: A finding the list names", () => {
   it("THEN exits 0", async () => {
-    assert.equal((await listRun("named", [FINDING])).failed, false);
+    const { code, output } = await listRun("named", [FINDING_LINE]);
+    assert.equal(code, 0, output);
   });
 });
 
 describe("architecture-checks: A finding the list lacks", () => {
   it("THEN exits with an error naming the finding", async () => {
-    const { failed, lines } = await listRun("lacks", []);
-    assert.equal(failed, true);
-    assert.ok(lines.includes(`  ${FINDING}`));
+    const { code, output } = await listRun("lacks", []);
+    assert.equal(code, 1);
+    assert.match(output, new RegExp(`^ {2}${FINDING}`, "m"));
+  });
+});
+
+describe("architecture-checks: The fix of each finding kind", () => {
+  it("THEN prints each finding under a heading that names its fix", async () => {
+    const root = path.join(await tmp, "headings");
+    await writeAll(root, {
+      ...ONE_FINDING,
+      ...src({
+        ...Object.fromEntries(
+          others.map((n) => [`entities/${n}/index.ts`, `export {};\n`])
+        ),
+        "features/over-limit/model/deps.ts": importsOf(others),
+        "entities/lone/index.ts": `export const lone = 1;\n`,
+      }),
+    });
+    const lines = (await gatesCheck(root, [])).output.split("\n");
+    const fixOf = (finding) =>
+      lines[lines.findIndex((l) => l.startsWith(`  ${finding}`)) + 1];
+    assert.match(fixOf(FINDING), /split the slice where the groups part/);
+    assert.match(
+      fixOf("coupling: features/over-limit"),
+      /move the composition up a layer/
+    );
+    assert.match(
+      fixOf("unused-export: entities/lone#lone"),
+      /drop the export from index\.ts/
+    );
   });
 });
 
 describe("architecture-checks: A stale line", () => {
   it("THEN exits with an error naming the line", async () => {
-    const stale = "cohesion: features/gone";
-    const { failed, lines } = await listRun("stale", [FINDING, stale]);
-    assert.equal(failed, true);
-    assert.ok(lines.includes(`  ${stale}`));
+    const stale = "architecture/cohesive-module: cohesion: features/gone";
+    const { code, output } = await listRun("stale", [FINDING_LINE, stale]);
+    assert.equal(code, 1);
+    assert.match(output, new RegExp(`^ {2}${stale}$`, "m"));
   });
 });
 
 describe("architecture-checks: A duplicate line", () => {
   it("THEN exits with an error naming the line", async () => {
-    const { failed, lines } = await listRun("duplicate", [FINDING, FINDING]);
-    assert.equal(failed, true);
-    assert.ok(lines.includes(`  ${FINDING}`));
+    const { code, output } = await listRun("duplicate", [
+      FINDING_LINE,
+      FINDING_LINE,
+    ]);
+    assert.equal(code, 1);
+    assert.match(output, new RegExp(`^ {2}${FINDING_LINE}$`, "m"));
   });
 });
 
 describe("architecture-checks: Rewriting the list", () => {
   it("THEN writes every finding to the list, sorted, under a header comment", async () => {
     const root = path.join(await tmp, "rewrite");
-    // The analysis yields concept lines before cohesion lines, so an unsorted write fails
+    // The analysis yields entities/lone's unused export before features/split's cohesion, so an unsorted write fails
     await writeAll(root, {
       ...ONE_FINDING,
-      ...src({
-        "features/split/model/a.ts": `export const a = 1;\n`,
-        "features/split/ui/B.tsx": `export const B = () => null;\n`,
-      }),
-      ...listOf(["concept: cluster client-v2/src/utils/gone.ts"]),
+      ...src({ "entities/lone/index.ts": `export const lone = 1;\n` }),
+      ...listOf(["architecture/narrow-coupling: coupling: features/gone"]),
     });
-    assert.equal((await run(root, ["--update-excluded"])).failed, false);
+    assert.equal((await gatesCheck(root, ["--update-excluded"])).code, 0);
     const [first, ...rest] = (
-      await fs.readFile(path.join(root, EXCLUDED_PATH), "utf8")
+      await fs.readFile(path.join(root, LIST_PATH), "utf8")
     )
       .trimEnd()
       .split("\n");
     assert.match(first, /^# /);
     assert.deepEqual(
       rest.filter((l) => !l.startsWith("#")),
-      ["cohesion: features/split", FINDING]
+      [
+        FINDING_LINE,
+        "architecture/narrow-coupling: unused-export: entities/lone#lone",
+      ]
     );
   });
 });
@@ -230,8 +260,7 @@ describe("architecture-checks: The coupling report", () => {
         "utils/use.ts": `import "@/features/hub/model/deps";\n`,
       }),
     });
-    const { failed, lines } = await run(root, ["--report"]);
-    assert.equal(failed, false);
+    const lines = await report(root);
     assert.ok(
       lines.some((l) => /^features\/hub\s+1\s+2$/.test(l)),
       lines.join("\n")
@@ -265,33 +294,30 @@ const gitFixture = async (name) => {
   return { root, git, commit };
 };
 
-const listOf = (lines) => ({
-  [EXCLUDED_PATH]: `# header\n${lines.map((l) => `${l}\n`).join("")}`,
-});
-
 describe("architecture-checks: A line the base list lacks", () => {
   it("THEN exits with an error naming the line", async () => {
     const { root, git, commit } = await gitFixture("base-lacks");
-    await commit({ ...ONE_FINDING, ...listOf([FINDING]) });
+    await commit({ ...ONE_FINDING, ...listOf([FINDING_LINE]) });
     await git("tag", "base");
-    const added = "concept: cluster client-v2/src/utils/net2.ts";
+    const added = "architecture/cohesive-module: cohesion: features/twin";
     await commit({
-      ...src({ "utils/net2.ts": `export const d = "devnet";\n` }),
-      ...listOf([FINDING, added]),
+      ...src(splitSlice("twin")),
+      ...listOf([FINDING_LINE, added]),
     });
-    const { failed, lines } = await run(root, ["--base", "base"]);
-    assert.equal(failed, true);
-    assert.ok(lines.includes(`  ${added}`));
+    const { code, output } = await gatesCheck(root, ["--base", "base"]);
+    assert.equal(code, 1);
+    assert.match(output, new RegExp(`^ {2}${added}$`, "m"));
   });
 });
 
 describe("architecture-checks: A base without the list", () => {
   it("THEN exits 0", async () => {
     const { root, git, commit } = await gitFixture("base-without");
-    await commit(ONE_FINDING);
+    await commit(src(splitSlice("split")));
     await git("tag", "base");
-    await commit(listOf([FINDING]));
-    assert.equal((await run(root, ["--base", "base"])).failed, false);
+    await commit({ ...SETUP, ...listOf([FINDING_LINE]) });
+    const { code, output } = await gatesCheck(root, ["--base", "base"]);
+    assert.equal(code, 0, output);
   });
 });
 
@@ -300,7 +326,7 @@ let legacyRun;
 const legacyResult = () =>
   (legacyRun ??= (async () => {
     const { root, git, commit } = await gitFixture("legacy");
-    await commit({ ...ONE_FINDING, ...listOf([FINDING]) });
+    await commit({ ...ONE_FINDING, ...listOf([FINDING_LINE]) });
     await git("tag", "base");
     await commit(
       src({
@@ -308,14 +334,14 @@ const legacyResult = () =>
         "components/Fresh.test.tsx": "export {};\n",
       })
     );
-    return run(root, ["--base", "base"]);
+    return gatesCheck(root, ["--base", "base"]);
   })());
 
 describe("architecture-checks: A new component under a legacy root", () => {
   it("THEN exits with an error naming the file", async () => {
-    const { failed, lines } = await legacyResult();
-    assert.equal(failed, true);
-    assert.ok(lines.includes("  client-v2/src/components/Fresh.tsx"));
+    const { code, output } = await legacyResult();
+    assert.equal(code, 1);
+    assert.match(output, /^ {2}client-v2\/src\/components\/Fresh\.tsx$/m);
   });
 });
 
@@ -324,7 +350,7 @@ describe("architecture-checks: A component moved under a legacy root", () => {
     const { root, git, commit } = await gitFixture("legacy-moved");
     await commit({
       ...ONE_FINDING,
-      ...listOf([FINDING]),
+      ...listOf([FINDING_LINE]),
       ...src({
         "features/moved/ui/Card.tsx": "export const Card = () => null;\n",
       }),
@@ -337,15 +363,15 @@ describe("architecture-checks: A component moved under a legacy root", () => {
       "client-v2/src/components/Card.tsx"
     );
     await git("commit", "--quiet", "-m", "move");
-    const { failed, lines } = await run(root, ["--base", "base"]);
-    assert.equal(failed, true);
-    assert.ok(lines.includes("  client-v2/src/components/Card.tsx"));
+    const { code, output } = await gatesCheck(root, ["--base", "base"]);
+    assert.equal(code, 1);
+    assert.match(output, /^ {2}client-v2\/src\/components\/Card\.tsx$/m);
   });
 });
 
 describe("architecture-checks: A new test file under a legacy root", () => {
   it("THEN reports no line for the file", async () => {
-    const { lines } = await legacyResult();
-    assert.ok(!lines.some((l) => l.includes("Fresh.test.tsx")));
+    const { output } = await legacyResult();
+    assert.ok(!output.includes("Fresh.test.tsx"));
   });
 });

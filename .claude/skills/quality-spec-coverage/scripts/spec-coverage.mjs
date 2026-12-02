@@ -102,14 +102,14 @@ export const keyOf = (s) => `${s.capability}: ${s.name}`;
 export const readScenarios = async (openspecDir) =>
   firstPerKey(await readScenarioCopies(openspecDir));
 
-const firstPerKey = (copies) => {
+export const firstPerKey = (copies) => {
   const seen = new Map();
   for (const s of copies) if (!seen.has(keyOf(s))) seen.set(keyOf(s), s);
   return Array.from(seen.values());
 };
 
 // Every copy, so a delta that marks a scenario of `specs/` (manual) is seen by the register checks
-const readScenarioCopies = async (openspecDir) => {
+export const readScenarioCopies = async (openspecDir) => {
   const isSpec = (f) => f.endsWith("spec.md");
   const sources = [
     [await walk(path.join(openspecDir, "specs"), isSpec), true],
@@ -161,8 +161,16 @@ export const readTestTitles = async (clientDir) => {
   return titles;
 };
 
-const EXCLUDED_PATH = ".claude/skills/quality-spec-coverage/excluded.txt";
-const MANUAL_PATH = ".claude/skills/quality-spec-coverage/manual.txt";
+// The gates' shared list; this script reads and writes only its scenario gate's lines
+const EXCLUDED_PATH = ".claude/skills/quality-gates/excluded.txt";
+// A base branch from before the shared list holds this one; read until it reaches master, then removed
+const OLD_EXCLUDED_PATH = ".claude/skills/quality-spec-coverage/excluded.txt";
+export const SCENARIO_GATE = "specs/scenario-has-test";
+const PREFIX = `${SCENARIO_GATE}: `;
+export const MANUAL_PATH = ".claude/skills/quality-spec-coverage/manual.txt";
+
+const scenarioLines = (lines) =>
+  lines.filter((l) => l.startsWith(PREFIX)).map((l) => l.slice(PREFIX.length));
 
 const REASON_URLS = [
   /^https:\/\/linear\.app\/[^/\s]+\/issue\/[A-Z][A-Z0-9]*-\d+(?:\/\S*)?$/,
@@ -201,7 +209,7 @@ export const newManual = (scenarios, baseManualKeys, reasons) => {
   );
 };
 
-const readList = async (file, parse) => {
+export const readList = async (file, parse) => {
   try {
     return parse(await fs.readFile(file, "utf8"));
   } catch (e) {
@@ -257,13 +265,28 @@ export const readBaseManualKeys = async (
   return keys;
 };
 
-const readBaseExcluded = (repoDir, ref) =>
-  readExcludedAt(repoDir, ref, EXCLUDED_PATH);
+const readBaseExcluded = async (repoDir, ref) => {
+  const shared = await readExcludedAt(repoDir, ref, EXCLUDED_PATH);
+  if (shared !== undefined) return scenarioLines(shared);
+  return readExcludedAt(repoDir, ref, OLD_EXCLUDED_PATH);
+};
 
-const EXCLUDED_HEADER = `# Scenarios of openspec/specs/ not yet up to standard, one \`<capability>: <scenario>\` per line.
-# The list only shrinks: a new scenario needs a test or the \`(manual)\` mark, not a line here.
-# Remove a line once its scenario has a test; \`make quality-spec-coverage-update\` rewrites the list.
-`;
+// Rewrites this gate's lines and keeps the comment lines and every other gate's lines as they are
+const writeScenarioLines = async (file, keys) => {
+  let text = "";
+  try {
+    text = await fs.readFile(file, "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  const comments = text.split("\n").filter((l) => l.startsWith("#"));
+  const others = parseExcluded(text).filter((l) => !l.startsWith(PREFIX));
+  const lines = [...others, ...keys.map((k) => `${PREFIX}${k}`)].sort();
+  await fs.writeFile(
+    file,
+    [...comments, ...lines].map((l) => `${l}\n`).join("")
+  );
+};
 
 const located = (s) => `${keyOf(s)}    (${s.file}:${s.line})`;
 
@@ -291,11 +314,8 @@ export const run = async (root, args) => {
   const titles = await readTestTitles(path.join(root, "client-v2"));
 
   if (args.includes("--update-excluded")) {
-    const unmet = gate(scenarios, titles, []).missing.map(keyOf).sort();
-    await fs.writeFile(
-      excludedFile,
-      `${EXCLUDED_HEADER}${unmet.map((k) => `${k}\n`).join("")}`
-    );
+    const unmet = gate(scenarios, titles, []).missing.map(keyOf);
+    await writeScenarioLines(excludedFile, unmet);
     return {
       code: 0,
       output: `spec:coverage: wrote ${unmet.length} lines to ${EXCLUDED_PATH}`,
@@ -303,7 +323,11 @@ export const run = async (root, args) => {
   }
 
   const strict = args.includes("--strict");
-  const excluded = strict ? [] : await readList(excludedFile, parseExcluded);
+  const excluded = strict
+    ? []
+    : await readList(excludedFile, (text) =>
+        scenarioLines(parseExcluded(text))
+      );
   const reasons = await readList(path.join(root, MANUAL_PATH), parseReasons);
   const { missing, covered, unknown, duplicate, reported } = gate(
     scenarios,

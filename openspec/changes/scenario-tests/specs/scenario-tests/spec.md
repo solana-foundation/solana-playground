@@ -326,9 +326,9 @@ from the generator's output or a capability lacks one, naming each file and the 
 
 ### Requirement: The exclude list gates every scenario
 
-A committed exclude list, `.claude/skills/quality-spec-coverage/excluded.txt`, SHALL name the scenarios of
-`openspec/specs/` that are not yet up to standard, one `<capability>: <scenario>` per line, with `#` starting a
-comment line. A scenario is up to standard when a test cites it, every clause is a step of that test, and every
+The gates' committed exclude list, `.claude/skills/quality-gates/excluded.txt`, SHALL name the scenarios of
+`openspec/specs/` that are not yet up to standard, one `specs/scenario-has-test: <capability>: <scenario>` per line,
+with `#` starting a comment line. A scenario is up to standard when a test cites it, every clause is a step of that test, and every
 assertion clause starts with a verb. `yarn spec:coverage` SHALL exit with an error on a scenario of `openspec/specs/`
 that is not on the list, not `(manual)`, and not up to standard; on a listed scenario that is up to standard; on a
 listed name that is no scenario of `openspec/specs/`, or is a `(manual)` one; and on a line that appears twice. A

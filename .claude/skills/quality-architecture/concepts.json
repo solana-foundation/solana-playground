@@ -1,7 +1,0 @@
-{
-  "cluster": {
-    "owner": "client-v2/src/entities/cluster",
-    "literals": ["devnet", "testnet", "mainnet", "localnet"],
-    "patterns": ["api\\.(devnet|testnet|mainnet-beta)\\.solana\\.com"]
-  }
-}

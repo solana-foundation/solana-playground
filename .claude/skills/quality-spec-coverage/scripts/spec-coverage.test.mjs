@@ -18,7 +18,7 @@ const writeUnder = (dir) => async (rel, text) => {
   await fs.writeFile(full, text);
 };
 
-const EXCLUDED = ".claude/skills/quality-spec-coverage/excluded.txt";
+const EXCLUDED = ".claude/skills/quality-gates/excluded.txt";
 const GATED_SPEC =
   "#### Scenario: Open\n#### Scenario: Tested\n#### Scenario: By hand (manual)\n";
 const MISSING = "Scenarios with no test";
@@ -64,7 +64,9 @@ const layout = async (
   );
   await write(
     EXCLUDED,
-    excluded.map((k) => `fixture-capability: ${k}\n`).join("")
+    excluded
+      .map((k) => `specs/scenario-has-test: fixture-capability: ${k}\n`)
+      .join("")
   );
 };
 
