@@ -2,128 +2,37 @@
 
 ## Purpose
 
-**Area:** the Linear project of Solana Playground: its milestones, issue labels, issue priority, due dates, and
-project updates (process).
+**Area:** the Linear project of Solana Playground: its milestones, issue labels, due dates, and project updates
+(process).
 
-A contributor reads from the project alone which piece of work comes first and which issue to take next.
+A contributor reads from the project what each milestone delivers and by when, and which part of the product an
+issue changes.
 
 ## ADDED Requirements
 
-### Requirement: Linear holds the order of the work
+### Requirement: A milestone is one deliverable
 
-The Linear project SHALL be the only record of the order between pieces of work. A change's `tasks.md` SHALL order
-only the steps inside one piece. An order agreed in Slack or a call SHALL take effect when the project shows it.
+Each milestone SHALL be one deliverable with a target date and a complete scope. Its description SHALL hold a line
+that starts with `Done when:` and states the scope. A milestone SHALL NOT name a product area or a kind of work.
 
-#### Scenario: An order agreed in Slack (manual)
-
-- **WHEN** a contributor picks the next issue after the lead agreed in Slack to an order the overview does not show
-- **THEN** takes the issue the order in the overview gives
-
-### Requirement: A milestone is one complete piece of work
-
-Each milestone SHALL name one outcome that can be finished. Its description SHALL hold a `Done when:` line and an
-`Owner:` line. The owner answers questions about the milestone's scope. A milestone SHALL NOT name a product area or
-a kind of work.
-
-#### Scenario: A milestone for an outcome (manual)
+#### Scenario: A milestone for a deliverable (manual)
 
 - **WHEN** the lead creates a milestone
-- **THEN** names an outcome in its title and states `Done when:` and `Owner:` in its description
+- **THEN** names the deliverable in its title, sets a target date, and states `Done when:` in its description
 
 #### Scenario: A product area proposed as a milestone (manual)
 
 - **WHEN** someone proposes a milestone named for a product area, such as "Deploys"
 - **THEN** gets no milestone, and the area label of its issues records it
 
-### Requirement: A finished milestone stays finished
-
-A milestone SHALL be finished when every issue in it is closed and a project update names it finished. A finished
-milestone SHALL keep its issues and SHALL receive no new ones. Later work SHALL go to an open milestone that needs
-it, or to none.
-
-#### Scenario: The outcome is reached (manual)
-
-- **WHEN** the lead or the deputy sees that a milestone's `Done when:` holds
-- **THEN** moves each open issue in it to another milestone or to none
-- **AND** posts a project update that names the milestone finished
-
-#### Scenario: A follow-up to a finished milestone (manual)
-
-- **WHEN** a review finds a follow-up to a finished milestone's work
-- **THEN** files it with no milestone, or in an open milestone that needs it
-
-### Requirement: The milestone order is the priority order
-
-The open milestones SHALL stand in one strict order in the project overview, the most important first. No other
-text SHALL copy that order. Only the lead or the deputy SHALL create, reorder, or finish a milestone.
-
-#### Scenario: Reading the priorities (manual)
-
-- **WHEN** a contributor opens the project overview
-- **THEN** reads the open milestones from the most important to the least
-
-#### Scenario: A contributor disagrees with the order (manual)
-
-- **WHEN** a contributor thinks a milestone stands too low
-- **THEN** raises it with the lead or the deputy and leaves the order as it is
-
 ### Requirement: The project description names the deputy
 
-The project description SHALL name one deputy, who acts for the lead while the lead is away. It SHALL explain how to
-read the project: the milestone order, the rule for the next issue, and the area labels. It SHALL hold no list of
-milestones.
+The project description SHALL name one deputy, who acts for the lead while the lead is away.
 
 #### Scenario: The lead is away (manual)
 
-- **WHEN** a contributor needs an unplanned issue agreed while the lead is away
+- **WHEN** a contributor needs a decision of the lead while the lead is away
 - **THEN** finds the deputy's name in the project description
-
-### Requirement: The next issue comes from the first milestone with work
-
-A taker SHALL first take an open Urgent issue they can work on. Otherwise they SHALL take an unassigned issue from
-the first open milestone that holds one they can work on. An issue with no milestone SHALL start only after the lead
-or the deputy agrees, unless it is Urgent.
-
-#### Scenario: Work is available in the first milestone (manual)
-
-- **WHEN** the first milestone holds an unassigned issue a contributor can work on
-- **THEN** the contributor takes an issue from the first milestone
-
-#### Scenario: No suitable work in the first milestone (manual)
-
-- **WHEN** the first milestone holds no unassigned issue a contributor can work on
-- **THEN** the contributor takes one from the next milestone that holds one
-
-#### Scenario: An Urgent issue in a later milestone (manual)
-
-- **WHEN** the third milestone holds an open Urgent issue a contributor can work on
-- **THEN** the contributor takes it before any issue of the first milestone
-
-#### Scenario: An unplanned issue (manual)
-
-- **WHEN** a contributor wants to start an issue that has no milestone and is not Urgent
-- **THEN** asks the lead or the deputy first
-
-### Requirement: Priority orders issues inside a milestone
-
-Within one milestone, the highest-priority issue a taker can work on SHALL go first. Priority SHALL NOT rank an issue
-above the issues of an earlier milestone, except Urgent. Urgent SHALL mark only an issue that stops production or
-someone's work today. Anyone who finds such an issue SHALL set Urgent without asking the lead.
-
-#### Scenario: A High issue in a later milestone (manual)
-
-- **WHEN** a contributor picks between a High issue of the third milestone and a Medium issue of the first
-- **THEN** takes the Medium issue first
-
-#### Scenario: Two priorities in one milestone (manual)
-
-- **WHEN** a contributor picks between a High and a Medium unassigned issue of the first milestone
-- **THEN** takes the High issue first
-
-#### Scenario: Production is broken (manual)
-
-- **WHEN** a contributor or an agent finds that production does not serve users
-- **THEN** sets the reporting issue to Urgent and starts it without waiting for the lead
 
 ### Requirement: An area label names the part of the product
 
@@ -184,17 +93,27 @@ A kind of work, such as a bug or technical debt, SHALL use a label the workspace
 - **WHEN** a person or an agent files technical debt in the language server
 - **THEN** sets the workspace's technical-debt label and `spg-lsp`
 
+### Requirement: Automation files issues from the team's templates
+
+An agent or an automation that files an issue SHALL apply the team's issue template for its kind of work, such as a
+feature or a bug. The issue SHALL stay in the project of Solana Playground, whatever project the template sets.
+
+#### Scenario: An agent files a bug (manual)
+
+- **WHEN** an agent files a bug in the project
+- **THEN** applies the team's bug template and keeps the issue in the project
+
 ### Requirement: A project update records each change to the milestones
 
-A project update SHALL record each milestone created, finished, or moved, with the reason. While the project is in
-progress, an update SHALL be posted at least once a week. The lead posts it, or the deputy while the lead is away.
-The weekly update SHALL count the open issues with no area label. It SHALL name each `spg-` label the "Labels"
-document does not list.
+A project update SHALL record each milestone created, finished, or given a new target date, with the reason. While
+the project is in progress, an update SHALL be posted at least once a week. The lead posts it, or the deputy while
+the lead is away. The weekly update SHALL count the open issues with no area label. It SHALL name each `spg-` label
+the "Labels" document does not list.
 
-#### Scenario: The order changes (manual)
+#### Scenario: A target date moves (manual)
 
-- **WHEN** the lead moves a milestone
-- **THEN** posts an update naming the milestone, both positions, and the reason
+- **WHEN** the lead gives a milestone a new target date
+- **THEN** posts an update naming the milestone, both dates, and the reason
 
 #### Scenario: The lead is away (manual)
 
@@ -213,7 +132,7 @@ the milestone's target date.
 
 #### Scenario: A planned finish (manual)
 
-- **WHEN** the lead plans when a piece of work finishes
+- **WHEN** the lead plans when a deliverable finishes
 - **THEN** sets the milestone's target date and no due date on its issues
 
 #### Scenario: A date someone outside the team depends on (manual)
