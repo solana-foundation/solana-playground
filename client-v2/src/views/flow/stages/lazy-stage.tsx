@@ -2,7 +2,8 @@ import type { ComponentType, FC, ReactNode } from "react";
 import { Component, lazy, useEffect, useRef } from "react";
 
 import { useOnline } from "@/shared/lib/hooks/use-online";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
+import { isChunkLoadError } from "@/shared/lib/stale-release";
 import { BrandButton } from "@/shared/ui/brand-button";
 import { Button } from "@/shared/ui/button";
 import {
@@ -28,12 +29,6 @@ class StageLoadError extends Error {
   }
 }
 
-/** How webpack rejects an `import()` whose script or stylesheet did not arrive */
-const isChunkLoadFailure = (error: unknown) =>
-  error instanceof Error &&
-  (error.name === "ChunkLoadError" ||
-    (error as { code?: unknown }).code === "CSS_CHUNK_LOAD_FAILED");
-
 /** Who asked for another load: what it says and reports depends on that */
 type Retry = "user" | "network" | "reopen";
 
@@ -43,6 +38,31 @@ type Attempt = {
   failed?: "offline" | "online";
   /** The failure reached the screen, so opening the stage again is a new try */
   isFailureShown?: boolean;
+  /** It failed after the router had left the stage; opening it again is a new try */
+  isAbandoned?: boolean;
+};
+
+/**
+ * The stage `StageRouter` shows, `"none"` once it unmounted, and `undefined`
+ * where no router reports one (a stage rendered on its own)
+ */
+let shownStage: Stage | "none" | undefined;
+
+/**
+ * Reports the stage the router shows, so that a stage the user left while its
+ * code loaded does not reload the page when that load fails (HOO-3026). A
+ * stage's own tree cannot say so: a mount that suspends is never committed,
+ * so leaving it runs no unmount.
+ *
+ * @param stage the stage on screen
+ */
+export const useShownStage = (stage: Stage) => {
+  useEffect(() => {
+    shownStage = stage;
+    return () => {
+      shownStage = "none";
+    };
+  }, [stage]);
 };
 
 type BaseStageLoadFailedProps = {
@@ -201,9 +221,12 @@ class StageLoadBoundary extends Component<BoundaryProps, { error?: Error }> {
  * import fails would hand React's synchronous re-render of the error a fresh
  * `lazy`, and so a new import, without end.
  *
- * With a network, a chunk that does not arrive is ours to know about, once per
- * stage per page load. The retry a returning network starts often fails too,
- * before the route is up, and says nothing about the release.
+ * With a network, a chunk that does not arrive most likely went with a new
+ * release: the first such failure per stage per page load goes to
+ * `recoverFromStaleChunk`, which reloads the page once or asks the user to.
+ * Later ones, and the retry a returning network starts (which often fails
+ * too, before the route is up, and says nothing about the release), are
+ * logged only.
  *
  * @param load the stage's dynamic import
  * @param stage the stage, which names it in the failed state
@@ -214,20 +237,29 @@ export const lazyStage = <P extends object>(
   stage: LazyStageName
 ): FC<P> => {
   let current: Attempt = { why: "first" };
-  let isReported = false;
+  let hasRecovered = false;
 
   const attemptLoad = () =>
     lazy(() =>
       load().catch((error: unknown) => {
-        if (!isChunkLoadFailure(error)) throw error;
+        if (!isChunkLoadError(error)) throw error;
         const isOffline = !navigator.onLine;
         current = { ...current, failed: isOffline ? "offline" : "online" };
         const context = { stage };
-        if (isOffline || current.why === "network" || isReported) {
+        if (shownStage !== undefined && shownStage !== stage) {
+          // Nobody waits for this stage any more: a reload would replace what they went to
+          current = { ...current, isAbandoned: true };
+          log.warn("A stage's code did not load after it was left", {
+            context,
+          });
+        } else if (isOffline || current.why === "network" || hasRecovered) {
           log.warn("A stage's code did not load", { context });
         } else {
-          isReported = true;
-          log.error(error, { report: true, context });
+          // Online, the file is most likely gone with a new release (HOO-3026).
+          // The stage keeps its own copy and Try again: the toast or a reload
+          // speaks for the release, and a retry is harmless if it was not one
+          hasRecovered = true;
+          recoverFromStaleChunk(log, { error, context });
         }
         throw new StageLoadError(error);
       })
@@ -248,7 +280,7 @@ export const lazyStage = <P extends object>(
       hasFailedOffline={() => current.failed === "offline"}
       reset={reset}
       onOpen={() => {
-        if (current.isFailureShown) reset("reopen");
+        if (current.isFailureShown || current.isAbandoned) reset("reopen");
       }}
       onFailureShown={() => {
         current = { ...current, isFailureShown: true };

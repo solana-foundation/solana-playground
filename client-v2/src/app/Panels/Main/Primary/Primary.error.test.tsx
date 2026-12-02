@@ -38,6 +38,19 @@ vi.mock("../../../../components/ErrorBoundary/Fallback", () => ({
 }));
 vi.mock("../../../../components/Icons", () => ({ Refresh: () => undefined }));
 
+// The page's recovery would reload jsdom; what it decides is its own test's
+const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
+vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
+  const { isChunkLoadError, isStaleChunkError, STALE_RELEASE_MESSAGE } =
+    await importOriginal<typeof import("@/shared/lib/stale-release")>();
+  return {
+    isChunkLoadError,
+    isStaleChunkError,
+    STALE_RELEASE_MESSAGE,
+    recoverFromStaleRelease: recover,
+  };
+});
+
 const { PgView } = await import("../../../../utils");
 const { default: Primary } = await import("./Primary");
 
@@ -97,6 +110,39 @@ it("reports a view whose route broke", async () => {
   expect(logs.entries.some((e) => e.report)).toBe(true);
 });
 
+it("reloads, without reporting, for a view whose chunk a deploy removed, and says a reload is due", async () => {
+  const logs = memoryProvider();
+  initLogger({ providers: [logs] });
+  recover.mockClear();
+  render(<Primary />);
+
+  void PgView.setMainPrimary(async () => {
+    throw Object.assign(new Error("Loading chunk 812 failed."), {
+      name: "ChunkLoadError",
+    });
+  });
+
+  expect(await screen.findByText(/a new version is out/)).toBeTruthy();
+  expect(recover).toHaveBeenCalledOnce();
+  expect(logs.entries).toContainEqual(
+    expect.objectContaining({
+      ns: "view:main-primary",
+      level: "warn",
+      report: false,
+      context: expect.objectContaining({ outcome: "reload" }),
+    })
+  );
+  // An earlier test's view, put back on this mount, may report its own failure
+  expect(
+    logs.entries.some(
+      (e) =>
+        e.report &&
+        e.ns === "view:main-primary" &&
+        String(e.error).includes("chunk 812")
+    )
+  ).toBe(false);
+});
+
 it("keeps a newer view over an older one that fails after it", async () => {
   render(<Primary />);
   let fail: ((e: Error) => void) | undefined;
@@ -118,6 +164,31 @@ it("keeps a newer view over an older one that fails after it", async () => {
 
   expect(screen.getByText("Overtaking program")).toBeTruthy();
   expect(screen.queryByText("Seahorse example is gone")).toBeNull();
+});
+
+it("leaves the page alone when an older view's chunk fails after a newer view", async () => {
+  recover.mockClear();
+  render(<Primary />);
+  let fail: ((e: Error) => void) | undefined;
+  void PgView.setMainPrimary(
+    async () =>
+      new Promise<ReactElement>((_, reject) => {
+        fail = reject;
+      })
+  );
+  await waitFor(() => expect(fail).toBeDefined());
+  void PgView.setMainPrimary(async () => <p>Working program</p>);
+  expect(await screen.findByText("Working program")).toBeTruthy();
+
+  fail?.(
+    Object.assign(new Error("Loading chunk 913 failed."), {
+      name: "ChunkLoadError",
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  expect(screen.getByText("Working program")).toBeTruthy();
+  expect(recover).not.toHaveBeenCalled();
 });
 
 it("drops a failed route's error when the next route brings a plain view", async () => {

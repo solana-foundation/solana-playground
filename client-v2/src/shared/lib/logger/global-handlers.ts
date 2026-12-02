@@ -1,4 +1,7 @@
+import { isChunkLoadError } from "@/shared/lib/stale-release";
+
 import { createLogger } from "./logger";
+import { recoverFromStaleChunk } from "./stale-chunk";
 
 const log = createLogger("logger:global");
 
@@ -66,14 +69,24 @@ const isResizeObserverLoopNotice = (event: ErrorEvent) =>
 
 /**
  * Reports a failure that nothing above handles, as the global handler does
- * an unhandled rejection: a warning for one marked with `markExpected`, else
- * a panic. For a promise with nowhere to go (the terminal's Enter), which
+ * an unhandled rejection: a chunk failure goes to `recoverFromStaleChunk`,
+ * which with a network reloads the page or asks the user to, and offline
+ * leaves a breadcrumb; it wins over `markExpected`, as the terminal marks
+ * every failed command. One marked with `markExpected` is a warning; anything
+ * else a panic. For a
+ * promise with nowhere to go (the terminal's Enter), which
  * would otherwise reach the browser's console as "Uncaught (in promise)".
  *
  * @param reason what the promise rejected with
  */
 export const reportUnhandled = (reason: unknown) => {
-  if (typeof reason === "object" && reason !== null && expected.has(reason)) {
+  if (isChunkLoadError(reason)) {
+    recoverFromStaleChunk(log, { error: reason });
+  } else if (
+    typeof reason === "object" &&
+    reason !== null &&
+    expected.has(reason)
+  ) {
     log.warn(`Expected failure: ${nameOf(reason)}`);
   } else {
     log.panic(reason, { unhandled: true });
@@ -82,14 +95,18 @@ export const reportUnhandled = (reason: unknown) => {
 
 /**
  * Sends uncaught errors and unhandled rejections to `panic`, except the
- * ResizeObserver loop notice, which is dropped, and a rejection marked with
- * `markExpected`, which is logged at `warn`; returns the uninstaller
+ * ResizeObserver loop notice, which is dropped, a rejection marked with
+ * `markExpected`, which is logged at `warn`, and a chunk failure, which goes
+ * to `recoverFromStaleChunk` (with a network a reload or the notice, offline
+ * a breadcrumb); returns the uninstaller
  */
 export const installGlobalHandlers = () => {
   const onError = (event: ErrorEvent) => {
     if (isResizeObserverLoopNotice(event)) return;
     // A cross-origin script error carries only a message, no `error`
-    log.panic(event.error ?? event.message, { unhandled: true });
+    const error = event.error ?? event.message;
+    if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
+    else log.panic(error, { unhandled: true });
   };
   const onRejection = (event: PromiseRejectionEvent) =>
     reportUnhandled(event.reason);

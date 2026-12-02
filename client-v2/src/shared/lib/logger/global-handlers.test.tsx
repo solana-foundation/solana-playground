@@ -5,9 +5,31 @@ import { installGlobalHandlers, markExpected } from "./global-handlers";
 import { initLogger, resetLogger } from "./logger";
 import { memoryProvider } from "./providers/memory";
 
+const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
+vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
+  const { isChunkLoadError, isStaleChunkError } = await importOriginal<
+    typeof import("@/shared/lib/stale-release")
+  >();
+  return {
+    isChunkLoadError,
+    isStaleChunkError,
+    recoverFromStaleRelease: recover,
+  };
+});
+
+/** webpack's failure for a chunk the deploy removed */
+const chunkError = () => {
+  const error = new Error(
+    "Loading chunk 812 failed.\n(error: /static/js/812.js)"
+  );
+  error.name = "ChunkLoadError";
+  return error;
+};
+
 let logged: ReturnType<typeof memoryProvider>;
 
 beforeEach(() => {
+  recover.mockClear();
   logged = memoryProvider();
   initLogger({ providers: [logged] });
 });
@@ -131,6 +153,51 @@ describe("installGlobalHandlers", () => {
     });
   });
 
+  it("should recover from a removed chunk's rejection without reporting it", () => {
+    reject(chunkError());
+
+    expect(recover).toHaveBeenCalledOnce();
+    expect(logged.entries).toEqual([
+      expect.objectContaining({
+        ns: "logger:global",
+        level: "warn",
+        report: false,
+        context: expect.objectContaining({ outcome: "reload" }),
+      }),
+    ]);
+  });
+
+  it("should recover from a removed chunk even when it was marked expected", () => {
+    // The terminal marks every failed command, a removed chunk's included
+    const error = chunkError();
+    markExpected(error);
+
+    reject(error);
+
+    expect(recover).toHaveBeenCalledOnce();
+    expect(logged.entries).toEqual([
+      expect.objectContaining({
+        message: "A chunk of an older release is gone",
+      }),
+    ]);
+  });
+
+  it("should recover from a removed CSS chunk's error event without reporting it", () => {
+    globalThis.dispatchEvent(
+      new ErrorEvent("error", {
+        message: "Loading CSS chunk 1076 failed.",
+        error: new Error(
+          "Loading CSS chunk 1076 failed.\n(/static/css/1076.css)"
+        ),
+      })
+    );
+
+    expect(recover).toHaveBeenCalledOnce();
+    expect(logged.entries).toEqual([
+      expect.objectContaining({ level: "warn", report: false }),
+    ]);
+  });
+
   it("should log an error thrown with the notice's text", () => {
     const error = new Error(NOTICE);
 
@@ -161,6 +228,55 @@ describe("LoggerErrorBoundary", () => {
     expect(screen.getByRole("alert").textContent).toBe("fallback");
     expect(logged.entries).toEqual([
       expect.objectContaining({ ns: "app:render", level: "panic" }),
+    ]);
+  });
+
+  it("should recover from a removed chunk and show the stale fallback", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const Lazy = (): never => {
+      throw chunkError();
+    };
+
+    render(
+      <LoggerErrorBoundary
+        fallback={<p role="alert">fallback</p>}
+        staleFallback={<p role="alert">new version</p>}
+      >
+        <Lazy />
+      </LoggerErrorBoundary>
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe("new version");
+    expect(recover).toHaveBeenCalledOnce();
+    expect(logged.entries).toEqual([
+      expect.objectContaining({
+        ns: "app:render",
+        level: "warn",
+        report: false,
+      }),
+    ]);
+  });
+
+  it("should show the fallback for a chunk that failed offline, without a panic", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    recover.mockReturnValueOnce({ outcome: "offline" } as never);
+    const Lazy = (): never => {
+      throw chunkError();
+    };
+
+    render(
+      <LoggerErrorBoundary
+        fallback={<p role="alert">fallback</p>}
+        staleFallback={<p role="alert">new version</p>}
+      >
+        <Lazy />
+      </LoggerErrorBoundary>
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe("fallback");
+    expect(logged.entries).toEqual([
+      expect.objectContaining({ level: "warn", report: false }),
     ]);
   });
 });

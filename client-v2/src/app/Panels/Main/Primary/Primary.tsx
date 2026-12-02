@@ -4,7 +4,8 @@ import {
   importReasonOf,
   isExpectedImportFailure,
 } from "@/features/project-files";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
+import { isChunkLoadError } from "@/shared/lib/stale-release";
 
 import ErrorBoundary, {
   type ErrorBoundaryChildren,
@@ -47,7 +48,13 @@ const Primary = () => {
         // A plain refusal with an import reason (`isExpectedImportFailure`)
         // is the link's or the network's doing, and the GitHub route's
         // `trackView` counts it: logged, not reported.
-        if (isExpectedImportFailure(e)) {
+        if (isChunkLoadError(e)) {
+          // The view's chunk did not load. With a network a deploy removed
+          // it: reload once, else ask the user to; only the page's first ask
+          // is reported. Offline, a breadcrumb (HOO-3026). A view a newer one
+          // overtook is not on screen: its reload would take the working page
+          if (call === latest.current) recoverFromStaleChunk(log, { error: e });
+        } else if (isExpectedImportFailure(e)) {
           log.warn("view could not load", {
             context: { reason: importReasonOf(e), error: String(e) },
           });

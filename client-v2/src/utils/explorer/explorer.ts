@@ -12,6 +12,7 @@ import {
   report,
 } from "../../features/persistence/model/diagnostics";
 import { createLogger } from "../../shared/lib/logger";
+import { setStaleReleaseUnsaved } from "../../shared/lib/stale-release";
 import { PgCommon } from "../common";
 import { PgLanguage } from "../language";
 import type { Disposable } from "../types";
@@ -2630,3 +2631,7 @@ export class PgExplorer {
     return defaultOpenFile;
   }
 }
+
+// A shared link lives only in memory: a reload for a removed chunk would fetch
+// it again and drop its edits, so the page asks instead (HOO-3026)
+setStaleReleaseUnsaved(() => PgExplorer.isTemporary);
