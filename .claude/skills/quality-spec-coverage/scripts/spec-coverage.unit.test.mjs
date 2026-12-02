@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import {
   extractScenarios,
   extractTestTitles,
+  isReasonUrl,
   readScenarios,
   readTestTitles,
   run,
@@ -119,6 +120,23 @@ describe("spec:coverage", () => {
       "specs/fixture-capability/spec.md"
     );
   });
+
+  for (const [url, accepted] of [
+    ["https://linear.app/acme/issue/ABC-12/some-title", true],
+    ["https://github.com/solana-foundation/solana-playground/pull/231", true],
+    [
+      "https://github.com/hoodieshq/solana-playground/pull/7#discussion_r1",
+      true,
+    ],
+    ["https://github.com/solana-playground/solana-playground/pull/5", false],
+    ["https://github.com/solana-foundation/solana-playground/issues/5", false],
+    ["https://linear.app/acme/project/x", false],
+    [undefined, false],
+  ]) {
+    it(`${accepted ? "accepts" : "refuses"} ${url} as a reason`, () => {
+      assert.equal(isReasonUrl(url), accepted);
+    });
+  }
 
   it("fails the run on a --base ref git cannot read", async () => {
     const dir = path.join(await root, "bad-ref");

@@ -2,8 +2,9 @@
  * Gates every scenario of `openspec/specs/` on a test titled `<capability>: <scenario>`, a `(manual)` mark, or a line
  * in `excluded.txt`; the rules are the `scenario-tests` spec (openspec/changes/scenario-tests/specs/scenario-tests/spec.md).
  *
- *   yarn spec:coverage                     # exit 1 on a gap outside excluded.txt or a stale line
- *   yarn spec:coverage --base <ref>        # also exit 1 on a line <ref>'s excluded.txt lacks
+ *   yarn spec:coverage                     # exit 1 on a gap outside excluded.txt, or a stale or bad line in either list
+ *   yarn spec:coverage --base <ref>        # also exit 1 on a line <ref>'s excluded.txt lacks, or a (manual) mark <ref>
+ *                                          # lacks that manual.txt does not link
  *   yarn spec:coverage --strict            # ignore excluded.txt: exit 1 on any uncovered scenario
  *   yarn spec:coverage --update-excluded   # rewrite excluded.txt from the unmet scenarios
  */
@@ -16,6 +17,7 @@ import { promisify } from "util";
 import {
   addedLines as addedExcludedLines,
   duplicateLines,
+  gitEnv,
   parseExcluded,
   readExcludedAt,
 } from "../../quality-shared/scripts/exclude-list.mjs";
@@ -100,7 +102,17 @@ export const keyOf = (s) => `${s.capability}: ${s.name}`;
  * Every scenario under `openspec/specs` and the active changes, once per key; `gated` marks one read from `specs/`.
  * A scenario a delta modifies is also in `specs/`, and is owed one test, not two.
  */
-export const readScenarios = async (openspecDir) => {
+export const readScenarios = async (openspecDir) =>
+  firstPerKey(await readScenarioCopies(openspecDir));
+
+const firstPerKey = (copies) => {
+  const seen = new Map();
+  for (const s of copies) if (!seen.has(keyOf(s))) seen.set(keyOf(s), s);
+  return Array.from(seen.values());
+};
+
+// Every copy, so a delta that marks a scenario of `specs/` (manual) is seen by the register checks
+const readScenarioCopies = async (openspecDir) => {
   const isSpec = (f) => f.endsWith("spec.md");
   const sources = [
     [await walk(path.join(openspecDir, "specs"), isSpec), true],
@@ -113,18 +125,18 @@ export const readScenarios = async (openspecDir) => {
       false,
     ],
   ];
-  const seen = new Map();
+  const copies = [];
   for (const [files, gated] of sources) {
     for (const file of files) {
       const capability = path.basename(path.dirname(file));
       const markdown = await fs.readFile(file, "utf8");
       const rel = path.relative(openspecDir, file);
       for (const s of extractScenarios(markdown, capability, rel)) {
-        if (!seen.has(keyOf(s))) seen.set(keyOf(s), { ...s, gated });
+        copies.push({ ...s, gated });
       }
     }
   }
-  return Array.from(seen.values());
+  return copies;
 };
 
 const isNodeTest = (f) => f.endsWith(".test.mjs");
@@ -153,6 +165,54 @@ export const readTestTitles = async (clientDir) => {
 };
 
 const EXCLUDED_PATH = ".claude/skills/quality-spec-coverage/excluded.txt";
+const MANUAL_PATH = ".claude/skills/quality-spec-coverage/manual.txt";
+
+const REASON_URLS = [
+  /^https:\/\/linear\.app\/[^/\s]+\/issue\/[A-Z][A-Z0-9]*-\d+(?:\/\S*)?$/,
+  /^https:\/\/github\.com\/(?:solana-foundation|hoodieshq)\/solana-playground\/pull\/\d+(?:[/#?]\S*)?$/,
+];
+
+export const isReasonUrl = (url) =>
+  url !== undefined && REASON_URLS.some((re) => re.test(url));
+
+// Keys hold spaces, so only a last field that looks like a URL is split off; otherwise the line has no URL
+export const parseReasons = (text) =>
+  parseExcluded(text).map((line) => {
+    const m = /^(.*\S)\s+(\S*:\/\/\S*)$/.exec(line);
+    return m ? { key: m[1], url: m[2] } : { key: line, url: undefined };
+  });
+
+const reasonLine = (r) => (r.url ? `${r.key} ${r.url}` : r.key);
+
+export const checkReasons = (scenarios, reasons) => {
+  const manual = new Set(scenarios.filter((s) => s.manual).map(keyOf));
+  return {
+    stale: reasons.filter((r) => !manual.has(r.key)).map((r) => r.key),
+    unlinked: reasons.filter((r) => !isReasonUrl(r.url)).map(reasonLine),
+    duplicate: duplicateLines(reasons.map((r) => r.key)),
+  };
+};
+
+/** `(manual)` scenarios the base branch does not mark and no line with an accepted URL lists */
+export const newManual = (scenarios, baseManualKeys, reasons) => {
+  const linked = new Set(
+    reasons.filter((r) => isReasonUrl(r.url)).map((r) => r.key)
+  );
+  return firstPerKey(
+    scenarios.filter(
+      (s) => s.manual && !baseManualKeys.has(keyOf(s)) && !linked.has(keyOf(s))
+    )
+  );
+};
+
+const readList = async (file, parse) => {
+  try {
+    return parse(await fs.readFile(file, "utf8"));
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    return [];
+  }
+};
 
 /**
  * Lines of `head` the base branch's list lacks, except keys `(manual)` on the base branch: dropping a wrong mark makes
@@ -161,34 +221,7 @@ const EXCLUDED_PATH = ".claude/skills/quality-spec-coverage/excluded.txt";
 export const addedLines = (manualOnBase) => (base, head) =>
   addedExcludedLines(base, head, manualOnBase);
 
-// What git itself clears before it works in another repository (`git rev-parse --local-env-vars`),
-// the list sync-upstream's repoEnv strips too, plus GIT_INTERNAL_SUPER_PREFIX, which git 2.39 still
-// lists. A git hook exports GIT_DIR, and it outranks a child's working directory: under pre-push,
-// git run in a temporary repository acted on the pushing one.
-const REPO_VARS = new Set([
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_CONFIG",
-  "GIT_CONFIG_PARAMETERS",
-  "GIT_CONFIG_COUNT",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_IMPLICIT_WORK_TREE",
-  "GIT_GRAFT_FILE",
-  "GIT_INDEX_FILE",
-  "GIT_NO_REPLACE_OBJECTS",
-  "GIT_REPLACE_REF_BASE",
-  "GIT_PREFIX",
-  "GIT_INTERNAL_SUPER_PREFIX",
-  "GIT_SHALLOW_FILE",
-  "GIT_COMMON_DIR",
-]);
-
-/** The environment for a git child, without the variables that pin git to one repository */
-export const gitEnv = () =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !REPO_VARS.has(name))
-  );
+export { gitEnv };
 
 const gitAt =
   (repoDir) =>
@@ -199,7 +232,12 @@ const gitAt =
       maxBuffer: 16 << 20,
     });
 
-export const readBaseManualKeys = async (repoDir, ref) => {
+/** The `(manual)` keys of the specs under `roots` at `ref`, archived changes skipped */
+export const readBaseManualKeys = async (
+  repoDir,
+  ref,
+  roots = ["openspec/specs"]
+) => {
   const git = gitAt(repoDir);
   const { stdout } = await git(
     "ls-tree",
@@ -208,10 +246,16 @@ export const readBaseManualKeys = async (repoDir, ref) => {
     "--name-only",
     ref,
     "--",
-    "openspec/specs"
+    ...roots
   );
   const keys = new Set();
-  for (const file of stdout.split("\n").filter((f) => f.endsWith("/spec.md"))) {
+  const specs = stdout
+    .split("\n")
+    .filter(
+      (f) =>
+        f.endsWith("/spec.md") && !f.startsWith("openspec/changes/archive/")
+    );
+  for (const file of specs) {
     const { stdout: markdown } = await git("show", `${ref}:${file}`);
     const capability = path.posix.basename(path.posix.dirname(file));
     for (const s of extractScenarios(markdown, capability)) {
@@ -250,7 +294,8 @@ export const run = async (root, args) => {
   } catch {
     return { code: 2, output: `spec:coverage: no ${openspecDir}` };
   }
-  const scenarios = await readScenarios(openspecDir);
+  const copies = await readScenarioCopies(openspecDir);
+  const scenarios = firstPerKey(copies);
   const titles = await readTestTitles(path.join(root, "client-v2"));
 
   if (args.includes("--update-excluded")) {
@@ -266,14 +311,8 @@ export const run = async (root, args) => {
   }
 
   const strict = args.includes("--strict");
-  let excluded = [];
-  if (!strict) {
-    try {
-      excluded = parseExcluded(await fs.readFile(excludedFile, "utf8"));
-    } catch (e) {
-      if (e.code !== "ENOENT") throw e;
-    }
-  }
+  const excluded = strict ? [] : await readList(excludedFile, parseExcluded);
+  const reasons = await readList(path.join(root, MANUAL_PATH), parseReasons);
   const { missing, covered, unknown, duplicate, reported } = gate(
     scenarios,
     titles,
@@ -291,7 +330,35 @@ export const run = async (root, args) => {
           excluded
         )
       : [];
+  const reasonGroups = checkReasons(copies, reasons);
+  // Active changes count on the base side too, so an archive that moves a mark into openspec/specs/ adds none
+  const unreasoned = base
+    ? newManual(
+        copies,
+        await readBaseManualKeys(root, base, [
+          "openspec/specs",
+          "openspec/changes",
+        ]),
+        reasons
+      )
+    : [];
   const lines = [
+    ...section(
+      `Scenarios marked (manual) that ${base} does not mark, with no line in manual.txt (add a test, or a line to manual.txt linking the Linear issue or pull request that says why no test can check it):`,
+      unreasoned.map(located)
+    ),
+    ...section(
+      "Lines in manual.txt that name no (manual) scenario (remove the line):",
+      reasonGroups.stale
+    ),
+    ...section(
+      "Lines in manual.txt whose last field is no accepted URL (link a Linear issue or a pull request of the fork):",
+      reasonGroups.unlinked
+    ),
+    ...section(
+      "Keys in manual.txt listed more than once (keep one line):",
+      reasonGroups.duplicate
+    ),
     ...section(
       `Lines in excluded.txt that ${base}'s list lacks, for scenarios not (manual) there (a new gap needs a test or the (manual) mark, not a line here):`,
       added
@@ -325,7 +392,11 @@ export const run = async (root, args) => {
       covered.length +
       unknown.length +
       duplicate.length +
-      added.length >
+      added.length +
+      unreasoned.length +
+      reasonGroups.stale.length +
+      reasonGroups.unlinked.length +
+      reasonGroups.duplicate.length >
       0 ||
     (strict && reported.length > 0);
   return { code: failed ? 1 : 0, output: lines.join("\n") };

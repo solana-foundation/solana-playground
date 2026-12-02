@@ -21,7 +21,8 @@ with `(manual)`. An unconditionally skipped or unwritten test SHALL NOT count: `
 `test.fixme(<condition>, …)`, a `skip` or `todo` option holding any other expression, and vitest's `skipIf` and
 `runIf`. A scenario that only a `## REMOVED` section of a delta names SHALL owe no test from the delta. A scenario
 marked `(manual)` that a test cites SHALL be reported as a conflict, and `yarn spec:coverage` SHALL exit with an error
-on it, because the exclude list never names a `(manual)` scenario.
+on it, because the exclude list never names a `(manual)` scenario. A `(manual)` scenario SHALL name its reason as the
+requirement "A manual scenario names its reason" sets out.
 
 #### Scenario: A scenario with a browser test
 
@@ -404,6 +405,75 @@ it. A base branch without the file SHALL skip the comparison. Without `--base` i
 
 - **WHEN** `yarn spec:coverage` runs without `--base`
 - **THEN** compares no exclude lists
+
+### Requirement: A manual scenario names its reason
+
+A committed register, `.claude/skills/quality-spec-coverage/manual.txt`, SHALL name the reason of each `(manual)`
+scenario a PR adds, one `<capability>: <scenario> <url>` per line, where the key omits the ` (manual)` suffix, the URL
+is the last whitespace-separated field, and `#` starts a comment line. The URL SHALL link a Linear issue or a pull
+request on GitHub of `solana-foundation/solana-playground` or `hoodieshq/solana-playground` that says why no automated
+test can check the scenario; specs SHALL hold no issue id or Linear URL. On every run, `yarn spec:coverage` SHALL exit
+with an error on a line whose key is no `(manual)` scenario of `openspec/specs/` or an active change, on a line whose
+last field is no accepted URL, and on a key listed twice. Given a base branch with `--base <ref>`, it SHALL also exit
+with an error on each `(manual)` scenario whose key the base branch's `openspec/specs/` and active changes do not mark
+`(manual)` and no line of the register with an accepted URL lists. Without `--base` it SHALL compare no marks, so the
+marks that predate the register pass. A renamed `(manual)` scenario is a new key and needs a line, which may link the
+old reason.
+
+#### Scenario: A new manual scenario without a reason
+
+- **GIVEN** a base branch on which a scenario is not `(manual)`
+- **WHEN** `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` with no line in `manual.txt`
+- **THEN** exits with an error, naming the scenario with its spec file and line
+
+#### Scenario: A new manual scenario with a reason
+
+- **GIVEN** a base branch on which a scenario is not `(manual)`
+- **WHEN** `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` with a line in `manual.txt`
+  holding an accepted URL
+- **THEN** passes the comparison
+
+#### Scenario: A manual scenario of the base branch
+
+- **GIVEN** a base branch on which a scenario is `(manual)`
+- **WHEN** `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` with no line in `manual.txt`
+- **THEN** passes the comparison
+
+#### Scenario: A new manual scenario in an active change
+
+- **GIVEN** a base branch on which a scenario is not `(manual)`
+- **WHEN** `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` only in an active change's
+  delta, with no line in `manual.txt`
+- **THEN** exits with an error, naming the scenario
+
+#### Scenario: A delta marks a specified scenario manual
+
+- **GIVEN** a base branch on which a scenario of `openspec/specs/` is not `(manual)`
+- **WHEN** `yarn spec:coverage --base <ref>` runs over an active change's delta that marks the scenario `(manual)`,
+  with no line in `manual.txt`
+- **THEN** exits with an error, naming the scenario with the delta's file and line
+
+#### Scenario: A manual scenario the archive moves
+
+- **GIVEN** a base branch on which an active change marks a scenario `(manual)`
+- **WHEN** `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` in `openspec/specs/` and no
+  longer in the change
+- **THEN** passes the comparison
+
+#### Scenario: A reason for a scenario that is not manual
+
+- **WHEN** `yarn spec:coverage` runs over a line of `manual.txt` whose key is no `(manual)` scenario
+- **THEN** exits with an error, naming the line to remove
+
+#### Scenario: A reason without an accepted link
+
+- **WHEN** `yarn spec:coverage` runs over a line of `manual.txt` whose last field is no accepted URL
+- **THEN** exits with an error, naming the line
+
+#### Scenario: A duplicate reason
+
+- **WHEN** `yarn spec:coverage` runs over `manual.txt` holding two lines with one key
+- **THEN** exits with an error, naming the key
 
 ### Requirement: An active change does not gate its own scenarios
 

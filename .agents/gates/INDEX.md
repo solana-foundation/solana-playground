@@ -38,6 +38,15 @@ The lowest layer, which every other layer may import, holds no value or rule of 
 Fails: a generic date helper in the lowest layer that also knows a trial plan lasts 14 days.
 Passes: the date helper takes the length as an argument, and the plan module passes 14.
 
+## specs/testable-scenario
+
+weight: 0.8 · test: judgement
+
+A spec scenario states a result an automated test can observe. A `(manual)` scenario has a line in `.claude/skills/quality-spec-coverage/manual.txt` whose linked issue or pull request says why no automated test can check it; "hard to test" is no reason.
+
+Fails: `` #### Scenario: The theme survives a reload (manual) `` with the reason "a reload is slow to set up in a test", which Playwright reloads in one call.
+Passes: `` #### Scenario: Greptile reviews a pull request (manual) `` with the reason "Greptile runs only on GitHub, outside any test runner the repository holds".
+
 ## tests/mock-what-cannot-load
 
 weight: 0.6 · test: judgement

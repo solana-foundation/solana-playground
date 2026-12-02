@@ -32,6 +32,10 @@ Each group prints only when it has entries. Every group except the last fails th
 
 | Group | Fix |
 | --- | --- |
+| Scenarios marked (manual) that `<ref>` does not mark, with no line in manual.txt | Add a test and drop the mark, or add a line to `manual.txt` (see "The manual register") |
+| Lines in manual.txt that name no (manual) scenario | Remove the line |
+| Lines in manual.txt whose last field is no accepted URL | Link a Linear issue or a pull request of the fork |
+| Keys in manual.txt listed more than once | Keep one line |
 | Lines in excluded.txt that `<ref>`'s list lacks | Remove the line, and give the scenario a test or the `(manual)` mark |
 | Scenarios with no test, no (manual) mark, and no line in excluded.txt | Add a test titled with the key, or the `(manual)` mark in the spec |
 | Lines in excluded.txt whose scenario now has a test | Remove the line |
@@ -54,3 +58,16 @@ tests caught up, so it only removes lines; a line it adds fails the base compari
 
 To write the missing tests and remove their lines, run `/quality-spec-tests <capability>` or
 `/quality-spec-tests <capability>: <scenario>`.
+
+## The manual register
+
+[`manual.txt`](manual.txt) names the reason of each `(manual)` scenario a pull request adds, one
+`<capability>: <scenario> <url>` per line, the key without ` (manual)`. The URL links a Linear issue or a pull request
+of the fork that says why no automated test can check the scenario; "hard to test" is no reason (the gate
+`specs/testable-scenario`). The rules are the requirement "A manual scenario names its reason" of the
+[delta](../../../openspec/changes/scenario-tests/specs/scenario-tests/spec.md).
+
+A run with `--base <ref>` fails on a `(manual)` scenario that neither `<ref>`'s `openspec/specs/` nor its active
+changes mark `(manual)`, unless the register lists it. The marks the base branch holds need no line. When a run names
+a new manual scenario, either write its test and drop the mark, or add its line with the link to the reason. A
+renamed scenario is a new key, and its line may link the old reason.

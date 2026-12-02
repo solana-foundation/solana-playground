@@ -94,6 +94,12 @@ the clause shape of design.md, decision 1. The checker is
   subagent, removes the scenario's line, runs the test and `yarn spec:coverage`, and reports a failing test to the
   developer without changing product code (Task 7 of [the plan](plans/4.1-exclude-list.md)); verify with a dry run on
   one listed scenario covering the manual scenarios of "A skill writes the test of a listed scenario"
+- [x] 4.4 Add the register `.claude/skills/quality-spec-coverage/manual.txt`, which links the Linear issue or pull
+  request that says why each `(manual)` scenario a PR adds has no automated test; fail every run on a stale line, a
+  line without an accepted URL, and a duplicate key, and with `--base <ref>` on a `(manual)` key the base branch's
+  `openspec/specs/` and active changes do not mark and the register does not list; add the gate
+  `specs/testable-scenario` ([the plan](plans/4.4-manual-register.md)); verify with `node --test <checker test>`
+  covering the scenarios of "A manual scenario names its reason"
 
 ## 5. Pilots: `client-v2-custom-rpcs` and `client-v2-build-server-endpoint`
 

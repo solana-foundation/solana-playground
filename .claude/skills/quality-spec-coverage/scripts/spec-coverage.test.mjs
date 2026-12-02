@@ -27,17 +27,35 @@ const UNKNOWN = "Lines in excluded.txt that name no scenario";
 const DUPLICATE = "Lines in excluded.txt that appear more than once";
 const REPORTED = "Scenarios only an active change adds";
 const ADDED = "Lines in excluded.txt that base's list lacks";
+const STALE_REASON = "Lines in manual.txt that name no (manual) scenario";
+const UNLINKED = "Lines in manual.txt whose last field is no accepted URL";
+const DUPLICATE_REASON = "Keys in manual.txt listed more than once";
+const NEW_MANUAL = "Scenarios marked (manual) that base does not mark";
+const LINEAR_URL = "https://linear.app/acme/issue/ABC-12";
 
 const layout = async (
   dir,
-  { spec = GATED_SPEC, excluded = [], titles = [], proposed = false }
+  {
+    spec = GATED_SPEC,
+    excluded = [],
+    titles = [],
+    proposed = false,
+    change,
+    reasons,
+  }
 ) => {
   const write = writeUnder(dir);
   await write("openspec/specs/fixture-capability/spec.md", spec);
-  if (proposed) {
+  if (proposed || change !== undefined) {
     await write(
       "openspec/changes/fixture-change/specs/fixture-capability/spec.md",
-      "#### Scenario: Proposed\n"
+      change ?? "#### Scenario: Proposed\n"
+    );
+  }
+  if (reasons) {
+    await write(
+      ".claude/skills/quality-spec-coverage/manual.txt",
+      reasons.map((r) => `${r}\n`).join("")
     );
   }
   await write(
@@ -209,6 +227,66 @@ describe("scenario-tests: A listed scenario with the strict flag", () => {
   });
 });
 
+describe("scenario-tests: A reason for a scenario that is not manual", () => {
+  describe("WHEN `yarn spec:coverage` runs over a line of `manual.txt` whose key is no `(manual)` scenario", () => {
+    let result;
+    before(async () => {
+      result = await runIn("reason-stale", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+        reasons: [`fixture-capability: Tested ${LINEAR_URL}`],
+      });
+    });
+    it("THEN exits with an error, naming the line to remove", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, STALE_REASON), [
+        "fixture-capability: Tested",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A reason without an accepted link", () => {
+  describe("WHEN `yarn spec:coverage` runs over a line of `manual.txt` whose last field is no accepted URL", () => {
+    let result;
+    before(async () => {
+      result = await runIn("reason-unlinked", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+        reasons: ["fixture-capability: By hand https://example.com/why"],
+      });
+    });
+    it("THEN exits with an error, naming the line", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, UNLINKED), [
+        "fixture-capability: By hand https://example.com/why",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: A duplicate reason", () => {
+  describe("WHEN `yarn spec:coverage` runs over `manual.txt` holding two lines with one key", () => {
+    let result;
+    before(async () => {
+      result = await runIn("reason-duplicate", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+        reasons: [
+          `fixture-capability: By hand ${LINEAR_URL}`,
+          "fixture-capability: By hand https://github.com/hoodieshq/solana-playground/pull/7",
+        ],
+      });
+    });
+    it("THEN exits with an error, naming the key", () => {
+      assert.equal(result.code, 1);
+      assert.deepEqual(group(result.output, DUPLICATE_REASON), [
+        "fixture-capability: By hand",
+      ]);
+    });
+  });
+});
+
 const gitRepo = async (name, baseLayout) => {
   const dir = path.join(await root, name);
   await fs.mkdir(dir, { recursive: true });
@@ -261,7 +339,7 @@ describe("scenario-tests: A line added for a scenario manual on the base branch"
     let dir;
     before(async () => {
       dir = await gitRepo("added-manual", {
-        spec: "#### Scenario: Open (manual)\n#### Scenario: Tested\n",
+        spec: "#### Scenario: Open (manual)\n#### Scenario: Tested\n#### Scenario: By hand (manual)\n",
         titles: ["Tested"],
       });
     });
@@ -306,7 +384,11 @@ describe("scenario-tests: A base branch without the list", () => {
     let result;
     before(async () => {
       const dir = await gitRepo("no-base-list");
-      await layout(dir, { excluded: ["Open"], titles: ["Tested"] });
+      await layout(dir, {
+        spec: "#### Scenario: Open\n#### Scenario: Tested\n",
+        excluded: ["Open"],
+        titles: ["Tested"],
+      });
       result = await run(dir, ["--base", "base"]);
     });
     it("THEN skips the comparison", () => {
@@ -412,5 +494,166 @@ describe("spec:coverage under a git hook", () => {
         else process.env[name] = value;
       }
     }
+  });
+});
+
+const OPEN_MANUAL_SPEC =
+  "#### Scenario: Open (manual)\n#### Scenario: Tested\n#### Scenario: By hand (manual)\n";
+
+describe("scenario-tests: A new manual scenario without a reason", () => {
+  describe("GIVEN a base branch on which a scenario is not `(manual)`", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("new-manual", { titles: ["Tested"] });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` with no line in `manual.txt`", () => {
+      let result;
+      before(async () => {
+        await layout(dir, { spec: OPEN_MANUAL_SPEC, titles: ["Tested"] });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN exits with an error, naming the scenario with its spec file and line", () => {
+        assert.equal(result.code, 1);
+        assert.deepEqual(group(result.output, NEW_MANUAL), [
+          "fixture-capability: Open",
+        ]);
+        assert.match(
+          result.output,
+          /fixture-capability: Open +\(specs\/fixture-capability\/spec\.md:1\)/
+        );
+      });
+    });
+  });
+});
+
+describe("scenario-tests: A new manual scenario with a reason", () => {
+  describe("GIVEN a base branch on which a scenario is not `(manual)`", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("new-manual-reason", { titles: ["Tested"] });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` with a line in `manual.txt` holding an accepted URL", () => {
+      let result;
+      before(async () => {
+        await layout(dir, {
+          spec: OPEN_MANUAL_SPEC,
+          titles: ["Tested"],
+          reasons: [`fixture-capability: Open ${LINEAR_URL}`],
+        });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN passes the comparison", () => {
+        assert.equal(result.code, 0);
+      });
+    });
+  });
+});
+
+describe("scenario-tests: A manual scenario of the base branch", () => {
+  describe("GIVEN a base branch on which a scenario is `(manual)`", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("base-manual", {
+        spec: OPEN_MANUAL_SPEC,
+        titles: ["Tested"],
+      });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` with no line in `manual.txt`", () => {
+      let result;
+      before(async () => {
+        await layout(dir, { spec: OPEN_MANUAL_SPEC, titles: ["Tested"] });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN passes the comparison", () => {
+        assert.equal(result.code, 0);
+      });
+    });
+  });
+});
+
+describe("scenario-tests: A new manual scenario in an active change", () => {
+  describe("GIVEN a base branch on which a scenario is not `(manual)`", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("change-manual", { titles: ["Tested"] });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` only in an active change's delta, with no line in `manual.txt`", () => {
+      let result;
+      before(async () => {
+        await layout(dir, {
+          excluded: ["Open"],
+          titles: ["Tested"],
+          change: "#### Scenario: Proposed (manual)\n",
+        });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN exits with an error, naming the scenario", () => {
+        assert.equal(result.code, 1);
+        assert.deepEqual(group(result.output, NEW_MANUAL), [
+          "fixture-capability: Proposed",
+        ]);
+      });
+    });
+  });
+});
+
+describe("scenario-tests: A delta marks a specified scenario manual", () => {
+  describe("GIVEN a base branch on which a scenario of `openspec/specs/` is not `(manual)`", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("delta-manual", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+      });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over an active change's delta that marks the scenario `(manual)`, with no line in `manual.txt`", () => {
+      let result;
+      before(async () => {
+        await layout(dir, {
+          excluded: ["Open"],
+          titles: ["Tested"],
+          change: "#### Scenario: Open (manual)\n",
+        });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN exits with an error, naming the scenario with the delta's file and line", () => {
+        assert.equal(result.code, 1);
+        assert.deepEqual(group(result.output, NEW_MANUAL), [
+          "fixture-capability: Open",
+        ]);
+        assert.match(
+          result.output,
+          /fixture-capability: Open +\(changes\/fixture-change\/specs\/fixture-capability\/spec\.md:1\)/
+        );
+      });
+    });
+  });
+});
+
+describe("scenario-tests: A manual scenario the archive moves", () => {
+  describe("GIVEN a base branch on which an active change marks a scenario `(manual)`", () => {
+    let dir;
+    before(async () => {
+      dir = await gitRepo("archive-manual", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+        change: "#### Scenario: Moved (manual)\n",
+      });
+    });
+    describe("WHEN `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` in `openspec/specs/` and no longer in the change", () => {
+      let result;
+      before(async () => {
+        await layout(dir, {
+          spec: `${GATED_SPEC}#### Scenario: Moved (manual)\n`,
+          excluded: ["Open"],
+          titles: ["Tested"],
+          change: "",
+        });
+        result = await run(dir, ["--base", "base"]);
+      });
+      it("THEN passes the comparison", () => {
+        assert.equal(result.code, 0);
+      });
+    });
   });
 });
