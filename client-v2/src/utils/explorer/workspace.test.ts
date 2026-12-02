@@ -1,3 +1,5 @@
+import { isPlainRefusal } from "@/shared/lib/plain-refusal";
+
 import { PgWorkspace } from "./workspace";
 
 /** The shape every existing user has on disk today */
@@ -72,6 +74,21 @@ describe("PgWorkspace ids", () => {
 
     expect(() => ws.create("a")).toThrow(PgWorkspace.errors.ALREADY_EXISTS);
     expect(() => ws.rename("a")).toThrow(PgWorkspace.errors.ALREADY_EXISTS);
+  });
+
+  it("refuses a taken name as a plain refusal, which is said, not reported", () => {
+    const ws = new PgWorkspace(legacy(["a"], "a"));
+    const thrown = (run: () => void) => {
+      try {
+        run();
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+
+    expect(isPlainRefusal(thrown(() => ws.create("a")))).toBe(true);
+    expect(isPlainRefusal(thrown(() => ws.rename("a")))).toBe(true);
   });
 
   it("refuses to rename a workspace that is not there", () => {
