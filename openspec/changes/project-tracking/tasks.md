@@ -1,31 +1,21 @@
 # Tasks
 
-Both tasks land in one docs-only PR, 1.1 before 1.2. Creating the area labels, and moving existing issues and
-milestones to the spec's rules, is the work of the team that tracks in Linear and is planned outside this
-repository; neither task waits for it.
+Both tasks land in one docs-only PR, 1.1 before 1.2. Neither waits for changes in Linear.
 
 ## 1. The rule lands in the repository
 
-- [ ] 1.1 Land this change's proposal, design, spec delta, and tasks in a docs-only PR, and in it add `process` to the
-  layers the `**Area:**` rule under `rules.specs` of `openspec/config.yaml` accepts; verify with `yarn spec:validate`
-  passing and with `openspec instructions specs --change project-tracking --json` listing `process` among the layers
-  (ticket to file)
-- [ ] 1.2 In the PR of 1.1, add a root `AGENTS.md` that opens with one line pointing at the root `CLAUDE.md` for the
-  rest of the project's instructions and holds a `## Project tracking` section, and add the line `@AGENTS.md` under
-  the title of the root `CLAUDE.md`, as `client-v2/CLAUDE.md` has it (design.md, decision 9); the section says when
-  it applies (before an agent files, takes, relabels, re-prioritises, or moves a Linear issue of Solana Playground,
-  or creates a milestone or a label there), links the spec as a relative link, and sends the agent to the
-  project's document titled "Labels" in the tracker for the area labels; it names no team, no Linear project, and
-  no URL, and restates no requirement of the spec or label of the document; the link points at
-  `openspec/changes/project-tracking/specs/project-tracking/spec.md` while the change is open, and at
-  `openspec/specs/project-tracking/spec.md` when this PR also archives the change; `greptile.json` stays as it is,
-  because the section holds no review rule; depends on 1.1; verify that the link resolves, that `git ls-files` lists
-  `AGENTS.md`, and that a fresh Claude Code session at the repository root, asked which rules apply before it files
-  a Linear issue for Solana Playground, names the spec's path and the "Labels" document (ticket to file)
+- [ ] 1.1 Add `process` to the layers of the `**Area:**` rule under `rules.specs` in `openspec/config.yaml`. Verify
+  that `yarn spec:validate` passes and `openspec instructions specs --change project-tracking --json` lists
+  `process`. Ticket to file.
+- [ ] 1.2 Add a `## Project tracking` section to the root `AGENTS.md` (design.md, decision 9). It applies before an
+  agent files, takes, relabels, re-prioritises, or moves an issue, or creates a milestone or a label. It links the
+  spec as a relative path and sends the agent to the project's "Labels" document. It names no team, project, or
+  URL, and restates no requirement or label. Verify that the link resolves, and that a fresh Claude Code session
+  asked which rules apply before filing an issue names the spec and the "Labels" document. Depends on 1.1. Ticket
+  to file.
 
 ## Workflow follow-up
 
-- Whether the change is archived is asked on the PR that ticks the last task, as `client-v2/CLAUDE.md`, "Specs and
-  changes", says. That PR is the one of 1.1 and 1.2.
-- A PR that archives the change later re-points the link in the root `AGENTS.md` to
-  `openspec/specs/project-tracking/spec.md`.
+- The PR of 1.1 and 1.2 asks whether to archive the change, as `client-v2/CLAUDE.md`, "Specs and changes", says.
+- The link in 1.2 points at `openspec/changes/project-tracking/specs/project-tracking/spec.md`. The PR that
+  archives the change re-points it to `openspec/specs/project-tracking/spec.md`.

@@ -2,195 +2,130 @@
 
 ## Context
 
-See [proposal.md](proposal.md), "Why". The facts below were read from the repository at `12416edb7`, and from
-Linear's and Claude Code's documentation on 23 Nov 2026.
+See [proposal.md](proposal.md), "Why". The facts below were read on 23 Nov 2026 unless marked otherwise.
 
-- A Linear workspace may hold the labels and the projects of several products, and a workspace label is shared by
-  every team of the workspace.
-- The [Members and roles](https://linear.app/docs/members-roles) page: a team's owners choose whether all members or
-  only team owners create and edit the team's labels. A guest of a workspace takes a member's actions inside its
-  teams, cannot open settings beyond its own account, and cannot see initiatives or workspace views.
-- The [Project milestones](https://linear.app/docs/project-milestones) page: a milestone has a description and an
-  optional target date, shows its completion as a percentage of its issues, is reordered by dragging in the project
-  overview, and converts into a project.
-- The [Issue labels](https://linear.app/docs/labels) page: an issue holds one label of a label group; a label or a
-  group is created from an issue's Add label flow, a group with the syntax `group/label`; in a view over several
-  teams, labels of different teams that share a name filter as one label; creating a workspace label with the name
-  of a team label offers to convert the team label to the workspace; a label's description is shown on hover and
-  read by Triage Intelligence when it suggests a label.
-- The [Updates](https://linear.app/docs/initiative-and-project-updates) page: a project update carries a health and
-  a text and appears in the project's Updates tab. It is posted to Slack when a channel is selected for the project
-  and the project has a public team. A reminder to the project lead may be set on a schedule.
-- [How Claude remembers your project](https://code.claude.com/docs/en/memory): by default Claude Code reads
-  `AGENTS.md` only in a repository with no `CLAUDE.md`, and a `CLAUDE.md` that holds the line `@AGENTS.md` imports
-  it.
-- `client-v2/CLAUDE.md` opens with `@AGENTS.md`, so `client-v2/AGENTS.md` is the one copy of the rules both kinds of
-  agent read there. The repository tracks no root `AGENTS.md`.
-- Read from Linear on 30 Nov 2026: the team's `spg-` labels sit in one label group, `spg`, which is multi-select, and
-  a document titled "Labels" in the project lists them with the milestones they were taken from.
+- A workspace label is shared by every team of the workspace.
+- [Members and roles](https://linear.app/docs/members-roles): a team's owners decide who edits the team's labels. A
+  guest works inside its teams but cannot open settings or see initiatives and workspace views.
+- [Project milestones](https://linear.app/docs/project-milestones): a milestone has a description and a target date.
+  It shows completion as a percentage, is reordered by dragging, and converts into a project.
+- [Issue labels](https://linear.app/docs/labels): a single-select group allows one label per issue. A workspace
+  label created with a team label's name offers to absorb the team label. A label's description shows on hover.
+- [Updates](https://linear.app/docs/initiative-and-project-updates): a project update has a health and a text. It
+  shows in the Updates tab and can post to a Slack channel.
+- [Claude Code memory](https://code.claude.com/docs/en/memory): where a `CLAUDE.md` exists, Claude Code reads
+  `AGENTS.md` only through an `@AGENTS.md` import.
+- At foundation `master` `9eda879d1`, the root `CLAUDE.md` imports the root `AGENTS.md`.
+- Read from Linear on 30 Nov 2026: the `spg-` labels sit in the multi-select group `spg`. The project's "Labels"
+  document lists them.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- A contributor reads the priority order from one place in Linear while the lead is away.
-- The order has one copy, so no second text states an order that is no longer true.
-- An issue's product area stays readable after the piece of work it belonged to is finished.
-- The structure names no team and no issue, so a fork that tracks its work elsewhere keeps the rules and changes
-  only where they point.
+- A contributor reads the priority order from one place while the lead is away.
+- The order has one copy, so no stale copy contradicts it.
+- An issue's product area outlives the piece of work it belonged to.
+- The rules name no team and no issue, so a fork keeps them.
 
 **Non-Goals:**
 
-- Enforcing the rules with a script or a Linear automation. The author of the weekly update checks the area labels
-  (spec, "A project update records each change to the milestones").
-- Changing how an issue is written, the issue statuses, or the pull request flow.
+- Enforcing the rules with a script or an automation. The weekly update checks the labels.
+- Changing how issues are written, their statuses, or the pull request flow.
 - Naming the pieces of work or their order. The lead decides both in Linear.
-- Moving existing issues and milestones to these rules. That is the tracking team's own plan (proposal.md,
-  "Impact").
+- Moving existing issues and milestones to these rules.
 
 ## Decisions
 
 ### 1. One project, one milestone per piece of work
 
-The work stays in the one project, and each complete piece of work is a milestone of it.
+The work stays in one project, and each piece of work is a milestone. A piece that outgrows a milestone converts into
+a project later.
 
-Alternatives considered:
-
-- A Linear project per piece of work, grouped under an initiative. Each piece would have a lead, a health, and its
-  own updates. Rejected: a workspace holds the projects of other products, a guest account cannot see initiatives,
-  and every piece would need its own weekly update. A milestone converts into a project, so a piece that outgrows a
-  milestone moves later.
-- A ranked list in Slack, as a pinned message or a canvas. Rejected: Slack carries discussion, and an issue would
-  have no link to the rank of its piece of work.
+- A project per piece under an initiative: rejected. A guest cannot see initiatives, and each project needs its own
+  weekly update.
+- A ranked list in Slack: rejected. An issue would have no link to its rank.
 
 ### 2. The drag order of the milestones is the only copy of the order
 
-The order of the open milestones in the project overview is the priority order. The project description explains how
-to read the project and holds no list of milestones.
+The project description explains how to read the project and lists no milestones.
 
-Alternatives considered:
+- A rank number in each milestone name: rejected. Each reorder renames several milestones.
+- A ranked list in the description: rejected. It is a second copy that goes stale.
+- Now, Next, and Later buckets: rejected. A strict order with the next-issue rule already focuses the work.
 
-- A rank number in each milestone's name. The rank would show wherever an issue shows its milestone, but each change
-  of order would rename several milestones.
-- A ranked list in the project description. This is a second copy, and a copy stays in place after the plan it
-  states has ended.
-- A split into Now, Next, and Later with a limit on Now. Rejected as unneeded: a strict order with the rule for the
-  next issue (spec, "The next issue comes from the first milestone with work") already puts the work on the first
-  milestones.
+### 3. The product area is a team label `spg-<area>` in the multi-select group `spg`
 
-### 3. The product area is a team label `spg-<area>`, in the multi-select group `spg`
+The `spg-` prefix is part of the name, because a group's name is not. A plain name such as `infra` would collide
+with other products' workspace labels. A team label stays out of other teams' pickers. The group is multi-select, so
+an issue that changes two parts shows in a view of either. Only the lead or the deputy adds a label, so one part
+never gets two names.
 
-Each product area is one label of the team that owns the project, whose name starts with `spg-`, short for Solana
-Playground.
-
-- The prefix is part of the label's name, because a group's name is not. Without it, a name such as `infra` is
-  likely to match a workspace label of another product, and a workspace label created later with the name of an area
-  label would offer to absorb it.
-- The label belongs to the team, so the other teams of the workspace do not see it in their label pickers.
-- The labels sit in one label group, `spg`, which is multi-select. An issue that changes two parts carries both
-  area labels, so a view filtered on either part finds it.
-- Only the lead or the deputy decides on a new area label. An agent that created labels on its own would give one
-  part of the product two names. An issue whose part has no label is filed without one, and its description names
-  the part.
-
-Alternatives considered:
-
-- A single-select group that allows one area per issue. Rejected: an issue that changes the deploy flow and its
-  hosting would be found under one part only, and the choice of which part would differ between people.
-- Reusing a label group the workspace has for another product's areas. Rejected: its labels describe that product.
-- Labels with plain names such as `infra` in the group. Rejected: the plain names collide.
-- A label named after each piece of work. Rejected: the milestone already records the piece of work, and such a
-  label would end with the milestone, while the area has to outlast it.
+- A single-select group: rejected. An issue that changes two parts would show under one.
+- Another product's label group: rejected. Its labels describe that product.
+- A label per piece of work: rejected. The milestone records the piece, and the area must outlive it.
 
 ### 4. The list of area labels lives in the tracker
 
-The area labels, with their descriptions, are the team's labels in Linear, and the project's document titled
-"Labels" lists them. The repository holds no copy of the list. The set started from the existing milestones that
-named product areas, so each area outlives the milestone that named it once that milestone is replaced by pieces of
-work.
+The team's labels and the project's "Labels" document are the list. The repository holds no copy. The areas started
+from the old milestones that named product areas.
 
-One label of the group is not an area: `spg-upstream` marks work synced from, or contributed back to, the upstream
-repository. It names no part of the product, so an issue carries it beside its area labels, and a view on it lists
-every piece of upstream work across areas.
+`spg-upstream` is the one label of the group that is not an area. It marks upstream syncs, contributions back, and
+changes to the fork's copy of the upstream build server. The next sync has to keep such a change. An issue in a
+milestone of upstream work that does none of these carries only its area labels, because the milestone already
+records the piece of work.
 
-Alternatives considered:
-
-- A table of labels in this design. Rejected: a second copy drifts from the labels in force, and a fork that tracks
-  its work elsewhere would inherit names it does not have.
-- Labels drawn from the parts of the code, such as the editor, the terminal, and the wallet. Rejected: the team
-  already plans by the areas its milestones name, and a second set of names would need a mapping between the two.
+- A label table in this design: rejected. It drifts, and a fork inherits names it lacks.
+- Labels named after parts of the code: rejected. The team already plans by the areas its milestones named.
 
 ### 5. A kind of work keeps its workspace label
 
-A bug, technical debt, and audit work are kinds of work, and a workspace usually has a label for each, with a
-description that names no product. An issue carries that label beside its area label, and no `spg-` label is created
-for a kind. A view over the workspace then lists one kind of work across every product.
+Bugs, technical debt, and audit work use the workspace's labels. A workspace view then lists one kind of work across
+products.
 
 ### 6. An issue with no milestone is unplanned
 
-Most review follow-ups and small bugs belong to no piece of work, so they have no milestone. The area label is how
-they are found when the next piece of work is defined. No milestone is created to hold them, because it would name
-no outcome (spec, "A milestone is one complete piece of work").
+Review follow-ups and small bugs often belong to no piece of work. Their area label finds them when the next piece is
+planned. A milestone created only to hold them would name no outcome.
 
 ### 7. Priority orders inside a milestone, Urgent goes first, and a due date is an outside commitment
 
-The milestone order ranks the pieces of work, so issue priority is left to rank the issues of one piece. Urgent is
-the one priority that crosses milestones, and anyone sets it: the person who sees production fail does not wait for
-the lead. A due date on an issue would be a second statement of when work finishes, beside the milestone's target
-date, and a past due date on an open issue states an urgency the milestone order does not give. So an issue carries
-a due date only for a date someone outside the team depends on.
+The milestone order ranks the pieces, so priority ranks issues inside one. Urgent crosses milestones, and anyone sets
+it, because whoever sees production fail should not wait. A due date would be a second planned finish beside the
+milestone's target date. A past due date also signals an urgency the order does not give.
 
 ### 8. Project updates carry what the overview cannot show
 
-Linear shows a milestone's completion only as a percentage, so a project update is what names a milestone finished,
-once every issue in it is closed. The same update records a created or a moved milestone with the reason. The Updates
-tab lists every update, so a missing week is visible, and the weekly update is where the area labels are checked.
-The deputy, whom the project description names, posts it while the lead is away.
+Linear shows a milestone's completion only as a percentage, so an update names it finished. The same update records
+created and moved milestones. A weekly update makes a missed week visible in the Updates tab.
 
-Alternative considered: an update only when the milestones change. Rejected: a week with no update cannot be told
-apart from a week in which nobody looked at the order.
+- An update only when milestones change: rejected. A quiet week looks the same as a week nobody checked.
 
-### 9. Agents learn the format from the root `AGENTS.md`, which `CLAUDE.md` imports
+### 9. Agents find the rules through the root `AGENTS.md`
 
-A `## Project tracking` section of the root `AGENTS.md` says when the spec applies, links it, and names the project's
-"Labels" document in the tracker by its title, where an agent reads the area labels. The root `CLAUDE.md`
-gains the line `@AGENTS.md`, so Claude Code loads the same text, as `client-v2/CLAUDE.md` does with
-`client-v2/AGENTS.md`. Agents that read `AGENTS.md` and Claude Code then read one copy, and it is reviewed in a pull
-request. The section names no team and no Linear project, so it stays true for a fork that tracks its work
-elsewhere.
+A `## Project tracking` section of the root `AGENTS.md` links the spec and names the "Labels" document. The root
+`CLAUDE.md` imports `AGENTS.md`, so Claude Code and other agents read one reviewed copy. The section names no team
+and no project.
 
-Alternatives considered:
-
-- The same text in `.claude/rules/project-tracking.md` and in `AGENTS.md`. Rejected: two copies that only a review
-  keeps equal, where the repository already has a one-copy pattern.
-- A paragraph in the root `CLAUDE.md` alone. Rejected: an agent that reads `AGENTS.md` does not read `CLAUDE.md`.
-- Claude Code's auto memory directory, placed in the repository. Rejected for two reasons. `autoMemoryDirectory`
-  takes an absolute or `~/`-prefixed path, so a tracked settings file cannot name a folder inside each contributor's
-  checkout. Auto memory is what Claude writes for one person, without review: a tracked folder would collect every
-  contributor's private notes and turn unreviewed text into instructions for the whole team.
+- A copy in `.claude/rules/`: rejected. Two copies drift.
+- A paragraph in `CLAUDE.md` only: rejected. Other agents read `AGENTS.md`.
+- Claude Code's auto memory in the repository: rejected. Its path must be absolute, and it holds unreviewed private
+  notes.
 
 ## Risks / Trade-offs
 
-- [The "Labels" document and the team's labels drift apart] → the weekly update names each `spg-` label the document
-  does not list (decision 4).
-- [The order stops being maintained] → the weekly update is a requirement, and its absence shows in the Updates
-  tab.
-- [An agent files an issue by defaults that predate this change] → the root `AGENTS.md` points at the spec, and the
-  root `CLAUDE.md` imports it (decision 9).
-- [An agent finds no area label for the part an issue changes] → it creates no label: it files the issue without one
-  for that part and names the part in the description (spec, "An area label names the part of the product").
-- [The import brings all of the root `AGENTS.md` into every Claude Code session] → the file holds the pointer and
-  one line that sends other agents to `CLAUDE.md`, so the import adds a few lines to a session; whoever adds text to
-  the file later adds it to every session.
-- [A milestone has no owner field] → the owner is a line of its description and cannot be filtered on.
+- [The "Labels" document and the labels drift] → the weekly update names each unlisted `spg-` label.
+- [Nobody maintains the order] → the weekly update is required, and a gap shows in the Updates tab.
+- [An agent files by old habits] → the root `AGENTS.md` points it at the spec.
+- [No area label fits an issue] → the issue names the part in its description, and no label is created.
+- [The import loads all of `AGENTS.md` into every session] → the section is a few lines.
+- [A milestone has no owner field] → the owner is a description line and cannot be filtered on.
 
 ## Migration Plan
 
-None in this repository. A team that already tracks its work in Linear moves its issues and milestones to these
-rules on a plan of its own. The repository's tasks do not wait for that plan. The area labels and the "Labels"
-document already exist in the tracker (Context).
+None in this repository. The team moves its issues and milestones on its own plan. The labels and the "Labels"
+document already exist.
 
 ## Open Questions
 
-- Is a Slack channel selected for the project's updates? If it is not, the author pastes the update's link. Neither
-  changes the spec.
+- Is a Slack channel selected for the project's updates? If not, the author pastes the update's link.
