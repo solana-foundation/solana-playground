@@ -560,12 +560,12 @@ const importFresh = async (
   // A link opened during the fetch: `importWorkspace` would throw "Workspace
   // not found". Stood down here, not by the pass's next check: the view may
   // close before that check runs, and only the flag makes the effect re-ask.
-  const linkOpened = isWorkspaceListMissing();
-  if (linkOpened) standDown(result);
-  if (linkOpened || !isUsableSnapshot(full?.snapshot)) {
+  const isLinkOpen = isWorkspaceListMissing();
+  if (isLinkOpen) standDown(result);
+  if (isLinkOpen || !isUsableSnapshot(full?.snapshot)) {
     // A null snapshot is an ordinary state, not a fault: a chat turn creates
     // the row before the project's first upload. Nothing to import yet.
-    if (!linkOpened && full?.snapshot) {
+    if (!isLinkOpen && full?.snapshot) {
       report(`import ${projectId}: unusable snapshot`, null);
     }
     return null;
@@ -575,10 +575,19 @@ const importFresh = async (
   // renamed a workspace onto the name, and `importWorkspace` refuses one
   // that is taken
   const name = freeName(serverName);
-  await PgExplorer.importWorkspace(name, {
-    id: projectId,
-    files: full!.snapshot!.files,
-  });
+  try {
+    await PgExplorer.importWorkspace(name, {
+      id: projectId,
+      files: full!.snapshot!.files,
+    });
+  } catch (e) {
+    // A link opened while it wrote the files, and took the list it registers
+    // into. The files it left are unlisted; the next import of this project
+    // writes over them, since a name off the list is free.
+    if (!isWorkspaceListMissing()) throw e;
+    standDown(result);
+    return null;
+  }
 
   await PgSyncMark.write(projectId, {
     files: await hashFiles(full!.snapshot!),

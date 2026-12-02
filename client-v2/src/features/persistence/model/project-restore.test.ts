@@ -897,6 +897,26 @@ describe("reconcile", () => {
       expect(getFailures()).toEqual([]);
     });
 
+    it("stands down when a link's view opens while an import writes its files", async () => {
+      // `importWorkspace` awaits each file write before it registers the
+      // workspace; a link opened in between drops the list it registers into
+      clearFailures();
+      withLocal({});
+      const temporary = temporaryView(false);
+      vi.spyOn(PgExplorer, "importWorkspace").mockImplementation(async () => {
+        temporary.mockReturnValue(true);
+        throw new Error("Workspace not found");
+      });
+      serverHas([project("p1", "alpha")]);
+
+      const result = await reconcile();
+
+      expect(result.imported).toEqual([]);
+      expect(result.stoodDown).toBe(true);
+      expect(await PgSyncMark.read("p1")).toBeNull();
+      expect(getFailures()).toEqual([]);
+    });
+
     it("stands down while a left view's workspace list is still loading", async () => {
       // `_init` clears `isTemporary` before it reads the list from the store
       clearFailures();
