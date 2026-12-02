@@ -57,6 +57,8 @@ vi.mock("@/features/tutorial-conversation", async () => ({
     r.act === "build" && !r.ok && r.reason === "unreachable",
   isSignedOut: (r: { act: string; ok: boolean; reason?: string }) =>
     r.act === "build" && !r.ok && r.reason === "signed_out",
+  isBusyBuild: (r: { act: string; ok: boolean; reason?: string }) =>
+    r.act === "build" && !r.ok && r.reason === "busy",
   isUnconfirmed: (
     await import("@/features/tutorial-conversation/model/progress")
   ).isUnconfirmed,
@@ -1363,6 +1365,45 @@ describe("TutorialConversation keys and the pill", () => {
     store.view.mockReturnValue({
       turns: [unreachable],
       live: unreachable,
+      steps: onStep2.steps,
+      placeholder: "Ask about this step",
+      nextAt: null,
+      finishAt: null,
+    });
+    render(
+      <TutorialConversation onAllTutorials={vi.fn()} onOpenMenu={vi.fn()} />
+    );
+    press();
+    expect(PgConversation.act).toHaveBeenCalledWith("s1.build");
+    expect(PgConversation.explain).not.toHaveBeenCalled();
+  });
+
+  it("runs the build again on ⌘↵ when the build server was busy", () => {
+    const busy: Turn = {
+      id: "result:s1.build:0",
+      kind: "result",
+      step: definition.steps[0].id,
+      at: 4,
+      whole: true,
+      beatId: "s1.build",
+      act: "build",
+      result: {
+        act: "build",
+        ok: false,
+        reason: "busy",
+        seconds: 0,
+        error: null,
+        log: "Too many builds.",
+        retryAfterSeconds: 30,
+        refusedAt: Date.now(),
+      },
+      took: 10,
+      planned: null,
+      open: true,
+    };
+    store.view.mockReturnValue({
+      turns: [busy],
+      live: busy,
       steps: onStep2.steps,
       placeholder: "Ask about this step",
       nextAt: null,

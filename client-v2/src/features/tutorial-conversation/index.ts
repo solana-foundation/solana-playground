@@ -3,6 +3,7 @@ export {
   existsLine,
   existsOf,
   freshProgress,
+  isBusyBuild,
   isSignedOut,
   isUnconfirmed,
   isUnreachable,
