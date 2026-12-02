@@ -11,6 +11,7 @@ cohesion: features/build-server
 cohesion: features/deploy
 cohesion: features/docs-link
 cohesion: features/skills
+cohesion: widgets/overlays
 concept: cluster client-v2/src/block-explorers/orb.ts
 concept: cluster client-v2/src/block-explorers/solana-explorer.ts
 concept: cluster client-v2/src/block-explorers/solscan.ts
@@ -244,8 +245,10 @@ unused-export: widgets/catalog#useNewProject
 unused-export: widgets/client-project-bar#BaseClientProjectBar
 unused-export: widgets/client-project-bar#BaseClientProjectBarProps
 unused-export: widgets/home#Home
+unused-export: widgets/home#HomeAsk
 unused-export: widgets/home#HomeLeaveVia
 unused-export: widgets/home#HomeSlot
+unused-export: widgets/home#HomeState
 unused-export: widgets/home#PageView
 unused-export: widgets/home#PhoneHome
 unused-export: widgets/home#homeTelemetry
@@ -257,6 +260,7 @@ unused-export: widgets/layout-shell#TutorialPhoneSlot
 unused-export: widgets/layout-shell#TutorialSpace
 unused-export: widgets/layout-shell#layoutTelemetry
 unused-export: widgets/observability#ObservabilityProps
+unused-export: widgets/overlays#BaseStaleReleaseCallout
 unused-export: widgets/overlays#ModalFrameProps
 unused-export: widgets/overlays#ModalIdContext
 unused-export: widgets/overlays#ModalPage
