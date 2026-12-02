@@ -8,6 +8,16 @@ root=$(git rev-parse --show-toplevel)
 # Lint warnings of the pushed content no remote has; the script consumes git's stdin, so nothing before it may read stdin
 node "$root/client-v2/scripts/lint-changed.mjs" --pushed ||
   echo "pre-push: lint-changed could not run" >&2
+# Hooks inherit GIT_DIR, which overrides the cwd: a test's git in a temp folder would write here.
+# Safe to unset: the checks find the repository from their cwd.
+# Separate assignment so set -e catches a failing rev-parse.
+vars=$(git rev-parse --local-env-vars)
+if [ -z "$vars" ]; then
+  # unset with no names would leave GIT_DIR set
+  echo "pre-push: git rev-parse --local-env-vars printed nothing" >&2
+  exit 1
+fi
+unset $vars
 cd "$root/client-v2"
 if [ ! -d node_modules ]; then
   echo "pre-push: client-v2/node_modules missing; skipping check" >&2
