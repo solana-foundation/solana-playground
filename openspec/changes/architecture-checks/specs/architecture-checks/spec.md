@@ -15,7 +15,7 @@ today in an exclude list that only shrinks.
 `yarn arch:check` SHALL report `cohesion: <layer>/<slice>` for a slice under `features/`, `entities/`, or `widgets/`
 whose production files, with the entry files `index.ts` and `server.mjs` left out, form more than one weakly connected
 component of the graph of imports between them. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, `__fixtures__/`)
-SHALL NOT count.
+and the `if (import.meta.vitest)` block of a production file SHALL NOT count, in this and every other finding.
 
 #### Scenario: A slice whose files import each other
 
@@ -48,7 +48,8 @@ other slices than the coupling limit that `design.md` records.
 
 `yarn arch:check` SHALL report `unused-export: <layer>/<slice>#<name>` for each export of a slice's `index.ts`,
 `export *` resolved to its names, that no production file outside the slice imports. A namespace import, a dynamic
-import, or an `export *` of the entry SHALL count as importing every export.
+import, or an `export *` of the entry SHALL count as importing every export. An import inside the
+`if (import.meta.vitest)` block of a production file SHALL NOT count, because the production build drops that block.
 
 #### Scenario: An export only a test imports
 
@@ -63,11 +64,18 @@ import, or an `export *` of the entry SHALL count as importing every export.
 - **WHEN** a production file outside the slice imports the slice's `index.ts` with `import * as`
 - **THEN** reports no `unused-export` line for the slice
 
+#### Scenario: An export only an in-source test block imports
+
+- **GIVEN** a slice's `index.ts` that exports `inSource`
+- **WHEN** a production file outside the slice imports the entry only inside its `if (import.meta.vitest)` block
+- **THEN** reports `unused-export: <layer>/<slice>#inSource`
+
 ### Requirement: A domain value stays in its owner
 
 `yarn arch:check` SHALL report `concept: <concept> <path>` for each production file outside a concept's owner folder
 that holds a string literal equal to one of the concept's literals, or a string or template text matching one of its
-patterns, as `concepts.json` beside the check names them. A file under `src/shared/` SHALL produce the same line.
+patterns, as `concepts.json` beside the check names them. A file under `src/shared/` SHALL produce the same line. A
+string inside the `if (import.meta.vitest)` block of a production file SHALL NOT count.
 
 #### Scenario: A cluster name outside its owner
 
@@ -83,6 +91,11 @@ patterns, as `concepts.json` beside the check names them. A file under `src/shar
 
 - **WHEN** a file outside the owner builds a URL with a template whose text holds `api.devnet.solana.com`
 - **THEN** reports `concept: cluster <path>` for the file
+
+#### Scenario: A cluster name only in an in-source test block
+
+- **WHEN** a file outside the owner holds the string `"devnet"` only inside its `if (import.meta.vitest)` block
+- **THEN** reports no `concept` line for the file
 
 ### Requirement: The exclude list names every finding the code has
 
@@ -133,7 +146,8 @@ base branch as `<ref>`.
 
 With `--base <ref>`, `yarn arch:check` SHALL exit with an error on each `.tsx` file added since the merge base of
 `<ref>` and `HEAD` under a top-level folder of `client-v2/src` other than `app`, `widgets`, `features`, `entities`,
-and `shared`. Test files SHALL NOT count. The exclude list SHALL NOT be able to name such a file.
+and `shared`, a file moved there from elsewhere included. Test files SHALL NOT count. The exclude list SHALL NOT be
+able to name such a file.
 
 #### Scenario: A new component under a legacy root
 
@@ -144,3 +158,8 @@ and `shared`. Test files SHALL NOT count. The exclude list SHALL NOT be able to 
 
 - **WHEN** a commit since the base adds `client-v2/src/components/<name>.test.tsx`
 - **THEN** reports no line for the file
+
+#### Scenario: A component moved under a legacy root
+
+- **WHEN** a commit since the base moves a slice's `.tsx` file to `client-v2/src/components/<name>.tsx` with `git mv`
+- **THEN** exits with an error naming the file

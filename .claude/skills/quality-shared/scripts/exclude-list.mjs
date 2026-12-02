@@ -5,22 +5,17 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 
-/** The keys of an exclude list, without comment lines, blank lines, or trailing spaces */
 export const parseExcluded = (text) =>
   text
     .split("\n")
     .map((line) => line.trimEnd())
     .filter((line) => line && !line.startsWith("#"));
 
-/** Keys listed more than once, each named once */
 export const duplicateLines = (lines) => [
   ...new Set(lines.filter((k, i) => lines.indexOf(k) !== i)),
 ];
 
-/**
- * Lines of `head` the base branch's list lacks, except the keys in `allowed`; a base branch without the list
- * (`undefined`) adds none.
- */
+// A base without the list (`undefined`) adds none, so the PR that introduces a list passes its own check
 export const addedLines = (base, head, allowed = new Set()) => {
   if (base === undefined) return [];
   const had = new Set(base);
@@ -50,7 +45,6 @@ const REPO_VARS = new Set([
   "GIT_COMMON_DIR",
 ]);
 
-/** The environment for a git child, without the variables that pin git to one repository */
 export const gitEnv = () =>
   Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !REPO_VARS.has(name))

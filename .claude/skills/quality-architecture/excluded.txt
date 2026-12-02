@@ -11,6 +11,7 @@ cohesion: features/build-server
 cohesion: features/deploy
 cohesion: features/docs-link
 cohesion: features/skills
+cohesion: features/tutorial-conversation
 cohesion: widgets/overlays
 concept: cluster client-v2/src/block-explorers/orb.ts
 concept: cluster client-v2/src/block-explorers/solana-explorer.ts
@@ -19,14 +20,11 @@ concept: cluster client-v2/src/commands/airdrop/sign-in-gate.ts
 concept: cluster client-v2/src/commands/anchor/anchor.ts
 concept: cluster client-v2/src/commands/deploy/mainnet-block.ts
 concept: cluster client-v2/src/components/Wallet/txs-error.ts
-concept: cluster client-v2/src/constants/connection.ts
 concept: cluster client-v2/src/effects/connection/connection.ts
 concept: cluster client-v2/src/features/cli-deploy/model/commands.ts
 concept: cluster client-v2/src/features/cli-deploy/ui/CliDeployGuide.tsx
-concept: cluster client-v2/src/features/deploy/model/format.ts
 concept: cluster client-v2/src/features/deploy/model/telemetry.ts
 concept: cluster client-v2/src/features/docs-link/ui/BaseRunCallout.tsx
-concept: cluster client-v2/src/features/feedback/model/provider.ts
 concept: cluster client-v2/src/features/fund-wallet/model/telemetry.ts
 concept: cluster client-v2/src/features/fund-wallet/ui/BaseFundDialog.tsx
 concept: cluster client-v2/src/features/program-idl/model/telemetry.ts
@@ -37,18 +35,10 @@ concept: cluster client-v2/src/features/tutorial-conversation/model/runners/real
 concept: cluster client-v2/src/features/tutorial-conversation/model/runners/target.ts
 concept: cluster client-v2/src/settings/stored-endpoint.ts
 concept: cluster client-v2/src/shared/lib/faucet.ts
-concept: cluster client-v2/src/shared/lib/reporter/scrub.ts
 concept: cluster client-v2/src/utils/block-explorer.ts
 concept: cluster client-v2/src/utils/connection.ts
 concept: cluster client-v2/src/views/flow/stages/BaseDeploy.tsx
-concept: cluster client-v2/src/views/flow/stages/deploy-view.ts
-concept: cluster client-v2/src/views/flow/state/call-history.ts
-concept: cluster client-v2/src/widgets/session-footer/model/account.ts
-concept: cluster client-v2/src/widgets/settings-page/model/save-custom-rpc.ts
 concept: cluster client-v2/src/widgets/settings-page/ui/BaseNetworkChoice.tsx
-concept: cluster client-v2/src/widgets/status/model/announce.ts
-concept: cluster client-v2/src/widgets/status/model/indicators.ts
-concept: cluster client-v2/src/widgets/status/model/notice.ts
 concept: cluster client-v2/src/widgets/tutorial-conversation/ui/BaseDeployResultCard.tsx
 concept: cluster client-v2/src/widgets/tutorial-conversation/ui/BaseTxResultCard.tsx
 unused-export: entities/agent-tools#BUILTIN_TOOLS

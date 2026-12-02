@@ -17,6 +17,7 @@ import { promisify } from "util";
 import {
   addedLines,
   duplicateLines,
+  gitEnv,
   parseExcluded,
   readExcludedAt,
 } from "../../quality-shared/scripts/exclude-list.mjs";
@@ -62,7 +63,6 @@ const walk = async (dir) => {
   return found;
 };
 
-/** `<layer>/<slice>` for a slice file, else `api`, the layer, the legacy root, or `src` for a file at the top of `src/` */
 const moduleOf = (clientRel) => {
   const parts = clientRel.split("/");
   if (parts[0] === "api") return "api";
@@ -79,16 +79,22 @@ const firstName = (entity) =>
 
 const exportedName = (el) => (el.propertyName ?? el.name).text;
 
-/**
- * The module specifiers a file imports, each with the names it takes or `*` for all of them, and the string and
- * template texts it holds.
- */
+// The production build drops this block, so its imports and strings are test code
+const isInSourceTestBlock = (node) =>
+  ts.isIfStatement(node) &&
+  ts.isPropertyAccessExpression(node.expression) &&
+  node.expression.name.text === "vitest" &&
+  ts.isMetaProperty(node.expression.expression) &&
+  node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword;
+
+// `names` is `*` when the import can reach every export: a namespace, a dynamic import, `require`, or `export *`
 const scan = (sourceFile) => {
   const imports = [];
   const strings = [];
   const templates = [];
   const take = (node, names) => imports.push({ spec: node.text, names });
   const visit = (node) => {
+    if (isInSourceTestBlock(node)) return;
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier)
@@ -186,7 +192,6 @@ const localResolver = (clientDir, options, host) => (spec, from) => {
   return full.startsWith(clientDir + path.sep) ? full : undefined;
 };
 
-/** The export names of each entry file, `export *` resolved through the type checker */
 const entryExports = (entries, options, host, resolve) => {
   host.resolveModuleNames = (names, containingFile) =>
     names.map((name) => {
@@ -342,14 +347,19 @@ export const analyse = async (root, concepts) => {
 };
 
 const git = (root, ...args) =>
-  promisify(execFile)("git", args, { cwd: root, maxBuffer: 16 << 20 });
+  promisify(execFile)("git", args, {
+    cwd: root,
+    env: gitEnv(),
+    maxBuffer: 16 << 20,
+  });
 
-/** `.tsx` files added since the merge base of `base` and HEAD under a top-level folder of `client-v2/src` outside the layers */
 export const addedLegacyTsx = async (root, base) => {
   const { stdout } = await git(
     root,
     "diff",
     "--name-only",
+    // A rename is a delete and an add, so a file moved into a legacy root counts as added
+    "--no-renames",
     "--diff-filter=A",
     `${base}...HEAD`
   );
@@ -383,7 +393,6 @@ const count = (findings) => {
   return [...kinds].map(([k, n]) => `${n} ${k}`).join(", ") || "none";
 };
 
-/** One run of the check over the repository at `root`; returns the report lines and whether the run failed */
 export const run = async (root, args) => {
   const excludedFile = path.join(root, EXCLUDED_PATH);
   const concepts = JSON.parse(

@@ -98,10 +98,7 @@ const walk = async (dir, pick, skip = () => false) => {
 
 export const keyOf = (s) => `${s.capability}: ${s.name}`;
 
-/**
- * Every scenario under `openspec/specs` and the active changes, once per key; `gated` marks one read from `specs/`.
- * A scenario a delta modifies is also in `specs/`, and is owed one test, not two.
- */
+// A scenario a delta modifies is also in `specs/`, and is owed one test, not two
 export const readScenarios = async (openspecDir) =>
   firstPerKey(await readScenarioCopies(openspecDir));
 
@@ -193,7 +190,6 @@ export const checkReasons = (scenarios, reasons) => {
   };
 };
 
-/** `(manual)` scenarios the base branch does not mark and no line with an accepted URL lists */
 export const newManual = (scenarios, baseManualKeys, reasons) => {
   const linked = new Set(
     reasons.filter((r) => isReasonUrl(r.url)).map((r) => r.key)
@@ -214,10 +210,7 @@ const readList = async (file, parse) => {
   }
 };
 
-/**
- * Lines of `head` the base branch's list lacks, except keys `(manual)` on the base branch: dropping a wrong mark makes
- * a gap its PR must be able to list. A base branch without the file adds none.
- */
+// A key `(manual)` on the base branch may be added: the PR that drops a wrong mark must be able to list the gap
 export const addedLines = (manualOnBase) => (base, head) =>
   addedExcludedLines(base, head, manualOnBase);
 
@@ -232,7 +225,6 @@ const gitAt =
       maxBuffer: 16 << 20,
     });
 
-/** The `(manual)` keys of the specs under `roots` at `ref`, archived changes skipped */
 export const readBaseManualKeys = async (
   repoDir,
   ref,

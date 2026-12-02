@@ -63,6 +63,8 @@ const SLICES = src({
   "entities/cluster/model/names.ts": `export const DEV = "devnet";\n`,
   "views/rpc.ts":
     "export const rpc = (p: string) => `https://api.devnet.solana.com/${p}`;\n",
+  "entities/delta/index.ts": `export const inSource = 1;\n`,
+  "utils/tested.ts": `export const t = 1;\nif (import.meta.vitest) {\n  const { it, expect } = import.meta.vitest;\n  it("x", async () => expect((await import("@/entities/delta")).inSource).not.toBe("devnet"));\n}\n`,
 });
 
 let findings;
@@ -109,6 +111,16 @@ describe("architecture-checks: An export only a test imports", () => {
 describe("architecture-checks: An entry imported as a namespace", () => {
   it("THEN reports no unused-export line for the slice", () =>
     lacks("unused-export: entities/whole#"));
+});
+
+describe("architecture-checks: An export only an in-source test block imports", () => {
+  it("THEN reports unused-export: <layer>/<slice>#inSource", () =>
+    has("unused-export: entities/delta#inSource"));
+});
+
+describe("architecture-checks: A cluster name only in an in-source test block", () => {
+  it("THEN reports no concept line for the file", () =>
+    lacks("concept: cluster client-v2/src/utils/tested.ts"));
 });
 
 describe("architecture-checks: A cluster name outside its owner", () => {
@@ -251,6 +263,30 @@ describe("architecture-checks: A new component under a legacy root", () => {
     const { failed, lines } = await legacyResult();
     assert.equal(failed, true);
     assert.ok(lines.includes("  client-v2/src/components/Fresh.tsx"));
+  });
+});
+
+describe("architecture-checks: A component moved under a legacy root", () => {
+  it("THEN exits with an error naming the file", async () => {
+    const { root, git, commit } = await gitFixture("legacy-moved");
+    await commit({
+      ...ONE_FINDING,
+      ...listOf([FINDING]),
+      ...src({
+        "features/moved/ui/Card.tsx": "export const Card = () => null;\n",
+      }),
+    });
+    await git("tag", "base");
+    await fs.mkdir(path.join(root, "client-v2/src/components"));
+    await git(
+      "mv",
+      "client-v2/src/features/moved/ui/Card.tsx",
+      "client-v2/src/components/Card.tsx"
+    );
+    await git("commit", "--quiet", "-m", "move");
+    const { failed, lines } = await run(root, ["--base", "base"]);
+    assert.equal(failed, true);
+    assert.ok(lines.includes("  client-v2/src/components/Card.tsx"));
   });
 });
 
