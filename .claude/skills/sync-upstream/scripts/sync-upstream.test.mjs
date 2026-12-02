@@ -127,21 +127,11 @@ describe("sync-upstream", () => {
   it("merges upstream without letting its client/ edits into client-v2/", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "sync-upstream-merge-"));
     const fixture = (...args) =>
-      execFileSync(
-        "git",
-        [
-          "-C",
-          dir,
-          "-c",
-          "user.name=test",
-          "-c",
-          "user.email=test@example.com",
-          "-c",
-          "commit.gpgsign=false",
-          ...args,
-        ],
-        { encoding: "utf8", env: repoEnv(), stdio: "pipe" }
-      );
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        env: repoEnv(),
+        stdio: "pipe",
+      });
     const write = (file, text) => {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
       writeFileSync(path.join(dir, file), text);
@@ -150,6 +140,10 @@ describe("sync-upstream", () => {
     const text = (edit) => `${lines.map(edit).join("\n")}\n`;
     try {
       fixture("init", "--quiet", "-b", "fork");
+      // In the repository's own config, so the merge mergeUpstream runs has an identity on a runner without one
+      fixture("config", "user.name", "test");
+      fixture("config", "user.email", "test@example.com");
+      fixture("config", "commit.gpgsign", "false");
       write(
         "client/app.ts",
         text((line) => line)
