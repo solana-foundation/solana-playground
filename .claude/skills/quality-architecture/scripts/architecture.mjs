@@ -94,7 +94,10 @@ const scan = (sourceFile) => {
   const templates = [];
   const take = (node, names) => imports.push({ spec: node.text, names });
   const visit = (node) => {
-    if (isInSourceTestBlock(node)) return;
+    if (isInSourceTestBlock(node)) {
+      if (node.elseStatement) visit(node.elseStatement);
+      return;
+    }
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier)

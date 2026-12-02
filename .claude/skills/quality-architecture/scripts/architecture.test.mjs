@@ -65,6 +65,7 @@ const SLICES = src({
     "export const rpc = (p: string) => `https://api.devnet.solana.com/${p}`;\n",
   "entities/delta/index.ts": `export const inSource = 1;\n`,
   "utils/tested.ts": `export const t = 1;\nif (import.meta.vitest) {\n  const { it, expect } = import.meta.vitest;\n  it("x", async () => expect((await import("@/entities/delta")).inSource).not.toBe("devnet"));\n}\n`,
+  "utils/branched.ts": `if (import.meta.vitest) {\n} else {\n  console.log("devnet");\n}\n`,
 });
 
 let findings;
@@ -121,6 +122,11 @@ describe("architecture-checks: An export only an in-source test block imports", 
 describe("architecture-checks: A cluster name only in an in-source test block", () => {
   it("THEN reports no concept line for the file", () =>
     lacks("concept: cluster client-v2/src/utils/tested.ts"));
+});
+
+describe("scan", () => {
+  it("checks the else branch of an in-source test block, which production runs", () =>
+    has("concept: cluster client-v2/src/utils/branched.ts"));
 });
 
 describe("architecture-checks: A cluster name outside its owner", () => {
