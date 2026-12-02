@@ -1,9 +1,15 @@
 import { Component, type JSX, ReactNode } from "react";
 
+import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
+import {
+  isChunkLoadError,
+  isStaleChunkError,
+} from "@/shared/lib/stale-release";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Icon } from "@/shared/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+import { StaleReleaseCallout } from "@/widgets/overlays";
 
 import type { Fn } from "../../utils";
 import Fallback from "./Fallback";
@@ -19,6 +25,11 @@ interface Props {
 interface State {
   /** Error that was thrown */
   error: Error | null;
+  /**
+   * The error is a chunk a deploy removed (`isStaleChunkError`): its Refresh
+   * cannot bring the chunk back, a page reload can
+   */
+  isStale?: boolean;
 }
 
 /** What a panel may hand the boundary: content, or an error to show */
@@ -30,6 +41,8 @@ interface ChildrenError {
   /** Refresh the component (need to change the `children`) */
   refresh: () => Promise<Fn | void>;
 }
+
+const log = createLogger("app:panel");
 
 class ErrorBoundary extends Component<Props, State> {
   /** State of the component */
@@ -56,7 +69,18 @@ class ErrorBoundary extends Component<Props, State> {
    */
   static getDerivedStateFromError(error: Error): State {
     // Update state so the next render will show the fallback UI.
-    return { error };
+    return { error, isStale: isStaleChunkError(error) };
+  }
+
+  /**
+   * A view's `lazy` chunk that failed goes to `recoverFromStaleChunk`: with a
+   * network it reloads the page once or asks the user to (HOO-3026), offline
+   * it leaves a breadcrumb. What shows was decided in
+   * `getDerivedStateFromError`. An
+   * error a panel hands in as `children` was logged by that panel.
+   */
+  componentDidCatch(error: Error) {
+    if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
   }
 
   /** Render `fallback` if there is an error, `children` otherwise. */
@@ -64,16 +88,19 @@ class ErrorBoundary extends Component<Props, State> {
     const error = this.extractChildrenErrorProp("error");
     if (error && !this.usedErrorProp) {
       this.usedErrorProp = true;
-      this.setState((s) => ({ ...s, error }));
+      this.setState({ error, isStale: isStaleChunkError(error) });
       return null;
     }
+
+    if (this.state.error && this.state.isStale) return <StaleReleaseCallout />;
 
     if (this.state.error) {
       const FbComponent = this.props.Fallback ?? Fallback;
       const FbElement = <FbComponent error={this.state.error} />;
 
       // Reset the state (without the error) in order to re-render
-      const refresh = () => this.setState((s) => ({ ...s, error: null }));
+      const refresh = () =>
+        this.setState((s) => ({ ...s, error: null, isStale: false }));
 
       if (this.props.Fallback) {
         return (

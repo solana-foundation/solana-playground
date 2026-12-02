@@ -1,4 +1,7 @@
+import { isChunkLoadError } from "@/shared/lib/stale-release";
+
 import { createLogger } from "./logger";
+import { recoverFromStaleChunk } from "./stale-chunk";
 
 const log = createLogger("logger:global");
 
@@ -44,8 +47,11 @@ export const markExpected = (error: unknown) => {
 const nameOf = (reason: object) =>
   reason instanceof Error ? reason.name : "a non-Error object";
 
-const RESIZE_OBSERVER_LOOP_NOTICE =
-  "ResizeObserver loop completed with undelivered notifications.";
+/** The current wording, and the one older Chromium builds still send */
+const RESIZE_OBSERVER_LOOP_NOTICES = [
+  "ResizeObserver loop completed with undelivered notifications.",
+  "ResizeObserver loop limit exceeded",
+];
 
 /**
  * The browser's report that a resize was delivered a frame late. Our own code
@@ -53,23 +59,34 @@ const RESIZE_OBSERVER_LOOP_NOTICE =
  * (`e2e/resize-observer-loop.e2e.spec.ts`, which counts it apart from this
  * filter); this stays as a backstop for a dependency, an extension or a later
  * interaction that does. It is harmless, and each one would otherwise reach
- * Sentry, once a DSN is set, as an unhandled panic. The match is exact, and a
- * thrown `Error` with the same text carries an `error` and is not matched.
+ * Sentry, once a DSN is set, as an unhandled panic. Each wording is matched
+ * exactly, and a thrown `Error` with the same text carries an `error` and is
+ * not matched.
  */
 const isResizeObserverLoopNotice = (event: ErrorEvent) =>
   (event.error === null || event.error === undefined) &&
-  event.message === RESIZE_OBSERVER_LOOP_NOTICE;
+  RESIZE_OBSERVER_LOOP_NOTICES.includes(event.message);
 
 /**
  * Reports a failure that nothing above handles, as the global handler does
- * an unhandled rejection: a warning for one marked with `markExpected`, else
- * a panic. For a promise with nowhere to go (the terminal's Enter), which
+ * an unhandled rejection: a chunk failure goes to `recoverFromStaleChunk`,
+ * which with a network reloads the page or asks the user to, and offline
+ * leaves a breadcrumb; it wins over `markExpected`, as the terminal marks
+ * every failed command. One marked with `markExpected` is a warning; anything
+ * else a panic. For a
+ * promise with nowhere to go (the terminal's Enter), which
  * would otherwise reach the browser's console as "Uncaught (in promise)".
  *
  * @param reason what the promise rejected with
  */
 export const reportUnhandled = (reason: unknown) => {
-  if (typeof reason === "object" && reason !== null && expected.has(reason)) {
+  if (isChunkLoadError(reason)) {
+    recoverFromStaleChunk(log, { error: reason });
+  } else if (
+    typeof reason === "object" &&
+    reason !== null &&
+    expected.has(reason)
+  ) {
     log.warn(`Expected failure: ${nameOf(reason)}`);
   } else {
     log.panic(reason, { unhandled: true });
@@ -78,14 +95,18 @@ export const reportUnhandled = (reason: unknown) => {
 
 /**
  * Sends uncaught errors and unhandled rejections to `panic`, except the
- * ResizeObserver loop notice, which is dropped, and a rejection marked with
- * `markExpected`, which is logged at `warn`; returns the uninstaller
+ * ResizeObserver loop notice, which is dropped, a rejection marked with
+ * `markExpected`, which is logged at `warn`, and a chunk failure, which goes
+ * to `recoverFromStaleChunk` (with a network a reload or the notice, offline
+ * a breadcrumb); returns the uninstaller
  */
 export const installGlobalHandlers = () => {
   const onError = (event: ErrorEvent) => {
     if (isResizeObserverLoopNotice(event)) return;
     // A cross-origin script error carries only a message, no `error`
-    log.panic(event.error ?? event.message, { unhandled: true });
+    const error = event.error ?? event.message;
+    if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
+    else log.panic(error, { unhandled: true });
   };
   const onRejection = (event: PromiseRejectionEvent) =>
     reportUnhandled(event.reason);

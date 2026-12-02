@@ -45,6 +45,12 @@ Drop the `$(grep ...)` part on an x86-64 host.
 | all of `ci.yml` | `act --trust-project-actrc workflow_dispatch -C .. -W .github/workflows/ci.yml` |
 | `cicd.yml` | `act --trust-project-actrc workflow_dispatch -C .. -W .github/workflows/cicd.yml` |
 
+On an arm64 host, the `Image server` job of `ci.yml` needs `--env DOCKER_DEFAULT_PLATFORM=linux/amd64`. Its `docker build` runs on the host's Docker daemon, which builds for the host's platform, not the job container's `linux/amd64`, and the x86_64 check in `server/Dockerfile` then fails the build. The variable makes the daemon build for amd64, under emulation. The jobs live in `reusable-checks.yml`, which `ci.yml` calls, so `-j` finds them only with that file in `-W`; with `-W .github/workflows/ci.yml` it finds only the `changes` and `checks` jobs. The `Image server` job alone:
+
+```sh
+act --trust-project-actrc workflow_call -C .. -W .github/workflows/reusable-checks.yml -j image_server --env DOCKER_DEFAULT_PLATFORM=linux/amd64
+```
+
 `--input use-wasm-stubs=true`, when the stubs were asked for, skips the `wasm` job, as `client-v2-with-stubs.yml` does, and no stub job runs `wasm-pack`, so the arm64 overrides apply. The input has no default: a run without it fails before any job starts. Without `-W`, `-j checks` also matches the `checks` jobs of `ci.yml` and `cicd.yml`. The `ci.yml` row uses `workflow_dispatch`, which skips the steps of its `changes` job, so every `server/` and `wasm/` job runs; under `pull_request`, act diffs the last local commit against its parent.
 
 ## On the real packages

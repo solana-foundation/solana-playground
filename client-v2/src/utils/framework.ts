@@ -3,7 +3,7 @@ import { LINE_BREAK } from "@/shared/lib/line-break";
 import { PgCommon } from "./common";
 import { PgExplorer, TupleFiles } from "./explorer";
 import { PgWorkspace } from "./explorer/workspace";
-import { ConversionError } from "./import-error";
+import { ConversionError, ConversionFailedError } from "./import-error";
 import type { RequiredKey, SyncOrAsync } from "./types";
 
 /** Framework creation parameter */
@@ -457,7 +457,7 @@ export class PgFramework {
       const { convertToPlayground } = await framework.import();
       const convertedFiles = await convertToPlayground(files);
       if (!convertedFiles.length) {
-        throw new ConversionError("Could not convert files", "unsupported");
+        throw new ConversionFailedError("Could not convert files");
       }
 
       return convertedFiles;

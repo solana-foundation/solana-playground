@@ -2558,7 +2558,7 @@ if (import.meta.vitest) {
           address: "WaLLet",
         });
         const buildFailed = (
-          reason: "unreachable" | "signed_out" | "stopped"
+          reason: "unreachable" | "signed_out" | "busy" | "stopped"
         ): RunResult => ({
           act: "build",
           ok: false,
@@ -2583,7 +2583,9 @@ if (import.meta.vitest) {
           if (live.kind !== "result" || !live.open) return null;
           const r = live.result;
           if (r.act === "build" && !r.ok) {
-            if (r.reason === "unreachable") return "Try again";
+            if (r.reason === "unreachable" || r.reason === "busy") {
+              return "Try again";
+            }
             if (r.reason === "signed_out") return "Sign in with GitHub";
             return "Explain the error";
           }
@@ -2653,6 +2655,14 @@ if (import.meta.vitest) {
               endedWith("s1.build", buildFailed("signed_out"), 8000),
             ]),
             "Sign in with GitHub",
+          ],
+          [
+            "build, refused as busy",
+            "s1.build",
+            toBuild().concat([
+              endedWith("s1.build", buildFailed("busy"), 8000),
+            ]),
+            "Try again",
           ],
           // HOO-2822: a stop is no failure; the act's own verb follows at once
           [

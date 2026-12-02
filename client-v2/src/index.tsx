@@ -28,6 +28,7 @@ createRoot(document.getElementById("root")!).render(
       }}
       googleAnalytics={{ measurementId: env.GA_MEASUREMENT_ID }}
       fallback={<CrashFallback />}
+      staleFallback={<CrashFallback isStale />}
     >
       <App />
     </Observability>

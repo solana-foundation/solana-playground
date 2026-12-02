@@ -2,6 +2,7 @@ import { CircleAlert, CircleCheck, CircleX, History } from "lucide-react";
 import type { FocusEvent, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { busyBuildTitle } from "@/shared/lib/busy-wait";
 import { useElapsed } from "@/shared/lib/hooks/use-elapsed";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
@@ -449,11 +450,7 @@ const Busy = (
   const left = busySecondsLeft(p.refusal, elapsedMs);
   return (
     <Surface
-      title={
-        left > 0
-          ? `Builds are busy, retry in ${left} s`
-          : "Builds are busy, try again now"
-      }
+      title={busyBuildTitle(left)}
       description={`${p.refusal.message} Your code is unchanged.`}
       announce="status"
       actions={<BrandBuildButton p={p} label="Try again" />}

@@ -1,4 +1,14 @@
 import type { Mock } from "vitest";
+const staleRelease = vi.hoisted(() => ({
+  isBusy: undefined as (() => boolean) | undefined,
+}));
+vi.mock("@/shared/lib/stale-release", () => ({
+  recoverFromStaleRelease: vi.fn(),
+  setStaleReleaseBusy: (next: () => boolean) => {
+    staleRelease.isBusy = next;
+    return () => {};
+  },
+}));
 vi.mock("../../sidebar/assistant/bridge/build-output", () => ({
   PgBuildOutput: {
     latest: null,
@@ -2028,5 +2038,15 @@ describe("PgFlow.openFile, a folder", () => {
     expect(PgExplorer.openFile).not.toHaveBeenCalled();
     expect(PgFlow.state.stage).toBe("build");
     PgFlow.setStage("write");
+  });
+});
+
+describe("a removed chunk during a run", () => {
+  it("should tell the stale-release recovery a deploy is running", () => {
+    expect(staleRelease.isBusy?.()).toBe(false);
+    PgFlow.deployStarted();
+    expect(staleRelease.isBusy?.()).toBe(true);
+    PgFlow.deployFinished(true);
+    expect(staleRelease.isBusy?.()).toBe(false);
   });
 });

@@ -295,13 +295,15 @@ export type RunRecord =
 
 /**
  * Why a build failed: the code, a server that never answered, a server
- * that builds only for a signed-in GitHub user (HOO-2422), or the learner's
+ * that builds only for a signed-in GitHub user (HOO-2422), a build service
+ * that is busy and asked to be tried again later (HOO-2920), or the learner's
  * Stop (HOO-2822)
  */
 export type BuildFailure =
   | "compiler"
   | "unreachable"
   | "signed_out"
+  | "busy"
   | "stopped";
 
 /** A build whose server never answered: nothing to explain, only Try again */
@@ -314,6 +316,14 @@ export const isUnreachable = (r: RunResult): boolean =>
  */
 export const isSignedOut = (r: RunResult): boolean =>
   r.act === "build" && !r.ok && r.reason === "signed_out";
+
+/**
+ * A build the server refused because it is busy (HOO-2920): the code was
+ * never built, so nothing to explain; its card shows the wait the server
+ * asked for, and Try again
+ */
+export const isBusyBuild = (r: RunResult): boolean =>
+  r.act === "build" && !r.ok && r.reason === "busy";
 
 /**
  * A run or call devnet has not read back yet (HOO-2675): sent, not failed,
@@ -427,11 +437,20 @@ export type RunResult =
        * `compiler`: the server answered and the build failed, or the server
        * refused the request; `unreachable`: no answer reached the browser;
        * `signed_out`: the server builds only for a signed-in user;
+       * `busy`: the server asked to be tried again in `retryAfterSeconds`;
        * `stopped`: the learner stopped it, and `log` is the stop's line
        */
       reason: BuildFailure;
       error: BuildError | null;
       log: string;
+      /** A `busy` refusal's wait, in seconds, from the server's Retry-After */
+      retryAfterSeconds?: number;
+      /**
+       * When a `busy` refusal was answered (epoch ms): its card counts the
+       * wait from here, so a card drawn again or after a reload shows what
+       * is left of it, not the whole wait again
+       */
+      refusedAt?: number;
     }
   | {
       act: "deploy" | "buildDeploy";
@@ -859,6 +878,7 @@ const parseResult = (v: unknown): RunResult | null => {
     !v.ok &&
     v.reason !== "unreachable" &&
     v.reason !== "signed_out" &&
+    v.reason !== "busy" &&
     v.reason !== "stopped"
   ) {
     return { ...v, reason: "compiler" } as unknown as RunResult;

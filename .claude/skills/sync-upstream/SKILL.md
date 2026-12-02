@@ -15,8 +15,10 @@ last upstream sync commit on foundation/master. Both subject forms are read:
 - `chore(upstream): sync to <to8> (<from8>..<to8>)`, the squash syncs up to ae29b59c1;
 - `chore(upstream): merge solpg/master to <to8> (<from8>..<to8>)`, the merge syncs.
 
-`client/` is upstream's client, which the fork keeps at foundation/master's state until it is deleted (HOO-2686).
-The script restores it after the merge and refuses to commit while it differs.
+`client/` is upstream's client, which the fork deleted. The script drops upstream's changes there after the merge
+and refuses to commit while `client/` differs from foundation/master. The merge runs with `-X no-renames`: with
+renames on, git reads the deletion as a rename of `client/` to `client-v2/` and merges upstream's `client/`
+changes into the fork's files.
 
 Run every command from a checkout of this repository, with Node 22 or later. The script is
 [scripts/sync-upstream.mjs](scripts/sync-upstream.mjs) and needs no dependencies; `S` below stands for
@@ -25,22 +27,19 @@ Run every command from a checkout of this repository, with Node 22 or later. The
 ## Steps
 
 1. **Prepare.** Run `S prepare`. It fetches `solpg` and `foundation`, picks the sync branch, rebuilds it from
-   the newest foundation/master in its worktree, merges solpg/master with `-X theirs`, restores `client/`,
+   the newest foundation/master in its worktree, merges solpg/master with `-X theirs`, drops `client/`,
    checks the guard list, and commits the merge signed when nothing conflicts. The sync branch is the head
    branch of an open sync PR from hoodieshq when one exists (so a rerun refreshes that PR, as foundation PR #85
    on `sync/merge-1693239d` needs), and `sync/merge-<to8>` otherwise. Its worktree is the one that already
    holds the branch, or `.worktrees/<branch>` in the main checkout.
 2. **Resolve conflicts.** When `prepare` stops on unmerged paths, resolve them in the worktree it names.
    A conflict on a fork-owned path (`client-v2/`, `docs/`, `openspec/`) keeps foundation/master's version:
-   `git -C <worktree> checkout <foundation/master sha> -- <path>`. The rename/rename conflict between
-   upstream's `client/src/commands/run-and-test/common.ts` and the fork's
-   `client-v2/src/commands/run-and-test/run-and-test.ts` is one of these: the merge leaves the fork's file holding
-   mostly upstream's `common.ts`, and `git diff` against foundation/master does not show it while the path is
-   unmerged. Stage the result, then run `S commit <worktree>`.
+   `git -C <worktree> checkout <foundation/master sha> -- <path>`. Stage the result, then run
+   `S commit <worktree>`.
 3. **Read the stop reasons.** `commit` refuses while `client/` differs from foundation/master, and while the merge
    brings back a path or content in `GUARDS` that foundation/master lacks (the upstream client services in
-   `compose.yaml`, `update-static.mjs`, and `server/src/routes/share.rs` once HOO-2727 removes it). Never edit `GUARDS` to get past a hit: remove what
-   came back.
+   `compose.yaml`, `update-static.mjs`, `server/src/routes/share.rs`, `.gitmodules`, and a `client/` job in
+   `reusable-checks.yml`). Never edit `GUARDS` to get past a hit: remove what came back.
 4. **Check what the merge deleted.** `-X theirs` also takes upstream's deletions of files the fork still needs.
    List them with `git -C <worktree> diff --no-renames --diff-filter=D --name-only <foundation/master sha> HEAD`
    and show the list to the user. A dry run to 8cbb3b73 deleted the fork's `server/templates/anchor-1.1.2/`,
@@ -121,7 +120,7 @@ nothing. Then decide with the user:
 | Item | Value |
 | --- | --- |
 | Range | `<to>` parsed from the last upstream sync subject on foundation/master .. solpg/master |
-| Merge | `git merge --no-commit --no-ff -X theirs <to>` on the newest foundation/master; `client/` restored to foundation/master |
+| Merge | `git merge --no-commit --no-ff -X theirs -X no-renames <to>` on the newest foundation/master; `client/` dropped |
 | Subject | `chore(upstream): merge solpg/master to <to8> (<from8>..<to8>)` |
 | Body line | `- <hash8> <subject>`, oldest first; commit body lines become `  * ` sub-bullets. The PR body is the same list |
 | Signature | `git commit -S`. `publish` refuses an unsigned commit |

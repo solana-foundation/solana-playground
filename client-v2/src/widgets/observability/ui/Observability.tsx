@@ -11,6 +11,8 @@ import { ConsentBanner } from "./ConsentBanner";
 export interface ObservabilityProps extends ObservabilityConfig {
   /** Shown in place of `children` after a render error */
   fallback: ReactNode;
+  /** Shown instead of `fallback` when the error is a chunk a deploy removed */
+  staleFallback?: ReactNode;
   children: ReactNode;
 }
 
@@ -23,6 +25,7 @@ export const Observability = ({
   logLevel,
   googleAnalytics,
   fallback,
+  staleFallback,
   children,
 }: ObservabilityProps) => {
   // A state initialiser runs during the first render, before `children` render,
@@ -30,7 +33,7 @@ export const Observability = ({
   useState(() => initObservability({ sentry, googleAnalytics, logLevel }));
 
   return (
-    <LoggerErrorBoundary fallback={fallback}>
+    <LoggerErrorBoundary fallback={fallback} staleFallback={staleFallback}>
       <GoogleAnalytics measurementId={googleAnalytics.measurementId} />
       {children}
       {googleAnalytics.measurementId && <ConsentBanner />}

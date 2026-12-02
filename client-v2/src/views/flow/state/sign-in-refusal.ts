@@ -1,5 +1,7 @@
 // Its own module, with a type import only: the console status and the Build
 // surface read it, and their tests load them without the flow's runtime
+import { busyWaitLeft } from "@/shared/lib/busy-wait";
+
 import type { BuildFailure } from "./stage";
 
 /**
@@ -50,4 +52,4 @@ export const isBuildRefusal = (
 export const busySecondsLeft = (
   failure: Extract<BuildFailure, { kind: "busy" }>,
   elapsedMs: number
-) => Math.max(0, failure.retryAfterSeconds - Math.floor(elapsedMs / 1000));
+) => busyWaitLeft(failure.retryAfterSeconds, elapsedMs);
