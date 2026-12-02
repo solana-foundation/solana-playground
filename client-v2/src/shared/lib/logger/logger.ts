@@ -224,7 +224,7 @@ if (import.meta.vitest) {
     });
 
     describe("an error that is null or undefined", () => {
-      // eslint-disable-next-line unicorn/no-null -- the value a failed IndexedDB request rejects with
+      // eslint-disable-next-line unicorn/no-null -- the value logged instead of an Error
       it.each([null, undefined])(
         "should name the namespace that logged %s",
         (value) => {
@@ -248,7 +248,7 @@ if (import.meta.vitest) {
       });
 
       it("should say that nothing caught an unhandled rejection with null", () => {
-        // eslint-disable-next-line unicorn/no-null -- the value a failed IndexedDB request rejects with
+        // eslint-disable-next-line unicorn/no-null -- the rejection value the logger must name
         createLogger("logger:global").panic(null, { unhandled: true });
 
         expect(logged.entries[0].error?.message).toBe(
