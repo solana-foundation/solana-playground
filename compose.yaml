@@ -46,7 +46,7 @@ x-server: &server
     args:
       USER: solpg
   ports:
-    - ${PG_PORT:-8080}:8080
+    - 127.0.0.1:${PG_PORT:-8080}:8080 # loopback only: the unstable server holds the Docker socket and runs without API keys unless set
   env_file: .env
 
 services:

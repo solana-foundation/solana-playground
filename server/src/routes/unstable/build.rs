@@ -97,7 +97,7 @@ pub async fn build(
     // Check file count
     let files = payload.files;
     if files.len() > MAX_FILE_AMOUNT {
-        return Err(anyhow!(
+        Err(anyhow!(
             "Exceeded maximum file amount: {} > {MAX_FILE_AMOUNT}",
             files.len()
         ))?;
@@ -118,7 +118,7 @@ pub async fn build(
                 || CARGO_REGEX.is_match(path)
                 || IDLS_REGEX.is_match(path));
         if !is_valid {
-            return Err(anyhow!("Invalid path: {path}"))?;
+            Err(anyhow!("Invalid path: {path}"))?;
         }
     }
 
@@ -161,7 +161,7 @@ pub async fn build(
                 }
             }
 
-            return Err(anyhow!("Failed to find a build template"))?;
+            Err(anyhow!("Failed to find a build template"))?
         }
         0 => Default::default(),
         _ => return Err(anyhow!("Too many `cargo` files: {}", cargo_files.len()))?,
@@ -204,13 +204,13 @@ pub async fn build(
 
     // Check output length
     if output.stdout.len() > MAX_STDOUT_LEN || output.stderr.len() > MAX_STDERR_LEN {
-        return Err(anyhow!("Exceeded maximum build output length"))?;
+        Err(anyhow!("Exceeded maximum build output length"))?;
     }
 
     // Check unexpected build process errors (not regular compilation errors)
     let success = output.status.success();
     if !success {
-        return Err(anyhow!(
+        Err(anyhow!(
             "Failed to build: {}",
             str::from_utf8(&output.stderr).map_err(|e| anyhow!("Invalid build output: {e}"))?
         ))?;

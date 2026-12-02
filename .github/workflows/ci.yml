@@ -8,6 +8,9 @@ on:
   push:
     branches: ["master"]
   pull_request:
+  # Twice a week, for the pinned downloads of the template images, which a pull request checks only when it changes them
+  schedule:
+    - cron: "0 5 * * 1,4"
 
   workflow_dispatch:
 
@@ -23,6 +26,7 @@ jobs:
     outputs:
       server: ${{ steps.diff.outputs.server }}
       wasm: ${{ steps.diff.outputs.wasm }}
+      template_images: ${{ steps.diff.outputs.template_images }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         if: github.event_name == 'pull_request'
@@ -46,6 +50,14 @@ jobs:
               echo "$area=false" >> "$GITHUB_OUTPUT"
             fi
           done
+          changed=$(git diff --name-only HEAD^1 HEAD -- server/images/Dockerfile.program server/src/templates server/templates "${workflows[@]}")
+          echo "template image files changed:"
+          echo "${changed:-none}"
+          if [ -n "$changed" ]; then
+            echo "template_images=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "template_images=false" >> "$GITHUB_OUTPUT"
+          fi
 
   checks:
     needs: changes
@@ -54,3 +66,5 @@ jobs:
       # Only `false` skips: an event other than `pull_request` leaves the outputs empty, so the `server/` and `wasm/` jobs run, and a push to `master` is where a failure with no change in the repository shows.
       server: ${{ needs.changes.outputs.server != 'false' }}
       wasm: ${{ needs.changes.outputs.wasm != 'false' }}
+      # The scheduled and manual runs build them; a push to `master` does not, since its pull request already did.
+      template_images: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.template_images == 'true' }}

@@ -10,7 +10,7 @@ time. Every task: ticket to file.
   release, and the removed crates named in a comment, port `server/programs/default/src/lib.rs` to Anchor 1.1.2, and regenerate `server/programs/Cargo.lock` with
   Solana 3.1.10's `cargo-build-sbf`. Verify: `cargo-build-sbf --manifest-path server/programs/Cargo.toml --offline`
   succeeds, and `anchor-lang`, `anchor-spl`, and `solana-program` in the lock match
-  `server/templates/anchor-1.1.2/Cargo.lock`.
+  `server/templates/anchor-1.1.2/Cargo.lock` at `4ded9979`.
 - [x] 1.2 Set `SOLANA_VERSION` to 3.1.10 in `server/Dockerfile`. Verify: the image builds and its
   `cargo-build-sbf --manifest-path programs/Cargo.toml` step passes. Depends on 1.1.
 - [x] 1.3 Remove the IDL parsing from `server/src/program.rs` (`build`), type `idl` in `server/src/routes/build.rs`
