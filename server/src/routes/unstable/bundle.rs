@@ -160,7 +160,7 @@ pub async fn bundle(
             .await?;
 
         if !output.status.success() {
-            return Err(anyhow!(
+            Err(anyhow!(
                 "Failed to generate bundle: {}\n{}",
                 str::from_utf8(&output.stdout)
                     .map_err(|e| anyhow!("Invalid bundle stdout: {e}"))?,

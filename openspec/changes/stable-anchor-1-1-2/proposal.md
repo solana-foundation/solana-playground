@@ -11,7 +11,7 @@ users a guided way to build the IDL on their own machine and upload it.
 ## What Changes
 
 - **BREAKING** `server/programs` moves to Anchor 1.1.2 (`anchor-lang`, `anchor-spl`) and Solana 3.1.10, the pair the
-  unstable `anchor-1.1.2` template already uses. Every crate is pinned exactly. The crates of the "*" list that have
+  unstable `anchor-1.1.2` template used at `4ded9979`. Every crate is pinned exactly. The crates of the "*" list that have
   a release building on Solana 3 against the one `solana-program` 3.0.0 stay, each at that release:
   `spl-pod` 0.7.4, `spl-token` 9.0.0, `spl-token-2022` 10.0.0, `spl-associated-token-account` 8.0.0,
   `spl-token-metadata-interface` 0.8.0, `spl-transfer-hook-interface` 2.1.0, `spl-tlv-account-resolution` 0.11.4,

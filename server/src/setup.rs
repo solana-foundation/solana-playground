@@ -112,8 +112,12 @@ async fn build_images() -> Result<()> {
             cmd.arg("--build-arg").arg(arg);
         }
 
+        // Inherited output, so a refused build shows Docker's message, such as a missing checksum pin
         info!("Building image: {name}");
-        cmd.arg(".").run().await?;
+        let status = cmd.arg(".").status().await?;
+        if !status.success() {
+            return Err(anyhow!("Failed to build image {name}: {status}"));
+        }
     }
 
     Ok(())

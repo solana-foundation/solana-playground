@@ -55,6 +55,9 @@ FROM base AS solana
 ARG SOLANA_VERSION
 RUN [ -z "${SOLANA_VERSION}" ] || { case "${SOLANA_VERSION}" in \
       1.17.25) sum="8c33eca52ed79b009050c9788db6d910ac84c1b11feae77110cabc7f7d5ed5a3" ;; \
+      1.18.17) sum="e2344551cf2d8382b931d5d31b516cc41d993152555decca0718f0b11add19de" ;; \
+      2.1.0) sum="7fe66a4fde1c0a905b022c4db3f68c399bcf6294abc9d81bdaf61930b3af90e1" ;; \
+      2.3.0) sum="56241fbe862495ff01b2b875195e44f94c22e9f2a504591a3ade1b9d82862730" ;; \
       3.1.10) sum="a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd9749882984a1" ;; \
       *) echo "no pinned checksum for Solana ${SOLANA_VERSION}" >&2; exit 1 ;; \
     esac \
@@ -82,6 +85,9 @@ RUN if [ -n "${CARGO_BUILD_SBF_VERSION}" ]; then \
 # from the download.
 RUN [ -z "${SOLANA_VERSION}" ] || { case "${SOLANA_VERSION}" in \
       1.17.25) tools="v1.37" tools_sum="8d5153589dbe19635affe937663cf4555a7e69a62d91ab4a1df064aaa8d5f066" ;; \
+      1.18.17) tools="v1.41" tools_sum="d464229ce31fa36aaf1184505701a2da5c7bb48e29d34004f5b2055dfd9fb0b8" ;; \
+      2.1.0) tools="v1.43" tools_sum="7a497174a0484bf8eee2d0a5a03a48f91ea0b5d1ba2d4055f37ef975a64ca8f6" ;; \
+      2.3.0) tools="v1.48" tools_sum="a9d3157f937d5f6faf4321a35a8035e0f827114a663b0150db492e893ec27597" ;; \
       3.1.10) tools="v1.52" tools_sum="8b3861e93daf085ec12b65c4fac374d9bec4587a3de16871da6b08ab0c1d907e" ;; \
       *) echo "no pinned platform tools for Solana ${SOLANA_VERSION}" >&2; exit 1 ;; \
     esac \
