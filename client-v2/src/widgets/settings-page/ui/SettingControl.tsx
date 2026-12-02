@@ -1,4 +1,5 @@
-import { FC, useMemo } from "react";
+import type { FC } from "react";
+import { useMemo } from "react";
 
 import { useRenderOnChange } from "@/hooks";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
@@ -13,7 +14,8 @@ import {
 } from "@/shared/ui/select";
 import { Switch } from "@/shared/ui/switch";
 import { Tag } from "@/shared/ui/tag";
-import { PgCommon, PgView, RequiredKey, Setting as SettingType } from "@/utils";
+import type { RequiredKey, Setting as SettingType } from "@/utils";
+import { PgCommon, PgView } from "@/utils";
 import { CustomSetting } from "@/views/flow/settings/CustomSetting";
 
 import { COMING_SOON } from "../model/sections";
@@ -219,6 +221,7 @@ const findOption = (entries: Entry[], v: unknown): Option | undefined => {
       return entry;
     }
   }
+  return undefined;
 };
 
 type SettingSetterSwitchProps = Omit<SettingSetterProps, "values">;

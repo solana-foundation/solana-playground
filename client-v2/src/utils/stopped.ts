@@ -5,7 +5,7 @@
  * Its message says what was stopped and what was left behind.
  */
 export class StoppedError extends Error {
-  name = "StoppedError";
+  override name = "StoppedError";
 }
 
 /** The words every stopped run's line starts with (Spec 13's copy) */

@@ -1,4 +1,5 @@
-import { FC, useEffect, useState } from "react";
+import type { FC } from "react";
+import { useEffect, useState } from "react";
 
 interface DelayedProps {
   /** The amount of milliseconds to sleep before rendering the `children` */

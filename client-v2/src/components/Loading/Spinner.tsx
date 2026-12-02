@@ -1,4 +1,5 @@
-import { ComponentPropsWithoutRef, CSSProperties, FC, forwardRef } from "react";
+import type { ComponentPropsWithoutRef, CSSProperties, FC } from "react";
+import { forwardRef } from "react";
 
 import { cn } from "@/shared/lib/utils";
 

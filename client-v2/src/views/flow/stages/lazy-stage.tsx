@@ -172,7 +172,7 @@ type BoundaryProps = {
  * a stage that loaded and then threw is a bug, not a missing connection.
  */
 class StageLoadBoundary extends Component<BoundaryProps, { error?: Error }> {
-  state: { error?: Error } = {};
+  override state: { error?: Error } = {};
 
   static getDerivedStateFromError = (error: Error) => ({ error });
 
@@ -186,11 +186,11 @@ class StageLoadBoundary extends Component<BoundaryProps, { error?: Error }> {
     props.onOpen();
   }
 
-  componentDidUpdate() {
+  override componentDidUpdate() {
     if (this.state.error instanceof StageLoadError) this.props.onFailureShown();
   }
 
-  componentDidMount() {
+  override componentDidMount() {
     this.componentDidUpdate();
   }
 
@@ -199,7 +199,7 @@ class StageLoadBoundary extends Component<BoundaryProps, { error?: Error }> {
     this.setState({ error: undefined });
   };
 
-  render() {
+  override render() {
     const { error } = this.state;
     if (!error) return this.props.children;
     if (!(error instanceof StageLoadError)) throw error;

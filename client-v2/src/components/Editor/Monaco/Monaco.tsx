@@ -272,7 +272,8 @@ const Monaco = () => {
 
   // Dispose editor on unmount
   useEffect(() => {
-    if (editor) return () => editor.dispose();
+    if (!editor) return undefined;
+    return () => editor.dispose();
   }, [editor]);
 
   // Set font: a step up on a phone (`editorFont`). A phone has no minimap:
@@ -423,7 +424,7 @@ const Monaco = () => {
   // Set editor state
   useEffect(() => {
     if (!editor) return;
-    let positionDataIntervalId: NodeJS.Timer;
+    let positionDataIntervalId: ReturnType<typeof setInterval> | undefined;
     // `onDidOpenFile` replays the current file as it subscribes: the open
     // this mount makes, which must not take focus from a field
     const mountOpen = createMountOpen();

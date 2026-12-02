@@ -14,13 +14,13 @@ import {
   vi,
 } from "vitest";
 
+import type { TupleFiles } from "../../utils";
 import {
   PgCommon,
   PgExplorer,
   PgLanguage,
   PgProgramInfo,
   PgWeb3,
-  TupleFiles,
 } from "../../utils";
 import { convertFromPlayground } from "./export";
 

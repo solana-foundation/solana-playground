@@ -1,4 +1,4 @@
-import { RefObject } from "react";
+import type { RefObject } from "react";
 
 import { useOnClickOutside } from "../../../../hooks";
 import { PgExplorer } from "../../../../utils";

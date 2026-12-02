@@ -1,5 +1,6 @@
 import { WalletIcon } from "lucide-react";
-import { SetStateAction, useCallback } from "react";
+import type { SetStateAction } from "react";
+import { useCallback } from "react";
 import { createPortal } from "react-dom";
 
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
@@ -44,6 +45,7 @@ export const Tabs = () => {
       if (PgExplorer.currentFilePath) {
         PgExplorer.closeFile(PgExplorer.currentFilePath);
       }
+      return undefined;
     },
     []
   );

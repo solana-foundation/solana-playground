@@ -2,7 +2,8 @@ import { PgProgramInfo } from "../program-info";
 import { PgWallet } from "../wallet";
 import { PgWeb3 } from "../web3";
 import { getPrograms } from "./generators";
-import { getIdlType, IdlType } from "./idl-types";
+import type { IdlType } from "./idl-types";
+import { getIdlType } from "./idl-types";
 
 /**
  * Generatable instruction, i.e. the values of the instruction can be derived

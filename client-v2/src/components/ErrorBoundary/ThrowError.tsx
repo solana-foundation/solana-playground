@@ -1,4 +1,4 @@
-import { FC } from "react";
+import type { FC } from "react";
 
 import { useAsyncEffect } from "../../hooks";
 import type { Fn } from "../../utils";

@@ -1,4 +1,5 @@
-import { FC, useEffect } from "react";
+import type { FC } from "react";
+import { useEffect } from "react";
 import { BrowserRouter, useLocation, useNavigate } from "react-router";
 
 import { useGetStatic } from "../../hooks";

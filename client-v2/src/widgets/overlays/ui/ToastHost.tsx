@@ -45,13 +45,13 @@ class ToastBoundary extends Component<
   { id: ToastId; name: string; children: ReactNode },
   { failed: boolean }
 > {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: Error, info: ErrorInfo) {
     log.error(error, {
       report: true,
       context: { name: this.props.name, componentStack: info.componentStack },
@@ -59,7 +59,7 @@ class ToastBoundary extends Component<
     toast.dismiss(this.props.id);
   }
 
-  render() {
+  override render() {
     return this.state.failed ? null : this.props.children;
   }
 }

@@ -1,8 +1,5 @@
-import {
-  Enable,
-  Resizable as ReResizable,
-  ResizableProps as ReResizableProps,
-} from "re-resizable";
+import type { Enable, ResizableProps as ReResizableProps } from "re-resizable";
+import { Resizable as ReResizable } from "re-resizable";
 import { forwardRef } from "react";
 
 import { cn } from "@/shared/lib/utils";

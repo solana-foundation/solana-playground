@@ -1,4 +1,5 @@
-import { ComponentPropsWithoutRef, forwardRef } from "react";
+import type { ComponentPropsWithoutRef } from "react";
+import { forwardRef } from "react";
 import { Link as RouterLink } from "react-router";
 
 import { isSameOrigin } from "@/shared/lib/same-origin";

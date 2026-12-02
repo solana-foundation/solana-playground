@@ -1,13 +1,12 @@
+import type { DndContextProps, DragOverlayProps } from "@dnd-kit/core";
 import {
   DndContext,
-  DndContextProps,
   DragOverlay,
-  DragOverlayProps,
   MouseSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { FC, type JSX } from "react";
+import type { FC, JSX } from "react";
 import ReactDOM from "react-dom";
 
 interface ContextProps extends DndContextProps {

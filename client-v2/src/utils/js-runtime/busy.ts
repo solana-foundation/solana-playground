@@ -6,7 +6,7 @@
  * already running. Its message names the run in progress.
  */
 export class RunBusyError extends Error {
-  name = "RunBusyError";
+  override name = "RunBusyError";
 }
 
 /**

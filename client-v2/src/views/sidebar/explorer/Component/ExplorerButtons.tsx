@@ -1,11 +1,6 @@
-import {
-  FilePlus,
-  FolderPlus,
-  LucideIcon,
-  Minimize2,
-  Undo2,
-} from "lucide-react";
-import { FC } from "react";
+import type { LucideIcon } from "lucide-react";
+import { FilePlus, FolderPlus, Minimize2, Undo2 } from "lucide-react";
+import type { FC } from "react";
 
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";

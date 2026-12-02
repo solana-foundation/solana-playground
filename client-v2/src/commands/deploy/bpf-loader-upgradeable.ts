@@ -2,14 +2,8 @@ import { getUnretriedConnectionFor } from "@/entities/cluster";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { rateLimitOf } from "@/shared/lib/rpc-rate-limit";
 
-import {
-  PgCommon,
-  PgConnection,
-  PgTx,
-  PgWallet,
-  PgWeb3,
-  WalletOption,
-} from "../../utils";
+import type { WalletOption } from "../../utils";
+import { PgCommon, PgConnection, PgTx, PgWallet, PgWeb3 } from "../../utils";
 
 const log = createLogger("commands:deploy");
 

@@ -6,7 +6,8 @@
 // (HOO-2749).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PgCommon, PgLanguage, TupleFiles } from "../../utils";
+import type { TupleFiles } from "../../utils";
+import { PgCommon, PgLanguage } from "../../utils";
 import { convertFromPlayground as convertSeahorse } from "../seahorse/export";
 import { convertFromPlayground } from "./export";
 

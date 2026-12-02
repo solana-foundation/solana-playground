@@ -1,5 +1,6 @@
 import { InfoIcon } from "lucide-react";
-import { FC, useState } from "react";
+import type { FC } from "react";
+import { useState } from "react";
 
 import { importGist, isGistUrl } from "@/features/gist";
 import { trackImport } from "@/features/project-files";
@@ -16,8 +17,8 @@ import { Github } from "../../../../../components/Icons";
 import Img from "../../../../../components/Img";
 import Input from "../../../../../components/Input";
 import Link from "../../../../../components/Link";
+import type { Framework } from "../../../../../utils";
 import {
-  Framework,
   ImportCancelledError,
   PgCommon,
   PgFramework,

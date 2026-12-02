@@ -35,9 +35,9 @@ class AppBoundary extends Component<
   { children: ReactNode },
   { error?: Error }
 > {
-  state: { error?: Error } = {};
+  override state: { error?: Error } = {};
   static getDerivedStateFromError = (error: Error) => ({ error });
-  render() {
+  override render() {
     return this.state.error ? (
       <p>app crashed: {this.state.error.message}</p>
     ) : (

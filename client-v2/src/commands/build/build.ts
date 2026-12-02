@@ -5,6 +5,7 @@ import type {
 import { buildTelemetry } from "@/features/program-build";
 import { escapeRegExp } from "@/shared/lib/escape-reg-exp";
 
+import type { TupleFiles } from "../../utils";
 import {
   PgCommon,
   PgExplorer,
@@ -16,7 +17,6 @@ import {
   PgSettings,
   PgTerminal,
   PgWeb3,
-  TupleFiles,
 } from "../../utils";
 import { isBusyRefusalError } from "../../utils/busy-refusal";
 import { isSignInRefusalError } from "../../utils/sign-in-refusal";

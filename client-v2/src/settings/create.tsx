@@ -1,4 +1,5 @@
-import { PgCommon, PgSettings, Setting, SettingParam } from "../utils";
+import type { Setting, SettingParam } from "../utils";
+import { PgCommon, PgSettings } from "../utils";
 
 /**
  * Create a UI setting.

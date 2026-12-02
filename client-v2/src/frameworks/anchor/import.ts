@@ -1,4 +1,5 @@
-import { PgCommon, TupleFiles } from "../../utils";
+import type { TupleFiles } from "../../utils";
+import { PgCommon } from "../../utils";
 import { convertToPlaygroundCommon, selectProgram } from "../common";
 
 /**

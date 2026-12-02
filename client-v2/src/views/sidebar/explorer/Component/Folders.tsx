@@ -1,11 +1,13 @@
-import {
-  cloneElement,
+import type {
   ComponentPropsWithoutRef,
   CSSProperties,
   FC,
-  forwardRef,
   MouseEvent,
   ReactElement,
+} from "react";
+import {
+  cloneElement,
+  forwardRef,
   useCallback,
   useMemo,
   useRef,
@@ -19,7 +21,8 @@ import { cn } from "@/shared/lib/utils";
 import { AsyncButton } from "@/shared/ui/async-button";
 import { Icon } from "@/shared/ui/icon";
 
-import Dnd, { DragEndEvent, DragStartEvent } from "../../../../components/Dnd";
+import type { DragEndEvent, DragStartEvent } from "../../../../components/Dnd";
+import Dnd from "../../../../components/Dnd";
 import LangIcon from "../../../../components/LangIcon";
 import { useKeybind } from "../../../../hooks";
 import {

@@ -1,7 +1,7 @@
-import { StandardProperties } from "csstype";
-import { ITerminalOptions as XtermOptions } from "xterm";
+import type { StandardProperties } from "csstype";
+import type { ITerminalOptions as XtermOptions } from "xterm";
 
-import { AllRequired, NestedRequired } from "../types";
+import type { AllRequired, NestedRequired } from "../types";
 
 /** Playground theme */
 export interface ThemeParam {

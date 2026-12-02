@@ -1,4 +1,5 @@
-import { createElement, FC } from "react";
+import type { FC } from "react";
+import { createElement } from "react";
 
 import { uuid } from "@/shared/lib/ids";
 import { createLogger } from "@/shared/lib/logger";

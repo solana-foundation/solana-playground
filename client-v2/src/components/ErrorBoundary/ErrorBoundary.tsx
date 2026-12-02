@@ -1,4 +1,5 @@
-import { Component, type JSX, ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
+import { Component } from "react";
 
 import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
 import {
@@ -46,7 +47,9 @@ const log = createLogger("app:panel");
 
 class ErrorBoundary extends Component<Props, State> {
   /** State of the component */
-  state: State = { error: this.extractChildrenErrorProp("error") ?? null };
+  override state: State = {
+    error: this.extractChildrenErrorProp("error") ?? null,
+  };
 
   /** Whether the error from props was used */
   usedErrorProp: boolean = false;
@@ -79,12 +82,12 @@ class ErrorBoundary extends Component<Props, State> {
    * `getDerivedStateFromError`. An
    * error a panel hands in as `children` was logged by that panel.
    */
-  componentDidCatch(error: Error) {
+  override componentDidCatch(error: Error) {
     if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
   }
 
   /** Render `fallback` if there is an error, `children` otherwise. */
-  render() {
+  override render() {
     const error = this.extractChildrenErrorProp("error");
     if (error && !this.usedErrorProp) {
       this.usedErrorProp = true;

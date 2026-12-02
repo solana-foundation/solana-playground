@@ -8,7 +8,8 @@ import {
   initable,
   updatable,
 } from "../decorators";
-import { PgExplorer, TupleFiles } from "../explorer";
+import type { TupleFiles } from "../explorer";
+import { PgExplorer } from "../explorer";
 import { PgWorkspace } from "../explorer/workspace";
 import { writeWorkspaceFile } from "../explorer/workspace-file";
 import { PgRouter } from "../router";

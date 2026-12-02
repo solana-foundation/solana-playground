@@ -1,4 +1,5 @@
-import { FC, useState } from "react";
+import type { FC } from "react";
+import { useState } from "react";
 
 import { cn } from "@/shared/lib/utils";
 import { FieldError } from "@/shared/ui/field";
@@ -6,12 +7,8 @@ import { ModalFrame } from "@/widgets/overlays";
 
 import Img from "../../../../../components/Img";
 import Input from "../../../../../components/Input";
-import {
-  Fn,
-  Framework as FrameworkType,
-  PgExplorer,
-  PgFramework,
-} from "../../../../../utils";
+import type { Fn, Framework as FrameworkType } from "../../../../../utils";
+import { PgExplorer, PgFramework } from "../../../../../utils";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 export const CreateWorkspace = () => {

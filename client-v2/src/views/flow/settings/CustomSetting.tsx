@@ -1,10 +1,11 @@
 import { InfoIcon } from "lucide-react";
-import { FC, useEffect, useRef, useState } from "react";
+import type { FC } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import Input from "@/components/Input";
 import Markdown from "@/components/Markdown";
 import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { Setting } from "@/utils";
+import type { Setting } from "@/utils";
 import { ModalFrame } from "@/widgets/overlays";
 
 interface CustomSettingProps {

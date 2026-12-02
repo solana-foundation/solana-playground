@@ -7,13 +7,8 @@
 // project was refused with "No program code found" (HOO-2691).
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  PgCommon,
-  PgExplorer,
-  PgFramework,
-  PgTutorial,
-  TupleFiles,
-} from "../utils";
+import type { TupleFiles } from "../utils";
+import { PgCommon, PgExplorer, PgFramework, PgTutorial } from "../utils";
 import { anchor } from "./anchor/anchor";
 import { native } from "./native/native";
 

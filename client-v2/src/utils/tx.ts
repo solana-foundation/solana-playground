@@ -4,7 +4,8 @@ import { PgCommon } from "./common";
 import { PgConnection } from "./connection";
 import { PgSettings } from "./settings";
 import type { Arrayable } from "./types";
-import { PgWallet, Wallet, WalletOption } from "./wallet";
+import type { Wallet, WalletOption } from "./wallet";
+import { PgWallet } from "./wallet";
 import { PgWeb3 } from "./web3";
 
 type TransactionSimulateOptions = TransactionSendOptions;
@@ -168,6 +169,7 @@ export class PgTx {
       opts?.commitment
     );
     if (result?.value.err) return { err: result.value.err };
+    return undefined;
   }
 
   /**

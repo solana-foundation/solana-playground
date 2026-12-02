@@ -1,12 +1,14 @@
 import "xterm/css/xterm.css";
 
-import { FC, useEffect, useMemo, useRef } from "react";
+import type { FC } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { usePgTheme } from "@/shared/lib/hooks/use-pg-theme";
 
 import { useExposeStatic, useKeybind } from "../../hooks";
 import { resolveColor } from "../../shared/lib/css-color";
-import { CommandManager, PgCommon, PgTerm, PgTerminal } from "../../utils";
+import type { CommandManager } from "../../utils";
+import { PgCommon, PgTerm, PgTerminal } from "../../utils";
 import type { FlowState } from "../../views/flow/state/stage";
 import { PgFlow } from "../../views/flow/state/stage";
 import { xtermTheme } from "./terminal-theme";
@@ -115,6 +117,7 @@ const Terminal: FC<React.PropsWithChildren<TerminalProps>> = ({
       // from the event, not by the renderer's class, which a remount renames.
       if (!(ev.target as Element | null)?.closest?.(".xterm")) return false;
       term.clear();
+      return undefined;
     },
     [term]
   );

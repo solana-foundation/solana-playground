@@ -1,5 +1,5 @@
 import { FrownIcon } from "lucide-react";
-import { FC } from "react";
+import type { FC } from "react";
 
 import { Callout, CalloutDescription } from "@/shared/ui/callout";
 

@@ -1,21 +1,23 @@
-import { FC, useEffect, useMemo, useRef, useState } from "react";
+import type { FC } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { CopyButton } from "@/shared/ui/copy-button";
 
-import SearchBar, {
+import type {
   SearchBarItem,
   SearchBarProps,
 } from "../../../../../components/SearchBar";
+import SearchBar from "../../../../../components/SearchBar";
 import { PgCommon, PgWallet, PgWeb3 } from "../../../../../utils";
-import {
+import type {
   GeneratableInstruction,
   Idl,
   IdlType,
   InstructionValueGenerator,
-  PgProgramInteraction,
 } from "../../../../../utils/program-interaction";
+import { PgProgramInteraction } from "../../../../../utils/program-interaction";
 import { useIdl } from "../IdlProvider";
 import Label from "../InputLabel";
 import FromSeed from "./FromSeed";

@@ -1,5 +1,6 @@
 import { FrownIcon } from "lucide-react";
-import { FC, useCallback, useEffect, useRef, useState } from "react";
+import type { FC } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styled, { css } from "styled-components";
 
 import { createLogger } from "@/shared/lib/logger";
@@ -8,7 +9,8 @@ import { Callout, CalloutDescription } from "@/shared/ui/callout";
 import { Icon } from "@/shared/ui/icon";
 
 import { useBlockExplorer, useConnection } from "../../hooks";
-import { PgCommon, PgConnection, PgTheme, PgWallet, PgWeb3 } from "../../utils";
+import type { PgWeb3 } from "../../utils";
+import { PgCommon, PgConnection, PgTheme, PgWallet } from "../../utils";
 import Link from "../Link";
 import { SpinnerWithBg } from "../Loading";
 import { describeTxsError } from "./txs-error";

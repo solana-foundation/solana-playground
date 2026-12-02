@@ -1,4 +1,5 @@
-import { FC, useCallback, useMemo, useRef, useState } from "react";
+import type { FC } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 
 import { createLogger } from "@/shared/lib/logger";
@@ -11,9 +12,9 @@ import {
   useOnClickOutside,
   useSetStatic,
 } from "../../../../../hooks";
+import type { Fn } from "../../../../../utils";
 import {
   ExplorerLimitError,
-  Fn,
   PgCommon,
   PgExplorer,
   PgView,

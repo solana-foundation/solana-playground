@@ -1,4 +1,5 @@
-import { DependencyList, useEffect, useState } from "react";
+import type { DependencyList } from "react";
+import { useEffect, useState } from "react";
 
 import type { Fn } from "../utils";
 
@@ -19,7 +20,7 @@ export const useAsyncEffect = (
   useEffect(
     () => {
       let returned = false;
-      let ret: Awaited<ReturnType<typeof cb>>;
+      let ret: Awaited<ReturnType<typeof cb>> = undefined;
 
       (async () => {
         try {

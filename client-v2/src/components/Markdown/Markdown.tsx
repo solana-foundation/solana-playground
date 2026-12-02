@@ -1,6 +1,7 @@
 import "./Markdown.css";
 
-import { FC, useEffect } from "react";
+import type { FC } from "react";
+import { useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
@@ -13,7 +14,8 @@ import { Icon } from "@/shared/ui/icon";
 import { PgCommon, PgRouter } from "../../utils";
 import CodeBlock from "../CodeBlock";
 import Img from "../Img";
-import Link, { LinkProps } from "../Link";
+import type { LinkProps } from "../Link";
+import Link from "../Link";
 
 interface MarkdownProps {
   /** Markdown string */

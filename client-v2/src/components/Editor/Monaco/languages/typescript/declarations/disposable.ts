@@ -1,9 +1,8 @@
 import type { Idl } from "@coral-xyz/anchor";
 import * as monaco from "monaco-editor";
 
+import type { Disposable, JsRuntimePackageName } from "../../../../../../utils";
 import {
-  Disposable,
-  JsRuntimePackageName,
   PgCommon,
   PgExplorer,
   PgProgramInfo,

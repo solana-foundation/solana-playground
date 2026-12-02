@@ -1,4 +1,4 @@
-import { FC } from "react";
+import type { FC } from "react";
 
 // in rem
 const DEFAULT_SIZE = 3;

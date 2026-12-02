@@ -1,4 +1,5 @@
-import { FC, useEffect, useRef } from "react";
+import type { FC } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button } from "@/shared/ui/button";
 import { Icon } from "@/shared/ui/icon";

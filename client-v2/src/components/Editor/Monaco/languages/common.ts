@@ -1,11 +1,7 @@
 import * as monaco from "monaco-editor";
 
-import {
-  Arrayable,
-  Disposable,
-  PgCommon,
-  SyncOrAsync,
-} from "../../../../utils";
+import type { Arrayable, Disposable, SyncOrAsync } from "../../../../utils";
+import { PgCommon } from "../../../../utils";
 
 /**
  * Common import implementation based on model and model's content change.

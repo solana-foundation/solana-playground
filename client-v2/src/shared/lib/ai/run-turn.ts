@@ -258,6 +258,7 @@ const refusalCategory = (metadata: ProviderMetadata | undefined) => {
     const details = entry.stopDetails as { category?: unknown } | undefined;
     if (typeof details?.category === "string") return details.category;
   }
+  return undefined;
 };
 
 /**

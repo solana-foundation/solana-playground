@@ -1,5 +1,6 @@
 import { InfoIcon } from "lucide-react";
-import { FC, useState } from "react";
+import type { FC } from "react";
+import { useState } from "react";
 
 import { cn } from "@/shared/lib/utils";
 import { Callout, CalloutDescription } from "@/shared/ui/callout";

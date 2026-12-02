@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { DefaultTheme, ThemeProvider } from "styled-components";
+import type { DefaultTheme } from "styled-components";
+import { ThemeProvider } from "styled-components";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PgWallet } from "../../../utils";

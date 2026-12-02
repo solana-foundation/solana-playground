@@ -2,7 +2,8 @@ import { useContext, useEffect } from "react";
 
 import { KeybindsActive } from "@/shared/lib/keybinds-active";
 
-import { PgKeybind, WithOptionalDependencyList } from "../utils";
+import type { WithOptionalDependencyList } from "../utils";
+import { PgKeybind } from "../utils";
 
 /** Parameters of `PgKeybind.add` */
 type AddKeybindParams = Parameters<typeof PgKeybind["add"]>;

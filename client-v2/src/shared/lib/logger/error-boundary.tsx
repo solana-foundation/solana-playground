@@ -32,18 +32,18 @@ interface State {
  * shows.
  */
 export class LoggerErrorBoundary extends Component<Props, State> {
-  state: State = { status: "ok" };
+  override state: State = { status: "ok" };
 
   static getDerivedStateFromError(error: unknown): State {
     return { status: isStaleChunkError(error) ? "stale" : "crashed" };
   }
 
-  componentDidCatch(error: unknown, info: ErrorInfo) {
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
     if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
     else log.panic(error, { context: { componentStack: info.componentStack } });
   }
 
-  render() {
+  override render() {
     const { status } = this.state;
     if (status === "ok") return this.props.children;
     return status === "stale" && this.props.staleFallback !== undefined

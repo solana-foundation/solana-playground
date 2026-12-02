@@ -9,7 +9,7 @@ import { isStopped, StoppedError } from "../stopped";
  * ran the command reports it as one, and the line prints as `error`.
  */
 export class TerminalLineError extends Error {
-  name = "TerminalLineError";
+  override name = "TerminalLineError";
 }
 
 /**

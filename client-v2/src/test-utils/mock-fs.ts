@@ -21,7 +21,7 @@ export const mockFsModule = () => {
    * tree's bookkeeping below too, so no ghost or unsaved path leaks across.
    */
   const files = new (class extends Map<string, string> {
-    clear() {
+    override clear() {
       super.clear();
       unsaved.clear();
       renamedFrom.clear();
