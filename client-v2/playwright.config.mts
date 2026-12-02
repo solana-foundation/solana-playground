@@ -177,8 +177,10 @@ const decision = devServerDecision();
 // for the one spec compiled cold inside a shard's `globalTimeout` (HOO-2680).
 const KEY_ORIGIN_SPEC = "**/wallet-key-origin.e2e.spec.ts";
 const keyOriginRun = !!process.env.REACT_APP_WALLET_KEY_ORIGIN;
+// The test fakes' own tests, which vitest runs (`vitest.config.ts`)
+const FAKE_TESTS = "**/*.test.mts";
 // A project's own `testIgnore` replaces this one, so `chromium` repeats it.
-const KEY_ORIGIN_IGNORE = keyOriginRun ? [] : [KEY_ORIGIN_SPEC];
+const IGNORED_SPECS = keyOriginRun ? [] : [KEY_ORIGIN_SPEC, FAKE_TESTS];
 
 /**
  * Browser-level tests. Kept out of `src` so vitest never collects them -
@@ -191,7 +193,7 @@ export default defineConfig({
   testMatch: keyOriginRun
     ? KEY_ORIGIN_SPEC
     : "**/*.@(spec|test).?(c|m)[jt]s?(x)",
-  testIgnore: KEY_ORIGIN_IGNORE,
+  testIgnore: IGNORED_SPECS,
   // The dev server is slow to boot: wasm chunks plus the generate step
   //
   // Per test. 30s was under what the slowest specs actually need: the
@@ -287,14 +289,14 @@ export default defineConfig({
     {
       name: CHROMIUM,
       use: { browserName: CHROMIUM },
-      testIgnore: [...KEY_ORIGIN_IGNORE, FIREFOX_ONLY_SPECS, WEBKIT_ONLY_SPECS],
+      testIgnore: [...IGNORED_SPECS, FIREFOX_ONLY_SPECS, WEBKIT_ONLY_SPECS],
     },
     ...(shouldIncludeAllProjects
       ? [
           {
             name: FIREFOX,
             use: { browserName: FIREFOX },
-            testIgnore: [...KEY_ORIGIN_IGNORE, WEBKIT_ONLY_SPECS],
+            testIgnore: [...IGNORED_SPECS, WEBKIT_ONLY_SPECS],
           },
           {
             name: WEBKIT,

@@ -4,7 +4,8 @@ import { Keypair, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import fs from "fs";
 import path from "path";
 
-import { clusterOf } from "../src/commands/anchor/__fixtures__/cluster";
+import { fakeChain } from "./fakes/chain";
+import { LOCALNET, routeChainFor } from "./fakes/chain-playwright";
 import {
   expect,
   json,
@@ -16,9 +17,8 @@ import {
   seedNativeWorkspace,
   terminalRows,
 } from "./fixtures";
-import { type Cluster, LOCALNET, serveFor } from "./program-idl";
 
-// A Native project whose code runs in the sandbox against Localnet, which LiteSVM answers in Playwright's process, shared by the `project-code-sandbox` and `wallet-signing` specs
+// A Native project whose code runs in the sandbox against Localnet, which the fake chain answers in Playwright's process, shared by the `project-code-sandbox` and `wallet-signing` specs
 
 /**
  * A program that logs and succeeds, and changes no account: the hello world
@@ -34,7 +34,7 @@ const WALLET_FUNDS = lamports(BigInt(10 * LAMPORTS_PER_SOL));
 
 /**
  * Selects Localnet on every load, after the fixture's Devnet default, so
- * the page and the sandbox reach the cluster {@link serveFor} answers
+ * the page and the sandbox reach the chain {@link routeChainFor} serves
  */
 const startOnLocalnet = (page: Page) =>
   page.addInitScript((endpoint) => {
@@ -80,18 +80,20 @@ export const deployHelloWorldWith =
 
 /**
  * A funded built-in wallet and a Native project on Localnet, served by a
- * fresh LiteSVM cluster, with the terminal open; returns the wallet's
- * keypair, the cluster, the RPC methods it left unanswered, and writers
- * for the client and the test
+ * fresh fake chain, with the terminal open; returns the wallet's keypair,
+ * the chain, what it left unhandled, and writers for the client and the test
  */
 export const seedSandboxProject = async (
   context: BrowserContext,
   page: Page
 ) => {
   const keypair = Keypair.generate();
-  const cluster: Cluster = clusterOf();
-  cluster.svm.airdrop(address(keypair.publicKey.toBase58()), WALLET_FUNDS);
-  const unanswered = await serveFor(LOCALNET)(cluster)(page);
+  const chain = fakeChain();
+  chain.cluster.svm.airdrop(
+    address(keypair.publicKey.toBase58()),
+    WALLET_FUNDS
+  );
+  await routeChainFor(LOCALNET)(chain)(page);
   await seedLocalWalletFor(page)({
     state: "pg",
     accounts: [{ kp: Array.from(keypair.secretKey), name: "Wallet 1" }],
@@ -103,8 +105,8 @@ export const seedSandboxProject = async (
   return {
     keypair,
     address: keypair.publicKey.toBase58(),
-    cluster,
-    unanswered,
+    chain,
+    unhandled: chain.unhandled,
     writeClient: (code: string) =>
       replaceFile(context)(page)("client")("client.ts")(code),
     writeTest: (code: string) =>

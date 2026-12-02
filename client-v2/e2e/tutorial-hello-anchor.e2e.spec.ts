@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 
 import type { FakeBuildServer } from "./fake-build-server";
 import { fakeBuildServer } from "./fake-build-server";
-import type { FakeDevnet } from "./fake-devnet";
-import { fakeDevnet } from "./fake-devnet";
+import { type FakeChain, fakeChain } from "./fakes/chain";
+import { DEVNET, routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, test } from "./fixtures";
 import {
   beat,
@@ -19,7 +19,7 @@ import { hasSavedText } from "./saved-files";
 /**
  * Hello Anchor from the intro card to the finish card on the desktop, with
  * the build server and devnet answered in the test (`fake-build-server.ts`,
- * `fake-devnet.ts`): the scenarios of `tutorial-conversation` and
+ * `fakes/chain.ts`): the scenarios of `tutorial-conversation` and
  * `tutorial-runs` in `tutorial-flow-v2` that need a whole run. The copy is
  * read from the definition, so tuning the lesson's words breaks nothing here;
  * the cards' own strings are the spec's. Every test that runs on the fakes
@@ -83,7 +83,7 @@ const passStepTwo = async (page: Page) => {
 };
 
 test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () => {
-  let devnet: FakeDevnet;
+  let devnet: FakeChain;
   let builds: FakeBuildServer;
 
   test.beforeEach(async ({ page }) => {
@@ -94,7 +94,8 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
     );
     if (isLive) return;
     builds = await fakeBuildServer(page);
-    devnet = await fakeDevnet(page);
+    devnet = fakeChain();
+    await routeChainFor(DEVNET)(devnet)(page);
   });
 
   test.afterEach(() => {

@@ -1,4 +1,7 @@
 import type { Page } from "@playwright/test";
+import { address, getAddressEncoder } from "@solana/kit";
+import { readFileSync } from "fs";
+import { join } from "path";
 
 import { PLANNED_1_1_2 } from "../src/features/tutorial-conversation/model/build-logs.fixture";
 
@@ -7,9 +10,8 @@ import { PLANNED_1_1_2 } from "../src/features/tutorial-conversation/model/build
  * Hello Anchor's `lib.rs` fails with the Anchor 1.1.2 server's real log while the
  * file has no `struct Hello`, as the step plans, and passes otherwise with a
  * uuid per program and no IDL, so a tutorial calls through the IDL it ships.
- * A deploy downloads a few KB of program bytes whose
- * first byte says which `hello` was built, so the fake devnet answers a call
- * with the log of the code it actually holds.
+ * A deploy downloads the real program of the `hello` that was built, under
+ * the program id the build's `declare_id!` named, so the chain runs it.
  */
 export interface FakeBuildServer {
   /** The `lib.rs` of every build, in order */
@@ -18,22 +20,67 @@ export interface FakeBuildServer {
   readonly unhandled: string[];
 }
 
-/** The first program byte of a `hello()` build */
-export const HELLO_WORLD = 1;
-/** The first program byte of a `hello(name: String)` build */
-export const HELLO_NAME = 2;
+export type HelloAnchor = "world" | "name";
+
+/**
+ * Hello Anchor's two programs, built by `bash e2e/build-hello-anchor.sh`
+ * from `server/templates/anchor-1.1.2`: `hello()` and `hello(name: String)`
+ */
+const PROGRAM_FILES: Record<HelloAnchor, string> = {
+  world: join(__dirname, "hello-anchor-world.so"),
+  name: join(__dirname, "hello-anchor-name.so"),
+};
+
+/** The `declare_id!` both programs were built with; `build-hello-anchor.sh` holds the same */
+const BUILT_PROGRAM_ID = "FLCbA5rPHLmgEeQSg1CiewVizRGw6Gy5MXc1m17HyxUG";
+
+/** sBPF's `lddw`, which loads a 64-bit immediate split over two instruction slots */
+const LDDW = 0x18;
+
+/** Where each 8-byte quarter of `id` sits as a `lddw` immediate in `elf`, which must hold each exactly once */
+const lddwOffsetsFor = (elf: Uint8Array) => (id: Uint8Array) =>
+  [0, 1, 2, 3].map((quarter) => {
+    const low = id.subarray(quarter * 8, quarter * 8 + 4);
+    const high = id.subarray(quarter * 8 + 4, quarter * 8 + 8);
+    const found: number[] = [];
+    for (let at = 0; at + 16 <= elf.length; at += 8) {
+      const isMatch =
+        elf[at] === LDDW &&
+        Buffer.from(elf.subarray(at + 4, at + 8)).equals(low) &&
+        Buffer.from(elf.subarray(at + 12, at + 16)).equals(high);
+      if (isMatch) found.push(at);
+    }
+    if (found.length !== 1) {
+      throw new Error(
+        `expected one lddw of quarter ${quarter} of the declared id, found ${found.length}; rebuild with build-hello-anchor.sh`
+      );
+    }
+    return found[0];
+  });
+
+/**
+ * The `hello` program with its declared id rewritten to `programId`: Anchor
+ * refuses a call under any other id, and compiles `declare_id!` into four
+ * `lddw` immediates, so the build answers any program keypair
+ */
+export const helloAnchorFor =
+  (program: HelloAnchor) =>
+  (programId: string): Buffer => {
+    const elf = readFileSync(PROGRAM_FILES[program]);
+    const encode = getAddressEncoder();
+    const built = Uint8Array.from(encode.encode(address(BUILT_PROGRAM_ID)));
+    const wanted = Uint8Array.from(encode.encode(address(programId)));
+    lddwOffsetsFor(elf)(built).forEach((at, quarter) => {
+      elf.set(wanted.subarray(quarter * 8, quarter * 8 + 4), at + 4);
+      elf.set(wanted.subarray(quarter * 8 + 4, quarter * 8 + 8), at + 12);
+    });
+    return elf;
+  };
 
 /** One build id per program, so a step 4 deploy cannot reuse step 2's bytes */
-const UUIDS = {
-  [HELLO_WORLD]: "e2e00000-0000-4000-8000-000000000001",
-  [HELLO_NAME]: "e2e00000-0000-4000-8000-000000000002",
-} as const;
-
-/** Small, so a deploy writes three buffer chunks; the app checks no ELF */
-const programBytes = (code: number) => {
-  const bytes = Buffer.alloc(2600, 7);
-  bytes[0] = code;
-  return bytes;
+const UUIDS: Record<HelloAnchor, string> = {
+  world: "e2e00000-0000-4000-8000-000000000001",
+  name: "e2e00000-0000-4000-8000-000000000002",
 };
 
 const PASSED =
@@ -43,9 +90,15 @@ const PASSED =
 const hasNameArgument = (lib: string) =>
   /fn\s+hello\s*(<[^>]*>)?\s*\([^)]*\bname\s*:\s*String\b/.test(lib);
 
+/** The program id in `lib`'s `declare_id!`, which the app writes before it builds */
+const declaredIdOf = (lib: string) =>
+  /declare_id!\(\s*"(\w+)"\s*\)/.exec(lib)?.[1];
+
 export const fakeBuildServer = async (page: Page): Promise<FakeBuildServer> => {
   const builds: string[] = [];
   const unhandled: string[] = [];
+  /** The program id each build declared, by build id */
+  const declared = new Map<string, string>();
   await page.route("**/build", async (route) => {
     let files: [string, string][] | undefined;
     try {
@@ -77,24 +130,33 @@ export const fakeBuildServer = async (page: Page): Promise<FakeBuildServer> => {
         json: { stderr: PLANNED_1_1_2, uuid: null, idl: null },
       });
     }
-    const code = hasNameArgument(lib) ? HELLO_NAME : HELLO_WORLD;
+    const programId = declaredIdOf(lib);
+    if (!programId) {
+      unhandled.push("build of a lib.rs with no declare_id!");
+      return route.fulfill({ status: 400, body: "no declare_id!" });
+    }
+    const uuid = UUIDS[hasNameArgument(lib) ? "name" : "world"];
+    declared.set(uuid, programId);
     // No IDL, as an Anchor 1.1.2 build brings none: the tutorial calls
     // through the one it ships (HOO-2688)
     return route.fulfill({
       // eslint-disable-next-line unicorn/no-null -- the server's JSON for a build with no IDL
-      json: { stderr: PASSED, uuid: UUIDS[code], idl: null },
+      json: { stderr: PASSED, uuid, idl: null },
     });
   });
   await page.route("**/deploy/*", (route) => {
-    const uuid = route.request().url().split("/").pop();
-    const code = Object.entries(UUIDS).find(([, id]) => id === uuid)?.[0];
-    if (!code) {
+    const uuid = route.request().url().split("/").pop() ?? "";
+    const program = (Object.keys(UUIDS) as HelloAnchor[]).find(
+      (key) => UUIDS[key] === uuid
+    );
+    const programId = declared.get(uuid);
+    if (!program || !programId) {
       unhandled.push(`deploy of an unknown build ${uuid}`);
       return route.fulfill({ status: 404, body: "" });
     }
     return route.fulfill({
       contentType: "application/octet-stream",
-      body: programBytes(Number(code)),
+      body: helloAnchorFor(program)(programId),
     });
   });
   return { builds, unhandled };

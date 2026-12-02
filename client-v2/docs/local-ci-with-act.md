@@ -2,6 +2,8 @@
 
 Requires act 0.2.95 or later, with `--trust-project-actrc` on every command, as below. From 0.2.95, act ignores the flags of a project `.actrc` that reach the host (`--network host`, `--artifact-server-path`, `--container-options`) and leaves its `$HOME` unexpanded unless the command trusts the file. The flag works on the command line or in your user act config, never in `.actrc` itself. Without it the artifact server never starts, and an upload fails with `Unable to get the ACTIONS_RUNTIME_TOKEN env variable`.
 
+act reaches Docker through `DOCKER_HOST` or `/var/run/docker.sock`, not through the active `docker context`. On a host where Docker answers only through a context, such as OrbStack without its admin socket, act fails with `failed to connect to the docker API at unix:///var/run/docker.sock`. Export the context's endpoint (`docker context ls` lists it) before the run, for OrbStack `export DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock`.
+
 **Run on the real wasm packages, `--input use-wasm-stubs=false`, unless the person you are running it for asks
 for the stubs.** That is what `client-v2.yml` runs and every deployment ships; a run on the stubs leaves out the
 `@real-wasm` specs, the `yarn.lock` check, and the bundle checks, so it can pass where CI fails. The stubs only save the wasm build, and
@@ -68,11 +70,11 @@ act --trust-project-actrc workflow_call -C .. -W .github/workflows/reusable-clie
 
 `-j checks` in place of `-j build` runs the `checks` job, with the same flags.
 
-One shard of the `e2e` job, here Firefox shard 1, with the same flags; `-j e2e` also runs the `wasm` job first:
+One shard of the `e2e` job, here Firefox shard 1, with the same flags; `-j e2e` also runs the `wasm` job first. act does not apply the `default: true` of the `e2e` input, so without `--input e2e=true` the job's `if:` is false and act ends after the `wasm` job without a message:
 
 ```sh
 act --trust-project-actrc workflow_call -C .. -W .github/workflows/reusable-client-v2.yml -j e2e \
-  --input use-wasm-stubs=false --input firefox=true --matrix browser:firefox --matrix shard:1 \
+  --input use-wasm-stubs=false --input e2e=true --input firefox=true --matrix browser:firefox --matrix shard:1 \
   --env PORT=13999 \
   --local-repository actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9=$HOME/.cache/act-local/upload-artifact-v4.6.2 \
   --local-repository actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a=$HOME/.cache/act-local/upload-artifact-v4.6.2 \

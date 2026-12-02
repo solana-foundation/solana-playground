@@ -144,7 +144,8 @@
     "tsx": "^4.20.5",
     "typescript-eslint": "8.72.2",
     "vite": "^8.3.2",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.3",
+    "ws": "^7.5.10"
   },
   "resolutions": {
     "@solana/buffer-layout": "^4.0.0",
@@ -233,6 +234,7 @@
     "db-status": "dbmate status",
     "db-new": "dbmate new",
     "test-e2e": "node scripts/wasm-stubs.mjs guard test-e2e && playwright test",
+    "fake-chain": "tsx e2e/fakes/chain-server.ts",
     "test-e2e:with-stubs": "USE_WASM_STUBS=true yarn test-e2e --grep-invert @real-wasm",
     "test-e2e:key-origin": "REACT_APP_WALLET_KEY_ORIGIN=loopback REACT_APP_WALLET_APP_ORIGIN=loopback yarn test-e2e e2e/wallet-key-origin.e2e.spec.ts",
     "test-build": "node --test \"scripts/*.build-test.mjs\"",

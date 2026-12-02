@@ -1,5 +1,5 @@
-import type { Page, Route } from "@playwright/test";
-import { address, signature } from "@solana/kit";
+import type { Page } from "@playwright/test";
+import { address } from "@solana/kit";
 import {
   ComputeBudgetProgram,
   Keypair,
@@ -7,12 +7,10 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 
-import { clusterOf } from "../src/commands/anchor/__fixtures__/cluster";
 import { GENESIS_HASHES } from "../src/entities/cluster/model/genesis-hashes";
+import type { Network } from "./fakes/chain-playwright";
 import {
   consoleTrigger,
-  DEVNET_RPC,
-  DEVNET_WS,
   expect,
   LONG,
   reloadAndBoot,
@@ -20,15 +18,7 @@ import {
 } from "./fixtures";
 import { hasSavedText } from "./saved-files";
 
-// The browser path of `anchor idl` on an RPC that LiteSVM answers in Playwright's process, shared by the `client-v2-program-idl` specs
-
-/** An endpoint the specs serve from LiteSVM: what Settings stores for it, the URLs its requests go to, and its genesis hash */
-export interface Network {
-  endpoint: { option: string; url?: string };
-  rpc: RegExp;
-  ws: RegExp;
-  genesisHash: string;
-}
+// The browser path of `anchor idl` on an RPC that the fake chain answers in Playwright's process, shared by the `client-v2-program-idl` specs
 
 /** Neither `localhost` nor `127.0.0.1`, which `init` and `upgrade` skip as Anchor does */
 const CUSTOM_RPC_URL = "https://litesvm.test/";
@@ -39,29 +29,6 @@ export const CUSTOM_RPC: Network = {
   rpc: /^https:\/\/litesvm\.test\/?$/,
   ws: /^wss:\/\/litesvm\.test\/?$/,
   genesisHash: GENESIS_HASHES.devnet,
-};
-
-export const DEVNET: Network = {
-  endpoint: { option: "devnet" },
-  rpc: DEVNET_RPC,
-  ws: DEVNET_WS,
-  genesisHash: GENESIS_HASHES.devnet,
-};
-
-export const MAINNET: Network = {
-  endpoint: { option: "mainnet" },
-  rpc: /^https:\/\/api\.mainnet-beta\.solana\.com\/?$/,
-  ws: /^wss:\/\/api\.mainnet-beta\.solana\.com\/?$/,
-  genesisHash: GENESIS_HASHES.mainnet,
-};
-
-/** web3.js opens Localnet's subscriptions on the port after its RPC's */
-export const LOCALNET: Network = {
-  endpoint: { option: "localnet" },
-  rpc: /^http:\/\/localhost:8899\/?$/,
-  ws: /^ws:\/\/localhost:8900\/?$/,
-  // A local validator's genesis hash is its own; any fixed hash stands for it
-  genesisHash: GENESIS_HASHES.testnet,
 };
 
 export const keypairOf = (seed: number) =>
@@ -92,109 +59,6 @@ export const incompressible = (length: number) => {
   }
   return text.slice(0, length);
 };
-
-export type Cluster = ReturnType<typeof clusterOf>;
-
-interface RpcCall {
-  id: unknown;
-  method: string;
-  params?: unknown[];
-}
-
-/** The methods the UI calls on its own, beside those of the `anchor` subcommands that the cluster answers */
-const uiAnswerFor = (network: Network) => (cluster: Cluster) => {
-  // A slot that stands still between two reads is a cluster that is down
-  let slot = 0;
-  return ({ method, params }: RpcCall): unknown => {
-    switch (method) {
-      case "getGenesisHash":
-        return network.genesisHash;
-      case "getVersion":
-        return { "solana-core": "2.0.0", "feature-set": 0 };
-      case "getSlot":
-        slot += 1;
-        return slot;
-      // A deploy prices its writes from them; a local cluster has none
-      case "getRecentPrioritizationFees":
-        return [];
-      case "getBalance":
-        return {
-          context: { slot: 1 },
-          value: Number(
-            cluster.svm.getBalance(address(String(params?.[0]))) ?? 0n
-          ),
-        };
-      default:
-        return undefined;
-    }
-  };
-};
-
-/**
- * Serves `network` from `cluster`: JSON-RPC through `page.route`, and the
- * subscriptions web3.js confirms through. Returns the methods neither the
- * UI's answers nor the cluster had an answer for.
- */
-export const serveFor =
-  (network: Network) => (cluster: Cluster) => async (page: Page) => {
-    const uiAnswer = uiAnswerFor(network)(cluster);
-    const unanswered = new Set<string>();
-    const answer = (call: RpcCall) => {
-      const result = uiAnswer(call);
-      if (result !== undefined) return { jsonrpc: "2.0", id: call.id, result };
-      try {
-        return JSON.parse(cluster.respond(JSON.stringify(call)));
-      } catch (error) {
-        unanswered.add(call.method);
-        return {
-          jsonrpc: "2.0",
-          id: call.id,
-          error: { code: -32601, message: String(error) },
-        };
-      }
-    };
-    await page.route(network.rpc, async (route: Route) => {
-      const body = route.request().postDataJSON();
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify(
-          Array.isArray(body) ? body.map(answer) : answer(body)
-        ),
-      });
-    });
-
-    // Every subscription is accepted; a signature one is notified at once for a transaction LiteSVM ran
-    await page.routeWebSocket(network.ws, (ws) => {
-      let next = 0;
-      ws.onMessage((message) => {
-        const { id, method, params } = JSON.parse(String(message)) as RpcCall;
-        if (method.endsWith("Unsubscribe")) {
-          ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: true }));
-          return;
-        }
-        next += 1;
-        const subscription = next;
-        ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: subscription }));
-        if (method !== "signatureSubscribe") return;
-        if (!cluster.svm.getTransaction(signature(String(params?.[0])))) return;
-        ws.send(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            method: "signatureNotification",
-            params: {
-              subscription,
-              result: {
-                context: { slot: 1 },
-                // eslint-disable-next-line unicorn/no-null -- the JSON-RPC wire format
-                value: { err: null },
-              },
-            },
-          })
-        );
-      });
-    });
-    return unanswered;
-  };
 
 /** The Playground wallet as `localStorage` holds it, with `keypair` its one account */
 export interface StoredWallet {
@@ -262,13 +126,6 @@ export const writeFileWith =
 
 /** The terminal's rows in view, which is all of a short output */
 export const terminalOf = (page: Page) => page.locator(".xterm-rows").first();
-
-export const openTerminal = async (page: Page) => {
-  const drawer = consoleTrigger(page);
-  if ((await drawer.getAttribute("aria-expanded")) !== "true") {
-    await drawer.click();
-  }
-};
 
 /** Runs `line` and waits for the terminal to print `printed` */
 export const runAndWaitFor =

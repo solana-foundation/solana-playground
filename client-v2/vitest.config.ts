@@ -31,10 +31,12 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["src/setupTests.ts"],
     // CRA's `testMatch`, so the same files are collected: not `e2e/`
-    // (Playwright), not `*.test.mjs` (`node --test`).
+    // (Playwright), not `*.test.mjs` (`node --test`). The one exception is
+    // `e2e/**/*.test.mts`, the test fakes' own tests, which Playwright ignores.
     include: [
       "src/**/__tests__/**/*.{js,jsx,ts,tsx,mts}",
       "src/**/*.{spec,test}.{js,jsx,ts,tsx,mts}",
+      "e2e/**/*.test.mts",
     ],
     // Textual match: the guard's text anywhere in a src file makes it a test file (AGENTS.md, "Tests: a module's unit tests live in the module")
     includeSource: ["src/**/*.{ts,tsx}"],

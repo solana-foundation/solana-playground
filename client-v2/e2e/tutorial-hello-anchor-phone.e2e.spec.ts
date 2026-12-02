@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test";
 import type { Ask } from "../src/entities/tutorial";
 import type { FakeBuildServer } from "./fake-build-server";
 import { fakeBuildServer } from "./fake-build-server";
-import type { FakeDevnet } from "./fake-devnet";
-import { fakeDevnet } from "./fake-devnet";
+import { type FakeChain, fakeChain } from "./fakes/chain";
+import { DEVNET, routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, test } from "./fixtures";
 import { beat, cardsFor, lesson, step, words } from "./hello-anchor";
 import { PHONE } from "./viewports";
@@ -57,7 +57,7 @@ const wonOnThePhone = async (page: Page, id: string) => {
 };
 
 test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and devnet", () => {
-  let devnet: FakeDevnet;
+  let devnet: FakeChain;
   let builds: FakeBuildServer;
 
   test.beforeEach(async ({ page }) => {
@@ -67,7 +67,8 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
       route.fulfill({ json: { configured: false, model: null } })
     );
     builds = await fakeBuildServer(page);
-    devnet = await fakeDevnet(page);
+    devnet = fakeChain();
+    await routeChainFor(DEVNET)(devnet)(page);
   });
 
   test.afterEach(() => {
