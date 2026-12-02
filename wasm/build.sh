@@ -12,7 +12,6 @@ help() {
 
 OPTIONS:
     -h, --help: Print help information
-    -u, --update: Update client dependency
 "
 
     exit 0
@@ -26,10 +25,6 @@ args=()
 
 while [[ $# -gt 0 ]]; do
     case $1 in
-    -u | --update)
-        update=true
-        shift
-        ;;
     -*)
         echo "Unknown option '$1'"
         exit 1
@@ -59,10 +54,9 @@ all_packages=(
     "spl-token-cli"
 )
 
-# Get script directory (which is wasm/), and root directory (which is one level higher).
+# Get script directory (which is wasm/).
 # This allows the script to be run from any directory.
 wasm_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
-root_dir=$(dirname "$wasm_dir")
 
 build() {
     local package="$1"
@@ -118,19 +112,6 @@ else
     packages="${all_packages[@]}"
 fi
 
-# Build and update client packages
-client_package_names=""
-
 for package in $packages; do
     build $package
-    client_package_names="${client_package_names}@solana-playground/$package "
 done
-
-# Exit early if `--update` is not specified
-if [ "$update" != true ]; then
-    exit 0
-fi
-
-# Update client packages
-echo "Updating client packages: $client_package_names"
-cd $root_dir/client && yarn install --frozen-lockfile && yarn upgrade $client_package_names

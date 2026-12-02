@@ -1,1 +1,0 @@
-export { PgGlobal } from "../utils";

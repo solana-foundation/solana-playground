@@ -8,7 +8,7 @@ context: |
   React App client (React 17 today, React 19 arriving in change
   ui-migration), moving to Tailwind 4, shadcn/ui on Radix and vitest. Create
   React App stays; Next is a later, separate decision.
-  client/ is upstream's and byte-identical. server/ is upstream's except
+  The fork deleted upstream's client/. server/ is upstream's except
   the fork-owned changes the root CLAUDE.md lists under "Gotchas" (the
   build path's time limit and queue bound among them); a change touches
   server/ only where its ticket needs it, and adds what it changes to that
@@ -71,8 +71,7 @@ operations:
         every critical finding and the important ones the PR needs in the same
         PR (a deferred important gets a TODO at the site saying why), and send
         a finding outside the PR to its Linear issue, or a new one
-      - Never edit client/. Edit server/ only where the task's ticket needs
-        it, and record the change in the root CLAUDE.md "Gotchas" list of
+      - Edit server/ only where the task's ticket needs it, and record the change in the root CLAUDE.md "Gotchas" list of
         fork-owned server changes
       - A slice the task touches emits the events its spec describes; when
         the spec describes none and the slice has user actions, stop and

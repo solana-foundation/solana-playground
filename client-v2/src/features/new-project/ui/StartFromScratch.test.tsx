@@ -16,10 +16,18 @@ import {
 
 const utils = vi.hoisted(() => ({
   ExplorerLimitError: class ExplorerLimitError extends Error {},
+  WORKSPACE_NAME_TAKEN: "A project already has that name.",
+  WorkspaceNameTakenError: class WorkspaceNameTakenError extends Error {
+    readonly isPlain = true;
+    constructor() {
+      super("Already exists");
+    }
+  },
   getDefaultFiles: vi.fn(),
   PgExplorer: {
     isWorkspaceNameValid: (name: string) => !name.includes("("),
     createWorkspace: vi.fn(),
+    storedWorkspaceNames: [] as string[] | undefined,
   },
   PgFramework: {
     // Seahorse first, as a framework that is not offered for a new project
@@ -52,6 +60,7 @@ beforeEach(() => {
     defaultOpenFile: "src/lib.rs",
   });
   utils.PgExplorer.createWorkspace.mockReset().mockResolvedValue(undefined);
+  utils.PgExplorer.storedWorkspaceNames = [];
   utils.PgView.setModal.mockReset();
   sent = memoryProvider();
   initTelemetry({ providers: [sent] });
@@ -127,6 +136,62 @@ it("refuses an invalid name and makes nothing until it is edited", async () => {
   fireEvent.change(nameField(), { target: { value: "ab" } });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(start()).toHaveProperty("disabled", false);
+});
+
+it("says a taken name before Start is pressed and makes nothing", async () => {
+  utils.PgExplorer.storedWorkspaceNames = ["vault"];
+  render(<StartFromScratch />);
+  fireEvent.change(nameField(), { target: { value: " vault " } });
+
+  expect(screen.getByRole("alert").textContent).toBe(
+    "A project already has that name."
+  );
+  expect(start()).toHaveProperty("disabled", true);
+  await act(async () => fireEvent.click(start()));
+  expect(utils.PgExplorer.createWorkspace).not.toHaveBeenCalled();
+
+  fireEvent.change(nameField(), { target: { value: "vault 2" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(start()).toHaveProperty("disabled", false);
+});
+
+it("names an unnamed project past the framework's names already taken", async () => {
+  utils.PgExplorer.storedWorkspaceNames = [
+    "anchor-project",
+    "anchor-project-2",
+  ];
+  render(<StartFromScratch />);
+  expect(nameField()).toHaveProperty("placeholder", "anchor-project-3");
+
+  await act(async () => fireEvent.click(start()));
+
+  expect(utils.PgExplorer.createWorkspace.mock.calls[0][0]).toBe(
+    "anchor-project-3"
+  );
+});
+
+it("says a name taken meanwhile in the field and does not report it", async () => {
+  utils.PgExplorer.createWorkspace.mockRejectedValueOnce(
+    new utils.WorkspaceNameTakenError()
+  );
+  const onRunning = vi.fn();
+  const onFailed = vi.fn();
+  render(<StartFromScratch onRunning={onRunning} onFailed={onFailed} />);
+  fireEvent.change(nameField(), { target: { value: "vault" } });
+
+  await act(async () => fireEvent.click(start()));
+
+  expect(screen.getByRole("alert").textContent).toBe(
+    "A project already has that name."
+  );
+  expect(start()).toHaveProperty("disabled", true);
+  expect(logged.entries.filter((e) => e.report)).toEqual([]);
+  // The page is no longer held, and a page already left still hears of it
+  expect(onRunning.mock.calls).toEqual([[true], [false]]);
+  expect(onFailed.mock.calls).toEqual([["A project already has that name."]]);
+  expect(named("new_project_start_failed").map((e) => e.params)).toEqual([
+    { framework: "Anchor" },
+  ]);
 });
 
 it("makes one project for a double press", async () => {

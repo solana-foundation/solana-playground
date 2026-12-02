@@ -43,8 +43,6 @@ You can open an issue to request more crates.
 
 - [client-v2 setup](client-v2/README.md#setup) -- the fork's client, where
   the work happens
-- [Client setup](https://github.com/solana-playground/solana-playground/tree/master/client#setup)
-  (upstream's `client/`, untouched here)
 - [Server setup](https://github.com/solana-playground/solana-playground/tree/master/server#setup)
 
 ##### Recommended versions
