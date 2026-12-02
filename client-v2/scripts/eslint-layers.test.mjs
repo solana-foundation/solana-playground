@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
 
 import { untypedEslintAt } from "./lib/untyped-eslint.mjs";
 
@@ -251,6 +252,100 @@ describe("eslint-layers.js", () => {
       assert.deepEqual(await layerMessages(file, code), []);
     });
   }
+});
+
+const OWNED_LITERAL = "layers/owned-literal";
+
+const ownedLiteralErrors = async (file, code) => {
+  const [result] = await untypedEslintAt(cwd).lintText(code, {
+    filePath: file,
+  });
+  return result.messages.filter((m) => m.ruleId === OWNED_LITERAL);
+};
+
+const assertOwnerNamed = async (file, code) => {
+  const errors = await ownedLiteralErrors(file, code);
+  assert.equal(errors.length, 1, JSON.stringify(errors));
+  assert.equal(errors[0].severity, 2);
+  assert.match(errors[0].message, /entities\/cluster/);
+};
+
+const assertNothing = async (file, code) =>
+  assert.deepEqual(await ownedLiteralErrors(file, code), []);
+
+const DEVNET = 'export const c = "devnet";\n';
+
+// Scenario titles stay literal: the coverage check reads only literal titles
+describe("client-v2-layers: A cluster name outside its owner", () => {
+  describe('WHEN a production file under `src/` or `api/` outside `src/entities/cluster/` holds the string `"devnet"`', () => {
+    it("THEN fails `yarn lint` with an error naming `entities/cluster`", () =>
+      assertOwnerNamed("src/widgets/home/model/probe.ts", DEVNET));
+  });
+});
+
+describe("client-v2-layers: A cluster name in a legacy root", () => {
+  describe('WHEN a file under `src/utils/` holds the string `"devnet"`', () => {
+    it("THEN fails `yarn lint` with an error naming `entities/cluster`", () =>
+      assertOwnerNamed("src/utils/probe.ts", DEVNET));
+  });
+});
+
+describe("client-v2-layers: A cluster name inside its owner", () => {
+  describe('WHEN a file under `src/entities/cluster/` holds the string `"devnet"`', () => {
+    it("THEN reports no `layers/owned-literal` error", () =>
+      assertNothing("src/entities/cluster/model/probe.ts", DEVNET));
+  });
+});
+
+describe("client-v2-layers: A cluster name in a test file", () => {
+  describe('WHEN a test file outside `src/entities/cluster/` holds the string `"devnet"`', () => {
+    it("THEN reports no `layers/owned-literal` error", () =>
+      assertNothing("src/widgets/home/model/probe.test.ts", DEVNET));
+  });
+});
+
+describe("client-v2-layers: A cluster name only in an in-source test block", () => {
+  describe('WHEN a file outside the owner holds the string `"devnet"` only inside its `if (import.meta.vitest)` block', () => {
+    it("THEN reports no `layers/owned-literal` error", () =>
+      assertNothing(
+        "src/widgets/home/model/probe.ts",
+        'if (import.meta.vitest) {\n  console.info("devnet");\n}\n'
+      ));
+  });
+});
+
+describe("client-v2-layers: A cluster name in the else branch of an in-source test block", () => {
+  describe('WHEN a file outside the owner holds the string `"devnet"` in the `else` branch of its `if (import.meta.vitest)` block', () => {
+    it("THEN fails `yarn lint` with an error naming `entities/cluster`", () =>
+      assertOwnerNamed(
+        "src/widgets/home/model/probe.ts",
+        'if (import.meta.vitest) {\n} else {\n  console.info("devnet");\n}\n'
+      ));
+  });
+});
+
+describe("client-v2-layers: A listed file that no longer spells a cluster name", () => {
+  describe("WHEN a file on the rule's baseline list holds no cluster name", () => {
+    it("THEN fails `scripts/eslint-layers.test.mjs`, naming the file", async () => {
+      const config = layersConfig.find(
+        (o) => o.rules?.[OWNED_LITERAL] === "off"
+      );
+      const on = layersConfig.find((o) =>
+        Array.isArray(o.rules?.[OWNED_LITERAL])
+      ).rules[OWNED_LITERAL];
+      // The override comes after the baseline's "off", so the rule runs on the listed files
+      const eslint = new ESLint({
+        cwd,
+        overrideConfig: { rules: { [OWNED_LITERAL]: on } },
+      });
+      const results = await eslint.lintFiles(config.files);
+      const clean = results
+        .filter((r) => !r.messages.some((m) => m.ruleId === OWNED_LITERAL))
+        .map((r) => path.relative(cwd, r.filePath));
+      assert.deepEqual(clean, []);
+      assert.deepEqual(config.files, [...config.files].sort());
+    });
+  });
 });
 
 // A new import across the pair, in a listed file or a newly listed one, or a

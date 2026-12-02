@@ -57,7 +57,8 @@ slices it imports, and SHALL fail nothing.
 `yarn arch:check` SHALL report `unused-export: <layer>/<slice>#<name>` for each export of a slice's `index.ts`,
 `export *` resolved to its names, that no production file outside the slice imports. A namespace import, a dynamic
 import, or an `export *` of the entry SHALL count as importing every export. An import inside the
-`if (import.meta.vitest)` block of a production file SHALL NOT count, because the production build drops that block.
+`if (import.meta.vitest)` block of a production file SHALL NOT count, because the production build drops that block;
+an import in the block's `else` branch SHALL, because production runs that branch.
 
 #### Scenario: An export only a test imports
 
@@ -78,46 +79,20 @@ import, or an `export *` of the entry SHALL count as importing every export. An 
 - **WHEN** a production file outside the slice imports the entry only inside its `if (import.meta.vitest)` block
 - **THEN** reports `unused-export: <layer>/<slice>#inSource`
 
-### Requirement: A domain value stays in its owner
+#### Scenario: An export the else branch of an in-source test block imports
 
-`yarn arch:check` SHALL report `concept: <concept> <path>` for each production file outside a concept's owner folder
-that holds a string literal equal to one of the concept's literals, or a string or template text matching one of its
-patterns, as `concepts.json` beside the check names them. A file under `src/shared/` SHALL produce the same line. A
-string inside the `if (import.meta.vitest)` block of a production file SHALL NOT count; a string in the block's `else`
-branch SHALL, because production runs that branch.
-
-#### Scenario: A cluster name outside its owner
-
-- **WHEN** a file outside the cluster concept's owner compares a value with the string `"devnet"`
-- **THEN** reports `concept: cluster <path>` for the file
-
-#### Scenario: A cluster name inside its owner
-
-- **WHEN** a file inside the cluster concept's owner holds the string `"devnet"`
-- **THEN** reports no `concept` line for the file
-
-#### Scenario: A public RPC host in a template
-
-- **WHEN** a file outside the owner builds a URL with a template whose text holds `api.devnet.solana.com`
-- **THEN** reports `concept: cluster <path>` for the file
-
-#### Scenario: A cluster name only in an in-source test block
-
-- **WHEN** a file outside the owner holds the string `"devnet"` only inside its `if (import.meta.vitest)` block
-- **THEN** reports no `concept` line for the file
-
-#### Scenario: A cluster name in the else branch of an in-source test block
-
-- **WHEN** a file outside the owner holds the string `"devnet"` in the `else` branch of its `if (import.meta.vitest)`
-  block
-- **THEN** reports `concept: cluster <path>` for the file
+- **GIVEN** a slice's `index.ts` that exports `inElse`
+- **WHEN** a production file outside the slice imports the entry only in the `else` branch of its
+  `if (import.meta.vitest)` block
+- **THEN** reports no `unused-export` line for the slice
 
 ### Requirement: The exclude list names every finding the code has
 
 `yarn arch:check` SHALL exit with an error on a finding that `.claude/skills/quality-architecture/excluded.txt` does
 not name, on a line that names no current finding, and on a line that appears more than once. Blank lines and lines
 starting with `#` SHALL be ignored. `--update-excluded` SHALL rewrite the list from the current findings, sorted,
-under a header comment.
+under a header comment. The report SHALL print the findings the list lacks under one heading per kind, and each
+heading SHALL name the kind's fix.
 
 #### Scenario: A finding the list names
 
@@ -128,6 +103,11 @@ under a header comment.
 
 - **WHEN** a finding has no line in the list
 - **THEN** exits with an error naming the finding
+
+#### Scenario: The fix of each finding kind
+
+- **WHEN** the code has a cohesion, a coupling, and an unused-export finding that the list lacks
+- **THEN** prints each finding under a heading that names its fix
 
 #### Scenario: A stale line
 

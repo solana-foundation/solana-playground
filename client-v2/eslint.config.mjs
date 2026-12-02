@@ -26,7 +26,7 @@ const UUID_MESSAGE =
 const CN_MESSAGE =
   "Import cn from src/shared/lib/utils; it knows the theme type scale, the bare package drops text-control, font-act and the rest.";
 const STYLED_MESSAGE =
-  "Style with Tailwind over the design-system tokens; styled-components is leaving (HOO-2077). Only the wallet, the layout shell and the theme provider keep it until they move.";
+  "Style with Tailwind over the design-system tokens: styled-components is being removed, and its unlayered CSS overrides the utilities. Only the wallet, the layout shell and the theme provider keep it until they move.";
 const RANDOM_UUID_MESSAGE =
   "Mint ids with uuid() from src/shared/lib/ids; crypto.randomUUID exists only in secure contexts.";
 const UUID_REGEX_MESSAGE =
@@ -34,7 +34,7 @@ const UUID_REGEX_MESSAGE =
 const REPORT_BUTTON_FAILURE_MESSAGE =
   'reportButtonFailure takes what did not happen first: .catch(reportButtonFailure("<action>")). Passed bare, it returns a handler nobody calls and the failure is swallowed.';
 const CLUSTER_URL_MESSAGE =
-  "Take a cluster's address from Endpoint (src/entities/cluster), or, in a test that needs some RPC, from TEST_ENDPOINT in src/test-utils/endpoints.mjs, whose hosts never resolve.";
+  "Take a cluster's address from Endpoint (src/entities/cluster), so a changed host changes one module; in a test that needs some RPC, take TEST_ENDPOINT from src/test-utils/endpoints.mjs, whose hosts never resolve.";
 
 const RANDOM_UUID_SELECTORS = [
   {

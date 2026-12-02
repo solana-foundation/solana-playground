@@ -96,7 +96,7 @@ const aliasAcrossModules = {
     },
     messages: {
       alias:
-        '{{to}} is outside this module ({{from}}): write it as "{{alias}}". See client-v2/CLAUDE.md, Layers',
+        '{{to}} is outside this module ({{from}}): write it as "{{alias}}", because a relative path across modules breaks when either module moves. `--fix` rewrites it.',
     },
   },
   create(context) {
@@ -190,16 +190,60 @@ const noTestSpread = {
         ) {
           return;
         }
-        const inBlock = context.sourceCode
-          .getAncestors(node)
-          .some(
-            (ancestor) =>
-              isInSourceGuard(ancestor) &&
-              ancestor.consequent.range[0] <= node.range[0] &&
-              node.range[1] <= ancestor.consequent.range[1]
-          );
-        if (isTestFile || inBlock) {
+        if (isTestFile || isInSourceTest(context.sourceCode, node)) {
           context.report({ node, messageId: "spread" });
+        }
+      },
+    };
+  },
+};
+
+/** Whether `node` sits in the guarded branch of an in-source test block, which the production build drops */
+const isInSourceTest = (sourceCode, node) =>
+  sourceCode
+    .getAncestors(node)
+    .some(
+      (ancestor) =>
+        isInSourceGuard(ancestor) &&
+        ancestor.consequent.range[0] <= node.range[0] &&
+        node.range[1] <= ancestor.consequent.range[1]
+    );
+
+const ownedLiteral = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow a domain value spelled outside the module that owns it",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          literals: { type: "array", items: { type: "string" } },
+        },
+        required: ["owner", "literals"],
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      owned:
+        '"{{value}}" is spelled only in {{owner}}, so a renamed or added value changes one module: import its constant or predicate from {{owner}} instead.',
+    },
+  },
+  create(context) {
+    const { owner, literals } = context.options[0];
+    const owned = new Set(literals);
+    const check = (node, value) => {
+      if (!owned.has(value) || isInSourceTest(context.sourceCode, node)) return;
+      context.report({ node, messageId: "owned", data: { value, owner } });
+    };
+    return {
+      Literal: (node) => check(node, node.value),
+      TemplateLiteral: (node) => {
+        if (node.expressions.length === 0) {
+          check(node, node.quasis[0].value.cooked);
         }
       },
     };
@@ -313,6 +357,7 @@ module.exports = {
     "alias-across-modules": aliasAcrossModules,
     "curry-order": curryOrder,
     "no-test-spread": noTestSpread,
+    "owned-literal": ownedLiteral,
     // `boundaries/dependencies` under a second id: a rule id has one severity
     // per file, and `eslint-layers.js` needs the recorded exception at "warn"
     "recorded-exception": require("eslint-plugin-boundaries").rules

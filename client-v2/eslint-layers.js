@@ -37,16 +37,16 @@ const ENTRY_POINT = "{index.ts,server.mjs}";
 const TEST_FILE = "**/*.{test,spec}.{ts,tsx,mts,mjs}";
 
 const LAYER_MESSAGE =
-  "{{from.element.type}} may import only the layers below it (app -> widgets -> features -> entities -> shared), and no other slice of its own layer: {{to.element.type}}/{{to.element.captured.slice}} is not allowed here. See client-v2/CLAUDE.md, Layers";
+  "{{from.element.type}} may import only the layers below it (app -> widgets -> features -> entities -> shared), and no other slice of its own layer: {{to.element.type}}/{{to.element.captured.slice}} is not allowed here. An import up a layer or across slices ties together code that must change apart: move what both need down a layer, or compose the two in the layer above.";
 
 const ENTRY_MESSAGE =
-  "Import {{to.element.type}}/{{to.element.captured.slice}} through its public entry (index.ts; server.mjs from server code), not {{to.element.fileInternalPath}}. See client-v2/CLAUDE.md, Layers";
+  "Import {{to.element.type}}/{{to.element.captured.slice}} through its public entry (index.ts; server.mjs from server code), not {{to.element.fileInternalPath}}: the entry is the slice's API, and its internals move without notice. Export what you need from the entry.";
 
 const SERVER_MESSAGE =
-  "{{to.element.type}}/{{to.element.captured.slice}}/server.mjs is the door for server code (.mjs); browser code imports index.ts. See client-v2/CLAUDE.md, Layers";
+  "{{to.element.type}}/{{to.element.captured.slice}}/server.mjs is the door for server code (.mjs); browser code that imports it pulls Node-only code into the bundle. Import index.ts instead.";
 
 const API_MESSAGE =
-  "api/ reaches {{to.element.type}}/{{to.element.captured.slice}} only through its server.mjs, not {{to.element.fileInternalPath}}. See client-v2/CLAUDE.md, Layers";
+  "api/ reaches {{to.element.type}}/{{to.element.captured.slice}} only through its server.mjs, not {{to.element.fileInternalPath}}: a route that reaches past it breaks when the slice's internals move. Export what the route needs from server.mjs.";
 
 const RECORDED_EXCEPTION_MESSAGE =
   'features/{{from.element.captured.slice}} imports "{{dependency.source}}", another feature: the recorded auth <-> persistence exception, tolerated in these files only until ui-migration task 1.4 breaks the cycle. Add no other. See client-v2/CLAUDE.md, Layers';
@@ -78,6 +78,47 @@ const RECORDED_EXCEPTION = [
   "src/features/auth/model/auth.mjs",
   "src/features/persistence/model/{chat-sync,project-sync,sync-base,sync-claim,sync-mark}.ts",
   "src/features/persistence/model/{project-restore,project-sync,two-devices}.test.ts",
+];
+
+const CLUSTER_NAMES = {
+  owner: "entities/cluster",
+  literals: ["devnet", "testnet", "mainnet", "localnet"],
+};
+
+/**
+ * Files that spelled a cluster name before `layers/owned-literal` existed. The
+ * list only shrinks: `eslint-layers.test.mjs` fails on a listed file that no
+ * longer spells one
+ */
+const CLUSTER_NAME_BASELINE = [
+  "src/block-explorers/orb.ts",
+  "src/block-explorers/solana-explorer.ts",
+  "src/block-explorers/solscan.ts",
+  "src/commands/airdrop/sign-in-gate.ts",
+  "src/commands/anchor/anchor.ts",
+  "src/commands/deploy/mainnet-block.ts",
+  "src/components/Wallet/txs-error.ts",
+  "src/effects/connection/connection.ts",
+  "src/features/cli-deploy/model/commands.ts",
+  "src/features/cli-deploy/ui/CliDeployGuide.tsx",
+  "src/features/deploy/model/telemetry.ts",
+  "src/features/docs-link/ui/BaseRunCallout.tsx",
+  "src/features/fund-wallet/model/telemetry.ts",
+  "src/features/fund-wallet/ui/BaseFundDialog.tsx",
+  "src/features/program-idl/model/telemetry.ts",
+  "src/features/project-export/model/typescript-profile.ts",
+  "src/features/tutorial-conversation/model/runners/deploy-watch.ts",
+  "src/features/tutorial-conversation/model/runners/real-deploy.ts",
+  "src/features/tutorial-conversation/model/runners/real-run.ts",
+  "src/features/tutorial-conversation/model/runners/target.ts",
+  "src/settings/stored-endpoint.ts",
+  "src/shared/lib/faucet.ts",
+  "src/utils/block-explorer.ts",
+  "src/utils/connection.ts",
+  "src/views/flow/stages/BaseDeploy.tsx",
+  "src/widgets/settings-page/ui/BaseNetworkChoice.tsx",
+  "src/widgets/tutorial-conversation/ui/BaseDeployResultCard.tsx",
+  "src/widgets/tutorial-conversation/ui/BaseTxResultCard.tsx",
 ];
 
 module.exports = [
@@ -193,5 +234,19 @@ module.exports = [
         },
       ],
     },
+  },
+  {
+    files: ["src/**", "api/**"],
+    ignores: [
+      "src/entities/cluster/**",
+      TEST_FILE,
+      "**/__tests__/**",
+      "**/__fixtures__/**",
+    ],
+    rules: { "layers/owned-literal": ["error", CLUSTER_NAMES] },
+  },
+  {
+    files: CLUSTER_NAME_BASELINE,
+    rules: { "layers/owned-literal": "off" },
   },
 ];
