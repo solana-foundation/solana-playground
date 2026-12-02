@@ -771,9 +771,11 @@ describe("PgFlow.init wiring", () => {
     });
 
     const sub = PgFlow.init();
+    const deployBeforeRun = PgFlow.state.deploy;
     requireFor("the deploy start listener PgFlow.init subscribed")(
       deployStart.cb
     )(undefined);
+    expect(PgFlow.state.deploy).toBe("running");
     requireFor("the deploy finish listener PgFlow.init subscribed")(
       deployFinish.cb
     )({
@@ -783,7 +785,8 @@ describe("PgFlow.init wiring", () => {
       }),
     });
 
-    expect(PgFlow.state.deploy).not.toBe("error");
+    expect(deployBeforeRun).not.toBe("failed");
+    expect(PgFlow.state.deploy).toBe(deployBeforeRun);
     expect(PgFlow.state.stage).toBe("build");
     expect(PgFlow.state.buildFailure).toMatchObject({
       kind: "busy",
