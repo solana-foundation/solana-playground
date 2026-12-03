@@ -142,7 +142,10 @@ link, or it is a started Hello Seahorse tutorial, SHALL open with its files
 unchanged. Build SHALL refuse it before sending anything to the build server,
 with the error "Seahorse is no longer supported, so this project can't be
 built here. Your files are kept: Export downloads them.", and SHALL send no
-build event. Export SHALL download it as is (`project-export`).
+build event. Export SHALL download it as is (`project-export`). In the
+Flow, the Build stage SHALL show the refusal with one action, Export
+project, which downloads the project as is and is counted as
+`project_exported` with `via: "build"`.
 
 #### Scenario: Building a saved Seahorse project
 
@@ -151,6 +154,13 @@ build event. Export SHALL download it as is (`project-export`).
 - **THEN** the build fails with "Seahorse is no longer supported, so this
   project can't be built here. Your files are kept: Export downloads them."
 - **AND** no request reaches the build server and no `build_started` is sent
+
+#### Scenario: Exporting from the Build stage's refusal
+
+- **WHEN** the Build stage shows the refusal of a Seahorse project
+- **THEN** its one action is Export project, with no Try again
+- **AND** pressing it downloads the project as is and sends
+  `project_exported` with `via: "build"` and `profile: "as-is"`
 
 #### Scenario: Opening a shared Seahorse project (manual)
 

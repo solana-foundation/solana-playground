@@ -58,6 +58,7 @@ const props = (
   onOpenFile: vi.fn(),
   onShowLog: vi.fn(),
   onSignIn: vi.fn(),
+  onExport: vi.fn(),
   onStop: vi.fn(),
   idlActions: null,
   idlGuide: <button aria-label={GUIDE}>{GUIDE}</button>,
@@ -857,24 +858,26 @@ describe("BaseBuild", () => {
     expect(brandButtons(container)).toHaveLength(1);
   });
 
-  // A saved Seahorse project: the refusal is the reason, and nothing can be retried
-  it("says why a project cannot be built, with no Try again", () => {
+  // A saved Seahorse project: the refusal is the reason, Export is the way
+  // out it names, and nothing can be retried
+  it("client-v2-layout: Exporting from the Build stage's refusal", async () => {
     const message =
       "Seahorse is no longer supported, so this project can't be built here. Your files are kept: Export downloads them.";
-    render(
-      <BaseBuild
-        {...props({
-          kind: "unreached",
-          failure: { kind: "unsupported", message },
-        })}
-      />
-    );
+    const p = props({
+      kind: "unreached",
+      failure: { kind: "unsupported", message },
+    });
+    const { container } = render(<BaseBuild {...p} />);
 
     expect(
       screen.getByRole("heading", { name: "Could not build" })
     ).toBeTruthy();
     expect(screen.getByText(message)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(brandButtons(container)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Export project" }));
+    await vi.waitFor(() => expect(p.onExport).toHaveBeenCalled());
+    expect(p.onBuild).not.toHaveBeenCalled();
   });
 
   // HOO-2907: a user past a build limit is told to wait, not that the build failed
