@@ -39,8 +39,12 @@ export const useProgramList = (
       .catch((e: unknown) => {
         if (isListingUnreachable(e)) {
           // Refused by the edge or dropped on the way: the card says so and
-          // offers Retry, and there is nothing of ours to fix
-          // (SOLANA-PLAYGROUND-2Y, -35)
+          // offers Retry, and no code of ours failed (SOLANA-PLAYGROUND-2Y,
+          // -35). A refusal can still be our Firewall's doing, which its
+          // Overview shows.
+          // TODO: count these in telemetry, as the AI probe counts its own
+          // refusals, so a firewall rule that turns users away shows up
+          // (queued to Intake from the HOO-3064 review)
           listLog.warn(`could not reach the programs: ${String(e)}`, {
             context: { url: PROGRAMS_URL, attempt },
           });
