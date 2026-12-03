@@ -13,7 +13,7 @@ import { getPool } from "../src/features/persistence/server.mjs";
 const DB = process.env.DATABASE_URL;
 
 test(
-  "the migrated database matches Better Auth's schema",
+  "checks the migrated database against Better Auth's schema",
   { skip: !DB && "DATABASE_URL not set" },
   async () => {
     process.env.GITHUB_CLIENT_ID ||= "id";
@@ -23,8 +23,11 @@ test(
     assert.ok(auth, "sign-in is configured for the check");
     const context = await auth.$context;
     assert.equal(typeof context.explicitSchemaCheck, "function");
-    // Rejects with Better Auth's SchemaMismatchError, naming each difference
-    await context.explicitSchemaCheck();
-    await (await getPool())?.end();
+    try {
+      // Rejects with Better Auth's SchemaMismatchError, naming each difference
+      await context.explicitSchemaCheck();
+    } finally {
+      await (await getPool())?.end();
+    }
   }
 );

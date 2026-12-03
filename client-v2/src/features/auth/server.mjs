@@ -16,6 +16,7 @@ export {
   getAuth,
   hasSessionCookie,
   isAllowedOrigin,
+  hasSessionDataCookie,
   isKnownSignedOut,
   missingConfig,
   readSession,

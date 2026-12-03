@@ -351,6 +351,26 @@ export const hasSessionCookie = (req) => {
 };
 
 /**
+ * Whether a request carries Better Auth's session-data cookie (the cookie
+ * cache), whole or in chunks, under the same default name and prefix as
+ * `hasSessionCookie`. A session read clears a leftover one, so only Better
+ * Auth may answer such a read.
+ *
+ * @param {{ headers: import("node:http").IncomingHttpHeaders }} req
+ */
+export const hasSessionDataCookie = (req) =>
+  (req.headers.cookie ?? "").split(";").some((pair) => {
+    const name = pair
+      .split("=")[0]
+      .trim()
+      .replace(/^__Secure-/, "");
+    return (
+      name === "better-auth.session_data" ||
+      name.startsWith("better-auth.session_data.")
+    );
+  });
+
+/**
  * Whether the request is known to be signed out before auth is built: sign-in
  * is configured and no session cookie came with it, so every session lookup
  * would answer nobody before reading a row. Asked first because building auth
@@ -373,8 +393,9 @@ export const isKnownSignedOut = (req) =>
  * signed out either way, and the outage still reaches the log from every
  * request that does need the database, a sign-in among them.
  *
- * A route that spends something on the user's behalf answers `unavailable` with
- * "try again", not "sign in": signing in needs the same lookup. Unverified:
+ * With a session cookie, `unavailable` is never `signed-out`: a route that
+ * spends something on the user's behalf answers it with "try again", not
+ * "sign in", since signing in needs the same lookup. Unverified:
  * which Better Auth failures throw rather than answer `null`; a database outage
  * is assumed to throw.
  *

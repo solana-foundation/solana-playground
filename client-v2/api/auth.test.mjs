@@ -152,6 +152,12 @@ describe("/api/auth", () => {
       return { res, logged };
     };
 
+    /** The route went on to build the pool, which the gate refused */
+    const builtPool = (res) =>
+      res.statusCode === 503 &&
+      JSON.parse(res.body).error ===
+        "Authentication is temporarily unavailable";
+
     it("answers nobody on the dev server, which mounts the routes on /api", async () => {
       const { res } = await read({ baseUrl: "/api", url: "/auth/get-session" });
       assert.equal(res.statusCode, 200);
@@ -186,7 +192,7 @@ describe("/api/auth", () => {
           url: "/api/auth/get-session",
           headers: { cookie },
         });
-        assert.equal(res.statusCode, 503, cookie);
+        assert.ok(builtPool(res), cookie);
       }
     });
 
@@ -202,7 +208,7 @@ describe("/api/auth", () => {
         url: "/api/auth?authPath=get-session",
         headers: { cookie: "__Secure-better-auth.session_token=abc" },
       });
-      assert.equal(res.statusCode, 503);
+      assert.ok(builtPool(res));
     });
 
     it("builds the pool for another method or a neighbouring route", async () => {
@@ -211,18 +217,32 @@ describe("/api/auth", () => {
         "/api/auth/get-session/x",
       ]) {
         const { res } = await read({ url });
-        assert.equal(res.statusCode, 503, url);
+        assert.ok(builtPool(res), url);
       }
       const { res } = await read({
         url: "/api/auth/get-session",
         method: "POST",
       });
-      assert.equal(res.statusCode, 503);
+      assert.ok(builtPool(res));
+    });
+
+    it("builds the pool when a session-data cookie is left over", async () => {
+      // Better Auth clears it on this read, which the shortcut cannot do
+      for (const cookie of [
+        "better-auth.session_data=cache",
+        "__Secure-better-auth.session_data.0=chunk",
+      ]) {
+        const { res } = await read({
+          url: "/api/auth/get-session",
+          headers: { cookie },
+        });
+        assert.ok(builtPool(res), cookie);
+      }
     });
 
     it("builds the pool for any other route", async () => {
       const { res } = await read({ url: "/api/auth/sign-in/social" });
-      assert.equal(res.statusCode, 503);
+      assert.ok(builtPool(res));
     });
 
     it("still says what is missing on a deployment without sign-in", async () => {

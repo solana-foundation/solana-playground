@@ -5,6 +5,7 @@ import { parseAdditionalUserInputFromProviderProfile } from "better-auth/db";
 import {
   getAuth,
   hasSessionCookie,
+  hasSessionDataCookie,
   isAllowedOrigin,
   mapGithubProfile,
   missingConfig,
@@ -98,7 +99,8 @@ describe("getAuth", () => {
   });
   afterEach(() => restore());
 
-  test("skips Better Auth's schema check, which dbmate's migrations make redundant", async () => {
+  // `api/auth-schema.test.mjs` runs the check in CI, against the migrated database
+  test("skips Better Auth's schema check on every new instance", async () => {
     const auth = await getAuth();
     assert.equal(auth.options.advanced?.database?.validateSchema, false);
   });
@@ -141,6 +143,43 @@ describe("hasSessionCookie", () => {
     )}`, () => {
       assert.equal(
         hasSessionCookie(req(cookie === undefined ? {} : { cookie })),
+        expected
+      );
+    });
+  }
+});
+
+describe("hasSessionDataCookie", () => {
+  let restore;
+  beforeEach(() => {
+    restore = withEnv(SIGN_IN);
+  });
+  afterEach(() => restore());
+
+  test("recognises the session-data cookie the instance issues, on HTTP and HTTPS", async () => {
+    const context = await (await getAuth()).$context;
+    const name = context.authCookies.sessionData.name.replace(/^__Secure-/, "");
+    for (const issued of [name, `__Secure-${name}`, `${name}.0`]) {
+      assert.equal(
+        hasSessionDataCookie(req({ cookie: `${issued}=d` })),
+        true,
+        issued
+      );
+    }
+  });
+
+  for (const [cookie, expected] of [
+    [undefined, false],
+    ["theme=dark", false],
+    ["better-auth.session_token=t", false],
+    ["x-better-auth.session_data=d", false],
+    ["theme=dark; better-auth.session_data=d", true],
+  ]) {
+    test(`${expected ? "recognises" : "ignores"} ${JSON.stringify(
+      cookie
+    )}`, () => {
+      assert.equal(
+        hasSessionDataCookie(req(cookie === undefined ? {} : { cookie })),
         expected
       );
     });
