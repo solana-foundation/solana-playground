@@ -11,11 +11,11 @@ const program = {
   categories: ["DeFi"],
 };
 
-/** `PROGRAMS_URL`'s answer: this body, with this status */
-const answer = (body: unknown, status = 200) =>
+/** `PROGRAMS_URL`'s answer: a 200 with this body */
+const answer = (body: unknown) =>
   vi.spyOn(globalThis, "fetch").mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
+    ok: true,
+    status: 200,
     json: async () => body,
   } as Response);
 
