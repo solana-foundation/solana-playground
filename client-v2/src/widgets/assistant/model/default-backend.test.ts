@@ -235,7 +235,7 @@ describe("probeDefaultBackend", () => {
         ["assistant:connect", "warn", false],
       ]);
       expect(events.events.map((e) => [e.name, e.params])).toEqual([
-        ["assistant_default_probe_failed", { reason: "status" }],
+        ["assistant_default_probe_failed", { reason: "refused" }],
       ]);
       expect(PgAssistant.defaultProbe).toBe("unreachable");
     }

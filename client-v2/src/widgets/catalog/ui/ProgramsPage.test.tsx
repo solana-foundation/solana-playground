@@ -126,6 +126,23 @@ it("shows Try again for a listing it cannot read, and reports it", async () => {
   ]);
 });
 
+it("shows Try again for a listing the edge refused, and only warns of it", async () => {
+  vi.mocked(globalThis.fetch).mockResolvedValueOnce({
+    ok: false,
+    status: 403,
+    json: async () => {
+      throw new SyntaxError(`Unexpected token '<', "<!DOCTYPE "...`);
+    },
+  } as unknown as Response);
+  render(<ProgramsPage />);
+
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+    ["catalog:programs", "warn", false],
+  ]);
+  expect(listing).not.toHaveBeenCalled();
+});
+
 it("refuses a second Open while an import runs", async () => {
   utils.PgGithub.import.mockReturnValue(new Promise<void>(() => {}));
   render(<ProgramsPage />);

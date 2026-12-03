@@ -26,7 +26,7 @@ export type DefaultBackend =
   | { state: "unreachable" }
   | { state: "present"; model: string | null };
 
-/** Why a probe failed: the request, the status, the body or the session */
+/** Why a probe failed: the request, the status, an edge refusal, the body or the session */
 type ProbeFailure = AssistantEvents["assistant_default_probe_failed"]["reason"];
 
 /**
@@ -133,7 +133,7 @@ const ask = async (): Promise<Asked> => {
     log.warn("the edge refused to ask for the AI status", {
       context: { status: res.status },
     });
-    return unreachable("status");
+    return unreachable("refused");
   }
   if (!res.ok) {
     return failed("status", new Error(`GET ${AI_STATUS_URL}: ${res.status}`));
