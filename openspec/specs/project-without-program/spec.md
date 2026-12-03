@@ -20,9 +20,13 @@ under `src/`, with no Python and no `Cargo.toml` or `Xargo.toml` at the root
 (the layout Export writes for a Rust project), SHALL be
 imported as they are, with their paths below the imported folder unchanged,
 whether they come from the zip Settings › Import reads, a dropped folder or a
-GitHub repository, so an exported project returns as it left. Any other repository that holds
-Rust or Python no framework recognises SHALL be refused as before, never
-imported without its program.
+GitHub repository, so an exported project returns as it left. A repository
+whose Python imports `seahorse.prelude` SHALL be refused with "Seahorse
+programs are no longer supported. Playground opens Anchor and native Rust
+programs.". Any other repository that holds Rust or Python no framework
+recognises SHALL be refused with "This doesn't look like a Solana program.
+Playground opens Anchor and native Rust programs.", never imported without
+its program.
 
 #### Scenario: A Playground project whose program has no framework marker yet (manual)
 
@@ -35,8 +39,16 @@ imported without its program.
 - **WHEN** the user imports a repository with `Cargo.toml` and
   `src/main.rs`, which no framework recognises
 - **THEN** the import fails with "This doesn't look like a Solana
-  program. Playground opens Anchor, native Rust and Seahorse programs.",
+  program. Playground opens Anchor and native Rust programs.",
   and nothing is imported
+
+#### Scenario: A Seahorse repository
+
+- **WHEN** the user imports a repository with `programs_py/hello.py`
+  importing `seahorse.prelude`
+- **THEN** the import fails with "Seahorse programs are no longer
+  supported. Playground opens Anchor and native Rust programs.", and
+  nothing is imported
 
 #### Scenario: A client and its tests
 
@@ -57,7 +69,7 @@ imported without its program.
 - **WHEN** the user imports a repository with `onchain/src/lib.rs` (not
   under a leading `src/`), which no framework recognises, and `client.ts`
 - **THEN** the import fails with "This doesn't look like a Solana
-  program. Playground opens Anchor, native Rust and Seahorse programs.",
+  program. Playground opens Anchor and native Rust programs.",
   and nothing is imported
 
 #### Scenario: A repository with neither

@@ -21,7 +21,7 @@ tutorials" while a framework is picked), labelled "Search tutorials", and a
 framework filter button beside it, drawn only while the list holds two or
 more frameworks. The filter button SHALL be labelled "Filter by framework" while no
 framework is picked and "Framework: <name>" while one is, and SHALL open a
-menu titled "Framework" with All, Anchor, Seahorse and Native. The search
+menu titled "Framework" with All, Anchor and Native. The search
 SHALL match a tutorial's name and description, and the filter its framework;
 both apply together. While a search or a filter is on, a status line SHALL
 say "<n> results" ("1 result"), or "No tutorials match “<query>”" ("No
@@ -37,10 +37,10 @@ query) when nothing matches.
 
 #### Scenario: Filtering by framework
 
-- **WHEN** the list holds Anchor and Seahorse tutorials and a user opens
-  "Filter by framework" and picks Seahorse
-- **THEN** only Seahorse tutorials show, the button is labelled
-  "Framework: Seahorse", the search reads "Search Seahorse tutorials", and
+- **WHEN** the list holds Anchor and Native tutorials and a user opens
+  "Filter by framework" and picks Native
+- **THEN** only Native tutorials show, the button is labelled
+  "Framework: Native", the search reads "Search Native tutorials", and
   a status line gives the count
 
 #### Scenario: A search with no match
@@ -173,7 +173,7 @@ New project dialog's Tutorials list SHALL use the same card, with the "<level> �
 ### Requirement: The Tutorials page is measured
 
 The catalog SHALL send `catalog_filtered` with `page` `tutorials` and
-`framework` (`all`, `Anchor`, `Seahorse` or `Native`) when the framework
+`framework` (`all`, `Anchor` or `Native`) when the framework
 filter changes, and `catalog_banner_opened` with `banner_state` (`fresh`,
 `started` or `completed`) when the banner's action opens its tutorial; a failed
 open from the banner SHALL send `catalog_open_failed` with `page`
@@ -190,8 +190,8 @@ open from the banner SHALL send `catalog_open_failed` with `page`
 A tutorial's About page SHALL show "Go back to tutorials", the tutorial's
 name as its heading, "by" and its authors, its description, and its details:
 Level as a coloured tag ("BEGINNER" in green for Beginner), Framework and
-Languages each as an icon and its name in title case ("Seahorse",
-"Python", "TypeScript") in a soft box, not the upper-case tag the level uses. Its action SHALL read "Start",
+Languages each as an icon and its name in title case ("Native",
+"Rust", "TypeScript") in a soft box, not the upper-case tag the level uses. Its action SHALL read "Start",
 "Continue" once started, or "Completed" with a tick once completed, in that
 case, beside the heading from 768 px and pinned full width at the foot of
 the page below. A tutorial with a conversation definition has no About
@@ -200,39 +200,15 @@ page: it opens on its intro card (`tutorial-flow-v2`,
 
 #### Scenario: Starting from the About page
 
-- **WHEN** a user opens Hello Seahorse's About page and presses Start
+- **WHEN** a user opens Hello Solana's About page and presses Start
 - **THEN** the tutorial starts at its first page
 
 #### Scenario: The details read as text
 
-- **WHEN** a user opens Hello Seahorse's About page
+- **WHEN** a user opens Hello Solana's About page
 - **THEN** Level shows "BEGINNER" and Framework and Languages read
-  "Seahorse", "Python" and "TypeScript" (manual: green tag, title-case
+  "Native", "Rust" and "TypeScript" (manual: green tag, title-case
   boxes)
-
-### Requirement: Beside a tutorial not yet started, the files column is empty and the assistant names it when no project is open
-
-While a tutorial that is not started is on screen, the files column SHALL
-hold nothing (no callout, no "Create a new project", no other project's
-files). While, in addition, no project is open, the assistant's head SHALL
-read the tutorial's name and its empty conversation SHALL be titled "Ask
-about <tutorial>"; an open project keeps the assistant under its own name,
-since the conversation and the tools still act on it. Once the tutorial
-starts, both follow the tutorial's project as for any project.
-
-#### Scenario: The assistant beside Hello Seahorse
-
-- **WHEN** a user with no project opens Hello Seahorse's About page
-- **THEN** the assistant's head reads "Hello Seahorse", its empty state
-  reads "Ask about Hello Seahorse", and the files column shows no "Create a
-  new project"
-
-#### Scenario: Beside another project
-
-- **WHEN** a user whose project e2e-project is open opens Hello Seahorse's
-  About page
-- **THEN** the assistant's head reads "e2e-project" and the files column
-  shows neither e2e-project's files nor "Create a new project"
 
 ### Requirement: The Tutorials page's search folds on a phone
 
@@ -249,3 +225,41 @@ page's own heading names it.
 - **WHEN** a user on a 393 px screen presses the glass and types "lumber"
 - **THEN** the field takes the row with Cancel beside it and only Lumberjack's
   card shows, and Cancel brings back the heading, the glass and every card
+
+### Requirement: Beside a tutorial not started, the files column is empty and the assistant names it when no project is open
+
+While a tutorial that is not started is on screen, the files column SHALL
+hold nothing (no callout, no "Create a new project", no other project's
+files). While, in addition, no project is open, the assistant's head SHALL
+read the tutorial's name and its empty conversation SHALL be titled "Ask
+about <tutorial>"; an open project keeps the assistant under its own name,
+since the conversation and the tools still act on it. Once the tutorial
+starts, both follow the tutorial's project as for any project.
+
+#### Scenario: The assistant beside Hello Solana
+
+- **WHEN** a user with no project opens Hello Solana's About page
+- **THEN** the assistant's head reads "Hello Solana", its empty state
+  reads "Ask about Hello Solana", and the files column shows no "Create a
+  new project"
+
+#### Scenario: Beside another project
+
+- **WHEN** a user whose project e2e-project is open opens Hello Solana's
+  About page
+- **THEN** the assistant's head reads "e2e-project" and the files column
+  shows neither e2e-project's files nor "Create a new project"
+
+### Requirement: The Playground has no Seahorse tutorial
+
+No tutorial SHALL have the framework Seahorse: the tutorial definition's
+`framework` SHALL be one of Anchor and Native. The link to the removed Hello
+Seahorse tutorial, `/tutorials/hello-seahorse`, SHALL show "Tutorial not
+found: Hello Seahorse", as any unknown tutorial's link does. A user who had
+started Hello Seahorse keeps its project, named "Hello Seahorse", among their
+projects, where it behaves as any Seahorse project (`client-v2-layout`).
+
+#### Scenario: The old tutorial link
+
+- **WHEN** a user opens `/tutorials/hello-seahorse`
+- **THEN** the page reads "Tutorial not found: Hello Seahorse"
