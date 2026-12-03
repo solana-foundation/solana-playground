@@ -18,7 +18,7 @@ import {
   TupleFiles,
 } from "../../utils";
 import { isBusyRefusalError } from "../../utils/busy-refusal";
-import { isSeahorse, SEAHORSE_BUILD_REFUSED } from "../../utils/seahorse";
+import { isSeahorse, seahorseBuildError } from "../../utils/seahorse";
 import { isSignInRefusalError } from "../../utils/sign-in-refusal";
 import { STOPPED, throwIfStopped } from "../../utils/stopped";
 import { isMacroSymptomText } from "../../views/flow/stages/build-report";
@@ -33,11 +33,12 @@ export const build = createCmd({
   needsConnection: true,
   stoppable: true,
   handle: async ({ signal }) => {
-    // Seahorse was removed (OpenSpec `remove-seahorse`): a project the user
-    // still has opens, but nothing is sent and no build event goes out
+    // A saved Seahorse project opens but does not build: nothing is sent and
+    // no build event goes out
     if (isSeahorse(sourceFiles())) {
+      clearBuildRefused(PgExplorer.currentWorkspaceId);
       PgProgramInfo.update({ lastBuildFailed: true });
-      throw new Error(SEAHORSE_BUILD_REFUSED);
+      throw seahorseBuildError();
     }
 
     // Spec 09: an empty program file is named and nothing is sent. The

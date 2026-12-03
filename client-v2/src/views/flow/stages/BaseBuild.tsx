@@ -350,6 +350,9 @@ const Unreached = (p: BaseBuildProps & { failure: BuildFailure | null }) => {
   if (p.failure?.kind === "empty-source") {
     return <EmptySource {...p} file={p.failure.file} />;
   }
+  if (p.failure?.kind === "unsupported") {
+    return <Unsupported {...p} message={p.failure.message} />;
+  }
   if (p.failure?.kind === "signed-out") return <SignedOut {...p} />;
   if (p.failure?.kind === "busy") {
     return <Busy {...p} refusal={p.failure} />;
@@ -383,6 +386,21 @@ const Unreached = (p: BaseBuildProps & { failure: BuildFailure | null }) => {
     </Surface>
   );
 };
+
+/**
+ * A project the Playground can no longer build (a saved Seahorse project):
+ * the refusal says why and what to do, and building again cannot help, so
+ * there is no Try again.
+ */
+const Unsupported = (p: BaseBuildProps & { message: string }) => (
+  <Surface
+    icon={<CircleX className="text-error" />}
+    title="Could not build"
+    announce="alert"
+    description={p.message}
+    progress={p}
+  />
+);
 
 /**
  * Spec 09: the program file is empty, so the build sent nothing. Writing the

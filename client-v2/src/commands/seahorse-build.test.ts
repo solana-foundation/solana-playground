@@ -1,11 +1,12 @@
 // Build's refusal of a Seahorse project (spec client-v2-layout). Outside
 // `commands/build/`, whose folder name the spec-coverage gate skips; it
 // mocks the utils barrel as `build/build.test.ts` does.
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 const utils = vi.hoisted(() => ({
   PgExplorer: {
-    getFileContent: vi.fn(() => undefined),
+    getFileContent: vi.fn((): string | undefined => undefined),
+    currentWorkspaceId: "p",
     files: {
       "/p/src/fizzbuzz.py": { content: "from seahorse.prelude import *" },
     } as Record<string, { content: string }>,
@@ -26,6 +27,8 @@ const { initTelemetry, memoryProvider } = await import(
   "../shared/lib/telemetry"
 );
 
+beforeEach(() => vi.clearAllMocks());
+
 it("client-v2-layout: Building a saved Seahorse project", async () => {
   const tracked = memoryProvider();
   initTelemetry({ providers: [tracked] });
@@ -44,4 +47,16 @@ it("client-v2-layout: Building a saved Seahorse project", async () => {
   expect(utils.PgProgramInfo.update).toHaveBeenCalledWith({
     lastBuildFailed: true,
   });
+});
+
+it("refuses a Seahorse project with an empty lib.rs as Seahorse, not as empty", async () => {
+  utils.PgExplorer.getFileContent.mockReturnValue("");
+  utils.PgExplorer.files["/p/src/lib.rs"] = { content: "" };
+
+  await expect(
+    (build.handle as (input: { signal: AbortSignal }) => Promise<unknown>)({
+      signal: new AbortController().signal,
+    })
+  ).rejects.toMatchObject({ unsupported: true });
+  expect(utils.PgServer.build).not.toHaveBeenCalled();
 });

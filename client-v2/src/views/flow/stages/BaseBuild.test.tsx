@@ -857,6 +857,26 @@ describe("BaseBuild", () => {
     expect(brandButtons(container)).toHaveLength(1);
   });
 
+  // A saved Seahorse project: the refusal is the reason, and nothing can be retried
+  it("says why a project cannot be built, with no Try again", () => {
+    const message =
+      "Seahorse is no longer supported, so this project can't be built here. Your files are kept: Export downloads them.";
+    render(
+      <BaseBuild
+        {...props({
+          kind: "unreached",
+          failure: { kind: "unsupported", message },
+        })}
+      />
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Could not build" })
+    ).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   // HOO-2907: a user past a build limit is told to wait, not that the build failed
   it("says builds are busy and for how long, with Try again as the one action", async () => {
     const p = props({

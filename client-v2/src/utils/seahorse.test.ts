@@ -1,9 +1,15 @@
-// Seahorse was removed (OpenSpec `remove-seahorse`); its code is still
-// recognised so an import can say why it is refused
-import { describe, expect, it } from "vitest";
+// The Playground builds no Seahorse programs (OpenSpec `remove-seahorse`);
+// it still recognises one so an import can say why it is refused
+import { describe, expect, it, vi } from "vitest";
 
+import { anchor } from "../frameworks/anchor/anchor";
 import { PgFramework } from "./framework";
 import { isSeahorse, SEAHORSE_REFUSED } from "./seahorse";
+
+// The framework as declared: `createFramework` pulls in the utils barrel
+vi.mock("../frameworks/create", () => ({
+  createFramework: <T>(framework: T) => framework,
+}));
 
 describe("utils/seahorse", () => {
   it("project-without-program: A Seahorse repository", async () => {
@@ -18,6 +24,15 @@ describe("utils/seahorse", () => {
       message: SEAHORSE_REFUSED,
       reason: "unsupported",
     });
+  });
+
+  it("is not taken for Anchor, so Export keeps its Python", async () => {
+    expect(
+      await anchor.getIsCurrent([
+        ["src/fizzbuzz.py", "from seahorse.prelude import *"],
+        ["programs/fizzbuzz/src/lib.rs", "#[program]\nmod fizzbuzz {}"],
+      ])
+    ).toBe(false);
   });
 
   it("knows Seahorse by its prelude, not by any Python file", () => {

@@ -10,7 +10,7 @@ export const PROGRAM_FILE = "src/lib.rs";
 
 /**
  * Whether `content` is a program file with nothing in it. `undefined` is no
- * file at all: a Python project has no `lib.rs`, and builds as before.
+ * file at all: a project without `src/lib.rs` is not called empty.
  */
 export const isEmptyProgram = (content: string | undefined) =>
   content !== undefined && content.trim() === "";
