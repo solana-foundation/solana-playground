@@ -70,8 +70,8 @@ export const helloAnchorFor =
   (programId: string): Buffer => {
     const elf = readFileSync(PROGRAM_FILES[program]);
     const encode = getAddressEncoder();
-    const built = Uint8Array.from(encode.encode(address(BUILT_PROGRAM_ID)));
-    const wanted = Uint8Array.from(encode.encode(address(programId)));
+    const built = encode.encode(address(BUILT_PROGRAM_ID)).slice();
+    const wanted = encode.encode(address(programId)).slice();
     lddwOffsetsFor(elf)(built).forEach((at, quarter) => {
       elf.set(wanted.subarray(quarter * 8, quarter * 8 + 4), at + 4);
       elf.set(wanted.subarray(quarter * 8 + 4, quarter * 8 + 8), at + 12);
