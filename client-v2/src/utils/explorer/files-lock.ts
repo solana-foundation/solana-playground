@@ -38,9 +38,9 @@ let own: DefaultBackend | undefined;
  */
 export const filesBackend = () => {
   const backend = new DefaultBackend();
-  let gaveUp = false;
+  let hasGivenUp = false;
   const giveUp = async (error: unknown) => {
-    gaveUp = true;
+    hasGivenUp = true;
     await releaseLock(backend, error);
     throw error;
   };
@@ -51,7 +51,7 @@ export const filesBackend = () => {
   backend.deactivate = () => deactivate().catch(giveUp);
   const saveTree = backend._saveSuperblock.bind(backend);
   backend._saveSuperblock = async () => {
-    if (gaveUp) {
+    if (hasGivenUp) {
       throw new Error(
         "The folder tree is not saved: this tab gave up the files lock"
       );

@@ -66,15 +66,15 @@ class FakeLockManager {
 /** The IndexedDB backend lightning-fs is given, with a save that can fail */
 const fakeDb = () => {
   const db = {
-    failSave: false,
-    failLoad: false,
+    shouldFailSave: false,
+    shouldFailLoad: false,
     saves: 0,
     loadSuperblock: async () => {
-      if (db.failLoad) throw new Error("load failed");
+      if (db.shouldFailLoad) throw new Error("load failed");
       return undefined;
     },
     saveSuperblock: async () => {
-      if (db.failSave) throw new Error("save failed");
+      if (db.shouldFailSave) throw new Error("save failed");
       db.saves++;
     },
     readFile: async () => undefined,
@@ -125,7 +125,7 @@ describe("utils/explorer/files-lock", () => {
   it("frees the lock when the tree save on deactivation fails", async () => {
     const db = fakeDb();
     const failing = await activeBackend(db);
-    db.failSave = true;
+    db.shouldFailSave = true;
     await failing.deactivate().catch(() => undefined);
 
     const other = filesBackend();
@@ -138,7 +138,7 @@ describe("utils/explorer/files-lock", () => {
   it("still fails the deactivation, so lightning-fs keeps that tab's stale tree out", async () => {
     const db = fakeDb();
     const failing = await activeBackend(db);
-    db.failSave = true;
+    db.shouldFailSave = true;
 
     await expect(failing.deactivate()).rejects.toThrow("save failed");
   });
@@ -146,9 +146,9 @@ describe("utils/explorer/files-lock", () => {
   it("never saves that tab's tree again once it gave the lock up", async () => {
     const db = fakeDb();
     const failing = await activeBackend(db);
-    db.failSave = true;
+    db.shouldFailSave = true;
     await failing.deactivate().catch(() => undefined);
-    db.failSave = false;
+    db.shouldFailSave = false;
 
     // lightning-fs's debounced save and `PgFs.flush` reach the backend
     // without activating it first
@@ -158,7 +158,7 @@ describe("utils/explorer/files-lock", () => {
 
   it("frees the lock when loading the tree on activation fails", async () => {
     const db = fakeDb();
-    db.failLoad = true;
+    db.shouldFailLoad = true;
     const failing = filesBackend();
     await failing.init(FILES_DB_NAME, { db });
     await expect(failing.activate()).rejects.toThrow("load failed");
