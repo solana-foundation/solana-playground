@@ -5,6 +5,7 @@ import { createLogger } from "@/shared/lib/logger";
 import { PgCommon } from "../common";
 import type { Disposable } from "../types";
 import { PgExplorer } from "./explorer";
+import { FILES_DB_NAME, filesBackend } from "./files-lock";
 import { idbBackend } from "./idb-backend";
 
 const log = createLogger("explorer:fs");
@@ -53,14 +54,16 @@ export class PgFs {
   }
 
   /** Async `indexedDB` based file system instance */
-  private static _fs = new FS("solana-playground", {
+  private static _fs = new FS(FILES_DB_NAME, {
     // lightning-fs's defaults for this name, so existing files carry over.
     // Its `index.d.ts` types `db` wrongly, see `IdbBackend`.
     db: idbBackend(
-      "solana-playground",
-      "solana-playground_files"
+      FILES_DB_NAME,
+      `${FILES_DB_NAME}_files`
     ) as unknown as FS.IDB,
-  }).promises;
+    // Frees the cross-tab lock when going idle fails, see `filesBackend`
+    backend: filesBackend(),
+  } as FS.Options).promises;
 
   /**
    * Write a file.

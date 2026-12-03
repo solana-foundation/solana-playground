@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { isHomePath, isStartPath } from "@/routes/catalog-paths";
 import { createLogger } from "@/shared/lib/logger";
-import { PgExplorer, PgRouter } from "@/utils";
+import { filesLockHeldElsewhere, PgExplorer, PgRouter } from "@/utils";
 
 import type { HomeLeaveVia, HomeVia } from "./telemetry";
 import { homeTelemetry } from "./telemetry";
@@ -113,9 +113,15 @@ export const useStartView = (): PageView => {
     let live = true;
     const watchdog = setTimeout(() => {
       live = false;
-      log.error(
-        new Error(`The explorer did not answer within ${START_TIMEOUT_MS} ms`),
-        { report: true }
+      const error = new Error(
+        `The explorer did not answer within ${START_TIMEOUT_MS} ms`
+      );
+      // Another tab holding the files is no slow disk: the report says which
+      void filesLockHeldElsewhere().then((heldElsewhere) =>
+        log.error(error, {
+          report: true,
+          context: { filesLockHeldElsewhere: heldElsewhere },
+        })
       );
       setShown({ view: "work" });
     }, START_TIMEOUT_MS);

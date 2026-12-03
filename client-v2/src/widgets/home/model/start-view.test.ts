@@ -32,7 +32,14 @@ const router = vi.hoisted(() => ({
   changed: [] as Array<(path: string) => void>,
   onDidChangePath: vi.fn(),
 }));
-vi.mock("@/utils", () => ({ PgExplorer: explorer, PgRouter: router }));
+const filesLockHeldElsewhere = vi.hoisted(() =>
+  vi.fn<() => Promise<boolean | "unknown">>()
+);
+vi.mock("@/utils", () => ({
+  PgExplorer: explorer,
+  PgRouter: router,
+  filesLockHeldElsewhere,
+}));
 
 import { decideStart, START_TIMEOUT_MS, useStartView } from "./start-view";
 
@@ -59,6 +66,7 @@ beforeEach(() => {
   explorer.onDidSwitchWorkspace.mockImplementation(sub(explorer.switched));
   router.location.pathname = "/";
   router.changed = [];
+  filesLockHeldElsewhere.mockReset().mockResolvedValue(false);
   // As `PgRouter.onDidChangePath` does: the current path at once, then each
   router.onDidChangePath.mockImplementation((cb: (path: string) => void) => {
     const subscription = sub(router.changed)(cb);
@@ -255,17 +263,30 @@ describe("when the explorer never answers", () => {
     vi.useRealTimers();
   });
 
-  it("falls back to the work and reports once the wait runs out", () => {
+  it("falls back to the work and reports once the wait runs out", async () => {
     const { result } = renderHook(() => useStartView());
     act(() => vi.advanceTimersByTime(START_TIMEOUT_MS - 1));
     expect(result.current.view).toBe("pending");
     expect(logs.entries).toEqual([]);
-    act(() => vi.advanceTimersByTime(1));
+    await act(async () => vi.advanceTimersByTime(1));
     expect(result.current.view).toBe("work");
     expect(logs.entries).toHaveLength(1);
     expect(logs.entries[0].ns).toBe("home:start");
     expect(logs.entries[0].report).toBe(true);
+    expect(logs.entries[0].context).toEqual({ filesLockHeldElsewhere: false });
   });
+
+  it.each([true, "unknown"] as const)(
+    "says in the report whether another tab held the files (%s)",
+    async (held) => {
+      filesLockHeldElsewhere.mockResolvedValue(held);
+      renderHook(() => useStartView());
+      await act(async () => vi.advanceTimersByTime(START_TIMEOUT_MS));
+      expect(logs.entries[0].context).toEqual({
+        filesLockHeldElsewhere: held,
+      });
+    }
+  );
 
   it("stops waiting when unmounted", () => {
     const { unmount } = renderHook(() => useStartView());
