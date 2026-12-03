@@ -12,7 +12,10 @@
  * one exception is a request whose connection dropped (`isNetworkFailure`):
  * it is recorded, warned of and counted (`sync_request_dropped`), never
  * reported, since the next push, pull or reconcile asks again, and each one
- * reached Sentry as noise (SOLANA-PLAYGROUND-E). An `AbortError` is still reported: here it is as
+ * reached Sentry as noise (SOLANA-PLAYGROUND-E). The other is the browser's
+ * storage not opening in time (`isOpenTimeout`): a slow device or a stalled
+ * WebKit, warned of and never reported (SOLANA-PLAYGROUND-2T); the open goes
+ * on, and the next read or write takes it. An `AbortError` is still reported: here it is as
  * likely an aborted IndexedDB write, or a timeout of ours on an engine that
  * drops the signal's reason, as a request the browser let go.
  *
@@ -21,6 +24,7 @@
  *   __pgSyncDiagnostics.failures()
  */
 import { isNetworkFailure } from "@/shared/lib/ai";
+import { isOpenTimeout } from "@/shared/lib/indexeddb-retry";
 import { isMissing } from "@/shared/lib/is-missing";
 import { createLogger } from "@/shared/lib/logger";
 
@@ -53,6 +57,12 @@ export const report = (what: string, error: unknown) => {
   if (isNetworkFailure(error)) {
     log.warn(`${what} failed: the connection dropped`, { context });
     persistenceTelemetry.track("sync_request_dropped", { op: opOf(what) });
+    return;
+  }
+  if (isOpenTimeout(error)) {
+    log.warn(`${what} failed: the browser's storage did not open in time`, {
+      context,
+    });
     return;
   }
   // A failure with no error object, such as an HTTP answer, is named by what
@@ -189,6 +199,26 @@ if (import.meta.vitest) {
         expect.objectContaining({ level: "error", report: true }),
       ]);
       expect(events.events).toEqual([]);
+    });
+
+    it("records, but does not report, a read whose storage did not open in time", async () => {
+      const { openTimedOut } = await import("@/shared/lib/indexeddb-retry");
+      const error = openTimedOut("Opening solana-playground timed out");
+
+      report("read chat owner", error);
+
+      expect(getLastFailure()).toMatchObject({
+        what: "read chat owner",
+        error,
+      });
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          ns: "persistence:diagnostics",
+          level: "warn",
+          context: { what: "read chat owner failed" },
+        }),
+      ]);
+      expect(logged.entries.some((e) => e.report)).toBe(false);
     });
 
     it("counts an operation it does not list as other", () => {

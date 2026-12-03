@@ -48,6 +48,59 @@ const settled = (promise: Promise<unknown>) =>
 const bytesOf = async (read: Promise<Uint8Array | undefined>) =>
   Array.from((await read) ?? []);
 
+/**
+ * An `indexedDB` whose opens of the files database answer only once `release`
+ * is called, as a busy disk or a stalled WebKit does, over the factory
+ * installed when it is made. Other databases (lightning-fs's lock, where the
+ * browser has no Web Locks) open at once. `opens` counts the held opens.
+ */
+const holdingOpens = () => {
+  const factory = indexedDB;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let opens = 0;
+  const open = (name: string) => {
+    if (name !== DB_NAME) return factory.open(name);
+    opens += 1;
+    const request = {} as IDBOpenDBRequest;
+    void held.then(() => {
+      const real = factory.open(name);
+      real.onupgradeneeded = (event) => {
+        Object.assign(request, {
+          result: real.result,
+          transaction: real.transaction,
+        });
+        request.onupgradeneeded?.(event as IDBVersionChangeEvent);
+      };
+      real.onsuccess = (event) => {
+        Object.assign(request, { result: real.result });
+        request.onsuccess?.(event);
+      };
+      real.onerror = (event) => {
+        Object.assign(request, { error: real.error });
+        request.onerror?.(event);
+      };
+    });
+    return request;
+  };
+  return { factory: { open }, release: () => release(), opens: () => opens };
+};
+
+/**
+ * A `navigator.locks` that grants every request at once, held until its
+ * callback settles: lightning-fs takes it over its own lock in IndexedDB,
+ * as every browser it runs in here offers it
+ */
+const grantingLocks = {
+  request: (name: string, ...rest: unknown[]) => {
+    const callback = rest.at(-1) as (lock: { name: string }) => unknown;
+    return Promise.resolve(callback({ name }));
+  },
+};
+
+/** Let lightning-fs go idle, which closes its database half a second after the last call */
+const idle = () => new Promise((resolve) => setTimeout(resolve, 600));
+
 /** Abort every transaction `transaction()` starts from now on, before its request runs */
 const abortEveryTransaction = () => {
   const transaction = IDBDatabase.prototype.transaction;
@@ -136,38 +189,19 @@ describe("utils/explorer/idb-backend", () => {
 
   it("waits for a slow first open however long it takes", async () => {
     vi.useFakeTimers();
-    const factory = indexedDB;
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    vi.stubGlobal("indexedDB", {
-      open: (name: string) => {
-        const request = {} as IDBOpenDBRequest;
-        // Answers only once released, as a busy disk does
-        void held.then(() => {
-          const real = factory.open(name);
-          real.onupgradeneeded = (event) => {
-            Object.assign(request, { result: real.result });
-            request.onupgradeneeded?.(event as IDBVersionChangeEvent);
-          };
-          real.onsuccess = (event) => {
-            Object.assign(request, { result: real.result });
-            request.onsuccess?.(event);
-          };
-        });
-        return request;
-      },
-    });
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
     const backend = idbBackend(DB_NAME, STORE_NAME);
     const read = settled(backend.readFile(1));
 
     await vi.advanceTimersByTimeAsync(60_000);
     vi.useRealTimers();
-    release();
+    opens.release();
 
     expect(await read).toBe("resolved");
   });
 
-  it("fails a reopen that does not answer within 5 seconds", async () => {
+  it("fails a file request whose reopen does not answer within 5 seconds", async () => {
     const backend = idbBackend(DB_NAME, STORE_NAME);
     await backend.writeFile(1, Uint8Array.of(1));
     await backend.close();
@@ -178,7 +212,108 @@ describe("utils/explorer/idb-backend", () => {
     await vi.advanceTimersByTimeAsync(5000);
     vi.useRealTimers();
 
-    expect(String(((await read) as Error).message)).toContain("timed out");
+    expect(await read).toMatchObject({
+      name: "DatabaseOpenTimeoutError",
+      message: "Opening solana-playground timed out",
+    });
+  });
+
+  it("keeps a reopen that answers late for the next request, opening once", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await backend.close();
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
+    vi.useFakeTimers();
+
+    const late = settled(backend.readFile(1));
+    await vi.advanceTimersByTimeAsync(5000);
+    vi.useRealTimers();
+    opens.release();
+
+    expect(await late).toHaveProperty("name", "DatabaseOpenTimeoutError");
+    expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+    expect(opens.opens()).toBe(1);
+  });
+
+  it("closes at once while a reopen is pending, closing the connection once it opens", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await backend.close();
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
+    const pending = backend.loadSuperblock();
+    // The load starts its open in a later task
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(opens.opens()).toBe(1);
+
+    expect(await settled(backend.close())).toBe("resolved");
+    opens.release();
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve));
+
+    const reopened = connections.at(-1);
+    expect(() => reopened?.transaction(STORE_NAME)).toThrow(
+      expect.objectContaining({ name: "InvalidStateError" })
+    );
+  });
+
+  it("loads the tree however long a reopen takes", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.saveSuperblock(new Map([["/", 1]]));
+    await backend.close();
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
+    vi.useFakeTimers();
+
+    const load = backend.loadSuperblock();
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    opens.release();
+
+    expect(await load).toEqual(new Map([["/", 1]]));
+  });
+
+  it("saves the tree however long a reopen takes", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await backend.close();
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
+    vi.useFakeTimers();
+
+    const save = settled(backend.saveSuperblock(new Map([["/", 2]])));
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    opens.release();
+
+    expect(await save).toBe("resolved");
+    expect(await backend.loadSuperblock()).toEqual(new Map([["/", 2]]));
+  });
+
+  // Sentry SOLANA-PLAYGROUND-2T: lightning-fs closes its database when idle
+  // and keeps a failed reactivation, rethrowing it until a reload
+  it("keeps lightning-fs working when its reopen after going idle answers late", async () => {
+    vi.stubGlobal("navigator", { locks: grantingLocks });
+    const fs = new FS(DB_NAME, {
+      db: idbBackend(DB_NAME, STORE_NAME) as unknown as FS.IDB,
+    }).promises;
+    await fs.mkdir("/w");
+    await fs.writeFile("/w/a.rs", "one");
+    await idle();
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    const read = fs.readFile("/w/a.rs", "utf8");
+    const outcome = settled(read);
+    await vi.advanceTimersByTimeAsync(6000);
+    vi.useRealTimers();
+    opens.release();
+
+    expect(await outcome).toBe("resolved");
+    expect(await read).toBe("one");
+    expect(await fs.readdir("/w")).toEqual(["a.rs"]);
   });
 
   it("closes while its open is still pending and then fails", async () => {

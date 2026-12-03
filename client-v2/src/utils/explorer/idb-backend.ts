@@ -3,6 +3,7 @@ import {
   isConnectionLost,
   namedError,
   withCause,
+  withinOpenTimeout,
 } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
 
@@ -66,41 +67,11 @@ const claimMarker =
   };
 
 /**
- * How long a reopen may take before it fails. A reopen that never answers (a
- * stalled WebKit) would otherwise hold every file operation forever, as the
- * wallet's keystore found. The first open has no limit: it loads the folder
- * tree, and lightning-fs keeps a failed load and rethrows it until a reload,
- * so a slow disk must not turn a late open into a lost filesystem.
+ * How long a file request waits for a reopen before it fails. A reopen that
+ * never answers (a stalled WebKit) would otherwise hold that request forever,
+ * as the wallet's keystore found.
  */
 const REOPEN_TIMEOUT_MS = 5000;
-
-/**
- * `opening`, failed once it has taken longer than `REOPEN_TIMEOUT_MS`. A
- * connection that opens after that is closed, so it cannot hold up a later
- * deletion or upgrade.
- */
-const timeLimitedFor = (dbName: string) => (opening: Promise<IDBDatabase>) =>
-  new Promise<IDBDatabase>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`Opening ${dbName} timed out`));
-      // A late open's own failure has nobody left to tell: the timeout
-      // already reached the caller
-      opening.then(
-        (db) => db.close(),
-        () => undefined
-      );
-    }, REOPEN_TIMEOUT_MS);
-    opening.then(
-      (db) => {
-        clearTimeout(timer);
-        resolve(db);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      }
-    );
-  });
 
 /**
  * What an open does when it finds no database: creates what it needs, or
@@ -181,10 +152,24 @@ const transactWith =
         );
     });
 
-/** One request: what it does, in which mode */
+/**
+ * How long a request waits for a reopen. lightning-fs keeps a failed tree
+ * load or save and rethrows it on every later call until a reload, so a
+ * request on the tree waits as long as the open takes; a slow disk must not
+ * turn a late open into a lost filesystem (Sentry SOLANA-PLAYGROUND-2T). A
+ * file request fails on its own, so it waits `REOPEN_TIMEOUT_MS`.
+ */
+type OpenWait = "limited" | "unlimited";
+
+/** How long a request on `key` waits for a reopen: the tree's, unlimited */
+const openWaitOf = (key: IDBValidKey): OpenWait =>
+  key === SUPERBLOCK_KEY ? "unlimited" : "limited";
+
+/** One request: what it does, in which mode, how long it waits for a reopen */
 interface Step<T> {
   makeRequest: MakeRequest<T>;
   mode: IDBTransactionMode;
+  wait: OpenWait;
 }
 
 /**
@@ -250,6 +235,7 @@ class ReopeningIdbBackend implements IdbBackend {
       await this._run({
         makeRequest: (store) => store.clear(),
         mode: "readwrite",
+        wait: "unlimited",
       });
       return;
     }
@@ -259,35 +245,48 @@ class ReopeningIdbBackend implements IdbBackend {
         return store.put(marker, MARKER_KEY);
       },
       mode: "readwrite",
+      wait: "unlimited",
     });
   }
 
+  /**
+   * Close the connection once it is open. Not awaited: lightning-fs closes
+   * when it goes idle, and an open the browser has not answered yet would
+   * hold that deactivation, and every call after it, until it does.
+   */
   async close() {
     const connection = this._connection;
     this._connection = undefined;
     if (!connection) return;
-    try {
+    connection.then(
       // Closing a connection the browser already closed does nothing
-      (await connection).db.close();
-    } catch (error) {
-      // A failed open leaves nothing to close; its error already reached the
-      // request that started it. Rejecting here would fail lightning-fs's
-      // deactivation, which it then rethrows on every later call.
-      log.debug(`nothing to close: opening ${this._dbName} had failed`, {
-        context: { error: String(error) },
-      });
-    }
+      ({ db }) => db.close(),
+      (error: unknown) => {
+        // A failed open leaves nothing to close; its error already reached
+        // the request that started it. Rejecting here would fail
+        // lightning-fs's deactivation, which it then rethrows on every later
+        // call.
+        log.debug(`nothing to close: opening ${this._dbName} had failed`, {
+          context: { error: String(error) },
+        });
+      }
+    );
   }
 
   private _read<T>(key: IDBValidKey) {
     return this._inOrder<T>(key, {
       makeRequest: (store) => store.get(key),
       mode: "readonly",
+      wait: openWaitOf(key),
     });
   }
 
   private async _write<T>(key: IDBValidKey, makeRequest: MakeRequest<T>) {
-    await this._inOrder(key, { makeRequest, mode: "readwrite" });
+    await this._inOrder(key, {
+      makeRequest,
+      mode: "readwrite",
+      wait: openWaitOf(key),
+    });
   }
 
   /** Run `step` on `key` after every earlier request for `key` has settled */
@@ -310,8 +309,9 @@ class ReopeningIdbBackend implements IdbBackend {
   /**
    * Run `step`, and once more on a fresh connection when it failed for a
    * lost connection. A request's own failure (quota, a value that cannot be
-   * stored) would fail again anywhere, and a failed open has already waited
-   * for its timeout or been refused, so neither is retried.
+   * stored) would fail again anywhere, a refused open would be refused
+   * again, and an open that timed out is still pending for the next request,
+   * so none is retried.
    */
   private async _run<T>(step: Step<T>) {
     try {
@@ -332,9 +332,16 @@ class ReopeningIdbBackend implements IdbBackend {
     }
   }
 
-  private async _attempt<T>({ makeRequest, mode }: Step<T>) {
+  private async _attempt<T>({ makeRequest, mode, wait }: Step<T>) {
+    // Only a reopen is limited: the first open loads the tree
+    const isLimited = wait === "limited" && this._identity !== undefined;
     const connection = this._connect();
-    const { db, canWrite } = await connection;
+    const { db, canWrite } = await (isLimited
+      ? withinOpenTimeout(
+          REOPEN_TIMEOUT_MS,
+          `Opening ${this._dbName} timed out`
+        )(connection)
+      : connection);
     if (mode === "readwrite" && !canWrite) {
       throw namedError(
         "DatabaseUnverifiedError",
@@ -364,11 +371,10 @@ class ReopeningIdbBackend implements IdbBackend {
    */
   private async _open(): Promise<Connection> {
     const identity = this._identity;
-    // The first open waits as long as it takes; a reopen is time-limited
+    // Never time-limited here: a request that stops waiting leaves the open
+    // to the requests after it (`withinOpenTimeout` in `_attempt`)
     const db = await (identity
-      ? timeLimitedFor(this._dbName)(
-          openDatabaseWith(refuseDeleted)(this._dbName)
-        )
+      ? openDatabaseWith(refuseDeleted)(this._dbName)
       : openDatabaseWith(createStore(this._storeName))(this._dbName));
     try {
       if (!identity) {

@@ -35,8 +35,47 @@ export const withCause = (error: unknown, cause: unknown) => {
 export const namedError = (name: string, message: string) =>
   Object.assign(new Error(message), { name });
 
+/** The name an IndexedDB open that answered too late for its caller rejects with */
+const OPEN_TIMEOUT = "DatabaseOpenTimeoutError";
+
+/**
+ * The error a caller gets when the browser took too long to open a database.
+ * The browser's environment (a busy disk, a stalled WebKit), not a defect:
+ * callers log it rather than report it.
+ */
+export const openTimedOut = (message: string) =>
+  namedError(OPEN_TIMEOUT, message);
+
+/** Whether `error` is an IndexedDB open that took too long (`openTimedOut`) */
+export const isOpenTimeout = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { name?: unknown }).name === OPEN_TIMEOUT;
+
+/**
+ * `opening`, or `openTimedOut(message)` once the caller has waited `ms`.
+ * Only the caller stops waiting: the open goes on, so its owner can keep it
+ * for the next caller rather than close a connection that answered late.
+ */
+export const withinOpenTimeout =
+  (ms: number, message: string) =>
+  <T>(opening: Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(openTimedOut(message)), ms);
+      opening.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error);
+        }
+      );
+    });
+
 if (import.meta.vitest) {
-  const { describe, it, expect } = import.meta.vitest;
+  const { describe, it, expect, vi } = import.meta.vitest;
 
   describe("shared/lib/indexeddb-retry", () => {
     it("reads a closed, aborted or cleared connection as lost", () => {
@@ -57,6 +96,34 @@ if (import.meta.vitest) {
       expect(isConnectionLost(namedError("DataCloneError", "x"))).toBe(false);
       expect(isConnectionLost(new Error("x"))).toBe(false);
       expect(isConnectionLost(undefined)).toBe(false);
+    });
+
+    it("tells an open that took too long from any other failure", () => {
+      expect(isOpenTimeout(openTimedOut("Opening x timed out"))).toBe(true);
+      expect(isOpenTimeout(new Error("Opening x timed out"))).toBe(false);
+      expect(isOpenTimeout(namedError("AbortError", "x"))).toBe(false);
+      expect(isOpenTimeout(undefined)).toBe(false);
+    });
+
+    it("rejects a caller that waited too long, and leaves the open to finish", async () => {
+      vi.useFakeTimers();
+      let answer: (value: string) => void = () => undefined;
+      const opening = new Promise<string>((resolve) => (answer = resolve));
+
+      const waited = withinOpenTimeout(5000, "Opening x timed out")(opening);
+      const outcome = waited.then(
+        () => "resolved",
+        (e: unknown) => e
+      );
+      await vi.advanceTimersByTimeAsync(5000);
+      vi.useRealTimers();
+      answer("db");
+
+      expect(await outcome).toMatchObject({
+        name: "DatabaseOpenTimeoutError",
+        message: "Opening x timed out",
+      });
+      expect(await opening).toBe("db");
     });
 
     it("attaches the first failure as the cause, keeping the error's name", () => {
