@@ -40,7 +40,7 @@ const serveRpc = (request: IncomingMessage, response: ServerResponse) => {
     return;
   }
   if (request.method !== "POST") {
-    chain.unhandled.push(`RPC ${request.method} with no JSON-RPC body`);
+    chain.reportUnhandled(`RPC ${request.method} with no JSON-RPC body`);
     response.writeHead(405).end();
     return;
   }
@@ -55,7 +55,7 @@ const serveRpc = (request: IncomingMessage, response: ServerResponse) => {
           .end(reply)
       )
       .catch((error: unknown) => {
-        chain.unhandled.push(`RPC respond threw: ${String(error)}`);
+        chain.reportUnhandled(`RPC respond threw: ${String(error)}`);
         response.writeHead(500).end();
       });
   });

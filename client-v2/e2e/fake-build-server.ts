@@ -1,22 +1,24 @@
 import type { Page } from "@playwright/test";
-import { address, getAddressEncoder } from "@solana/kit";
+import { address, getAddressEncoder, isAddress } from "@solana/kit";
 import { readFileSync } from "fs";
 import { join } from "path";
 
+import type { TutorialDefinition } from "../src/entities/tutorial";
 import { PLANNED_1_1_2 } from "../src/features/tutorial-conversation/model/build-logs.fixture";
+import hello from "../src/tutorials/hello-anchor/tutorial.json";
 
 /**
  * The build server for the tutorial specs, answered in the test. A build of
- * Hello Anchor's `lib.rs` fails with the Anchor 1.1.2 server's real log while the
- * file has no `struct Hello`, as the step plans, and passes otherwise with a
- * uuid per program and no IDL, so a tutorial calls through the IDL it ships.
- * A deploy downloads the real program of the `hello` that was built, under
- * the program id the build's `declare_id!` named, so the chain runs it.
+ * the first step's `lib.rs` before its fix fails with the Anchor 1.1.2 server's
+ * real log, as the step plans; a build of a program with `struct Hello` passes
+ * with a uuid per program and no IDL, so a tutorial calls through the IDL it
+ * ships. A deploy downloads the real program of the `hello` that was built,
+ * under the program id the build's `declare_id!` named, so the chain runs it.
  */
 export interface FakeBuildServer {
   /** The `lib.rs` of every build, in order */
   readonly builds: string[];
-  /** Requests the fake could not answer as the tutorial expects */
+  /** Requests the fake could not answer as the tutorial expects, and every deploy that threw */
   readonly unhandled: string[];
 }
 
@@ -94,6 +96,27 @@ const hasNameArgument = (lib: string) =>
 const declaredIdOf = (lib: string) =>
   /declare_id!\(\s*"(\w+)"\s*\)/.exec(lib)?.[1];
 
+/** `code` without its `declare_id!` value and its whitespace, so the app's program id and line breaks do not count */
+const shapeOf = (code: string) =>
+  code
+    .replace(/declare_id!\(\s*"\w*"\s*\)/, 'declare_id!("")')
+    .replace(/\s+/g, "");
+
+/** The shape of the first step's `lib.rs` at its build: the blocks its beats wrote, without the fix the failure asks for */
+const SKELETON = shapeOf(
+  (
+    (hello as unknown as TutorialDefinition).steps.find(
+      (s) => s.id === "write-program"
+    )?.beats ?? []
+  )
+    .flatMap((b) =>
+      "writes" in b && b.writes !== undefined && "block" in b.writes
+        ? [b.writes.block]
+        : []
+    )
+    .join("\n")
+);
+
 export const fakeBuildServer = async (page: Page): Promise<FakeBuildServer> => {
   const builds: string[] = [];
   const unhandled: string[] = [];
@@ -123,17 +146,36 @@ export const fakeBuildServer = async (page: Page): Promise<FakeBuildServer> => {
       return route.fulfill({ status: 400, body: "no src/lib.rs" });
     }
     builds.push(lib);
-    // Comments aside, so a mention of the struct in one does not compile it
-    if (!/struct Hello\b/.test(lib.replace(/\/\/.*$/gm, ""))) {
+    const programId = declaredIdOf(lib);
+    if (!programId) {
+      unhandled.push("build of a lib.rs with no declare_id!");
+      return route.fulfill({ status: 400, body: "no declare_id!" });
+    }
+    // Checked here, so a bad id fails at its build and not inside the deploy's id rewrite
+    if (!isAddress(programId)) {
+      unhandled.push(
+        `build of a lib.rs declaring ${programId}, not an address`
+      );
+      return route.fulfill({
+        status: 400,
+        body: "declare_id! is not an address",
+      });
+    }
+    if (shapeOf(lib) === SKELETON) {
       return route.fulfill({
         // eslint-disable-next-line unicorn/no-null -- the server's JSON for a failed build
         json: { stderr: PLANNED_1_1_2, uuid: null, idl: null },
       });
     }
-    const programId = declaredIdOf(lib);
-    if (!programId) {
-      unhandled.push("build of a lib.rs with no declare_id!");
-      return route.fulfill({ status: 400, body: "no declare_id!" });
+    // Comments aside, so a mention of the struct in one does not compile it
+    if (!/struct Hello\b/.test(lib.replace(/\/\/.*$/gm, ""))) {
+      unhandled.push(
+        `build of a lib.rs that is neither the first step's skeleton nor a program with struct Hello: ${lib.slice(
+          0,
+          80
+        )}`
+      );
+      return route.fulfill({ status: 400, body: "unexpected lib.rs" });
     }
     const uuid = UUIDS[hasNameArgument(lib) ? "name" : "world"];
     declared.set(uuid, programId);
@@ -144,7 +186,7 @@ export const fakeBuildServer = async (page: Page): Promise<FakeBuildServer> => {
       json: { stderr: PASSED, uuid, idl: null },
     });
   });
-  await page.route("**/deploy/*", (route) => {
+  await page.route("**/deploy/*", async (route) => {
     const uuid = route.request().url().split("/").pop() ?? "";
     const program = (Object.keys(UUIDS) as HelloAnchor[]).find(
       (key) => UUIDS[key] === uuid
@@ -154,10 +196,19 @@ export const fakeBuildServer = async (page: Page): Promise<FakeBuildServer> => {
       unhandled.push(`deploy of an unknown build ${uuid}`);
       return route.fulfill({ status: 404, body: "" });
     }
-    return route.fulfill({
-      contentType: "application/octet-stream",
-      body: helloAnchorFor(program)(programId),
-    });
+    try {
+      return await route.fulfill({
+        contentType: "application/octet-stream",
+        body: helloAnchorFor(program)(programId),
+      });
+    } catch (error) {
+      unhandled.push(
+        `deploy of ${uuid} threw: ${
+          error instanceof Error ? error.stack : String(error)
+        }`
+      );
+      return route.fulfill({ status: 500, body: "" });
+    }
   });
   return { builds, unhandled };
 };

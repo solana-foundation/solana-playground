@@ -45,7 +45,7 @@ export const routeChainFor =
     await page.route(network.rpc, async (route: Route) => {
       const body = route.request().postData();
       if (!body) {
-        chain.unhandled.push(
+        chain.reportUnhandled(
           `RPC ${route.request().method()} with no JSON-RPC body`
         );
         return route.fulfill({ status: 405, body: "" });

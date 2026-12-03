@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { address, getBase58Decoder } from "@solana/kit";
+import { address, getBase58Decoder, lamports } from "@solana/kit";
 import {
   Keypair,
   LAMPORTS_PER_SOL,
@@ -8,8 +8,7 @@ import {
 } from "@solana/web3.js";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { TestChain } from "./chain";
-import { liteSvmChain } from "./chain-litesvm";
+import { type TestChain, testChain } from "./chain";
 
 // Mainnet's, so a chain left on its devnet default fails
 const GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -20,6 +19,7 @@ interface Frame {
   id?: number;
   method?: string;
   result?: unknown;
+  error?: { code: number };
 }
 
 describe("e2e/fakes/chain-litesvm", () => {
@@ -44,8 +44,8 @@ describe("e2e/fakes/chain-litesvm", () => {
     return payer;
   };
 
-  /** A signed transfer of `lamports` from `payer` to a new account, not sent */
-  const transferFrom = (payer: Keypair) => async (lamports: number) => {
+  /** A signed transfer of `amount` lamports from `payer` to a new account, not sent */
+  const transferFor = (payer: Keypair) => async (amount: number) => {
     const to = Keypair.generate().publicKey;
     const tx = new Transaction({
       feePayer: payer.publicKey,
@@ -55,7 +55,7 @@ describe("e2e/fakes/chain-litesvm", () => {
       SystemProgram.transfer({
         fromPubkey: payer.publicKey,
         toPubkey: to,
-        lamports,
+        lamports: amount,
       })
     );
     tx.sign(payer);
@@ -73,16 +73,16 @@ describe("e2e/fakes/chain-litesvm", () => {
   const socket = () => {
     const frames: Frame[] = [];
     const session = chain.connect((frame) => frames.push(JSON.parse(frame)));
-    const subscribe = (method: string) => (id: number, params: unknown[]) =>
+    const requestFor = (method: string) => (id: number, params: unknown[]) =>
       session.receive(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
-    return { frames, session, subscribe };
+    return { frames, session, requestFor };
   };
 
   const notifications = (frames: Frame[]) =>
     frames.filter((frame) => frame.method !== undefined);
 
   beforeEach(() => {
-    chain = liteSvmChain();
+    chain = testChain();
   });
 
   it("answers the genesis hash it is set to and a slot that moves on every read", async () => {
@@ -93,7 +93,7 @@ describe("e2e/fakes/chain-litesvm", () => {
   });
 
   it("answers a new blockhash on each read and still lands a transaction signed with an earlier one", async () => {
-    const transfer = await transferFrom(await funded())(PAID);
+    const transfer = await transferFor(await funded())(PAID);
     const { blockhash } = (await call("getLatestBlockhash", [])).result.value;
     expect(
       Transaction.from(Buffer.from(transfer.wire, "base64")).recentBlockhash
@@ -119,6 +119,13 @@ describe("e2e/fakes/chain-litesvm", () => {
     expect(missing).toBeNull();
   });
 
+  it("adds a second seeding airdrop of another amount to the first", async () => {
+    const to = address(Keypair.generate().publicKey.toBase58());
+    await chain.airdrop(to, lamports(1_000_000n));
+    await chain.airdrop(to, lamports(2_000_000n));
+    expect(await chain.balance(to)).toBe(3_000_000n);
+  });
+
   it("refuses an airdrop with the faucet's limit while the faucet refuses", async () => {
     chain.faucet = "refuse";
     const response = await call("requestAirdrop", [
@@ -129,7 +136,7 @@ describe("e2e/fakes/chain-litesvm", () => {
   });
 
   it("lands a sent transaction in LiteSVM and answers it from every read of history", async () => {
-    const { to, wire } = await transferFrom(await funded())(PAID);
+    const { to, wire } = await transferFor(await funded())(PAID);
     const signature = (await send(wire)).result;
     expect((await call("getBalance", [to])).result.value).toBe(PAID);
     expect(
@@ -147,7 +154,7 @@ describe("e2e/fakes/chain-litesvm", () => {
   });
 
   it("refuses a transaction LiteSVM fails, and keeps no record of it", async () => {
-    const { wire, signature } = await transferFrom(await funded())(
+    const { wire, signature } = await transferFor(await funded())(
       2 * LAMPORTS_PER_SOL
     );
     expect((await send(wire)).error.code).toBe(-32002);
@@ -160,9 +167,18 @@ describe("e2e/fakes/chain-litesvm", () => {
     expect(chain.unhandled).toEqual([]);
   });
 
+  it("keeps the bytes of a send it cannot decode, and answers it as an internal error", async () => {
+    const wire = Buffer.from("not a transaction").toString("base64");
+    expect((await send(wire)).error.code).toBe(-32603);
+    expect(chain.sent).toEqual([Buffer.from(wire, "base64")]);
+    expect(chain.unhandled).toEqual([
+      expect.stringMatching(/^RPC sendTransaction threw/),
+    ]);
+  });
+
   it("answers no transaction while the index lags", async () => {
     const signature = (
-      await send((await transferFrom(await funded())(PAID)).wire)
+      await send((await transferFor(await funded())(PAID)).wire)
     ).result;
     chain.index = "lag";
     expect((await call("getTransaction", [signature])).result).toBeNull();
@@ -184,8 +200,8 @@ describe("e2e/fakes/chain-litesvm", () => {
     ]);
   });
 
-  it("lists a method it does not model and answers it as an error", async () => {
-    expect((await call("getInflationRate", [])).error).toBeDefined();
+  it("lists a method it does not model and answers it as not found", async () => {
+    expect((await call("getInflationRate", [])).error.code).toBe(-32601);
     expect(chain.calls).toEqual(["getInflationRate"]);
     expect(chain.unhandled).toEqual([
       expect.stringMatching(/getInflationRate/),
@@ -198,33 +214,64 @@ describe("e2e/fakes/chain-litesvm", () => {
     expect(await chain.programs()).toEqual([program]);
   });
 
-  it("notifies a signature subscription made before its transaction lands", async () => {
-    const { wire, signature } = await transferFrom(await funded())(PAID);
-    const { frames, subscribe } = socket();
-    subscribe("signatureSubscribe")(1, [signature]);
-    expect(notifications(frames)).toEqual([]);
-    await send(wire);
-    expect(notifications(frames)).toEqual([
-      expect.objectContaining({ method: "signatureNotification" }),
-    ]);
-  });
+  it.each([
+    { order: "subscribes, then sends", isSubscribedFirst: true },
+    { order: "sends, then subscribes", isSubscribedFirst: false },
+  ])(
+    "notifies a signature subscription once when the client $order",
+    async ({ isSubscribedFirst }) => {
+      const { wire, signature } = await transferFor(await funded())(PAID);
+      const { frames, requestFor } = socket();
+      const subscribe = () => requestFor("signatureSubscribe")(1, [signature]);
+      if (isSubscribedFirst) subscribe();
+      await send(wire);
+      if (!isSubscribedFirst) subscribe();
+      expect(notifications(frames)).toEqual([
+        expect.objectContaining({ method: "signatureNotification" }),
+      ]);
+    }
+  );
 
   it("notifies an account subscription of each change until it unsubscribes", async () => {
     const watched = Keypair.generate().publicKey.toBase58();
-    const { frames, subscribe } = socket();
-    subscribe("accountSubscribe")(1, [watched]);
+    const { frames, requestFor } = socket();
+    requestFor("accountSubscribe")(1, [watched]);
     const subscription = frames[0].result;
     await fund(watched);
     expect(notifications(frames)).toHaveLength(1);
-    subscribe("accountUnsubscribe")(2, [subscription]);
+    requestFor("accountUnsubscribe")(2, [subscription]);
     await fund(watched);
     expect(notifications(frames)).toHaveLength(1);
+  });
+
+  it("notifies each of two sockets watching one account once", async () => {
+    const watched = Keypair.generate().publicKey.toBase58();
+    const first = socket();
+    const second = socket();
+    first.requestFor("accountSubscribe")(1, [watched]);
+    second.requestFor("accountSubscribe")(1, [watched]);
+    await fund(watched);
+    expect(notifications(first.frames)).toHaveLength(1);
+    expect(notifications(second.frames)).toHaveLength(1);
+  });
+
+  it("ignores the keep-alive ping and lists a subscription it does not model", () => {
+    const { frames, session, requestFor } = socket();
+    session.receive(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
+    requestFor("slotSubscribe")(1, []);
+    expect(frames).toEqual([
+      expect.objectContaining({
+        id: 1,
+        error: expect.objectContaining({ code: -32601 }),
+      }),
+    ]);
+    expect(chain.unhandled).toEqual(["websocket slotSubscribe"]);
   });
 
   it("stops notifying a socket once it closes", async () => {
     const watched = Keypair.generate().publicKey.toBase58();
-    const { frames, session, subscribe } = socket();
-    subscribe("accountSubscribe")(1, [watched]);
+    const { frames, session, requestFor } = socket();
+    requestFor("accountSubscribe")(1, [watched]);
     session.close();
     await fund(watched);
     expect(notifications(frames)).toEqual([]);

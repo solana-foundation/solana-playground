@@ -12,23 +12,18 @@ import { createHash } from "crypto";
 import { TransactionMetadata } from "litesvm";
 
 import { clusterOf } from "../../src/commands/anchor/__fixtures__/cluster";
-import { GENESIS_HASHES } from "../../src/entities/cluster/model/genesis-hashes";
-import type { ChainSocket, TestChain } from "./chain";
+import {
+  type ChainBackend,
+  type ChainSocket,
+  METHOD_NOT_FOUND,
+  type RpcAnswer,
+  type RpcRequest,
+} from "./chain-backend";
 
-/**
- * The {@link TestChain} over LiteSVM: {@link clusterOf} runs every transaction, and this module answers the rest of
- * the JSON-RPC and WebSocket methods the app calls.
+/*
+ * The ChainBackend over LiteSVM: `clusterOf` runs every transaction, and this module answers the rest of the
+ * JSON-RPC and WebSocket methods the app calls. LiteSVM's workarounds stay here, out of the backend contract.
  */
-
-interface RpcCall {
-  id: unknown;
-  method: string;
-  params?: unknown[];
-}
-
-type Answer =
-  | { result: unknown }
-  | { error: { code: number; message: string } };
 
 interface Landed {
   slot: number;
@@ -52,15 +47,14 @@ const LAMPORTS_PER_SIGNATURE = 5000;
 /** A slot every 400 ms, as on the cluster */
 const SLOT_MS = 400;
 const FIRST_SLOT = 1000;
-const FAUCET_LIMIT = "Internal error: airdrop request limit reached for today";
 
 // eslint-disable-next-line unicorn/no-null -- the JSON-RPC wire's empty value
 const WIRE_NULL = null;
 
 const base58 = (bytes: Uint8Array) => getBase58Decoder().decode(bytes);
 
-/** A fresh LiteSVM chain, on devnet until its `genesisHash` says otherwise */
-export const liteSvmChain = (): TestChain => {
+/** A fresh LiteSVM backend, holding only the Program Metadata program */
+export const liteSvmBackend = (): ChainBackend => {
   const cluster = clusterOf();
   const { svm } = cluster;
   // web3.js waits for a new blockhash before it signs a second transaction that would share a signature, and LiteSVM
@@ -68,8 +62,6 @@ export const liteSvmChain = (): TestChain => {
   svm.withBlockhashCheck(false);
   const blockhashAt = (at: number) =>
     base58(createHash("sha256").update(`blockhash:${at}`).digest());
-  const calls: string[] = [];
-  const unhandled: string[] = [];
   const landed = new Map<string, Landed>();
   /** Signatures by the address they touched, newest last */
   const touched = new Map<string, { signature: string; slot: number }[]>();
@@ -130,10 +122,7 @@ export const liteSvmChain = (): TestChain => {
   };
 
   /** Pays from a faucet of its own, not LiteSVM's, whose two equal airdrops in one blockhash share a signature */
-  const requestAirdrop = (to: string, amount: number): Answer => {
-    if (chain.faucet === "refuse") {
-      return { error: { code: -32603, message: FAUCET_LIMIT } };
-    }
+  const requestAirdrop = (to: string, amount: number): RpcAnswer => {
     const before = lamportsOf(to);
     const account = svm.getAccount(address(to));
     svm.setAccount({
@@ -171,7 +160,7 @@ export const liteSvmChain = (): TestChain => {
   };
 
   /** Runs the transaction through the cluster, which refuses one LiteSVM fails, and records one that lands */
-  const sendTransaction = (call: RpcCall): Answer => {
+  const sendTransaction = (call: RpcRequest): RpcAnswer => {
     const tx = VersionedTransaction.deserialize(
       Buffer.from(String(call.params?.[0]), "base64")
     );
@@ -206,9 +195,9 @@ export const liteSvmChain = (): TestChain => {
     return { result: signature };
   };
 
-  const getTransaction = (signature: string): Answer => {
+  const getTransaction = (signature: string): RpcAnswer => {
     const tx = landed.get(signature);
-    if (!tx || chain.index === "lag") return { result: WIRE_NULL };
+    if (!tx) return { result: WIRE_NULL };
     return {
       result: {
         slot: tx.slot,
@@ -240,7 +229,7 @@ export const liteSvmChain = (): TestChain => {
   };
 
   /** This module's answer to `call`, or `undefined` for the cluster to answer */
-  const answerOwn = (call: RpcCall): Answer | undefined => {
+  const answerOwn = (call: RpcRequest): RpcAnswer | undefined => {
     const params = call.params ?? [];
     switch (call.method) {
       case "getLatestBlockhash": {
@@ -333,8 +322,6 @@ export const liteSvmChain = (): TestChain => {
         return getTransaction(String(params[0]));
       case "getVersion":
         return { result: { "solana-core": "2.1.0", "feature-set": 1 } };
-      case "getGenesisHash":
-        return { result: chain.genesisHash };
       case "getHealth":
         return { result: "ok" };
       case "getEpochInfo": {
@@ -355,41 +342,10 @@ export const liteSvmChain = (): TestChain => {
     }
   };
 
-  const answer = (call: RpcCall) => {
-    calls.push(call.method);
-    try {
-      const own = answerOwn(call);
-      if (own) {
-        return "error" in own
-          ? { jsonrpc: "2.0", id: call.id, error: own.error }
-          : { jsonrpc: "2.0", id: call.id, result: own.result };
-      }
-      return JSON.parse(cluster.respond(JSON.stringify(call)));
-    } catch (error) {
-      unhandled.push(`RPC ${call.method}: ${String(error)}`);
-      return {
-        jsonrpc: "2.0",
-        id: call.id,
-        error: { code: -32601, message: String(error) },
-      };
-    }
-  };
-
-  const respond = (body: string) => {
-    let parsed: RpcCall | RpcCall[];
-    try {
-      parsed = JSON.parse(body);
-    } catch (error) {
-      unhandled.push(`RPC body is not JSON: ${String(error)}`);
-      return JSON.stringify({
-        jsonrpc: "2.0",
-        id: WIRE_NULL,
-        error: { code: -32700, message: "Parse error" },
-      });
-    }
-    return JSON.stringify(
-      Array.isArray(parsed) ? parsed.map(answer) : answer(parsed)
-    );
+  /** The cluster's answer, which is -32601 for a method it does not model; a throw is a fault the caller lists */
+  const answerByCluster = (call: RpcRequest): RpcAnswer => {
+    const { result, error } = JSON.parse(cluster.respond(JSON.stringify(call)));
+    return error ? { error } : { result };
   };
 
   const connect = (send: (frame: string) => void): ChainSocket => {
@@ -404,14 +360,8 @@ export const liteSvmChain = (): TestChain => {
       reply({ jsonrpc: "2.0", result: subscription, id });
       return subscription;
     };
-    const onMessage = (frame: string) => {
-      const message = JSON.parse(frame) as Partial<RpcCall>;
-      // web3's keep-alive, a notification that wants no answer
-      if (message.id === undefined && message.method === "ping") return;
-      if (message.id === undefined || !message.method) {
-        unhandled.push(`websocket message ${frame.slice(0, 80)}`);
-        return;
-      }
+    const receive = (frame: string) => {
+      const message = JSON.parse(frame) as RpcRequest;
       const params = message.params ?? [];
       if (message.method.endsWith("Unsubscribe")) {
         const id = params[0] as number;
@@ -437,10 +387,9 @@ export const liteSvmChain = (): TestChain => {
         return;
       }
       if (message.method !== "signatureSubscribe") {
-        unhandled.push(`websocket ${message.method}`);
         reply({
           jsonrpc: "2.0",
-          error: { code: -32601, message: "Method not found" },
+          error: { code: METHOD_NOT_FOUND, message: "Method not found" },
           id: message.id,
         });
         return;
@@ -464,13 +413,7 @@ export const liteSvmChain = (): TestChain => {
         waiting.set(signature, (waiting.get(signature) ?? []).concat(notify));
     };
     return {
-      receive: (frame) => {
-        try {
-          onMessage(frame);
-        } catch (error) {
-          unhandled.push(`websocket message threw: ${String(error)}`);
-        }
-      },
+      receive,
       close: () => {
         isOpen = false;
         for (const id of mine) watchers.delete(id);
@@ -478,13 +421,11 @@ export const liteSvmChain = (): TestChain => {
     };
   };
 
-  const chain: TestChain = {
-    genesisHash: GENESIS_HASHES.devnet,
-    faucet: "ok",
-    index: "ok",
-    calls,
-    unhandled,
-    sent: cluster.sent,
+  return {
+    respond: async (call) => answerOwn(call) ?? answerByCluster(call),
+    connect,
+    // LiteSVM signs its airdrop with its one latest blockhash, so a repeat of the same amount to the same address is
+    // the same transaction and fails as already processed
     airdrop: async (to, amount) => {
       const result = svm.airdrop(to, amount);
       if (!(result instanceof TransactionMetadata)) {
@@ -492,7 +433,6 @@ export const liteSvmChain = (): TestChain => {
       }
     },
     deploy: (program, authority) => cluster.deploy(program, authority),
-    dropSendAt: cluster.dropSendAt,
     account: async (at) => svm.getAccount(at),
     balance: async (at) => svm.getBalance(at) ?? lamports(0n),
     programs: async () =>
@@ -500,8 +440,5 @@ export const liteSvmChain = (): TestChain => {
         .getProgramAccounts(LOADER_V3_PROGRAM_ADDRESS)
         .filter((a) => a.executable && !programsAtStart.has(a.address))
         .map((a) => a.address),
-    respond: async (body) => respond(body),
-    connect,
   };
-  return chain;
 };
