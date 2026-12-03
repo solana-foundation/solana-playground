@@ -17,6 +17,7 @@ const SCENARIO = /^#### Scenario: (.+)$/;
 const MANUAL = / \(manual\)$/i;
 const REMOVED = /^## REMOVED\b/;
 const SECTION = /^## /;
+const HEADING = /^#{1,6} /;
 // `.skip`, `.fixme`, and `.todo` never match: a quarantined scenario is still uncovered
 const TEST_TITLE =
   /(?<![\w.$])(?:test\.describe|test|it|describe)(?:\.only)?\(\s*"([^"]*)"/g;
@@ -25,10 +26,19 @@ const VITEST_FILE =
   /(?:\/__tests__\/.*|\.(?:spec|test))\.(?:js|jsx|ts|tsx|mts)$/;
 const SKIPPED_DIRS = new Set(["node_modules", "build"]);
 
+const blockAt = (lines, at) => {
+  const end = lines.findIndex((l, i) => i > at && HEADING.test(l));
+  return lines
+    .slice(at, end === -1 ? undefined : end)
+    .join("\n")
+    .trimEnd();
+};
+
 export const extractScenarios = (markdown, capability, file = "") => {
   const out = [];
   let removed = false;
-  markdown.split("\n").forEach((line, i) => {
+  const lines = markdown.split("\n");
+  lines.forEach((line, i) => {
     if (SECTION.test(line)) removed = REMOVED.test(line);
     const m = SCENARIO.exec(line.trimEnd());
     if (!m || removed) return;
@@ -39,14 +49,21 @@ export const extractScenarios = (markdown, capability, file = "") => {
       manual: MANUAL.test(name),
       file,
       line: i + 1,
+      block: blockAt(lines, i),
     });
   });
   return out;
 };
 
 // A title built at run time cannot be read without running the tests, so only a literal title cites a scenario
+export const extractTestSites = (source) =>
+  Array.from(source.matchAll(TEST_TITLE), (m) => ({
+    title: m[1],
+    line: source.slice(0, m.index).split("\n").length,
+  }));
+
 export const extractTestTitles = (source) =>
-  Array.from(source.matchAll(TEST_TITLE), (m) => m[1]);
+  extractTestSites(source).map((s) => s.title);
 
 // A `reported` scenario exists only in an active change; it owes a test once the archive moves it into openspec/specs/
 export const gate = (scenarios, titles, excluded) => {
@@ -129,7 +146,7 @@ export const readScenarioCopies = async (openspecDir) => {
 
 const isNodeTest = (f) => f.endsWith(".test.mjs");
 
-export const readTestTitles = async (clientDir) => {
+export const readTestSites = async (clientDir) => {
   const at = (rel) => path.join(clientDir, rel);
   const skills = path.join(clientDir, "..", ".claude", "skills");
   const files = [
@@ -145,12 +162,16 @@ export const readTestTitles = async (clientDir) => {
         path.dirname(d) !== skills && path.dirname(path.dirname(d)) !== skills
     )),
   ];
-  const titles = [];
+  const sites = [];
   for (const file of files) {
-    titles.push(...extractTestTitles(await fs.readFile(file, "utf8")));
+    const source = await fs.readFile(file, "utf8");
+    for (const s of extractTestSites(source)) sites.push({ ...s, file });
   }
-  return titles;
+  return sites;
 };
+
+export const readTestTitles = async (clientDir) =>
+  (await readTestSites(clientDir)).map((s) => s.title);
 
 // The gates' shared list; this script reads and writes only its scenario gate's lines
 const EXCLUDED_PATH = ".claude/skills/quality-gates/excluded.txt";
@@ -224,11 +245,7 @@ const gitAt =
       maxBuffer: 16 << 20,
     });
 
-export const readBaseManualKeys = async (
-  repoDir,
-  ref,
-  roots = ["openspec/specs"]
-) => {
+const readBaseScenarios = async (repoDir, ref, roots) => {
   const git = gitAt(repoDir);
   const { stdout } = await git(
     "ls-tree",
@@ -239,21 +256,86 @@ export const readBaseManualKeys = async (
     "--",
     ...roots
   );
-  const keys = new Set();
   const specs = stdout
     .split("\n")
     .filter(
       (f) =>
         f.endsWith("/spec.md") && !f.startsWith("openspec/changes/archive/")
     );
+  const scenarios = [];
   for (const file of specs) {
     const { stdout: markdown } = await git("show", `${ref}:${file}`);
     const capability = path.posix.basename(path.posix.dirname(file));
-    for (const s of extractScenarios(markdown, capability)) {
-      if (s.manual) keys.add(keyOf(s));
+    scenarios.push(...extractScenarios(markdown, capability));
+  }
+  return scenarios;
+};
+
+export const readBaseManualKeys = async (
+  repoDir,
+  ref,
+  roots = ["openspec/specs"]
+) =>
+  new Set(
+    (await readBaseScenarios(repoDir, ref, roots))
+      .filter((s) => s.manual)
+      .map(keyOf)
+  );
+
+const OPENSPEC_ROOTS = ["openspec/specs", "openspec/changes"];
+
+// Every copy's block counts, so a delta that rewrites a scenario of `specs/` marks it changed
+const blocksByKey = (scenarios) => {
+  const byKey = new Map();
+  for (const s of scenarios) {
+    byKey.set(keyOf(s), [...(byKey.get(keyOf(s)) ?? []), s.block]);
+  }
+  return new Map(
+    [...byKey].map(([k, blocks]) => [k, JSON.stringify(blocks.sort())])
+  );
+};
+
+const changedFiles = async (repoDir, ref) => {
+  const git = gitAt(repoDir);
+  const tracked = await git("diff", "--name-only", "--no-renames", ref, "--");
+  const untracked = await git("ls-files", "--others", "--exclude-standard");
+  return new Set(
+    `${tracked.stdout}\n${untracked.stdout}`.split("\n").filter(Boolean)
+  );
+};
+
+export const pairs = async (root, copies, sites, base) => {
+  const scenarios = firstPerKey(copies).filter((s) => !s.manual);
+  const rows = [];
+  for (const s of scenarios) {
+    for (const t of sites.filter((t) => t.title === keyOf(s))) {
+      rows.push({
+        key: keyOf(s),
+        spec: `openspec/${s.file}:${s.line}`,
+        test: path.relative(root, t.file),
+        testLine: t.line,
+      });
     }
   }
-  return keys;
+  let kept = rows;
+  if (base) {
+    const head = blocksByKey(copies);
+    const before = blocksByKey(
+      await readBaseScenarios(root, base, OPENSPEC_ROOTS)
+    );
+    const files = await changedFiles(root, base);
+    kept = rows.filter(
+      (r) => head.get(r.key) !== before.get(r.key) || files.has(r.test)
+    );
+  }
+  return kept
+    .sort(
+      (a, b) =>
+        a.key.localeCompare(b.key) ||
+        a.test.localeCompare(b.test) ||
+        a.testLine - b.testLine
+    )
+    .map((r) => `${r.key}\t${r.spec}\t${r.test}:${r.testLine}`);
 };
 
 const readBaseExcluded = async (repoDir, ref) => {
@@ -302,7 +384,18 @@ export const run = async (root, args) => {
   }
   const copies = await readScenarioCopies(openspecDir);
   const scenarios = firstPerKey(copies);
-  const titles = await readTestTitles(path.join(root, "client-v2"));
+  const sites = await readTestSites(path.join(root, "client-v2"));
+  const titles = sites.map((s) => s.title);
+  const baseAt = args.indexOf("--base");
+  const base = baseAt === -1 ? undefined : args[baseAt + 1];
+  if (baseAt !== -1 && !base) {
+    return { code: 2, output: "spec:coverage: --base needs a ref" };
+  }
+
+  if (args.includes("--pairs")) {
+    const rows = await pairs(root, copies, sites, base);
+    return { code: 0, output: rows.join("\n") };
+  }
 
   if (args.includes("--update-excluded")) {
     const unmet = gate(scenarios, titles, []).missing.map(keyOf);
@@ -325,11 +418,6 @@ export const run = async (root, args) => {
     titles,
     excluded
   );
-  const baseAt = args.indexOf("--base");
-  const base = baseAt === -1 ? undefined : args[baseAt + 1];
-  if (baseAt !== -1 && !base) {
-    return { code: 2, output: "spec:coverage: --base needs a ref" };
-  }
   const added =
     base && !strict
       ? addedLines(await readBaseManualKeys(root, base))(

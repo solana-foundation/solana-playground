@@ -5,6 +5,7 @@
 | Reviewer | Run when |
 | --- | --- |
 | `gates-review` | always, except on paths under `server/` and `wasm/`, and on `chore(upstream): sync` PRs |
+| `spec-tests-review` | when the PR changes a file under `openspec/` or a test file `yarn spec:coverage` reads titles from, except on `chore(upstream): sync` PRs |
 
 The contract of `gates-review` is [`.agents/gates/INDEX.md`](.agents/gates/INDEX.md): every gate, with its weight.
 A violation of a gate of weight 1.0 blocks the merge.

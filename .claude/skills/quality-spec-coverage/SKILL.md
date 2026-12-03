@@ -2,9 +2,11 @@
 name: quality-spec-coverage
 description: >
   Runs the scenario coverage gate, which fails on a spec scenario with no test, no `(manual)` mark, and no line in
-  the exclude list. Use for /quality-spec-coverage, a red "Scenario coverage" step in CI, "which scenarios lack
-  tests", "why does spec:coverage fail", and shrinking the exclude list.
-argument-hint: "[--base <ref> | --strict]"
+  the exclude list, and in the `fidelity` mode judges whether each test follows its scenario. Use for
+  /quality-spec-coverage, a red "Scenario coverage" step in CI, "which scenarios lack tests", "why does spec:coverage
+  fail", shrinking the exclude list, /quality-spec-coverage fidelity, "do the tests follow their scenarios", and "was
+  this test written from the spec".
+argument-hint: "[--base <ref> | --strict | fidelity [--all]]"
 ---
 
 # quality-spec-coverage
@@ -33,3 +35,22 @@ of a capability and removes their lines.
 
 [`manual.txt`](manual.txt) holds the reason link of each `(manual)` mark a pull request adds; the gate
 `specs/testable-scenario` judges whether the reason holds.
+
+## Fidelity
+
+`/quality-spec-coverage fidelity [--all]` runs the `spec-tests-review` agent over scenario-test pairs. The rules are
+the `scenario-tests` requirement "A reviewer judges whether each test follows its scenario" in the
+[`gates-engine` change](../../../openspec/changes/gates-engine/specs/scenario-tests/spec.md).
+
+1. `<file>` is `<root>/.github/reviews/<branch>.spec-pairs.tsv`, with `/` in the branch name replaced by `-`.
+2. Without `--all`, resolve `<merge-base>` as step 1 of the `quality-gates` skill does, and write the pairs that
+   changed since it:
+
+   ```sh
+   node <root>/.claude/skills/quality-spec-coverage/scripts/spec-coverage.mjs --pairs --base <merge-base> > <file>
+   ```
+
+   With `--all`, run the same command without `--base <merge-base>`, which writes every pair.
+3. No row in `<file>` → print `quality-spec-coverage: no pairs in scope` and stop.
+4. Launch the `spec-tests-review` agent with the absolute path of `<file>`. Print its lines as they come. Every
+   finding is `important`, and none blocks the merge.

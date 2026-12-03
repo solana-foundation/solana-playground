@@ -499,6 +499,61 @@ describe("spec:coverage under a git hook", () => {
   });
 });
 
+describe("scenario-tests: Every pair", () => {
+  describe("WHEN `yarn spec:coverage --pairs` runs without `--base`", () => {
+    let result;
+    before(async () => {
+      result = await runIn(
+        "pairs-all",
+        {
+          spec: "#### Scenario: Open\n#### Scenario: Tested\n#### Scenario: Third\n",
+          titles: ["Third", "Tested"],
+        },
+        ["--pairs"]
+      );
+    });
+    it("THEN prints a row for every scenario that has a test", () => {
+      assert.equal(result.code, 0);
+      assert.deepEqual(result.output.split("\n"), [
+        "fixture-capability: Tested\topenspec/specs/fixture-capability/spec.md:2\tclient-v2/scripts/fixture.test.mjs:2",
+        "fixture-capability: Third\topenspec/specs/fixture-capability/spec.md:3\tclient-v2/scripts/fixture.test.mjs:1",
+      ]);
+    });
+  });
+});
+
+describe("scenario-tests: The pairs of a branch", () => {
+  describe("WHEN `yarn spec:coverage --pairs --base <ref>` runs on a branch that changes one scenario's text and the test file of one other scenario", () => {
+    let result;
+    before(async () => {
+      const dir = path.join(await root, "pairs-branch");
+      const write = writeUnder(dir);
+      const spec = (clause) =>
+        `#### Scenario: Reworded\n- **WHEN** ${clause}\n#### Scenario: Retested\n#### Scenario: Unchanged\n`;
+      const test = (name, body = "") =>
+        write(
+          `client-v2/scripts/${name.toLowerCase()}.test.mjs`,
+          `it("fixture-capability: ${name}", () => {${body}});\n`
+        );
+      await write("openspec/specs/fixture-capability/spec.md", spec("before"));
+      await test("Reworded");
+      await test("Retested");
+      await test("Unchanged");
+      await gitRepo("pairs-branch");
+      await write("openspec/specs/fixture-capability/spec.md", spec("after"));
+      await test("Retested", " assert.ok(true); ");
+      result = await run(dir, ["--pairs", "--base", "base"]);
+    });
+    it("THEN prints a row for each of the two scenarios and no other row", () => {
+      assert.equal(result.code, 0);
+      assert.deepEqual(
+        result.output.split("\n").map((row) => row.split("\t")[0]),
+        ["fixture-capability: Retested", "fixture-capability: Reworded"]
+      );
+    });
+  });
+});
+
 const OPEN_MANUAL_SPEC =
   "#### Scenario: Open (manual)\n#### Scenario: Tested\n#### Scenario: By hand (manual)\n";
 

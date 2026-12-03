@@ -1,6 +1,6 @@
 # Tasks
 
-Tasks 1.1 to 3.1 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
+Tasks 1.1 to 3.2 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
 Task 4.1 is a pull request of its own after that one reaches `master`, and the change stays open until 4.1 lands.
 
 ## 1. The engine
@@ -37,9 +37,13 @@ Task 4.1 is a pull request of its own after that one reaches `master`, and the c
   `yarn spec:coverage` as an alias for `/quality-spec-tests`; depends on 2.1; verify with the `scenario-tests`
   checker tests passing through the engine, `node --test` covering "A base branch with only the old scenario list",
   and `yarn gates:check --base foundation/master` exiting 0 (ticket to file)
+- [x] 3.2 Add `--pairs` to `spec-coverage.mjs`, the `spec-tests-review` agent, its row in the `## Review` table of
+  `AGENTS.md`, and the `fidelity` mode of `/quality-spec-coverage`, by the `scenario-tests` requirement "A reviewer
+  judges whether each test follows its scenario". Depends on 3.1. Verify with `node --test` covering "The pairs of a
+  branch" and "Every pair", and `yarn gates:check --base foundation/master` exiting 0 (ticket to file)
 
 ## 4. Cleanup
 
-- [ ] 4.1 After the pull request of 1.1 to 3.1 reaches `master`, remove the reader of the old scenario list and the
+- [ ] 4.1 After the pull request of 1.1 to 3.2 reaches `master`, remove the reader of the old scenario list and the
   `yarn spec:coverage` alias, and point `/quality-spec-tests` at `yarn gates:check`; depends on 3.1; verify with
   `yarn run check` and `git grep` finding neither old list path (ticket to file)
