@@ -2,6 +2,7 @@
 import type { Act } from "@/entities/tutorial";
 import { createLogger } from "@/shared/lib/logger";
 import { PgCommand, PgExplorer } from "@/utils";
+import { getBusyRetryAfter } from "@/utils/busy-refusal";
 import { isSignInRefusalError } from "@/utils/sign-in-refusal";
 import { isStopped } from "@/utils/stopped";
 import {
@@ -31,7 +32,8 @@ const log = createLogger("tutorial-conversation:build");
  * last-build state move exactly as they do for the editor (design D4), then
  * the raw log the command keeps for the assistant, read back and parsed.
  * The result is a fact, never a throw: a server that never answered is
- * `unreachable`; one that asked for a sign-in is `signed_out`; a build the
+ * `unreachable`; one that asked for a sign-in is `signed_out`; one that is
+ * busy (429 or 503 with Retry-After) is `busy`, with its wait; a build the
  * learner stopped (the command's `StoppedError`) is `stopped`; one that
  * refused the request otherwise shows its text as the log, with no line.
  *
@@ -81,6 +83,22 @@ export const runBuild = async (
         reason: "signed_out",
         error: null,
         log: message,
+      };
+    }
+    // The build service is busy: the code was never built, the card shows
+    // the wait, and the team has nothing to hear (HOO-2920)
+    const retryAfterSeconds = getBusyRetryAfter(e);
+    if (retryAfterSeconds !== undefined) {
+      log.info("the build server is busy", { context: { retryAfterSeconds } });
+      return {
+        act: "build",
+        ok: false,
+        seconds: seconds(),
+        reason: "busy",
+        error: null,
+        log: message,
+        retryAfterSeconds,
+        refusedAt: Date.now(),
       };
     }
     // A server refusal, or the client failing before the request: the card

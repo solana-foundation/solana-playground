@@ -18,6 +18,7 @@ import {
   PgExplorer,
   PgView,
 } from "../../../../../utils";
+import { PgFlow } from "../../../../flow/state/stage";
 
 const log = createLogger("explorer:create-item");
 
@@ -89,6 +90,9 @@ const CreateItemInput: FC<React.PropsWithChildren<CreateItemInputProps>> = ({
               PgCommon.joinPaths(parentPath, itemName)
             );
             await PgExplorer.createItem(itemPath);
+            // A new file opens on Write, wherever the tree was opened from;
+            // a folder changes nothing
+            PgFlow.openFile(itemPath);
 
             // Hide input
             hide();

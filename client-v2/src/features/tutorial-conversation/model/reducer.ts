@@ -42,6 +42,7 @@ import {
   existsOf,
   freshProgress,
   hintOf,
+  isBusyBuild,
   isMismatch,
   isSignedOut,
   isStoppedRun,
@@ -1525,13 +1526,14 @@ const reduceAction = (
       if (passed(p, found.step)) return same(state);
       if (!run.planned || p.cursor.fail) {
         // Asked once: the card closes on the press. A server that never
-        // answered, one that asks for a sign-in, a devnet that has not
+        // answered, one that asks for a sign-in or is busy, a devnet that has not
         // read the transaction back yet, or an act the learner stopped has
         // nothing to explain; its card offers the way on instead
         if (
           run.explainedAt !== undefined ||
           isUnreachable(run.result) ||
           isSignedOut(run.result) ||
+          isBusyBuild(run.result) ||
           isUnconfirmed(run.result) ||
           isStoppedRun(run.result)
         ) {

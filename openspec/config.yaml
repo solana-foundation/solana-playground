@@ -8,7 +8,7 @@ context: |
   React App client (React 17 today, React 19 arriving in change
   ui-migration), moving to Tailwind 4, shadcn/ui on Radix and vitest. Create
   React App stays; Next is a later, separate decision.
-  client/ is upstream's and byte-identical. server/ is upstream's except
+  The fork deleted upstream's client/. server/ is upstream's except
   the fork-owned changes the root CLAUDE.md lists under "Gotchas" (the
   build path's time limit and queue bound among them); a change touches
   server/ only where its ticket needs it, and adds what it changes to that
@@ -51,7 +51,8 @@ rules:
       each parameter with its allowed values
     - A new capability's Purpose opens with one line, `**Area:** <where a
       person meets it, or which part of the system it governs> (<layer>)`,
-      the layer being client-v2 UI, client-v2 API, build, server or CI. An
+      the layer being client-v2 UI, client-v2 API, build, server, CI or
+      process. An
       existing spec may gain the line by a direct edit of
       openspec/specs/<capability>/spec.md, since archive ignores a Purpose
       in a delta when the spec already has one
@@ -71,8 +72,7 @@ operations:
         every critical finding and the important ones the PR needs in the same
         PR (a deferred important gets a TODO at the site saying why), and send
         a finding outside the PR to its Linear issue, or a new one
-      - Never edit client/. Edit server/ only where the task's ticket needs
-        it, and record the change in the root CLAUDE.md "Gotchas" list of
+      - Edit server/ only where the task's ticket needs it, and record the change in the root CLAUDE.md "Gotchas" list of
         fork-owned server changes
       - A slice the task touches emits the events its spec describes; when
         the spec describes none and the slice has user actions, stop and

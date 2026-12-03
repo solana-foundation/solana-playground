@@ -60,15 +60,15 @@ malformed gate in the working tree fails the PR that adds it, through the review
 Write `<dir>/changed-lines.tsv`, one `<path>\t<line number>\t<line>` row per line.
 
 **`pr`**: the added lines since the merge base, working tree included, with their new line numbers, then every
-line of each untracked file. `client/`, `server/`, and `wasm/` are upstream's and are left out, and so is
+line of each untracked file. `server/` and `wasm/` are upstream's and are left out, and so is
 `.github/reviews/`:
 
 ```sh
 bash <skill>/scripts/changed-lines.sh pr <root> <merge-base> > <dir>/changed-lines.tsv
 ```
 
-**`files <path>...`**: every line of each named file, paths relative to `<root>`. A path under `client/`,
-`server/`, or `wasm/` is skipped with a message on stderr, as in `pr`:
+**`files <path>...`**: every line of each named file, paths relative to `<root>`. A path under `server/` or
+`wasm/` is skipped with a message on stderr, as in `pr`:
 
 ```sh
 bash <skill>/scripts/changed-lines.sh files <root> <path>... > <dir>/changed-lines.tsv

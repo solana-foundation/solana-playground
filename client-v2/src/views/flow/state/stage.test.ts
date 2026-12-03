@@ -1,4 +1,14 @@
 import type { Mock } from "vitest";
+const staleRelease = vi.hoisted(() => ({
+  isBusy: undefined as (() => boolean) | undefined,
+}));
+vi.mock("@/shared/lib/stale-release", () => ({
+  recoverFromStaleRelease: vi.fn(),
+  setStaleReleaseBusy: (next: () => boolean) => {
+    staleRelease.isBusy = next;
+    return () => {};
+  },
+}));
 vi.mock("../../sidebar/assistant/bridge/build-output", () => ({
   PgBuildOutput: {
     latest: null,
@@ -34,6 +44,8 @@ vi.mock("../../../utils", () => ({
     onDidReloadFiles: vi.fn(() => ({ dispose: vi.fn() })),
     isInitialized: true,
     getRelativePath: (path: string) => path.replace(/^\/ws\//, ""),
+    getFile: vi.fn(),
+    openFile: vi.fn(),
   },
   PgFramework: {
     hasProgram: vi.fn(() => true),
@@ -1961,5 +1973,80 @@ describe("PgFlow source tracking", () => {
     w.switchWorkspace();
     expect(PgFlow.state.sourceChanged).toBe(false);
     w.sub.dispose();
+  });
+});
+
+describe("PgFlow.openFile", () => {
+  afterEach(() => PgFlow.setStage("write"));
+
+  test("opens the file and goes to Write", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    vi.mocked(PgExplorer.getFile).mockReturnValueOnce({
+      path: "/proj/src/lib.rs",
+      content: "",
+      meta: {},
+    });
+    PgFlow.setStage("build");
+
+    PgFlow.openFile("/proj/src/lib.rs");
+
+    expect(PgExplorer.openFile).toHaveBeenCalledWith("/proj/src/lib.rs");
+    expect(PgFlow.state.stage).toBe("write");
+  });
+
+  test("tells its listeners which file the person opened, and only that", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    const opened = vi.fn();
+    const sub = PgFlow.onDidOpenFile(opened);
+    vi.mocked(PgExplorer.getFile).mockReturnValueOnce({
+      path: "/proj/src/lib.rs",
+      content: "",
+      meta: {},
+    });
+
+    PgFlow.openFile("/proj/src/lib.rs");
+    PgFlow.openFile("/proj/src/gone.rs");
+    sub.dispose();
+
+    expect(opened).toHaveBeenCalledOnce();
+    expect(opened).toHaveBeenCalledWith("/proj/src/lib.rs");
+  });
+
+  test("a path with no file behind it opens nothing and keeps the stage", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    vi.mocked(PgExplorer.openFile).mockClear();
+    PgFlow.setStage("build");
+
+    PgFlow.openFile("/proj/src/gone.rs");
+
+    expect(PgExplorer.openFile).not.toHaveBeenCalled();
+    expect(PgFlow.state.stage).toBe("build");
+  });
+});
+
+describe("PgFlow.openFile, a folder", () => {
+  test("a folder, kept by the explorer with no content, opens nothing and keeps the stage, though the explorer lists it", async () => {
+    const { PgExplorer } = await import("../../../utils");
+    vi.mocked(PgExplorer.openFile).mockClear();
+    vi.mocked(PgExplorer.getFile).mockReturnValueOnce({
+      path: "/proj/src/dir",
+    });
+    PgFlow.setStage("build");
+
+    PgFlow.openFile("/proj/src/dir");
+
+    expect(PgExplorer.openFile).not.toHaveBeenCalled();
+    expect(PgFlow.state.stage).toBe("build");
+    PgFlow.setStage("write");
+  });
+});
+
+describe("a removed chunk during a run", () => {
+  it("should tell the stale-release recovery a deploy is running", () => {
+    expect(staleRelease.isBusy?.()).toBe(false);
+    PgFlow.deployStarted();
+    expect(staleRelease.isBusy?.()).toBe(true);
+    PgFlow.deployFinished(true);
+    expect(staleRelease.isBusy?.()).toBe(false);
   });
 });

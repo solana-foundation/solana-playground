@@ -29,6 +29,7 @@ import {
   PgTheme,
   PgView,
 } from "../../../../utils";
+import { PgFlow } from "../../../flow/state/stage";
 import ExplorerButtons from "./ExplorerButtons";
 import { ExplorerContextMenu } from "./ExplorerContextMenu";
 import { ReplaceItem } from "./Modals";
@@ -389,7 +390,8 @@ const RecursiveFolder: FC<React.PropsWithChildren<RecursiveFolderProps>> = ({
     if (PgExplorer.getItemTypeFromEl(el)?.folder) {
       PgExplorer.toggleFolder(el);
     } else {
-      PgExplorer.openFile(PgExplorer.getItemPathFromEl(el)!);
+      const itemPath = PgExplorer.getItemPathFromEl(el);
+      if (itemPath) PgFlow.openFile(itemPath);
     }
   }, []);
 

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,6 +20,7 @@ import {
   isForkOwned,
   isGuardHit,
   isImported,
+  mergeUpstream,
   message,
   parseImportList,
   parseSyncedTo,
@@ -115,6 +123,65 @@ describe("sync-upstream", () => {
     }
   });
 
+  // Catches a merge with rename detection on, which pairs the fork's client/ deletion with its near-copy in client-v2/
+  it("merges upstream without letting its client/ edits into client-v2/", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "sync-upstream-merge-"));
+    const fixture = (...args) =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        env: repoEnv(),
+        stdio: "pipe",
+      });
+    const write = (file, text) => {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), text);
+    };
+    const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
+    const text = (edit) => `${lines.map(edit).join("\n")}\n`;
+    try {
+      fixture("init", "--quiet", "-b", "fork");
+      // In the repository's own config, so the merge mergeUpstream runs has an identity on a runner without one
+      fixture("config", "user.name", "test");
+      fixture("config", "user.email", "test@example.com");
+      fixture("config", "commit.gpgsign", "false");
+      write(
+        "client/app.ts",
+        text((line) => line)
+      );
+      write("README", "base\n");
+      fixture("add", "-A");
+      fixture("commit", "--quiet", "-m", "base");
+      fixture("checkout", "--quiet", "-b", "upstream");
+      write(
+        "client/app.ts",
+        text((l, i) => (i === 0 ? "upstream" : l))
+      );
+      write("README", "upstream\n");
+      fixture("commit", "--quiet", "-am", "upstream");
+      fixture("checkout", "--quiet", "fork");
+      fixture("rm", "-r", "--quiet", "client");
+      write(
+        "client-v2/app.ts",
+        text((l, i) => (i === 19 ? "fork" : l))
+      );
+      fixture("add", "-A");
+      fixture("commit", "--quiet", "-m", "fork");
+      const target = fixture("rev-parse", "HEAD").trim();
+
+      mergeUpstream(dir, fixture("rev-parse", "upstream").trim(), target);
+
+      assert.equal(fixture("show", ":README"), "upstream\n");
+      assert.equal(fixture("ls-files", "--", "client"), "");
+      assert.equal(existsSync(path.join(dir, "client")), false);
+      assert.equal(
+        fixture("diff", "--no-ext-diff", "HEAD", "--", "client-v2"),
+        ""
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("writes the merge subject", { skip: withoutHistory }, () => {
     assert.equal(
       message(repo, "86460da5", "6ec9b806").split("\n")[0],
@@ -133,10 +200,7 @@ describe("sync-upstream", () => {
       );
       const body = (text) =>
         text.split("\n").slice(1).join("\n").replace(/\n+$/, "");
-      assert.equal(
-        body(message(repo, "86460da5", "6ec9b806")),
-        body(merged)
-      );
+      assert.equal(body(message(repo, "86460da5", "6ec9b806")), body(merged));
     }
   );
 
@@ -163,6 +227,10 @@ describe("sync-upstream", () => {
 
   const compose = GUARDS.find((entry) => entry.startsWith("compose.yaml ^  "));
   const share = GUARDS.find((entry) => entry === "server/src/routes/share.rs");
+  const checks = GUARDS.find((entry) =>
+    entry.startsWith(".github/workflows/reusable-checks.yml ")
+  );
+  const build = GUARDS.find((entry) => entry.startsWith("wasm/build.sh "));
   for (const [name, entry, merged, target, hit] of [
     [
       "a service line after the first line",
@@ -180,6 +248,34 @@ describe("sync-upstream", () => {
     ],
     ["a path the target lacks", share, "", undefined, true],
     ["a path the target has", share, "", "", false],
+    [
+      "a job back in client/",
+      checks,
+      "      run:\n        working-directory: client\n",
+      "",
+      true,
+    ],
+    [
+      "a client-v2/ path",
+      checks,
+      "          node-version-file: client-v2/.nvmrc\n",
+      "",
+      false,
+    ],
+    [
+      "the update step back in wasm/build.sh",
+      build,
+      "cd $root_dir/client && yarn install --frozen-lockfile\n",
+      "",
+      true,
+    ],
+    [
+      "a client-v2/ path in wasm/build.sh",
+      build,
+      ". ../client-v2/scripts/wasm-stubs.sh\n",
+      "",
+      false,
+    ],
   ])
     it(`guard: ${name} is ${hit ? "a hit" : "no hit"}`, () => {
       assert.equal(isGuardHit(entry, merged, target), hit);

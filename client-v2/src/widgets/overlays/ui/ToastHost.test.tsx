@@ -9,6 +9,10 @@ import {
   resetLogger,
 } from "@/shared/lib/logger";
 import {
+  recoverFromStaleRelease,
+  STALE_RELEASE_MESSAGE,
+} from "@/shared/lib/stale-release";
+import {
   initTelemetry,
   memoryProvider,
   resetTelemetry,
@@ -20,9 +24,45 @@ import { DEFAULT_TOAST_DURATION, PgView } from "@/utils/view";
 
 import { ToastHost } from "./ToastHost";
 
+// The page's recovery, on a tab that reloaded for a removed chunk a moment
+// ago; a fresh page per test (`newPage`), so a notice one test showed does
+// not stay shown for the next
+const { reload, stale } = vi.hoisted(() => ({
+  reload: vi.fn<() => void>(),
+  stale: {} as {
+    page?: { recover: () => unknown; setNotice: (show: never) => () => void };
+    newPage?: () => void;
+  },
+}));
+vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
+  const { createStaleRelease, STALE_RELEASE_MESSAGE: message } =
+    await importOriginal<typeof import("@/shared/lib/stale-release")>();
+  stale.newPage = () => {
+    stale.page = createStaleRelease({
+      storage: () => ({
+        getItem: () => String(Date.now()),
+        setItem: () => {},
+      }),
+      reload,
+      now: () => Date.now(),
+      isOnline: () => true,
+      isLeaving: () => false,
+      isBusy: () => false,
+      isUnsavedProject: () => false,
+    }) as typeof stale.page;
+  };
+  stale.newPage();
+  return {
+    STALE_RELEASE_MESSAGE: message,
+    recoverFromStaleRelease: () => stale.page?.recover(),
+    setStaleReleaseNotice: (show: never) => stale.page?.setNotice(show),
+  };
+});
+
 let sent: ReturnType<typeof memoryProvider>;
 let logs: ReturnType<typeof logMemory>;
 beforeEach(() => {
+  stale.newPage?.();
   vi.useFakeTimers();
   // jsdom has no matchMedia, which the host's width check listens on
   Object.defineProperty(window, "matchMedia", {
@@ -401,4 +441,32 @@ it("should put the toaster on the page's body, above any dialog", () => {
   expect(container.contains(toaster)).toBe(false);
   // Sonner wraps its list in a section; that section is the body's own child
   expect(toaster.closest("section")?.parentElement).toBe(document.body);
+});
+
+it("should offer a reload in a toast that stays, after the one reload for a removed chunk", () => {
+  render(<ToastHost />);
+  act(() => {
+    recoverFromStaleRelease();
+  });
+  act(() => {
+    vi.advanceTimersByTime(60_000);
+  });
+
+  expect(reload).not.toHaveBeenCalled();
+  expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
+  act(() => screen.getByRole("button", { name: "Reload" }).click());
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it("should show a notice that came due before the toast host was up", () => {
+  act(() => {
+    recoverFromStaleRelease();
+  });
+  render(<ToastHost />);
+  act(() => {
+    vi.advanceTimersByTime(0);
+  });
+
+  expect(reload).not.toHaveBeenCalled();
+  expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
 });

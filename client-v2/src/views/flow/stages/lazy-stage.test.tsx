@@ -10,6 +10,15 @@ import { memoryProvider } from "@/shared/lib/logger/providers/memory";
 
 import { BaseStageLoadFailed, lazyStage } from "./lazy-stage";
 
+// The page's recovery would reload jsdom; what it decides is its own test's
+const recover = vi.hoisted(() => vi.fn(() => ({ outcome: "reload" as const })));
+vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
+  const { isChunkLoadError } = await importOriginal<
+    typeof import("@/shared/lib/stale-release")
+  >();
+  return { isChunkLoadError, recoverFromStaleRelease: recover };
+});
+
 type Module = { default: ComponentType };
 
 const Loaded = () => <p>stage content</p>;
@@ -112,13 +121,73 @@ describe("lazyStage", () => {
       expect(logged.entries.map((entry) => entry.report)).toEqual([false]);
     });
 
-    it("reports a failure with a network, once however often it is retried", async () => {
+    it("recovers from a failure with a network as a removed chunk, once however often it is retried", async () => {
+      recover.mockClear();
       vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
       await show(lazyStage(failed, "interact"));
       fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
       await screen.findByText(/Reload the page/);
-      expect(logged.entries.filter((entry) => entry.report)).toHaveLength(1);
-      expect(logged.entries[0].context).toEqual({ stage: "interact" });
+      expect(recover).toHaveBeenCalledOnce();
+      expect(
+        logged.entries.map(({ ns, level, report, context }) => ({
+          ns,
+          level,
+          report,
+          context,
+        }))
+      ).toEqual([
+        {
+          ns: "flow:stage-load",
+          level: "warn",
+          report: false,
+          context: expect.objectContaining({
+            outcome: "reload",
+            stage: "interact",
+          }),
+        },
+        {
+          ns: "flow:stage-load",
+          level: "warn",
+          report: false,
+          context: { stage: "interact" },
+        },
+      ]);
+    });
+
+    it("does not recover for a stage the router left before its code failed, and loads it anew when opened again", async () => {
+      // A copy of its own: the router's report outlives this test in the module
+      vi.resetModules();
+      const fresh = await import("./lazy-stage");
+      const { useShownStage } = fresh;
+      recover.mockClear();
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+      let fail: (error: Error) => void = () => undefined;
+      const load = vi.fn<() => Promise<Module>>(
+        () =>
+          new Promise<Module>((_, reject) => {
+            fail = reject;
+          })
+      );
+      const Deploy = fresh.lazyStage(load, "deploy");
+      /** `StageRouter` as far as the stage cares: what it shows, and the stage when it is Deploy */
+      const Router = ({ stage }: { stage: "write" | "deploy" }) => {
+        useShownStage(stage);
+        return (
+          <Suspense fallback={<p>loading</p>}>
+            {stage === "deploy" && <Deploy />}
+          </Suspense>
+        );
+      };
+      const view = render(<Router stage="deploy" />);
+      view.rerender(<Router stage="write" />);
+      await act(async () => fail(chunkError()));
+
+      expect(recover).not.toHaveBeenCalled();
+
+      load.mockImplementation(loaded);
+      view.rerender(<Router stage="deploy" />);
+      expect(await screen.findByText("stage content")).toBeTruthy();
+      view.unmount();
     });
 
     it("does not report the retry a returning network starts, which often fails", async () => {

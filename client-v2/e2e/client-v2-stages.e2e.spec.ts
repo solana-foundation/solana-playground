@@ -11,7 +11,14 @@ import {
   seedWorkspace,
   test,
 } from "./fixtures";
-import { DESK, DOCK_DESK, openPhonePreview, PHONE } from "./viewports";
+import {
+  DESK,
+  DOCK_DESK,
+  openPhoneMenu,
+  openPhonePreview,
+  PHONE,
+  waitForPhonePage,
+} from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
@@ -183,6 +190,10 @@ const expectHeldStill = (frames: Edges[][]) => {
 // eslint-disable-next-line unicorn/no-null -- the build server's wire shape
 const BUILT = { stderr: "", uuid: null, idl: IDL };
 
+/** The build server's answer to a build that fails on `src/lib.rs` line 5 */
+// eslint-disable-next-line unicorn/no-null -- the build server's wire shape
+const FAILED = { stderr: FAILED_BUILD_STDERR, uuid: null, idl: null };
+
 /**
  * Holds every `/build` request, in place of the routes before it, until the
  * returned function is called, so a test can look at the stage while the
@@ -204,16 +215,7 @@ test.describe("client-v2-stages", () => {
     seededPage: page,
   }) => {
     // CI has no build server: the request is answered here
-    await page.route("**/build", (route) =>
-      route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          stderr: FAILED_BUILD_STDERR,
-          uuid: null,
-          idl: null,
-        }),
-      })
-    );
+    await page.route("**/build", (route) => json(route, FAILED));
 
     await page.locator("#flow-stage-tab-build").click();
     const panel = page.locator("#flow-stage-panel-build");
@@ -233,6 +235,70 @@ test.describe("client-v2-stages", () => {
       diagnostic.getByRole("button", { name: "Explain" })
     ).toBeVisible();
     await expect(diagnostic.getByRole("button", { name: "Fix" })).toBeVisible();
+  });
+
+  test("client-v2-stages: Open in editor goes to Write on the faulty file", async ({
+    seededPage: page,
+  }) => {
+    // CI has no build server: the request is answered here
+    await page.route("**/build", (route) => json(route, FAILED));
+    const current = page.locator('#tabs [role="tab"][aria-selected="true"]');
+
+    // Another file is current, so the button has to switch the tab too
+    await page.getByRole("button", { name: "New file" }).click();
+    await expect(page.locator("#root-dir input")).toBeFocused();
+    await page.keyboard.type("other.rs");
+    await page.keyboard.press("Enter");
+    await expect(current).toHaveText("other.rs", LONG);
+
+    await page.locator("#flow-stage-tab-build").click();
+    const panel = page.locator("#flow-stage-panel-build");
+    await panel.getByRole("button", { name: /^Build$/ }).click();
+    const diagnostic = panel.locator('[data-slot="diagnostic"]');
+    await expect(diagnostic).toHaveCount(1, LONG);
+
+    await diagnostic.getByRole("button", { name: "Open in editor" }).click();
+    await expect(page.locator("#flow-stage-panel-write")).toBeVisible();
+    await expect(current).toHaveText("lib.rs");
+  });
+
+  test("client-v2-stages: Open in editor on a phone shows the code, not the chat", async ({
+    seededPage: page,
+  }) => {
+    // CI has no build server: the request is answered here
+    await page.route("**/build", (route) => json(route, FAILED));
+    await page.setViewportSize(PHONE);
+    await page.getByRole("radio", { name: "Chat" }).click();
+    await expect(page.getByRole("radio", { name: "Chat" })).toBeChecked();
+
+    await openPhonePreview(page);
+    const panel = page.locator("#flow-stage-panel-build");
+    await panel.getByRole("button", { name: /^Build$/ }).click();
+    const diagnostic = panel.locator('[data-slot="diagnostic"]');
+    await expect(diagnostic).toHaveCount(1, LONG);
+    await diagnostic.getByRole("button", { name: "Open in editor" }).click();
+
+    await expect(page.getByRole("radio", { name: "Code" })).toBeChecked();
+    await expect(page.locator(".monaco-editor")).toBeInViewport();
+  });
+
+  test("client-v2-stages: a file picked on a phone's menu page shows its code", async ({
+    seededPage: page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await openPhonePreview(page);
+    await page.getByRole("button", { name: "Back to the code" }).click();
+    await openPhoneMenu(page);
+
+    // Files opens from any page the work is not covered on
+    await page.keyboard.press("ControlOrMeta+e");
+    const files = page.getByRole("dialog", { name: "Files" });
+    await expect(files).toBeVisible();
+    await files.getByRole("button", { name: "lib.rs" }).click();
+
+    await waitForPhonePage(page, "Work");
+    await expect(files).toHaveCount(0);
+    await expect(page.locator(".monaco-editor")).toBeInViewport();
   });
 
   test("client-v2-stages: Build again keeps the action row in place", async ({

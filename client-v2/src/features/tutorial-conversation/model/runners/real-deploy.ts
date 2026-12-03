@@ -462,6 +462,9 @@ const buildFailureOf = (r: Extract<RunResult, { act: "build"; ok: false }>) => {
   // The line the tutorial-runs spec names for a build-and-deploy refused
   // for sign-in (HOO-2661); `real-deploy.test.ts` covers it
   if (r.reason === "signed_out") return "Sign in with GitHub to build.";
+  // No seconds: this line is kept with the card and read again after the
+  // wait is over, so a count frozen at the refusal would be wrong by then
+  if (r.reason === "busy") return "Builds are busy. Try again shortly.";
   const e = r.error;
   if (!e) return "The build failed. See the terminal.";
   const where = e.line !== null ? ` (line ${e.line})` : "";
