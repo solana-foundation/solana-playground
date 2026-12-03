@@ -3,18 +3,20 @@
  * shrinks against the base branch's copy.
  */
 
+const SEPARATOR = ": ";
+
 export const parseExcluded = (text) =>
   text
     .split("\n")
     .map((line) => line.trimEnd())
     .filter((line) => line && !line.startsWith("#"));
 
-export const formatLine = ({ gate, key }) => `${gate}: ${key}`;
+export const formatLine = ({ gate, key }) => `${gate}${SEPARATOR}${key}`;
 
-// A gate id holds no ": ", and a key may, so the line splits at its first one
+// A gate id holds no separator, and a key may, so the line splits at its first one
 export const parseLine = (line) => {
-  const at = line.indexOf(": ");
-  return { gate: line.slice(0, at), key: line.slice(at + 2) };
+  const at = line.indexOf(SEPARATOR);
+  return { gate: line.slice(0, at), key: line.slice(at + SEPARATOR.length) };
 };
 
 export const duplicateLines = (lines) => [

@@ -5,13 +5,34 @@ import path from "path";
 import {
   firstPerKey,
   keyOf,
+  placeOf,
   readBaseManualKeys,
   readScenarioCopies,
   readTestSites,
+  splitKey,
 } from "../../quality-spec-tests/scripts/spec-tests.mjs";
 import { duplicateLines, parseExcluded } from "../scripts/exclude-list.mjs";
 
-const at = (s) => `${s.file}:${s.line}`;
+const ENCODING = "utf8";
+const LIST_SEPARATOR = ", ";
+export const KIND = {
+  untested: "untested-scenario",
+  unreasoned: "unreasoned-manual",
+  stale: "stale-reason",
+  unlinked: "unlinked-reason",
+  missing: "missing-reason",
+  duplicate: "duplicate-reason",
+  sharedKey: "shared-key",
+  orphan: "orphan-title",
+};
+const FORMAT = {
+  reasonLine: (r) => `${r.key} ${r.url}`,
+  register: (file, line, kind) => `${file}: ${line}    (${kind})`,
+  unreasoned: (key, place) => `${key}    (${place})`,
+  places: (copies) => copies.map(placeOf).join(LIST_SEPARATOR),
+  testPlace: (file, line) => `${file}:${line}`,
+  scope: (scope, key) => `${scope}\n${key}`,
+};
 
 // A scenario only an active change adds owes a test once the archive moves it into the main specs
 const missingScenarios = (scenarios, titles) => {
@@ -19,36 +40,33 @@ const missingScenarios = (scenarios, titles) => {
   return scenarios.filter((s) => s.gated && !s.manual && !have.has(keyOf(s)));
 };
 
-const REASON_URLS = [
-  /^https:\/\/linear\.app\/[^/\s]+\/issue\/[A-Z][A-Z0-9]*-\d+(?:\/\S*)?$/,
-  /^https:\/\/github\.com\/(?:solana-foundation|hoodieshq)\/solana-playground\/pull\/\d+(?:[/#?]\S*)?$/,
-];
+/** Whether `url` matches one of `patterns`, regular expression sources */
+export const isReasonUrl = (patterns, url) =>
+  url !== undefined && patterns.some((p) => new RegExp(p).test(url));
 
-export const isReasonUrl = (url) =>
-  url !== undefined && REASON_URLS.some((re) => re.test(url));
-
-// Keys hold spaces, so only a last field that looks like a URL is split off; otherwise the line has no URL
-const parseReasons = (text) =>
+// Keys hold spaces and a reason may quote a URL, so the first field holding `://` is the link
+export const parseReasons = (text) =>
   parseExcluded(text).map((line) => {
-    const m = /^(.*\S)\s+(\S*:\/\/\S*)$/.exec(line);
-    return m ? { key: m[1], url: m[2] } : { key: line, url: undefined };
+    const m = /^(.*?\S)\s+(\S*:\/\/\S*)(?:\s+(.*))?$/.exec(line);
+    return m
+      ? { key: m[1], url: m[2], reason: m[3] }
+      : { key: line, url: undefined, reason: undefined };
   });
 
-const reasonLine = (r) => (r.url ? `${r.key} ${r.url}` : r.key);
+const reasonLine = (r) => (r.url ? FORMAT.reasonLine(r) : r.key);
 
-const checkReasons = (scenarios, reasons) => {
+const checkReasons = (scenarios, reasons, linked) => {
   const manual = new Set(scenarios.filter((s) => s.manual).map(keyOf));
   return {
     stale: reasons.filter((r) => !manual.has(r.key)).map((r) => r.key),
-    unlinked: reasons.filter((r) => !isReasonUrl(r.url)).map(reasonLine),
+    unlinked: reasons.filter((r) => !linked(r)).map(reasonLine),
+    missing: reasons.filter((r) => r.url && !r.reason).map(reasonLine),
     duplicate: duplicateLines(reasons.map((r) => r.key)),
   };
 };
 
-const newManual = (scenarios, baseManualKeys, reasons) => {
-  const linked = new Set(
-    reasons.filter((r) => isReasonUrl(r.url)).map((r) => r.key)
-  );
+const newManual = (scenarios, baseManualKeys, reasons, isLinked) => {
+  const linked = new Set(reasons.filter(isLinked).map((r) => r.key));
   return firstPerKey(
     scenarios.filter(
       (s) => s.manual && !baseManualKeys.has(keyOf(s)) && !linked.has(keyOf(s))
@@ -56,20 +74,21 @@ const newManual = (scenarios, baseManualKeys, reasons) => {
   );
 };
 
-const readReasons = async (file) => {
+/** The lines of the register at `file`, as `{ key, url, reason }`; a missing file is an empty register */
+export const readReasons = async (file) => {
   try {
-    return parseReasons(await fs.readFile(file, "utf8"));
+    return parseReasons(await fs.readFile(file, ENCODING));
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     return [];
   }
 };
 
-// A delta repeats a key of `specs/` to modify it, so a key counts twice only within `specs/` or within one delta file
-const duplicateScenarios = (copies) => {
+// A delta repeats a key of the main specs to modify it, so a key counts twice only within them or within one delta file
+const duplicateScenarios = (copies, mainScope) => {
   const byScope = new Map();
   for (const s of copies) {
-    const scope = `${s.gated ? "specs" : s.file}\n${keyOf(s)}`;
+    const scope = FORMAT.scope(s.gated ? mainScope : s.file, keyOf(s));
     byScope.set(scope, [...(byScope.get(scope) ?? []), s]);
   }
   return [...byScope.values()]
@@ -82,9 +101,11 @@ const orphanSites = (copies, sites) => {
   const capabilities = new Set(copies.map((s) => s.capability));
   const keys = new Set(copies.map(keyOf));
   return sites.filter((t) => {
-    const at = t.title.indexOf(": ");
+    const split = splitKey(t.title);
     return (
-      at !== -1 && capabilities.has(t.title.slice(0, at)) && !keys.has(t.title)
+      split !== undefined &&
+      capabilities.has(split.capability) &&
+      !keys.has(t.title)
     );
   });
 };
@@ -94,15 +115,16 @@ export const run = async ({ root, base, config }) => {
   const { specs, tests, manualRegister } = config.layout;
   const copies = await readScenarioCopies(root, specs);
   const sites = await readTestSites(root, tests);
-  const reasons = await readReasons(path.join(root, manualRegister));
-  const register = checkReasons(copies, reasons);
+  const reasons = await readReasons(path.join(root, manualRegister.path));
+  const linked = (r) => isReasonUrl(manualRegister.urlPatterns, r.url);
+  const register = checkReasons(copies, reasons, linked);
   // The register rules share one fix, so the kind names which rule a line breaks
   const registerFinding = (kind) => (line) => ({
     kind,
     key: undefined,
-    where: `${manualRegister}: ${line}    (${kind})`,
+    where: FORMAT.register(manualRegister.path, line, kind),
   });
-  // Active changes count on the base side too, so an archive that moves a mark into openspec/specs/ adds none
+  // Active changes count on the base side too, so an archive that moves a mark into the main specs adds none
   const unreasoned = base
     ? newManual(
         copies,
@@ -112,7 +134,8 @@ export const run = async ({ root, base, config }) => {
           [specs.main, specs.changes],
           specs.archive
         ),
-        reasons
+        reasons,
+        linked
       )
     : [];
   return [
@@ -120,27 +143,28 @@ export const run = async ({ root, base, config }) => {
       firstPerKey(copies),
       sites.map((s) => s.title)
     ).map((s) => ({
-      kind: "untested-scenario",
+      kind: KIND.untested,
       key: keyOf(s),
-      where: at(s),
+      where: placeOf(s),
     })),
     ...unreasoned.map((s) => ({
-      kind: "unreasoned-manual",
+      kind: KIND.unreasoned,
       key: undefined,
-      where: `${keyOf(s)}    (${at(s)})`,
+      where: FORMAT.unreasoned(keyOf(s), placeOf(s)),
     })),
-    ...register.stale.map(registerFinding("stale-reason")),
-    ...register.unlinked.map(registerFinding("unlinked-reason")),
-    ...register.duplicate.map(registerFinding("duplicate-reason")),
-    ...duplicateScenarios(copies).map((d) => ({
-      kind: "shared-key",
+    ...register.stale.map(registerFinding(KIND.stale)),
+    ...register.unlinked.map(registerFinding(KIND.unlinked)),
+    ...register.missing.map(registerFinding(KIND.missing)),
+    ...register.duplicate.map(registerFinding(KIND.duplicate)),
+    ...duplicateScenarios(copies, specs.main).map((d) => ({
+      kind: KIND.sharedKey,
       key: d.key,
-      where: d.copies.map(at).join(", "),
+      where: FORMAT.places(d.copies),
     })),
     ...orphanSites(copies, sites).map((t) => ({
-      kind: "orphan-title",
+      kind: KIND.orphan,
       key: t.title,
-      where: `${path.relative(root, t.file)}:${t.line}`,
+      where: FORMAT.testPlace(path.relative(root, t.file), t.line),
     })),
   ];
 };
@@ -154,4 +178,4 @@ export const allowAdded = async ({ root, base, config }) =>
       [config.layout.specs.main],
       config.layout.specs.archive
     )),
-  ].map((key) => ({ kind: "untested-scenario", key }));
+  ].map((key) => ({ kind: KIND.untested, key }));

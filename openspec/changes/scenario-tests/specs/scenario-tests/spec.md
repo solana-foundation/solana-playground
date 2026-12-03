@@ -402,17 +402,23 @@ it. A base branch without the file SHALL skip the comparison. Without `--base` i
 
 ### Requirement: A manual scenario names its reason
 
-A committed register, `.claude/skills/quality-spec-tests/manual.txt`, SHALL name the reason of each `(manual)`
-scenario a PR adds, one `<capability>: <scenario> <url>` per line, where the key omits the ` (manual)` suffix, the URL
-is the last whitespace-separated field, and `#` starts a comment line. The URL SHALL link a Linear issue or a pull
-request on GitHub of `solana-foundation/solana-playground` or `hoodieshq/solana-playground` that says why no automated
-test can check the scenario; specs SHALL hold no issue id or Linear URL. On every run, `yarn gates:check` SHALL exit
-with an error on a line whose key is no `(manual)` scenario of `openspec/specs/` or an active change, on a line whose
-last field is no accepted URL, and on a key listed twice. Given a base branch with `--base <ref>`, it SHALL also exit
-with an error on each `(manual)` scenario whose key the base branch's `openspec/specs/` and active changes do not mark
-`(manual)` and no line of the register with an accepted URL lists. Without `--base` it SHALL compare no marks, so the
-marks that predate the register pass. A renamed `(manual)` scenario is a new key and needs a line, which may link the
-old reason.
+A committed register, at `layout.manualRegister.path` of `quality.config.json`, SHALL name the reason of each
+`(manual)` scenario a PR adds, one `<capability>: <scenario> <url> <reason>` per line. The key omits the `(manual)`
+suffix and the space before it. The URL is the first whitespace-separated field holding `://`. The reason is the rest
+of the line, and it is required. `#` starts a comment line. An accepted URL matches one of the `urlPatterns` beside
+that path. Specs SHALL hold no issue id or Linear URL. A renamed `(manual)` scenario is a new key and needs a line,
+which may link the old reason.
+
+On every run, `yarn gates:check` SHALL exit with an error on a line whose key is no `(manual)` scenario of
+`openspec/specs/` or an active change. It SHALL exit with an error on a line with no accepted URL, on a line with no
+reason, and on a key listed twice. Given a base branch with `--base <ref>`, it SHALL also exit with an error on each
+`(manual)` scenario whose key the base branch's `openspec/specs/` and active changes do not mark `(manual)` and no line
+of the register with an accepted URL lists. Without `--base` it SHALL compare no marks, so the marks that predate the
+register pass.
+
+`.claude/skills/quality-spec-tests/scripts/manual-section.mjs <url>` SHALL print the `## Manual scenarios` section of
+the pull request at `<url>`. The section holds one line naming the capabilities, then one bullet per register line
+whose URL is `<url>` or continues it with `#`, `/`, or `?`. Each bullet names the scenario and gives its reason.
 
 #### Scenario: A new manual scenario without a reason
 
@@ -424,7 +430,7 @@ old reason.
 
 - **GIVEN** a base branch on which a scenario is not `(manual)`
 - **WHEN** `yarn gates:check --base <ref>` runs over the scenario marked `(manual)` with a line in `manual.txt`
-  holding an accepted URL
+  holding an accepted URL and a reason
 - **THEN** passes the comparison
 
 #### Scenario: A manual scenario of the base branch
@@ -461,13 +467,24 @@ old reason.
 
 #### Scenario: A reason without an accepted link
 
-- **WHEN** `yarn gates:check` runs over a line of `manual.txt` whose last field is no accepted URL
+- **WHEN** `yarn gates:check` runs over a line of `manual.txt` whose URL is no accepted URL
 - **THEN** exits with an error, naming the line
 
 #### Scenario: A duplicate reason
 
 - **WHEN** `yarn gates:check` runs over `manual.txt` holding two lines with one key
 - **THEN** exits with an error, naming the key
+
+#### Scenario: A register line without a reason
+
+- **WHEN** `yarn gates:check` runs over a line of `manual.txt` holding an accepted URL and nothing after it
+- **THEN** exits with an error, naming the line
+
+#### Scenario: The manual section of a pull request
+
+- **WHEN** `manual-section.mjs <url>` runs over a register whose lines link that pull request and another
+- **THEN** prints `## Manual scenarios`, one line naming the capabilities, and one bullet per line that links the pull
+  request, with the scenario's name and reason
 
 ### Requirement: An active change does not gate its own scenarios
 

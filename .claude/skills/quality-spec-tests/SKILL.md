@@ -6,7 +6,7 @@ description: >
   code and never commits. Also runs the coverage gate alone, which fails on a spec scenario with no test, no
   `(manual)` mark, and no line in the exclude list, and in the `review` mode judges whether each test follows its
   scenario. Use for /quality-spec-tests, "write the tests for the listed scenarios", "cover <capability>", shrinking
-  `excluded.txt` by writing tests, a red scenario coverage check in CI, "which scenarios lack tests", "why does the
+  `excluded.txt` by writing tests, a red "Gates" step in CI over a scenario, "which scenarios lack tests", "why does the
   scenario check fail", /quality-spec-tests review, "do the tests follow their scenarios", and "was this test written
   from the spec".
 argument-hint: "<capability> | <capability>: <scenario> [--opus] | [--base <ref>] | review [--all]"
@@ -14,9 +14,8 @@ argument-hint: "<capability> | <capability>: <scenario> [--opus] | [--base <ref>
 
 # quality-spec-tests
 
-`<root>` is `git rev-parse --show-toplevel`. `<list>` is the lines of
-`<root>/.claude/skills/quality-gates/excluded.txt` that start with `specs/scenario-has-test: `, read without that
-prefix; removing a key removes its whole line. Run commands with absolute paths, `git -C <root>`, or
+`<root>` is `git rev-parse --show-toplevel`. `<list>` is the lines of the exclude list, the `layout.excludeList` path
+of `<root>/quality.config.json`, that start with `specs/scenario-has-test:` and a space, read without that prefix; removing a key removes its whole line. Run commands with absolute paths, `git -C <root>`, or
 `yarn --cwd <root>/client-v2`, never `cd`. The rules a test follows are the `scenario-tests` spec
 ([delta](../../../openspec/changes/scenario-tests/specs/scenario-tests/spec.md)) and `client-v2/AGENTS.md`.
 
@@ -91,15 +90,19 @@ whether the test or the product is wrong. Commit nothing.
 ## Coverage
 
 Run `make -C <root> quality-gates-check ARGS="<arguments>"` and print the blocks of the gates
-`specs/scenario-has-test` and `specs/test-names-one-scenario`; each gate's block prints its fix. `--base <ref>` compares
-with the fetched base.
+`specs/scenario-has-test` and `specs/test-names-one-scenario`. `--base <ref>` compares with the fetched base.
 
-The scenario lines of `<list>` only shrink: on a pull request, a line the base branch's list lacks fails
-`yarn gates:check`. `make quality-gates-update` rewrites every gate's lines from the current findings; run it on a
-branch whose tests caught up, since a line it adds fails the base comparison.
+`make quality-gates-update` rewrites every gate's lines from the current findings; run it only on a branch whose
+tests caught up, since a line it adds fails the base comparison.
 
-[`manual.txt`](manual.txt) holds the reason link of each `(manual)` mark a pull request adds; the gate
-`specs/testable-scenario` judges whether the reason holds.
+[`manual.txt`](manual.txt), the `layout.manualRegister.path` of `quality.config.json`, holds the link and the reason
+of each `(manual)` mark a pull request adds; the `urlPatterns` beside that path are the accepted links. The gate
+`specs/testable-scenario` judges whether the reason holds. To print a pull request's `## Manual scenarios` section
+from the register:
+
+```sh
+node <root>/.claude/skills/quality-spec-tests/scripts/manual-section.mjs <pull request URL>
+```
 
 ## Review
 

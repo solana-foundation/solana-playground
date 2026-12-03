@@ -59,7 +59,7 @@ the clause shape of design.md, decision 1. The checker is
   `spec.md`, from `openspec/specs/` only, in the format of design.md, decision 7, a `missing` row for a clause the
   test has no step for included, and to delete a `tests.md` beside no `spec.md`; `yarn spec:tests --check` writes
   nothing and fails naming each stale or missing file and the command; commit the generated files, add the `--check` step to
-  the `checks` job of `.github/workflows/reusable-client-v2.yml` after "Scenario coverage", and add
+  the `checks` job of `.github/workflows/reusable-client-v2.yml` after "Gates", and add
   `yarn spec:tests --check` to the `check` script of `client-v2/package.json` after `yarn gates:check`, so
   `yarn run check` runs what the job runs; add "run `yarn spec:tests` and commit the
   result" to the archive procedure, in `operations.archive.guidance` of `openspec/config.yaml` and in step 5 of

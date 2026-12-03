@@ -7,9 +7,11 @@ import { fileURLToPath, pathToFileURL } from "url";
 import { readAt } from "../../quality-shared/scripts/git.mjs";
 import {
   CONFIG_FILE,
+  kindId,
   readBindings,
   readConfig,
   readConfigAt,
+  rootAbove,
 } from "./config.mjs";
 import {
   addedLines,
@@ -19,42 +21,96 @@ import {
   parseLine,
 } from "./exclude-list.mjs";
 import {
+  FLAGS as LINT_FLAGS,
   idOf,
+  INDEX,
   isGate,
   lintGates,
   readGates as readGateFiles,
   readRule,
+  SCRIPT as LINT_GATES,
   settledBy,
   splitGate,
 } from "./lint-gates.mjs";
 
 export { CONFIG_FILE };
-const LINT_GATES = fileURLToPath(new URL("./lint-gates.mjs", import.meta.url));
 // The README's scale: a lighter gate's break is "acceptable, noted" or a suggestion
 const FAILING_WEIGHT = 0.6;
-// A base branch from before the shared list still holds these; read until it reaches master, then removed
-const OLD_LISTS = [
+// Base branches from before quality.config.json keep these paths; gates-engine task 4.1 removes them once master has the configuration
+export const OLD_LISTS = [
   {
     check: "scenario-coverage",
     kind: "untested-scenario",
     path: ".claude/skills/quality-spec-coverage/excluded.txt",
   },
 ];
-// A base branch from before the configuration names its checked gates here; read until master has the configuration
-const OLD_MAP_PATH = ".claude/skills/quality-gates/settled-by.json";
+export const OLD_MAP_PATH = ".claude/skills/quality-gates/settled-by.json";
+const EMPTY_MAP = "{}";
+
+const ENCODING = "utf8";
+const PACKAGE_JSON = "package.json";
+const ESLINT = "eslint";
+const CHECK_EXT = ".mjs";
+const FLAGS = { base: "--base", updateExcluded: "--update-excluded" };
+const CODE_FILE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/;
+const SKIPPED_DIRS = new Set(["node_modules", "build"]);
+const SEVERITY_ON = new Set([1, 2, "warn", "error"]);
+const SELF = path.basename(fileURLToPath(import.meta.url));
+const INDENT = "  ";
+const LIST_SEPARATOR = ", ";
+
+// The report's own text: each section heading names the fix of what it lists
+export const REPORT = {
+  listHeader: `# Findings the code has, one \`<gate id>: <key>\` per line; \`${SELF}\` prints each one's fix.
+# The list only shrinks: a new finding is fixed in the PR that adds it, not listed here.
+# Remove a line once its finding is fixed; \`${SELF} ${FLAGS.updateExcluded}\` rewrites the list.
+`,
+  baseNeedsRef: `gates:check: ${FLAGS.base} needs a ref`,
+  wrote: (count, listPath) =>
+    `gates:check: wrote ${count} lines to ${listPath}`,
+  gateHeading: (id, weight, settled) => `${id} (weight ${weight}) ${settled}`,
+  rule: (rule) => `${INDENT}Rule: ${rule}`,
+  fix: (fix) => `${INDENT}Fix: ${fix}`,
+  finding: (warn, label, place) =>
+    `${INDENT}${warn ? "warning: " : ""}${label}${
+      place ? `    (${place})` : ""
+    }`,
+  ruleOff: (gate, rule) => `${gate}: ${rule}`,
+  count: (n, id) => `${n} ${id}`,
+  summary: (findings, counts, listed) =>
+    `${findings} findings (${
+      counts.join(LIST_SEPARATOR) || "none"
+    }), ${listed} lines on the exclude list`,
+  sections: {
+    added: (listPath, base) =>
+      `Lines in ${listPath} that ${base}'s list lacks (the list only shrinks: fix the finding, do not list it):`,
+    stale: (listPath) =>
+      `Lines in ${listPath} that name no current finding (remove the line):`,
+    duplicate: (listPath) =>
+      `Lines in ${listPath} that appear more than once (remove the copies):`,
+    unbound: `Finding kinds no binding of ${CONFIG_FILE} names, as <check>: <kind> (bind each kind to one gate):`,
+    kindTwice: `Finding kinds two bindings of ${CONFIG_FILE} name (keep the kind in one gate's binding):`,
+    malformedFiles: (gatesDir, lintGates) =>
+      `Gate files the gates linter rejects (fix the file; for ${gatesDir}/${INDEX} run node ${lintGates} ${LINT_FLAGS.writeIndex} ${gatesDir}):`,
+    noFix: `Gates a check settles whose file has no Fix: line (add one, naming no tool or path):`,
+    noGate: `Bindings of ${CONFIG_FILE} that name no gate file (remove the binding, or restore the gate):`,
+    twiceInFull: `Gates two bindings of ${CONFIG_FILE} settle in full (keep one, or mark the others "partly"):`,
+    heavyUnbound: `Gates of weight 1.0 no binding of ${CONFIG_FILE} settles in full (bind a check or an ESLint rule that settles all of the gate):`,
+    malformed: `Bindings of ${CONFIG_FILE} without a gate and exactly one of check, with its kinds, or eslint (fix the binding):`,
+    rulesOff: `Bindings of ${CONFIG_FILE} whose ESLint rule no linted file turns on (fix the rule id, or turn the rule on):`,
+  },
+};
 
 const checkedGatesAt = async (root, ref) => {
   const config = await readConfigAt(root, ref);
   if (config) return readBindings(config, new Map()).checkedGates();
-  const map = JSON.parse((await readAt(root, ref, OLD_MAP_PATH)) ?? "{}");
+  const map = JSON.parse((await readAt(root, ref, OLD_MAP_PATH)) ?? EMPTY_MAP);
   return new Set(
     Object.entries(map)
       .filter(([, entry]) => entry.check)
       .map(([gate]) => gate)
   );
 };
-const CODE_FILE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/;
-const SKIPPED_DIRS = new Set(["node_modules", "build"]);
 
 const walk = async (dir, pick) => {
   let entries;
@@ -88,16 +144,12 @@ const weightsOf = (files) =>
       ])
   );
 
-const SEVERITY_ON = new Set([1, 2, "warn", "error"]);
-
 /** Whether `yarn lint`'s configuration turns `ruleId` on for any file it lints; the folders come from the lint script */
 export const eslintRuleIsOn = async (clientDir, ruleId) => {
   const pkg = JSON.parse(
-    await fs.readFile(path.join(clientDir, "package.json"), "utf8")
+    await fs.readFile(path.join(clientDir, PACKAGE_JSON), ENCODING)
   );
-  const { ESLint } = createRequire(path.join(clientDir, "package.json"))(
-    "eslint"
-  );
+  const { ESLint } = createRequire(path.join(clientDir, PACKAGE_JSON))(ESLINT);
   const eslint = new ESLint({ cwd: clientDir });
   const dirs = [];
   for (const token of pkg.scripts.lint.split(/\s+/)) {
@@ -120,7 +172,7 @@ export const eslintRuleIsOn = async (clientDir, ruleId) => {
 };
 
 const section = (heading, lines) =>
-  lines.length ? [heading, ...lines.map((l) => `  ${l}`), ""] : [];
+  lines.length ? [heading, ...lines.map((l) => `${INDENT}${l}`), ""] : [];
 
 const readListAt = async (root, ref, listPath) => {
   const text = await readAt(root, ref, listPath);
@@ -134,11 +186,12 @@ const runChecks = async (root, config, bindings, base) => {
   const allowed = new Set();
   for (const name of bindings.checks) {
     const check = await import(
-      pathToFileURL(path.join(root, config.layout.checks, `${name}.mjs`)).href
+      pathToFileURL(path.join(root, config.layout.checks, name + CHECK_EXT))
+        .href
     );
     const gated = (found) => {
       const gate = bindings.gateOf(name, found.kind);
-      if (gate === undefined) unbound.add(`${name}: ${found.kind}`);
+      if (gate === undefined) unbound.add(kindId(name, found.kind));
       return { ...found, gate };
     };
     findings.push(...(await check.run({ root, base, config })).map(gated));
@@ -156,21 +209,17 @@ const runChecks = async (root, config, bindings, base) => {
   };
 };
 
-const LIST_HEADER = `# Findings the code has, one \`<gate id>: <key>\` per line; \`yarn gates:check\` prints each one's fix.
-# The list only shrinks: a new finding is fixed in the PR that adds it, not listed here.
-# Remove a line once its finding is fixed; \`make quality-gates-update\` rewrites the list.
-`;
-
-const findingLine = (finding, warn) => {
-  const label = finding.key ?? finding.where;
-  const place = finding.key && finding.where ? `    (${finding.where})` : "";
-  return `  ${warn ? "warning: " : ""}${label}${place}`;
-};
+const findingLine = (finding, warn) =>
+  REPORT.finding(
+    warn,
+    finding.key ?? finding.where,
+    finding.key && finding.where ? finding.where : undefined
+  );
 
 // The gate file owns the why and the fix, so a check reports only where a finding is
 const blockOf = (heading, { rule, fix }, lines) =>
   lines.length
-    ? [heading, `  Rule: ${rule}`, ...(fix ? [`  Fix: ${fix}`] : []), ...lines]
+    ? [heading, REPORT.rule(rule), ...(fix ? [REPORT.fix(fix)] : []), ...lines]
     : [heading];
 
 export const runWith = (ruleIsOn) => async (root, args) => {
@@ -181,10 +230,10 @@ export const runWith = (ruleIsOn) => async (root, args) => {
   const gateFiles = await readGateFiles(path.join(root, gatesDir));
   const gates = weightsOf(gateFiles);
   const bindings = readBindings(config, gates);
-  const baseAt = args.indexOf("--base");
+  const baseAt = args.indexOf(FLAGS.base);
   const base = baseAt === -1 ? undefined : args[baseAt + 1];
   if (baseAt !== -1 && !base) {
-    return { code: 2, output: "gates:check: --base needs a ref" };
+    return { code: 2, output: REPORT.baseNeedsRef };
   }
   const { findings, unbound, allowed } = await runChecks(
     root,
@@ -194,22 +243,19 @@ export const runWith = (ruleIsOn) => async (root, args) => {
   );
   const keyed = findings.filter((f) => f.key !== undefined);
 
-  if (args.includes("--update-excluded")) {
+  if (args.includes(FLAGS.updateExcluded)) {
     const lines = [...new Set(keyed.map(formatLine))].sort();
     await fs.writeFile(
       path.join(root, listPath),
-      `${LIST_HEADER}${lines.map((l) => `${l}\n`).join("")}`
+      REPORT.listHeader + lines.map((l) => l + "\n").join("")
     );
-    return {
-      code: 0,
-      output: `gates:check: wrote ${lines.length} lines to ${listPath}`,
-    };
+    return { code: 0, output: REPORT.wrote(lines.length, listPath) };
   }
 
   let listed = [];
   try {
     listed = parseExcluded(
-      await fs.readFile(path.join(root, listPath), "utf8")
+      await fs.readFile(path.join(root, listPath), ENCODING)
     );
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
@@ -246,7 +292,7 @@ export const runWith = (ruleIsOn) => async (root, args) => {
       gates.has(b.gate) &&
       !(await ruleIsOn(path.join(root, layout.client), b.eslint))
     ) {
-      rulesOff.push(`${b.gate}: ${b.eslint}`);
+      rulesOff.push(REPORT.ruleOff(b.gate, b.eslint));
     }
   }
 
@@ -264,7 +310,7 @@ export const runWith = (ruleIsOn) => async (root, args) => {
     .sort(([a, wa], [b, wb]) => wb - wa || a.localeCompare(b))
     .flatMap(([id, weight]) =>
       blockOf(
-        `${id} (weight ${weight}) ${settledBy(bindings.of(id))}`,
+        REPORT.gateHeading(id, weight, settledBy(bindings.of(id))),
         rules.get(id),
         unlisted
           .filter((f) => f.gate === id)
@@ -274,68 +320,31 @@ export const runWith = (ruleIsOn) => async (root, args) => {
   const counts = [...gates.keys()]
     .map((id) => [id, findings.filter((f) => f.gate === id).length])
     .filter(([, n]) => n > 0)
-    .map(([id, n]) => `${n} ${id}`);
+    .map(([id, n]) => REPORT.count(n, id));
 
+  const { sections } = REPORT;
   const errorSections = [
+    [sections.added(listPath, base), added],
+    [sections.stale(listPath), stale],
+    [sections.duplicate(listPath), duplicate],
+    [sections.unbound, unbound],
+    [sections.kindTwice, errors.kindTwice],
     [
-      `Lines in ${listPath} that ${base}'s list lacks (the list only shrinks: fix the finding, do not list it):`,
-      added,
-    ],
-    [
-      `Lines in ${listPath} that name no current finding (remove the line):`,
-      stale,
-    ],
-    [
-      `Lines in ${listPath} that appear more than once (remove the copies):`,
-      duplicate,
-    ],
-    [
-      `Finding kinds no binding of ${CONFIG_FILE} names, as <check>: <kind> (bind each kind to one gate):`,
-      unbound,
-    ],
-    [
-      `Finding kinds two bindings of ${CONFIG_FILE} name (keep the kind in one gate's binding):`,
-      errors.kindTwice,
-    ],
-    [
-      `Gate files the gates linter rejects (fix the file; for ${gatesDir}/INDEX.md run node ${path.relative(
-        root,
-        LINT_GATES
-      )} --write-index ${gatesDir}):`,
+      sections.malformedFiles(gatesDir, path.relative(root, LINT_GATES)),
       malformedFiles,
     ],
-    [
-      `Gates a check settles whose file has no Fix: line (add one, naming no tool or path):`,
-      noFix,
-    ],
-    [
-      `Bindings of ${CONFIG_FILE} that name no gate file (remove the binding, or restore the gate):`,
-      errors.noGate,
-    ],
-    [
-      `Gates two bindings of ${CONFIG_FILE} settle in full (keep one, or mark the others "partly"):`,
-      errors.twiceInFull,
-    ],
-    [
-      `Gates of weight 1.0 no binding of ${CONFIG_FILE} settles in full (bind a check or an ESLint rule that settles all of the gate):`,
-      errors.heavyUnbound,
-    ],
-    [
-      `Bindings of ${CONFIG_FILE} without a gate and exactly one of check, with its kinds, or eslint (fix the binding):`,
-      errors.malformed,
-    ],
-    [
-      `Bindings of ${CONFIG_FILE} whose ESLint rule no linted file turns on (fix the rule id, or turn the rule on):`,
-      rulesOff,
-    ],
+    [sections.noFix, noFix],
+    [sections.noGate, errors.noGate],
+    [sections.twiceInFull, errors.twiceInFull],
+    [sections.heavyUnbound, errors.heavyUnbound],
+    [sections.malformed, errors.malformed],
+    [sections.rulesOff, rulesOff],
   ];
   const lines = [
     ...blocks,
     "",
     ...errorSections.flatMap(([heading, items]) => section(heading, items)),
-    `${findings.length} findings (${counts.join(", ") || "none"}), ${
-      listed.length
-    } lines on the exclude list`,
+    REPORT.summary(findings.length, counts, listed.length),
   ];
   const failed =
     errorSections.some(([, items]) => items.length > 0) ||
@@ -349,11 +358,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  // <root>/.claude/skills/quality-gates/scripts
-  const root = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../.."
-  );
+  const root = await rootAbove(path.dirname(fileURLToPath(import.meta.url)));
   const { code, output } = await run(root, process.argv.slice(2));
   console.log(output);
   process.exitCode = code;

@@ -25,6 +25,31 @@ const REPO_VARS = new Set([
   "GIT_COMMON_DIR",
 ]);
 
+const GIT = "git";
+
+/** The argument lists the quality scripts pass to {@link git} */
+export const GIT_ARGS = {
+  listAt: (ref, paths) => [
+    "ls-tree",
+    "--full-tree",
+    "--name-only",
+    ref,
+    "--",
+    ...paths,
+  ],
+  listAllAt: (ref, paths) => [
+    "ls-tree",
+    "-r",
+    "--full-tree",
+    "--name-only",
+    ref,
+    "--",
+    ...paths,
+  ],
+  show: (ref, relPath) => ["show", `${ref}:${relPath}`],
+  untracked: ["ls-files", "--others", "--exclude-standard"],
+};
+
 export const gitEnv = () =>
   Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !REPO_VARS.has(name))
@@ -32,7 +57,7 @@ export const gitEnv = () =>
 
 /** Runs git in `repoDir` under {@link gitEnv}; rejects on a non-zero exit */
 export const git = (repoDir, ...args) =>
-  promisify(execFile)("git", args, {
+  promisify(execFile)(GIT, args, {
     cwd: repoDir,
     env: gitEnv(),
     maxBuffer: 16 << 20,
@@ -43,13 +68,8 @@ export const readAt = async (repoDir, ref, relPath) => {
   // ls-tree prints nothing for a missing path and fails on a bad ref, so a typo in the ref is not read as "no file"
   const { stdout: listed } = await git(
     repoDir,
-    "ls-tree",
-    "--full-tree",
-    "--name-only",
-    ref,
-    "--",
-    relPath
+    ...GIT_ARGS.listAt(ref, [relPath])
   );
   if (!listed.trim()) return undefined;
-  return (await git(repoDir, "show", `${ref}:${relPath}`)).stdout;
+  return (await git(repoDir, ...GIT_ARGS.show(ref, relPath))).stdout;
 };

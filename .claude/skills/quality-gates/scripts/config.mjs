@@ -5,6 +5,12 @@ import path from "path";
 import { readAt } from "../../quality-shared/scripts/git.mjs";
 
 export const CONFIG_FILE = "quality.config.json";
+const ENCODING = "utf8";
+const LIST_SEPARATOR = ", ";
+const FORMAT = {
+  noConfig: (dir) => `no ${CONFIG_FILE} at or above ${dir}`,
+  kindTwice: (id, gates) => `${id} (${gates.join(LIST_SEPARATOR)})`,
+};
 
 /** The nearest folder at or above `dir` that holds the configuration; throws when none does */
 export const rootAbove = async (dir) => {
@@ -16,14 +22,14 @@ export const rootAbove = async (dir) => {
     );
     if (found) return at;
     if (path.dirname(at) === at) {
-      throw new Error(`no ${CONFIG_FILE} at or above ${dir}`);
+      throw new Error(FORMAT.noConfig(dir));
     }
     at = path.dirname(at);
   }
 };
 
 export const readConfig = async (root) =>
-  JSON.parse(await fs.readFile(path.join(root, CONFIG_FILE), "utf8"));
+  JSON.parse(await fs.readFile(path.join(root, CONFIG_FILE), ENCODING));
 
 /** The configuration at `ref`, or `undefined` when `ref` has none */
 export const readConfigAt = async (root, ref) => {
@@ -39,7 +45,8 @@ const isWellFormed = (b) =>
   (b.check === undefined ||
     (Array.isArray(b.kinds) && b.kinds.length > 0 && b.eslint === undefined));
 
-const kindId = (check, kind) => `${check}: ${kind}`;
+/** How a report names a finding kind of a check */
+export const kindId = (check, kind) => `${check}: ${kind}`;
 
 const groupBy = (items, keyOf) => {
   const groups = new Map();
@@ -81,8 +88,11 @@ export const readBindings = (config, weights) => {
         .sort(),
       kindTwice: [...byKind.entries()]
         .filter(([, named]) => named.length > 1)
-        .map(
-          ([id, named]) => `${id} (${named.map((n) => n.b.gate).join(", ")})`
+        .map(([id, named]) =>
+          FORMAT.kindTwice(
+            id,
+            named.map((n) => n.b.gate)
+          )
         )
         .sort(),
       heavyUnbound: [...weights.entries()]

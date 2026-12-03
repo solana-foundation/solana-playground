@@ -204,7 +204,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          fetch-depth: 2 # the merge commit's parents, so "Architecture" finds the merge base with the fetched base branch
+          fetch-depth: 2 # the merge commit's parents, so "Gates" finds the merge base with the fetched base branch
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -300,12 +300,9 @@ jobs:
       - name: Tutorial definitions
         run: yarn tutorial:check
 
-      # `openspec validate --all` over ../openspec: every active change has
-      # its proposal, delta specs, design and tasks in the schema's shape.
       - name: Validate specs
         run: yarn spec:validate
 
-      # Fails on a gate of weight 0.6 or more with an unlisted finding, a gate the map does not settle, and, on a pull request, a line the base branch's list lacks
       - name: Gates
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then

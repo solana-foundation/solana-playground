@@ -31,12 +31,12 @@ one check module.
 - `yarn spec:coverage --pairs` prints each scenario with the test titled with it, and the `spec-tests-review` agent
   judges whether each test arranges the WHEN, asserts every THEN and AND, and takes its expected values from the
   scenario text. A script can pair a test with its scenario. Only judgement can tell whether the test follows it.
-- Tasks 1.1 to 3.3 land in one pull request; task 4.1, which removes the reader of the old lists, follows once that
+- Tasks 1.1 to 3.5 land in one pull request; task 4.1, which removes the reader of the old lists, follows once that
   pull request reaches `master`, so the change stays open until then.
 - **BREAKING** for contributors: `yarn arch:check` and the `quality-architecture` skill are removed; the CI step
   "Architecture" becomes "Gates"; `.claude/skills/quality-architecture/excluded.txt` and
   `.claude/skills/quality-spec-coverage/excluded.txt` merge into `.claude/skills/quality-gates/excluded.txt`.
-  `yarn spec:coverage` stays as an alias of the scenario check during the migration.
+  `yarn gates:check` runs the scenario check, and `yarn spec:coverage` keeps only `--pairs`.
 - Telemetry: no slice under `features/` or `widgets/` changes; no event is added, renamed, or removed, and no funnel
   step's code is touched.
 

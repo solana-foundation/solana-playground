@@ -1,8 +1,8 @@
 # Tasks
 
-Tasks 1.1 to 3.4 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
-Tasks 4.1, 5.1, and 5.2 are pull requests of their own after that one reaches `master`, and the change stays open
-until they land.
+Tasks 1.1 to 3.5 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
+Tasks 4.1, 5.1, 5.2, and 6.1 are pull requests of their own after that one reaches `master`, and the change stays
+open until they land.
 
 ## 1. The engine
 
@@ -52,10 +52,16 @@ until they land.
   Remove the `quality-spec-tests` and `quality-spec-tests-update` Makefile targets, and point `/quality-spec-tests`
   at `yarn gates:check`. Depends on 3.3. Verify with `node --test` running the scenario tests through the engine,
   and `yarn gates:check --base <merge base>` exiting 0 (ticket to file)
+- [x] 3.5 Require a reason on each line of the manual register, by the `scenario-tests` requirement "A manual
+  scenario names its reason": a line without one is a `missing-reason` finding of `specs/scenario-has-test`, the
+  accepted URL patterns move into `quality.config.json`, and `manual-section.mjs` prints a pull request's
+  `## Manual scenarios` section from the register. Depends on 3.4. Verify with `node --test` covering "A register
+  line without a reason" and "The manual section of a pull request", and `yarn gates:check --base <merge base>`
+  exiting 0 (ticket to file)
 
 ## 4. Cleanup
 
-- [ ] 4.1 After the pull request of 1.1 to 3.4 reaches `master`, remove from `gates-check.mjs` `OLD_LISTS`, the reader
+- [ ] 4.1 After the pull request of 1.1 to 3.5 reaches `master`, remove from `gates-check.mjs` `OLD_LISTS`, the reader
   of the old scenario list, and `OLD_MAP_PATH`, the reader of a base branch's `settled-by.json`. Depends on 3.1.
   Verify with `yarn run check` and `git grep` finding neither path (ticket to file)
 
@@ -72,3 +78,12 @@ until they land.
   quoted string, and number of a `THEN` or `AND` clause occurs in that step's body. Hand the findings to
   `spec-tests-review` as input. Depends on 3.2. Verify with `node --test` covering an empty `THEN` step and a step that
   asserts a value its clause does not state, and `yarn gates:check --base foundation/master` exiting 0 (ticket filed)
+
+## 6. Review of the fork's Rust code
+
+- [ ] 6.1 Route `gates-review` to pull requests that change `server/` and `wasm/` (design.md, decision 12): its row in
+  the `## Review` table of `AGENTS.md` keeps only the `chore(upstream): sync` exception, and the `quality-gates`
+  requirement "Review is routed to the gates" drops the two folders from its exception, with a scenario for a fork
+  pull request into `server/` or `wasm/`. Run `/quality-gates` over the last ten fork pull requests that changed
+  either folder first, and fix or list what it finds before the row changes. Verify with a `node --test` case in
+  `agents-md.test.mjs` that pins the row, and `yarn gates:check --base foundation/master` exiting 0 (ticket to file)

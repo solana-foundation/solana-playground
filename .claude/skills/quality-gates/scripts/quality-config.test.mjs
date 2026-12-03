@@ -5,27 +5,31 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { globBase } from "../../quality-spec-tests/scripts/spec-tests.mjs";
+import { CONFIG_FILE, readConfig, rootAbove } from "./config.mjs";
 
-const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const CONFIG_FILE = "quality.config.json";
-const VITEST_CONFIG = "client-v2/vitest.config.ts";
+const ENCODING = "utf8";
+// vitest's own configuration file, in the folder of the config's vitest test group
+const VITEST_GROUP = "vitest";
+const VITEST_CONFIG_FILE = "vitest.config.ts";
+const FORMAT = {
+  noInclude: (file) => `no include array in ${file}`,
+  differs: (file) =>
+    `the ${VITEST_GROUP} test group of ${CONFIG_FILE} differs from the include of ${file}: copy the include into ${CONFIG_FILE}`,
+  missing: `${CONFIG_FILE} names paths that do not exist: change them in ${CONFIG_FILE}`,
+};
 
-const config = JSON.parse(
-  await fs.readFile(path.join(ROOT, CONFIG_FILE), "utf8")
-);
+const ROOT = await rootAbove(path.dirname(fileURLToPath(import.meta.url)));
+const config = await readConfig(ROOT);
 
 describe("quality.config.json", () => {
   it("copies the include globs of the vitest configuration into its vitest test group", async () => {
-    const text = await fs.readFile(path.join(ROOT, VITEST_CONFIG), "utf8");
+    const group = config.layout.tests.find((g) => g.name === VITEST_GROUP);
+    const vitestConfig = path.posix.join(group.dir, VITEST_CONFIG_FILE);
+    const text = await fs.readFile(path.join(ROOT, vitestConfig), ENCODING);
     const include = /\binclude:\s*\[([^\]]*)\]/.exec(text)?.[1];
-    assert.ok(include, `no include array in ${VITEST_CONFIG}`);
+    assert.ok(include, FORMAT.noInclude(vitestConfig));
     const globs = Array.from(include.matchAll(/"([^"]*)"/g), (m) => m[1]);
-    const group = config.layout.tests.find((g) => g.name === "vitest");
-    assert.deepEqual(
-      group?.include,
-      globs,
-      `the vitest test group of ${CONFIG_FILE} differs from the include of ${VITEST_CONFIG}: copy the include into ${CONFIG_FILE}`
-    );
+    assert.deepEqual(group.include, globs, FORMAT.differs(vitestConfig));
   });
 
   it("names only paths that exist", async () => {
@@ -35,7 +39,8 @@ describe("quality.config.json", () => {
       layout.gates,
       layout.checks,
       layout.excludeList,
-      layout.manualRegister,
+      layout.reviewer,
+      layout.manualRegister.path,
       ...Object.values(layout.specs),
       ...layout.tests.flatMap((g) =>
         g.include.map((glob) => path.posix.join(g.dir, globBase(glob)))
@@ -46,10 +51,6 @@ describe("quality.config.json", () => {
     for (const p of paths) {
       await fs.access(path.join(ROOT, p)).catch(() => missing.push(p));
     }
-    assert.deepEqual(
-      missing,
-      [],
-      `${CONFIG_FILE} names paths that do not exist: change them in ${CONFIG_FILE}`
-    );
+    assert.deepEqual(missing, [], FORMAT.missing);
   });
 });

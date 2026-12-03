@@ -1,6 +1,6 @@
-# Findings the code has, one `<gate id>: <key>` per line; `yarn gates:check` prints each one's fix.
+# Findings the code has, one `<gate id>: <key>` per line; `gates-check.mjs` prints each one's fix.
 # The list only shrinks: a new finding is fixed in the PR that adds it, not listed here.
-# Remove a line once its finding is fixed; `make quality-gates-update` rewrites the list.
+# Remove a line once its finding is fixed; `gates-check.mjs --update-excluded` rewrites the list.
 architecture/cohesive-module: cohesion: entities/cluster
 architecture/cohesive-module: cohesion: entities/tutorial
 architecture/cohesive-module: cohesion: entities/wallet

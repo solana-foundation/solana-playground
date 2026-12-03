@@ -4,7 +4,14 @@
     "gates": ".agents/gates",
     "checks": ".claude/skills/quality-gates/checks",
     "excludeList": ".claude/skills/quality-gates/excluded.txt",
-    "manualRegister": ".claude/skills/quality-spec-tests/manual.txt",
+    "reviewer": ".claude/agents/gates-review.md",
+    "manualRegister": {
+      "path": ".claude/skills/quality-spec-tests/manual.txt",
+      "urlPatterns": [
+        "^https://linear\\.app/[^/\\s]+/issue/[A-Z][A-Z0-9]*-\\d+(?:/\\S*)?$",
+        "^https://github\\.com/(?:solana-foundation|hoodieshq)/solana-playground/pull/\\d+(?:[/#?]\\S*)?$"
+      ]
+    },
     "specs": {
       "main": "openspec/specs",
       "changes": "openspec/changes",
@@ -87,6 +94,7 @@
         "unreasoned-manual",
         "stale-reason",
         "unlinked-reason",
+        "missing-reason",
         "duplicate-reason"
       ]
     },

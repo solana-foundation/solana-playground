@@ -1,10 +1,11 @@
-# The reason of each (manual) scenario a PR adds, one `<capability>: <scenario> <url>` per line, the key without " (manual)".
-# The URL is a Linear issue or a pull request of the fork that says why no automated test can check the scenario.
+# The reason of each (manual) scenario a PR adds, one `<capability>: <scenario> <url> <reason>` per line, the key without " (manual)".
+# The URL is the first field holding "://", matches a pattern of `quality.config.json`, and links the issue or pull request that discusses the reason.
+# The reason, the rest of the line, says why no automated test can check the scenario; `manual-section.mjs <url>` prints the lines of one pull request.
 # The (manual) marks the base branch already holds need no line; a renamed scenario is a new key and needs one.
-quality-gates: A removed line https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
-quality-gates: A review tool holds the merge on a 1.0 violation https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
-quality-gates: A review context https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
-quality-gates: A violation of a 1.0 gate https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
-quality-gates: A gate a script settles https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
-scenario-tests: An outcome no assertion checks https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
-scenario-tests: An expected value copied from the code https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios
+quality-gates: A removed line https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios The review context's `changed-lines.tsv` holds removed lines, and only the `gates-review` agent skips them. No script in this repository filters that file.
+quality-gates: A review tool holds the merge on a 1.0 violation https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios `/sx:review-pr` holds the merge. That plugin lives outside this repository; `agents-md.test.mjs` checks only that `AGENTS.md` holds the sentence it quotes.
+quality-gates: A review context https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios `/sx:review-pr` builds the context outside this repository, and the `gates-review` agent judges it.
+quality-gates: A violation of a 1.0 gate https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios The `gates-review` agent writes the finding and its `blocks:` field. The agent is a language model, and its output is not deterministic.
+quality-gates: A gate a script settles https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios The `gates-review` agent decides to skip the gate from its index line. The agent is a language model, so no test can show that it skips.
+scenario-tests: An outcome no assertion checks https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios The `spec-tests-review` agent decides that a THEN or AND has no assertion. The agent is a language model, and its output is not deterministic.
+scenario-tests: An expected value copied from the code https://github.com/solana-foundation/solana-playground/pull/227#manual-scenarios The `spec-tests-review` agent decides where an expected value comes from, which no script can trace. The agent is a language model, and its output is not deterministic.

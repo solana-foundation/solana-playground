@@ -1,33 +1,78 @@
-/** The import-graph check of `yarn gates:check`, by the `architecture-checks` spec; run directly, it prints Ca and Ce. */
+/** The import-graph check of `yarn gates:check`, by the `architecture-checks` spec; run with `--report`, it prints Ca and Ce. */
 import fs from "fs/promises";
 import { createRequire } from "module";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
-import { git } from "../../quality-shared/scripts/git.mjs";
+import { git, GIT_ARGS } from "../../quality-shared/scripts/git.mjs";
+import { readConfig, rootAbove } from "../scripts/config.mjs";
+
+const ENCODING = "utf8";
+const PACKAGE_JSON = "package.json";
+const TSCONFIG = "tsconfig.json";
+const NODE_MODULES = "node_modules";
+const TYPESCRIPT = "typescript";
+// The guard `if (import.meta.vitest)` and the call `require(...)` the scan recognises
+const IN_SOURCE_TEST = "vitest";
+const REQUIRE = "require";
+const DEFAULT_IMPORT = "default";
+const UI_FILE = ".tsx";
+const FLAGS = { report: "--report" };
+const GIT_ADDED = {
+  mergeBase: (base) => ["merge-base", base, "HEAD"],
+  since: (ref) => [
+    "diff",
+    "--name-only",
+    "--no-renames", // A rename is a delete and an add, so a file moved into a legacy root counts as added
+    "--diff-filter=A",
+    ref,
+  ],
+};
+export const KIND = {
+  cohesion: "cohesion",
+  coupling: "coupling",
+  unusedExport: "unused-export",
+  legacyUi: "legacy-ui",
+};
+const SELF = path.basename(fileURLToPath(import.meta.url));
+const FINDING_SEPARATOR = ": ";
+const SLICE_COLUMN = "slice";
+const FORMAT = {
+  finding: (kind, subject) => `${kind}${FINDING_SEPARATOR}${subject}`,
+  export: (slice, name) => `${slice}#${name}`,
+  coupling: (slice, ce, limit) => `${slice}, Ce ${ce}, limit ${limit}`,
+  reportHeader: (width) => `${SLICE_COLUMN.padEnd(width)}  Ca  Ce`,
+  reportRow: (m, width) =>
+    `${m.slice.padEnd(width)}  ${String(m.ca).padStart(2)}  ${String(
+      m.ce
+    ).padStart(2)}`,
+  reportFooter: (limit) =>
+    `Ce counts other slices; coupling fails above ${limit}. Ca counts other modules, legacy roots included.`,
+  usage: `usage: node ${SELF} ${FLAGS.report}`,
+  noTypescript: (clientDir) =>
+    `${TYPESCRIPT} was not found under ${path.join(
+      clientDir,
+      NODE_MODULES
+    )}: run \`yarn install\` in ${clientDir}.`,
+};
 
 /** The typescript module of `clientDir`; throws naming `yarn install` when it is not installed */
 const typescriptIn = (clientDir) => {
   try {
-    return createRequire(path.join(clientDir, "package.json"))("typescript");
+    return createRequire(path.join(clientDir, PACKAGE_JSON))(TYPESCRIPT);
   } catch (cause) {
-    throw new Error(
-      `typescript was not found under ${path.join(
-        clientDir,
-        "node_modules"
-      )}: run \`yarn install\` in ${clientDir}.`,
-      { cause }
-    );
+    throw new Error(FORMAT.noTypescript(clientDir), { cause });
   }
 };
 
 const SLICE_LAYERS = new Set(["widgets", "features", "entities"]);
 const LAYERS = new Set(["app", ...SLICE_LAYERS, "shared"]);
-const ENTRY_FILES = new Set(["index.ts", "server.mjs"]);
+const INDEX_ENTRY = "index.ts";
+const ENTRY_FILES = new Set([INDEX_ENTRY, "server.mjs"]);
 const CODE_FILE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/;
 const TEST_FILE =
   /\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:__tests__|__fixtures__)\//;
-const SKIPPED_DIRS = new Set(["node_modules", "build"]);
+const SKIPPED_DIRS = new Set([NODE_MODULES, "build"]);
 
 const isTest = (rel) => TEST_FILE.test(rel);
 
@@ -72,7 +117,7 @@ const exportedName = (el) => (el.propertyName ?? el.name).text;
 const isInSourceTestBlock = (ts, node) =>
   ts.isIfStatement(node) &&
   ts.isPropertyAccessExpression(node.expression) &&
-  node.expression.name.text === "vitest" &&
+  node.expression.name.text === IN_SOURCE_TEST &&
   ts.isMetaProperty(node.expression.expression) &&
   node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword;
 
@@ -95,7 +140,7 @@ const scan = (ts, sourceFile) => {
         take(node.moduleSpecifier, "*");
       } else {
         take(node.moduleSpecifier, [
-          ...(clause?.name ? ["default"] : []),
+          ...(clause?.name ? [DEFAULT_IMPORT] : []),
           ...(bindings ? bindings.elements.map(exportedName) : []),
         ]);
       }
@@ -127,7 +172,7 @@ const scan = (ts, sourceFile) => {
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
         (ts.isIdentifier(node.expression) &&
-          node.expression.text === "require")) &&
+          node.expression.text === REQUIRE)) &&
       node.arguments[0] &&
       ts.isStringLiteralLike(node.arguments[0])
     ) {
@@ -158,8 +203,8 @@ const compilerOptions = (ts, clientDir) => ({
   noLib: true,
   types: [],
   paths:
-    ts.readConfigFile(path.join(clientDir, "tsconfig.json"), ts.sys.readFile)
-      .config?.compilerOptions?.paths ?? {},
+    ts.readConfigFile(path.join(clientDir, TSCONFIG), ts.sys.readFile).config
+      ?.compilerOptions?.paths ?? {},
   pathsBasePath: clientDir,
 });
 
@@ -227,7 +272,7 @@ export const analyse = async (root, config) => {
   const findings = [];
   for (const file of files) {
     const clientRel = path.relative(clientDir, file).split(path.sep).join("/");
-    const text = await fs.readFile(file, "utf8");
+    const text = await fs.readFile(file, ENCODING);
     const imports = scan(
       ts,
       ts.createSourceFile(file, text, ts.ScriptTarget.Latest)
@@ -254,7 +299,7 @@ export const analyse = async (root, config) => {
         (f) =>
           info.get(f).module === slice &&
           info.get(f).entry &&
-          f.endsWith("index.ts")
+          f.endsWith(INDEX_ENTRY)
       ),
     ])
   );
@@ -279,7 +324,7 @@ export const analyse = async (root, config) => {
           .map((x) => [f, x.target])
       );
     if (connectedComponents(inner, edges) > 1) {
-      findings.push(`cohesion: ${slice}`);
+      findings.push(FORMAT.finding(KIND.cohesion, slice));
     }
 
     const efferent = new Set(
@@ -290,7 +335,7 @@ export const analyse = async (root, config) => {
       )
     );
     if (efferent.size > config.limits.coupling) {
-      findings.push(`coupling: ${slice}`);
+      findings.push(FORMAT.finding(KIND.coupling, slice));
     }
 
     const callers = [...info.values()].filter((i) => i.module !== slice);
@@ -316,7 +361,11 @@ export const analyse = async (root, config) => {
     }
     if (usesAll) continue;
     for (const name of exportsOf.get(entry)) {
-      if (!used.has(name)) findings.push(`unused-export: ${slice}#${name}`);
+      if (!used.has(name)) {
+        findings.push(
+          FORMAT.finding(KIND.unusedExport, FORMAT.export(slice, name))
+        );
+      }
     }
   }
   return { findings: findings.sort(), metrics };
@@ -326,35 +375,31 @@ export const analyse = async (root, config) => {
 export const addedLegacyTsx = async (root, config, base) => {
   const { client, importGraph } = config.layout;
   const layeredPrefix = `${client}/${importGraph.layered}/`;
-  const { stdout: mergeBase } = await git(root, "merge-base", base, "HEAD");
+  const { stdout: mergeBase } = await git(root, ...GIT_ADDED.mergeBase(base));
   const { stdout: added } = await git(
     root,
-    "diff",
-    "--name-only",
-    // A rename is a delete and an add, so a file moved into a legacy root counts as added
-    "--no-renames",
-    "--diff-filter=A",
-    mergeBase.trim()
+    ...GIT_ADDED.since(mergeBase.trim())
   );
-  const { stdout: untracked } = await git(
-    root,
-    "ls-files",
-    "--others",
-    "--exclude-standard"
-  );
-  return `${added}${untracked}`.split("\n").filter((file) => {
-    const parts = file.slice(layeredPrefix.length).split("/");
-    return (
-      file.startsWith(layeredPrefix) &&
-      parts.length > 1 &&
-      !LAYERS.has(parts[0]) &&
-      file.endsWith(".tsx") &&
-      !isTest(file)
-    );
-  });
+  const { stdout: untracked } = await git(root, ...GIT_ARGS.untracked);
+  return [added, untracked]
+    .join("")
+    .split("\n")
+    .filter((file) => {
+      const parts = file.slice(layeredPrefix.length).split("/");
+      return (
+        file.startsWith(layeredPrefix) &&
+        parts.length > 1 &&
+        !LAYERS.has(parts[0]) &&
+        file.endsWith(UI_FILE) &&
+        !isTest(file)
+      );
+    });
 };
 
-const kindOf = (finding) => finding.slice(0, finding.indexOf(":"));
+const kindOf = (finding) =>
+  finding.slice(0, finding.indexOf(FINDING_SEPARATOR));
+const subjectOf = (finding) =>
+  finding.slice(finding.indexOf(FINDING_SEPARATOR) + FINDING_SEPARATOR.length);
 
 /** The check's findings, as the gates-check engine reads them */
 export const run = async ({ root, base, config }) => {
@@ -363,30 +408,28 @@ export const run = async ({ root, base, config }) => {
   const ce = new Map(metrics.map((m) => [m.slice, m.ce]));
   // The gate's fix names no number, so a coupling finding carries its count and the limit
   const whereOf = (key) => {
-    const slice = key.slice(key.indexOf(": ") + 2);
-    return kindOf(key) === "coupling"
-      ? `${slice}, Ce ${ce.get(slice)}, limit ${config.limits.coupling}`
+    const slice = subjectOf(key);
+    return kindOf(key) === KIND.coupling
+      ? FORMAT.coupling(slice, ce.get(slice), config.limits.coupling)
       : slice;
   };
   return [
     ...findings.map((key) => ({ kind: kindOf(key), key, where: whereOf(key) })),
-    ...legacy.map((where) => ({ kind: "legacy-ui", key: undefined, where })),
+    ...legacy.map((where) => ({ kind: KIND.legacyUi, key: undefined, where })),
   ];
 };
 
 /** Ca and Ce per slice, one row each */
 export const report = async (root, config) => {
   const { metrics } = await analyse(root, config);
-  const width = Math.max(...metrics.map((m) => m.slice.length), 5);
+  const width = Math.max(
+    ...metrics.map((m) => m.slice.length),
+    SLICE_COLUMN.length
+  );
   return [
-    `${"slice".padEnd(width)}  Ca  Ce`,
-    ...metrics.map(
-      (m) =>
-        `${m.slice.padEnd(width)}  ${String(m.ca).padStart(2)}  ${String(
-          m.ce
-        ).padStart(2)}`
-    ),
-    `Ce counts other slices; coupling fails above ${config.limits.coupling}. Ca counts other modules, legacy roots included.`,
+    FORMAT.reportHeader(width),
+    ...metrics.map((m) => FORMAT.reportRow(m, width)),
+    FORMAT.reportFooter(config.limits.coupling),
   ];
 };
 
@@ -394,13 +437,11 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  // <root>/.claude/skills/quality-gates/checks
-  const root = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../.."
-  );
-  const config = JSON.parse(
-    await fs.readFile(path.join(root, "quality.config.json"), "utf8")
-  );
-  console.log((await report(root, config)).join("\n"));
+  if (process.argv[2] === FLAGS.report) {
+    const root = await rootAbove(path.dirname(fileURLToPath(import.meta.url)));
+    console.log((await report(root, await readConfig(root))).join("\n"));
+  } else {
+    console.error(FORMAT.usage);
+    process.exitCode = 2;
+  }
 }

@@ -3,8 +3,27 @@ import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
-import { git } from "../../quality-shared/scripts/git.mjs";
+import { readConfig, rootAbove } from "../../quality-gates/scripts/config.mjs";
+import { git, GIT_ARGS } from "../../quality-shared/scripts/git.mjs";
 
+const ENCODING = "utf8";
+const SPEC_FILE = "spec.md";
+const GLOBSTAR = "**";
+const KEY_SEPARATOR = ": ";
+const FLAGS = { pairs: "--pairs", base: "--base" };
+const GIT_DIFF_NAMES = (ref) => [
+  "diff",
+  "--name-only",
+  "--no-renames",
+  ref,
+  "--",
+];
+const FORMAT = {
+  place: (file, line) => `${file}:${line}`,
+  pairRow: (r) => `${r.key}\t${r.spec}\t${r.test}:${r.testLine}`,
+  pairsOnly: `spec:coverage: only ${FLAGS.pairs} is left; \`yarn gates:check\` runs the scenario check`,
+  baseNeedsRef: `spec:coverage: ${FLAGS.base} needs a ref`,
+};
 const SCENARIO = /^#### Scenario: (.+)$/;
 const MANUAL = / \(manual\)$/i;
 const REMOVED = /^## REMOVED\b/;
@@ -14,8 +33,6 @@ const HEADING = /^#{1,6} /;
 const TEST_TITLE =
   /(?<![\w.$])(?:test\.describe|test|it|describe)(?:\.only)?\(\s*"([^"]*)"/g;
 const SKIPPED_DIRS = new Set(["node_modules", "build"]);
-const readConfig = async (root) =>
-  JSON.parse(await fs.readFile(path.join(root, "quality.config.json"), "utf8"));
 
 const blockAt = (lines, at) => {
   const end = lines.findIndex((l, i) => i > at && HEADING.test(l));
@@ -78,7 +95,20 @@ const walk = async (dir, pick, skip = () => false) => {
   return found;
 };
 
-export const keyOf = (s) => `${s.capability}: ${s.name}`;
+export const keyOf = (s) => `${s.capability}${KEY_SEPARATOR}${s.name}`;
+
+/** The `{ capability, name }` of a scenario key or test title, or `undefined` when it holds no separator */
+export const splitKey = (key) => {
+  const at = key.indexOf(KEY_SEPARATOR);
+  return at === -1
+    ? undefined
+    : {
+        capability: key.slice(0, at),
+        name: key.slice(at + KEY_SEPARATOR.length),
+      };
+};
+
+export const placeOf = (s) => FORMAT.place(s.file, s.line);
 
 // A scenario a delta modifies is also in `specs/`, and is owed one test, not two
 export const readScenarios = async (root, specs) =>
@@ -92,7 +122,7 @@ export const firstPerKey = (copies) => {
 
 // Every copy, so a delta that marks a scenario of `specs/` (manual) is seen by the register checks
 export const readScenarioCopies = async (root, { main, changes, archive }) => {
-  const isSpec = (f) => f.endsWith("spec.md");
+  const isSpec = (f) => f.endsWith(SPEC_FILE);
   const archiveDir = path.join(root, archive);
   const sources = [
     [await walk(path.join(root, main), isSpec), true],
@@ -105,7 +135,7 @@ export const readScenarioCopies = async (root, { main, changes, archive }) => {
   for (const [files, gated] of sources) {
     for (const file of files) {
       const capability = path.basename(path.dirname(file));
-      const markdown = await fs.readFile(file, "utf8");
+      const markdown = await fs.readFile(file, ENCODING);
       const rel = toPosix(path.relative(root, file));
       for (const s of extractScenarios(markdown, capability, rel)) {
         copies.push({ ...s, gated });
@@ -130,7 +160,7 @@ export const globBase = (glob) => {
 
 // A glob without `**` matches files at one depth only, so the walk stops there
 const globFiles = async (dir, glob) => {
-  const depth = glob.includes("**") ? Infinity : glob.split("/").length;
+  const depth = glob.includes(GLOBSTAR) ? Infinity : glob.split("/").length;
   const rel = (full) => toPosix(path.relative(dir, full));
   return walk(
     path.join(dir, globBase(glob)),
@@ -149,7 +179,7 @@ export const readTestSites = async (root, groups) => {
   }
   const sites = [];
   for (const file of files) {
-    const source = await fs.readFile(file, "utf8");
+    const source = await fs.readFile(file, ENCODING);
     for (const s of extractTestSites(source)) sites.push({ ...s, file });
   }
   return sites;
@@ -159,22 +189,19 @@ export const readTestTitles = async (root, groups) =>
   (await readTestSites(root, groups)).map((s) => s.title);
 
 const readBaseScenarios = async (repoDir, ref, roots, archive) => {
-  const { stdout } = await git(
-    repoDir,
-    "ls-tree",
-    "-r",
-    "--full-tree",
-    "--name-only",
-    ref,
-    "--",
-    ...roots
-  );
+  const { stdout } = await git(repoDir, ...GIT_ARGS.listAllAt(ref, roots));
+  const archived = path.posix.join(archive, "/");
   const specs = stdout
     .split("\n")
-    .filter((f) => f.endsWith("/spec.md") && !f.startsWith(`${archive}/`));
+    .filter(
+      (f) => path.posix.basename(f) === SPEC_FILE && !f.startsWith(archived)
+    );
   const scenarios = [];
   for (const file of specs) {
-    const { stdout: markdown } = await git(repoDir, "show", `${ref}:${file}`);
+    const { stdout: markdown } = await git(
+      repoDir,
+      ...GIT_ARGS.show(ref, file)
+    );
     const capability = path.posix.basename(path.posix.dirname(file));
     scenarios.push(...extractScenarios(markdown, capability));
   }
@@ -201,22 +228,10 @@ const blocksByKey = (scenarios) => {
 };
 
 const changedFiles = async (repoDir, ref) => {
-  const tracked = await git(
-    repoDir,
-    "diff",
-    "--name-only",
-    "--no-renames",
-    ref,
-    "--"
-  );
-  const untracked = await git(
-    repoDir,
-    "ls-files",
-    "--others",
-    "--exclude-standard"
-  );
+  const tracked = await git(repoDir, ...GIT_DIFF_NAMES(ref));
+  const untracked = await git(repoDir, ...GIT_ARGS.untracked);
   return new Set(
-    `${tracked.stdout}\n${untracked.stdout}`.split("\n").filter(Boolean)
+    [tracked.stdout, untracked.stdout].join("\n").split("\n").filter(Boolean)
   );
 };
 
@@ -227,7 +242,7 @@ export const pairs = async (root, specs, copies, sites, base) => {
     for (const t of sites.filter((t) => t.title === keyOf(s))) {
       rows.push({
         key: keyOf(s),
-        spec: `${s.file}:${s.line}`,
+        spec: placeOf(s),
         test: path.relative(root, t.file),
         testLine: t.line,
       });
@@ -256,22 +271,18 @@ export const pairs = async (root, specs, copies, sites, base) => {
         a.test.localeCompare(b.test) ||
         a.testLine - b.testLine
     )
-    .map((r) => `${r.key}\t${r.spec}\t${r.test}:${r.testLine}`);
+    .map(FORMAT.pairRow);
 };
 
 // Code 2 is a usage error, and its `output` belongs on stderr
 export const run = async (root, args) => {
-  if (!args.includes("--pairs")) {
-    return {
-      code: 2,
-      output:
-        "spec:coverage: only --pairs is left; `yarn gates:check` runs the scenario check",
-    };
+  if (!args.includes(FLAGS.pairs)) {
+    return { code: 2, output: FORMAT.pairsOnly };
   }
-  const baseAt = args.indexOf("--base");
+  const baseAt = args.indexOf(FLAGS.base);
   const base = baseAt === -1 ? undefined : args[baseAt + 1];
   if (baseAt !== -1 && !base) {
-    return { code: 2, output: "spec:coverage: --base needs a ref" };
+    return { code: 2, output: FORMAT.baseNeedsRef };
   }
   const { layout } = await readConfig(root);
   const copies = await readScenarioCopies(root, layout.specs);
@@ -284,11 +295,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  // <root>/.claude/skills/quality-spec-tests/scripts
-  const root = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../.."
-  );
+  const root = await rootAbove(path.dirname(fileURLToPath(import.meta.url)));
   const { code, output } = await run(root, process.argv.slice(2));
   (code === 2 ? console.error : console.log)(output);
   process.exitCode = code;

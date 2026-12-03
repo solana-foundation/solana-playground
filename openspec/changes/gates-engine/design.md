@@ -153,6 +153,15 @@ accepted the file.
 gate. `/quality-gates` hands it the merge base's `INDEX.md`, which can predate both phrases. Alternative rejected:
 judging only a gate marked `left to gates-review`, which judges no gate on such an index.
 
+### 12. The fork's Rust code is reviewed later
+
+`gates-review` skips `server/` and `wasm/` because those folders are upstream's. The fork also writes Rust there, such
+as the build queue limits in `server/` and the wallet's deferred signer in `wasm/`, and none of it gets a gate review.
+Upstream's code arrives through `chore(upstream): sync` pull requests, which stay excluded, and the reviewer judges
+only added lines, so the folder exception is not what keeps upstream's lines out. The gates name no language, so they
+read the same on Rust. Task 6.1 lifts the exception in a pull request of its own, after a trial run over recent fork
+pull requests, so the first findings on Rust do not land in unrelated pull requests at once.
+
 ## Risks / Trade-offs
 
 - [The pull request's base, foundation `master`, has the scenario list
@@ -169,21 +178,20 @@ judging only a gate marked `left to gates-review`, which judges no gate on such 
   computed, never applied; if the cost shows, the engine caches it per file pattern.
 - [Two tools can claim one gate, or two gates one kind] → A gate two bindings settle in full and a kind two bindings
   name are binding errors.
-- [`yarn spec:coverage` is called by CI with `--base FETCH_HEAD` and by `/quality-spec-tests`] → Keep the alias until
-  both callers move, in the same task.
+- [CI and `/quality-spec-tests` ran the scenario check through `yarn spec:coverage`] → Task 3.4 moves both callers to
+  `yarn gates:check`. `yarn spec:coverage` keeps only `--pairs`, for the `spec-tests-review` agent.
 
 ## Migration Plan
 
-Tasks 1.1 to 3.1 land in one pull request, one commit each, in order; each commit leaves `yarn run check` green.
+Tasks 1.1 to 3.5 land in one pull request, one commit each, in order; each commit leaves `yarn run check` green.
 
 1. Engine with the map, gate discovery, ESLint verification and judgement listing, the weight rule, and the map
    errors; no check yet. CI gains "Gates" beside the existing steps.
 2. The import-graph check moves behind the engine, with the shared list and the new legacy-root gate. `arch:check`,
    its CI step, Makefile targets, and the `quality-architecture` skill go.
 3. The scenario check moves behind the engine with `specs/scenario-has-test` and the compatibility reader of the
-   base branch's scenario list. "Scenario coverage" folds into "Gates"; `yarn spec:coverage` stays as an alias for its
-   callers.
-4. After that pull request reaches `master`, the compatibility reader and the alias go, in a pull request of their
-   own; the change stays open until then.
+   base branch's scenario list. "Scenario coverage" folds into "Gates". `yarn spec:coverage` keeps only `--pairs`.
+4. After that pull request reaches `master`, the compatibility readers go, in a pull request of their own; the change
+   stays open until then.
 
 Rollback: the pull request squashes into one commit on `master`; reverting it restores both commands and both lists.
