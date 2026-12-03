@@ -633,7 +633,10 @@ describe("scenario-tests: A new manual scenario in an active change", () => {
   describe("GIVEN a base branch on which a scenario is not `(manual)`", () => {
     let dir;
     before(async () => {
-      dir = await gitRepo("change-manual", { titles: ["Tested"] });
+      dir = await gitRepo("change-manual", {
+        excluded: ["Open"],
+        titles: ["Tested"],
+      });
     });
     describe("WHEN `yarn spec:coverage --base <ref>` runs over the scenario marked `(manual)` only in an active change's delta, with no line in `manual.txt`", () => {
       let result;

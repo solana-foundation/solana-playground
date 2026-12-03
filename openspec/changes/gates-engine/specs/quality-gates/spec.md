@@ -34,7 +34,7 @@ rejects, a stale `INDEX.md` included, naming the file and the error.
 `yarn gates:check` SHALL run each check the map names once, however many gates name it, and SHALL pass `--base <ref>`
 to it when given. Each finding SHALL name its gate, a stable key, where it is, and a message that says what is wrong,
 why, and the fix. The run SHALL exit with an error on a finding the exclude list does not name when the finding's gate
-weighs 0.6 or more.
+weighs 0.6 or more. The run SHALL read a gate's weight as the gates linter reads it, quoted or bare.
 
 #### Scenario: Two gates settled by one check
 
@@ -45,6 +45,11 @@ weighs 0.6 or more.
 
 - **WHEN** a check returns a finding of a gate of weight 0.6 that has no line in the exclude list
 - **THEN** exits with an error, printing the finding's place and message under its gate
+
+#### Scenario: A quoted weight
+
+- **WHEN** a check returns an unlisted finding of a gate whose weight is written `'0.8'`
+- **THEN** exits with an error
 
 ### Requirement: A light gate's finding warns
 
@@ -184,8 +189,8 @@ It SHALL report one line per violation,
 sorted by weight, highest first, with no line number. The severity SHALL follow the weight: 0.2 and 0.4 a suggestion,
 0.6 and 0.8 important, 1.0 important with a sixth field
 `blocks: "A violation of a gate of weight 1.0 blocks the merge." (AGENTS.md)`, and critical at any weight for a
-concrete production failure. It SHALL judge only added lines and only the gates the index leaves to `gates-review`,
-and edit nothing.
+concrete production failure. It SHALL judge only added lines. It SHALL skip a gate whose index line says
+`settled by` and not `left to gates-review`, and judge every other gate. It SHALL edit nothing.
 
 #### Scenario: A changed line that breaks a gate (manual)
 
@@ -195,7 +200,8 @@ and edit nothing.
 
 #### Scenario: A gate a script settles (manual)
 
-- **WHEN** `gates-review` reads an added line that breaks a gate the index marks as settled by a check or `yarn lint`
+- **WHEN** `gates-review` reads an added line that breaks a gate whose index line says `settled by` a check or
+  `yarn lint`, and not `left to gates-review`
 - **THEN** reports no finding for it
 
 #### Scenario: A violation of a 1.0 gate (manual)

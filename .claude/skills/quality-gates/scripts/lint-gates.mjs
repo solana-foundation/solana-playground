@@ -13,13 +13,13 @@ const INDEX_HEADER =
   "It exists because Greptile's customContext.files takes one file per entry: this file carries every gate " +
   "in .agents/gates/ to Greptile through one entry in greptile.json. -->";
 
-const isGate = (file) => !NOT_GATES.includes(file);
-const idOf = (file) => file.replace(/\.md$/, "");
+export const isGate = (file) => !NOT_GATES.includes(file);
+export const idOf = (file) => file.replace(/\.md$/, "");
 
 // YAML quotes do not change a scalar's value, so `"1.0"` must compare as `1.0`
 const unquote = (value) => value.replace(/^(["'])(.*)\1$/, "$2");
 
-const splitGate = (text) => {
+export const splitGate = (text) => {
   const lines = text.split("\n");
   const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
   if (end === -1) return { fields: {}, body: text };
@@ -57,15 +57,18 @@ const lintGate = (file, text) => {
   return errors;
 };
 
-// The index carries it, so gates-review skips a gate a script settles
+// gates-review skips a gate whose index line has SETTLED_BY and not LEFT_TO_REVIEW; agents-md.test.mjs pins both
+export const SETTLED_BY = "settled by";
+export const LEFT_TO_REVIEW = "left to gates-review";
+
 export const settledBy = (entry) => {
   if (entry === undefined) return "not in settled-by.json";
-  if (entry.eslint) return `settled by yarn lint (${entry.eslint})`;
-  if (entry.check) return `settled by the ${entry.check} check`;
+  if (entry.eslint) return `${SETTLED_BY} yarn lint (${entry.eslint})`;
+  if (entry.check) return `${SETTLED_BY} the ${entry.check} check`;
   const partly = entry.partly
-    ? `, partly settled by yarn lint (${entry.partly})`
+    ? `, partly ${SETTLED_BY} yarn lint (${entry.partly})`
     : "";
-  return `left to gates-review${partly}`;
+  return `${LEFT_TO_REVIEW}${partly}`;
 };
 
 export const renderIndex = (map, files) =>

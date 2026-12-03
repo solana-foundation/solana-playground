@@ -55,9 +55,10 @@ around it, such as a comment whose code sits on the next line.
 ## Judging
 
 - Judge only added lines. A removed line, a context line, and text around an added line are never a finding.
-- Judge only a gate whose line in the index says `left to gates-review`, by reading the added line against the rule.
-  A gate the index marks `settled by` a check or `yarn lint` is CI's: report nothing for it, even on a line that
-  breaks it.
+- Skip a gate whose line in the index says `settled by` a check or `yarn lint` and not `left to gates-review`. That
+  gate is CI's: report nothing for it, even on a line that breaks it.
+- Judge every other gate by reading the added line against the rule, including a gate whose index line names
+  neither phrase.
 - One finding per site per gate. A paragraph that breaks one gate on three lines is one finding.
 - No gate names the case → no finding. Do not invent a rule the gates do not hold.
 

@@ -123,6 +123,18 @@ Tasks 3.3, 5.1, and 5.2 take the parts of that model a script can check, and lea
   `- **WHEN**` clauses of the specs, and its single registry of step definitions lets one definition serve many
   scenarios, whose meaning drifts when one of them changes.
 
+### 10. One parser reads a gate file
+
+`yarn gates:check` takes each gate's weight from the parser of the gates linter (`splitGate` in `lint-gates.mjs`). A
+second parser that read only `"` quotes turned `'0.8'` into `NaN`. The gate then never failed while the linter
+accepted the file.
+
+### 11. `gates-review` skips what the index settles
+
+`gates-review` skips a gate whose index line says `settled by` and not `left to gates-review`, and judges every other
+gate. `/quality-gates` hands it the merge base's `INDEX.md`, which can predate both phrases. Alternative rejected:
+judging only a gate marked `left to gates-review`, which judges no gate on such an index.
+
 ## Risks / Trade-offs
 
 - [The pull request's base, foundation `master`, has the scenario list

@@ -14,9 +14,12 @@ import {
   readExcludedAt,
 } from "../../quality-shared/scripts/exclude-list.mjs";
 import {
+  idOf,
+  isGate,
   lintGates,
   readGates as readGateFiles,
   settledBy,
+  splitGate,
 } from "./lint-gates.mjs";
 
 export const MAP_PATH = ".claude/skills/quality-gates/settled-by.json";
@@ -30,7 +33,6 @@ const OLD_LISTS = {
     ".claude/skills/quality-spec-coverage/excluded.txt",
 };
 const GATES_DIR = ".agents/gates";
-const NOT_GATES = new Set(["README.md", "INDEX.md"]);
 const CODE_FILE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/;
 const SKIPPED_DIRS = new Set(["node_modules", "build"]);
 
@@ -55,22 +57,16 @@ const walk = async (dir, pick) => {
   return found;
 };
 
-const weightOf = (text) =>
-  Number(/^weight:\s*"?([\d.]+)"?\s*$/m.exec(text)?.[1]);
-
-const readGates = async (root) => {
-  const dir = path.join(root, GATES_DIR);
-  const files = await walk(
-    dir,
-    (f) => f.endsWith(".md") && !NOT_GATES.has(path.relative(dir, f))
+// The linter's parser, so a weight the linter accepts is the weight that decides failing
+const weightsOf = (files) =>
+  new Map(
+    Object.entries(files)
+      .filter(([file]) => isGate(file))
+      .map(([file, text]) => [
+        idOf(file),
+        Number(splitGate(text).fields.weight),
+      ])
   );
-  const gates = new Map();
-  for (const file of files) {
-    const id = path.relative(dir, file).split(path.sep).join("/").slice(0, -3);
-    gates.set(id, weightOf(await fs.readFile(file, "utf8")));
-  }
-  return gates;
-};
 
 const SEVERITY_ON = new Set([1, 2, "warn", "error"]);
 
@@ -170,7 +166,8 @@ const findingLines = (finding, warn) => {
 };
 
 export const runWith = (ruleIsOn) => async (root, args) => {
-  const gates = await readGates(root);
+  const gateFiles = await readGateFiles(path.join(root, GATES_DIR));
+  const gates = weightsOf(gateFiles);
   const map = JSON.parse(await fs.readFile(path.join(root, MAP_PATH), "utf8"));
   const baseAt = args.indexOf("--base");
   const base = baseAt === -1 ? undefined : args[baseAt + 1];
@@ -226,10 +223,7 @@ export const runWith = (ruleIsOn) => async (root, args) => {
     .map((f) => `${f.gate}: ${f.key ?? f.where}`);
 
   // A weight the scale lacks reads as NaN, which would turn a failing gate's findings into warnings
-  const malformedFiles = lintGates(
-    map,
-    await readGateFiles(path.join(root, GATES_DIR))
-  );
+  const malformedFiles = lintGates(map, gateFiles);
   const unmapped = [...gates.keys()].filter((id) => !(id in map)).sort();
   const noGate = Object.keys(map)
     .filter((id) => !gates.has(id))

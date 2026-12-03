@@ -7,12 +7,18 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { COUPLING_LIMIT, analyse, report } from "../checks/import-graph.mjs";
+import { COUPLING_LIMIT, analyse } from "../checks/import-graph.mjs";
 import { LIST_PATH, MAP_PATH, runWith } from "./gates-check.mjs";
 import { renderIndex } from "./lint-gates.mjs";
 
 const CHECK_MODULE = fileURLToPath(
   new URL("../checks/import-graph.mjs", import.meta.url)
+);
+const EXCLUDE_LIST_MODULE = fileURLToPath(
+  new URL("../../quality-shared/scripts/exclude-list.mjs", import.meta.url)
+);
+const CLIENT_NODE_MODULES = fileURLToPath(
+  new URL("../../../../client-v2/node_modules", import.meta.url)
 );
 
 const tmp = fs.mkdtemp(path.join(os.tmpdir(), "import-graph-"));
@@ -183,7 +189,8 @@ describe("architecture-checks: A finding the list lacks", () => {
 });
 
 describe("architecture-checks: The fix of each finding kind", () => {
-  it("THEN prints each finding under a heading that names its fix", async () => {
+  // The gates-engine delta removes this requirement; the engine prints each fix in the finding's message, under its gate
+  it("THEN prints each finding under its gate, with a message that names its fix", async () => {
     const root = path.join(await tmp, "headings");
     await writeAll(root, {
       ...ONE_FINDING,
@@ -196,16 +203,27 @@ describe("architecture-checks: The fix of each finding kind", () => {
       }),
     });
     const lines = (await gatesCheck(root, [])).output.split("\n");
-    const fixOf = (finding) =>
-      lines[lines.findIndex((l) => l.startsWith(`  ${finding}`)) + 1];
-    assert.match(fixOf(FINDING), /split the slice where the groups part/);
-    assert.match(
-      fixOf("coupling: features/over-limit"),
-      /move the composition up a layer/
+    const assertFix = (finding, gate, fix) => {
+      const at = lines.findIndex((l) => l.startsWith(`  ${finding} `));
+      assert.notEqual(at, -1, `missing ${finding}`);
+      const heading = lines.slice(0, at).findLast((l) => /^\S/.test(l));
+      assert.ok(heading.startsWith(`${gate} `), `${finding} under ${heading}`);
+      assert.match(lines[at + 1], new RegExp(`^ {4}\\S.*${fix}`));
+    };
+    assertFix(
+      FINDING,
+      "architecture/cohesive-module",
+      "split the slice where the groups part"
     );
-    assert.match(
-      fixOf("unused-export: entities/lone#lone"),
-      /drop the export from index\.ts/
+    assertFix(
+      "coupling: features/over-limit",
+      "architecture/narrow-coupling",
+      "move the composition up a layer"
+    );
+    assertFix(
+      "unused-export: entities/lone#lone",
+      "architecture/narrow-coupling",
+      "drop the export from index\\.ts"
     );
   });
 });
@@ -259,20 +277,35 @@ describe("architecture-checks: Rewriting the list", () => {
 describe("architecture-checks: The coupling report", () => {
   it("THEN prints the slice's row with Ca 1 and Ce 2, and exits 0", async () => {
     const root = path.join(await tmp, "report");
+    const copy = path.join(
+      root,
+      ".claude/skills/quality-gates/checks/import-graph.mjs"
+    );
+    // The module's CLI reads the repository it sits in, so a copy in the fixture reports on the fixture
     await writeAll(root, {
-      ...ONE_FINDING,
       ...src({
         "entities/x/index.ts": `export const x = 1;\n`,
         "entities/y/index.ts": `export const y = 1;\n`,
         "features/hub/model/deps.ts": importsOf(["x", "y"]),
         "utils/use.ts": `import "@/features/hub/model/deps";\n`,
       }),
+      ".claude/skills/quality-gates/checks/import-graph.mjs": await fs.readFile(
+        CHECK_MODULE,
+        "utf8"
+      ),
+      ".claude/skills/quality-shared/scripts/exclude-list.mjs":
+        await fs.readFile(EXCLUDE_LIST_MODULE, "utf8"),
     });
-    const lines = await report(root);
-    assert.ok(
-      lines.some((l) => /^features\/hub\s+1\s+2$/.test(l)),
-      lines.join("\n")
+    await fs.symlink(
+      CLIENT_NODE_MODULES,
+      path.join(root, "client-v2/node_modules")
     );
+    // execFile rejects on a non-zero exit; the CLI guard matches only the real path of a symlinked tmpdir
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      await fs.realpath(copy),
+      "--report",
+    ]);
+    assert.match(stdout, /^features\/hub\s+1\s+2$/m);
   });
 });
 
