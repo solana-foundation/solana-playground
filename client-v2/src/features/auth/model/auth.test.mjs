@@ -80,6 +80,7 @@ describe("readSession", () => {
     });
   }
 
+  // That it does not build the pool either is `read-session-cold.test.mjs`'s
   test("answers signed-out with no session cookie, without asking Better Auth", async () => {
     const getSession = mock.method((await getAuth()).api, "getSession");
     assert.deepEqual(await readSession(req({ cookie: "theme=dark" })), {
@@ -104,6 +105,27 @@ describe("getAuth", () => {
 });
 
 describe("hasSessionCookie", () => {
+  let restore;
+  beforeEach(() => {
+    restore = withEnv(SIGN_IN);
+  });
+  afterEach(() => restore());
+
+  test("recognises the session cookie the instance issues, on HTTP and HTTPS", async () => {
+    const context = await (await getAuth()).$context;
+    const name = context.authCookies.sessionToken.name.replace(
+      /^__Secure-/,
+      ""
+    );
+    for (const issued of [name, `__Secure-${name}`]) {
+      assert.equal(
+        hasSessionCookie(req({ cookie: `${issued}=t` })),
+        true,
+        issued
+      );
+    }
+  });
+
   for (const [cookie, expected] of [
     [undefined, false],
     ["", false],
@@ -112,8 +134,11 @@ describe("hasSessionCookie", () => {
     ["better-auth.session_token=t", true],
     ["__Secure-better-auth.session_token=t", true],
     ["theme=dark; __Secure-better-auth.session_token=t", true],
+    ["better-auth.session_token=", false],
   ]) {
-    test(`${JSON.stringify(cookie)} -> ${expected}`, () => {
+    test(`${expected ? "recognises" : "ignores"} ${JSON.stringify(
+      cookie
+    )}`, () => {
       assert.equal(
         hasSessionCookie(req(cookie === undefined ? {} : { cookie })),
         expected

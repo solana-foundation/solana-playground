@@ -142,13 +142,13 @@ describe("/api/auth", () => {
 
   describe("a session read with no session cookie", () => {
     /** Reads the session on a deployment whose pool the gate refuses */
-    const read = async ({ url, baseUrl, headers = {} }) => {
+    const read = async ({ url, baseUrl, headers = {}, method = "GET" }) => {
       Object.assign(process.env, CLOUD_SQL);
       setGithub();
       const logged = mock.method(console, "error", () => {});
       const mod = await load();
       const res = makeRes();
-      await mod.default({ method: "GET", url, baseUrl, headers }, res);
+      await mod.default({ method, url, baseUrl, headers }, res);
       return { res, logged };
     };
 
@@ -164,6 +164,7 @@ describe("/api/auth", () => {
       assert.equal(res.body, "null");
       assert.equal(res.headers["content-type"], "application/json");
       assert.equal(res.headers["cache-control"], "no-store");
+      assert.equal(res.headers.pragma, "no-cache");
       assert.equal(logged.mock.callCount(), 0);
     });
 
@@ -187,6 +188,36 @@ describe("/api/auth", () => {
         });
         assert.equal(res.statusCode, 503, cookie);
       }
+    });
+
+    it("answers nobody when the read carries a query", async () => {
+      const { res } = await read({
+        url: "/api/auth/get-session?disableCookieCache=true",
+      });
+      assert.equal(res.body, "null");
+    });
+
+    it("builds the pool when a session cookie comes through the rewrite", async () => {
+      const { res } = await read({
+        url: "/api/auth?authPath=get-session",
+        headers: { cookie: "__Secure-better-auth.session_token=abc" },
+      });
+      assert.equal(res.statusCode, 503);
+    });
+
+    it("builds the pool for another method or a neighbouring route", async () => {
+      for (const url of [
+        "/api/auth/list-sessions",
+        "/api/auth/get-session/x",
+      ]) {
+        const { res } = await read({ url });
+        assert.equal(res.statusCode, 503, url);
+      }
+      const { res } = await read({
+        url: "/api/auth/get-session",
+        method: "POST",
+      });
+      assert.equal(res.statusCode, 503);
     });
 
     it("builds the pool for any other route", async () => {

@@ -20,7 +20,7 @@ import {
 import {
   AUTH_NOT_CONFIGURED,
   getAuth,
-  hasSessionCookie,
+  isKnownSignedOut,
   missingConfig,
 } from "../src/features/auth/server.mjs";
 
@@ -50,10 +50,11 @@ export const restorePath = (req) => {
 
 /**
  * Whether the request is a session read Better Auth would answer with nobody
- * without reading a row: `get-session` with no session cookie. Called after
- * `restorePath`, so the path is the one the browser asked for. The dev server
- * mounts the routes on `/api` and leaves the rest in `req.url`; the mount is
- * put back the way Better Auth's own Node adapter does.
+ * without reading a row: `get-session`, known signed out (`isKnownSignedOut`).
+ * Called after `restorePath`, so the path is the one the browser asked for.
+ * The local servers (`scripts/api-route.mjs`) mount the routes on `/api` and
+ * leave the rest in `req.url`, so the mount is put back in front. The path is
+ * Better Auth's default `basePath` with its endpoint; `getAuth` sets none.
  *
  * @param {import("node:http").IncomingMessage & { baseUrl?: string }} req
  */
@@ -61,7 +62,7 @@ const isAnonymousSessionRead = (req) =>
   req.method === "GET" &&
   new URL(`${req.baseUrl ?? ""}${req.url ?? "/"}`, "http://localhost")
     .pathname === "/api/auth/get-session" &&
-  !hasSessionCookie(req);
+  isKnownSignedOut(req);
 
 /**
  * Exported for tests only; `handler` below is the route.
@@ -74,11 +75,13 @@ async function handler(req, res) {
   restorePath(req);
   // Every visitor's page reads the session, signed in or not. Answered here,
   // a signed-out read never waits for the pool, which a cold function builds
-  // first (HOO-3067). The body is Better Auth's own for the same read.
-  if (!missingConfig().length && isAnonymousSessionRead(req)) {
+  // first (HOO-3067). Status, body and caching headers are Better Auth's own
+  // for the same read; with no cookie cache configured it sets no cookie.
+  if (isAnonymousSessionRead(req)) {
     res.statusCode = 200;
     res.setHeader("content-type", "application/json");
     res.setHeader("cache-control", "no-store");
+    res.setHeader("pragma", "no-cache");
     return res.end("null");
   }
   let auth;
