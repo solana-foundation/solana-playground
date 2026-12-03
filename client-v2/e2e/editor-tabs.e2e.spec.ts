@@ -217,6 +217,77 @@ test("a tab opened past the row's edge scrolls into view, and the wheel scrolls 
     .toBeGreaterThan(0);
 });
 
+test("a file picked in the tree from another stage opens on Write, its tab current", async ({
+  seededPage: page,
+}) => {
+  await newFile(page, "one.rs");
+  await expect.poll(() => currentName(page)).toBe("one.rs");
+  const tree = page.locator("#root-dir");
+  const write = page.locator("#flow-stage-panel-write");
+
+  // Another file: the pick moves the current tab and brings Write back
+  await page.locator("#flow-stage-tab-build").click();
+  await expect(write).toBeHidden();
+  await tree.getByText("lib.rs", { exact: true }).first().click();
+  await expect(write).toBeVisible();
+  await expect(page.locator("#flow-stage-tab-write")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await expect.poll(() => currentName(page)).toBe("lib.rs");
+
+  // The file that is already current: nothing to switch to but the stage
+  await page.locator("#flow-stage-tab-build").click();
+  await expect(write).toBeHidden();
+  await tree.getByText("lib.rs", { exact: true }).first().click();
+  await expect(write).toBeVisible();
+  await expect.poll(() => currentName(page)).toBe("lib.rs");
+});
+
+test("a file created in the tree from another stage opens on Write", async ({
+  seededPage: page,
+}) => {
+  const write = page.locator("#flow-stage-panel-write");
+  const tree = page.locator("#root-dir");
+  await page.locator("#flow-stage-tab-build").click();
+  await expect(write).toBeHidden();
+
+  // The editor head's + shows only on Write; the tree's menu is everywhere
+  await tree.getByText("src", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /New File/ }).click();
+  const input = tree.getByRole("textbox");
+  await expect(input).toBeFocused();
+  await input.fill("made.rs");
+  await page.keyboard.press("Enter");
+
+  await expect(write).toBeVisible(LONG);
+  await expect.poll(() => currentName(page)).toBe("made.rs");
+});
+
+test("a folder created in the tree from another stage keeps that stage", async ({
+  seededPage: page,
+}) => {
+  const tree = page.locator("#root-dir");
+  const before = await currentName(page);
+  await page.locator("#flow-stage-tab-build").click();
+
+  await tree.getByText("src", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /New Folder/ }).click();
+  const input = tree.getByRole("textbox");
+  await expect(input).toBeFocused();
+  await input.fill("dir");
+  await page.keyboard.press("Enter");
+  await expect(tree.getByText("dir", { exact: true })).toBeVisible(LONG);
+
+  await expect(page.locator("#flow-stage-tab-build")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await expect(page.locator("#flow-stage-panel-write")).toBeHidden();
+  await page.locator("#flow-stage-tab-write").click();
+  await expect.poll(() => currentName(page)).toBe(before);
+});
+
 test("a tab's frame is not focusable: the trigger is the one tab stop", async ({
   seededPage: page,
 }) => {

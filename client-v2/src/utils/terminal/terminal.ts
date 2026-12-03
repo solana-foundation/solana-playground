@@ -429,11 +429,15 @@ export class PgTerm {
    * Fit terminal, unless its container shows less than two rows. A collapsed
    * console fits to one row, and growing back from it leaves xterm's view at
    * the top, so new output lands below what shows; the terminal keeps its
-   * last size until there is room for it.
+   * last size until there is room for it. A hidden or detached container
+   * measures as NaN, which xterm's resize refuses with a throw, so a size
+   * that is not whole numbers is skipped too.
    */
   fit() {
     const dims = this._fitAddon.proposeDimensions();
-    if (!dims || dims.rows < 2) return;
+    if (!dims || !Number.isInteger(dims.cols) || !Number.isInteger(dims.rows))
+      return;
+    if (dims.rows < 2) return;
     this._fitAddon.fit();
   }
 

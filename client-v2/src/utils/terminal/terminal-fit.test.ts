@@ -29,6 +29,23 @@ describe("PgTerm.fit", () => {
     expect(fit).not.toHaveBeenCalled();
   });
 
+  // A hidden or detached container computes its height and width as "auto"
+  // or "", so the addon proposes NaN, and xterm's resize throws "This API only
+  // accepts integers" (Sentry SOLANA-PLAYGROUND-B).
+  it.each([
+    { cols: Number.NaN, rows: 24 },
+    { cols: 80, rows: Number.NaN },
+    { cols: Number.POSITIVE_INFINITY, rows: 24 },
+    { cols: 80.5, rows: 24 },
+  ])("skips a size the container cannot measure: $cols x $rows", (dims) => {
+    vi.spyOn(FitAddon.prototype, "proposeDimensions").mockReturnValue(dims);
+    const fit = vi.spyOn(FitAddon.prototype, "fit");
+
+    new PgTerm(COMMANDS).fit();
+
+    expect(fit).not.toHaveBeenCalled();
+  });
+
   it("fits once there is room for two rows", () => {
     vi.spyOn(FitAddon.prototype, "proposeDimensions").mockReturnValue({
       cols: 80,

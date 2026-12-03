@@ -442,6 +442,25 @@ const LayoutShell = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone]);
 
+  // A file the person opened (the tree, a build error's "Open in editor")
+  // shows its code, from any page and over the conversation: the stage
+  // change alone moves the pager only from Preview, and leaves Chat in
+  // front. Files closes too: for the file already current the explorer
+  // fires no open, so the effect below would leave the Sheet over the code
+  useEffect(() => {
+    if (!phone) return;
+    const sub = PgFlow.onDidOpenFile(() => {
+      if (isCovered(screenNow.current)) return;
+      setPhoneFiles(false, "auto");
+      showPage("work", "auto");
+      showView("code", "auto");
+    });
+    return () => sub.dispose();
+    // `setPhoneFiles`, `showPage` and `showView` read only refs and stable
+    // setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone]);
+
   // Files closes when any file opens, and when a modal opens: the Sheet is a
   // modal dialog that traps focus, so a Rename opened from the file tree
   // could not be typed into while it stays open
