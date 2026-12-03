@@ -140,6 +140,72 @@ describe("/api/auth", () => {
     );
   });
 
+  describe("a session read with no session cookie", () => {
+    /** Reads the session on a deployment whose pool the gate refuses */
+    const read = async ({ url, baseUrl, headers = {} }) => {
+      Object.assign(process.env, CLOUD_SQL);
+      setGithub();
+      const logged = mock.method(console, "error", () => {});
+      const mod = await load();
+      const res = makeRes();
+      await mod.default({ method: "GET", url, baseUrl, headers }, res);
+      return { res, logged };
+    };
+
+    it("answers nobody on the dev server, which mounts the routes on /api", async () => {
+      const { res } = await read({ baseUrl: "/api", url: "/auth/get-session" });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body, "null");
+    });
+
+    it("answers nobody without building the pool", async () => {
+      const { res, logged } = await read({ url: "/api/auth/get-session" });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body, "null");
+      assert.equal(res.headers["content-type"], "application/json");
+      assert.equal(res.headers["cache-control"], "no-store");
+      assert.equal(logged.mock.callCount(), 0);
+    });
+
+    it("answers nobody when the rewrite carried the path", async () => {
+      const { res } = await read({
+        url: "/api/auth?authPath=get-session",
+        headers: { cookie: "theme=dark" },
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body, "null");
+    });
+
+    it("builds the pool when a session cookie is sent", async () => {
+      for (const cookie of [
+        "__Secure-better-auth.session_token=abc",
+        "better-auth.session_token=abc",
+      ]) {
+        const { res } = await read({
+          url: "/api/auth/get-session",
+          headers: { cookie },
+        });
+        assert.equal(res.statusCode, 503, cookie);
+      }
+    });
+
+    it("builds the pool for any other route", async () => {
+      const { res } = await read({ url: "/api/auth/sign-in/social" });
+      assert.equal(res.statusCode, 503);
+    });
+
+    it("still says what is missing on a deployment without sign-in", async () => {
+      const mod = await load();
+      const res = makeRes();
+      await mod.default(
+        { method: "GET", url: "/api/auth/get-session", headers: {} },
+        res
+      );
+      assert.equal(res.statusCode, 503);
+      assert.equal(JSON.parse(res.body).error, AUTH_NOT_CONFIGURED);
+    });
+  });
+
   it("names DB_PROVIDER when it names no provider", async () => {
     process.env.DB_PROVIDER = "cloudsql";
     process.env.DATABASE_URL = "postgres://x/y";

@@ -14,6 +14,7 @@ export {
 export {
   ACCOUNT_OPTIONS,
   getAuth,
+  hasSessionCookie,
   isAllowedOrigin,
   missingConfig,
   readSession,

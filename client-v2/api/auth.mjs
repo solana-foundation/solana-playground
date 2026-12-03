@@ -20,6 +20,7 @@ import {
 import {
   AUTH_NOT_CONFIGURED,
   getAuth,
+  hasSessionCookie,
   missingConfig,
 } from "../src/features/auth/server.mjs";
 
@@ -48,6 +49,21 @@ export const restorePath = (req) => {
 };
 
 /**
+ * Whether the request is a session read Better Auth would answer with nobody
+ * without reading a row: `get-session` with no session cookie. Called after
+ * `restorePath`, so the path is the one the browser asked for. The dev server
+ * mounts the routes on `/api` and leaves the rest in `req.url`; the mount is
+ * put back the way Better Auth's own Node adapter does.
+ *
+ * @param {import("node:http").IncomingMessage & { baseUrl?: string }} req
+ */
+const isAnonymousSessionRead = (req) =>
+  req.method === "GET" &&
+  new URL(`${req.baseUrl ?? ""}${req.url ?? "/"}`, "http://localhost")
+    .pathname === "/api/auth/get-session" &&
+  !hasSessionCookie(req);
+
+/**
  * Exported for tests only; `handler` below is the route.
  *
  * @param {import("node:http").IncomingMessage} req
@@ -55,6 +71,16 @@ export const restorePath = (req) => {
  */
 async function handler(req, res) {
   warnAboutMissingObservabilityIds();
+  restorePath(req);
+  // Every visitor's page reads the session, signed in or not. Answered here,
+  // a signed-out read never waits for the pool, which a cold function builds
+  // first (HOO-3067). The body is Better Auth's own for the same read.
+  if (!missingConfig().length && isAnonymousSessionRead(req)) {
+    res.statusCode = 200;
+    res.setHeader("content-type", "application/json");
+    res.setHeader("cache-control", "no-store");
+    return res.end("null");
+  }
   let auth;
   try {
     auth = await getAuth();
@@ -90,7 +116,6 @@ async function handler(req, res) {
     );
   }
 
-  restorePath(req);
   return toNodeHandler(auth)(req, res);
 }
 

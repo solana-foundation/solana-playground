@@ -4,6 +4,7 @@ import { parseAdditionalUserInputFromProviderProfile } from "better-auth/db";
 
 import {
   getAuth,
+  hasSessionCookie,
   isAllowedOrigin,
   mapGithubProfile,
   missingConfig,
@@ -31,6 +32,10 @@ const withEnv = (vars) => {
 };
 
 const req = (headers = {}) => ({ headers });
+
+/** A request carrying a session cookie, which only Better Auth can judge */
+const withCookie = () =>
+  req({ cookie: "__Secure-better-auth.session_token=token.signature" });
 
 describe("readSession", () => {
   let restore;
@@ -71,7 +76,48 @@ describe("readSession", () => {
     test(label, async () => {
       mock.method((await getAuth()).api, "getSession", getSession);
       mock.method(console, "error", () => {});
-      assert.deepEqual(await readSession(req()), expected);
+      assert.deepEqual(await readSession(withCookie()), expected);
+    });
+  }
+
+  test("answers signed-out with no session cookie, without asking Better Auth", async () => {
+    const getSession = mock.method((await getAuth()).api, "getSession");
+    assert.deepEqual(await readSession(req({ cookie: "theme=dark" })), {
+      status: "signed-out",
+    });
+    assert.deepEqual(await readSession(req()), { status: "signed-out" });
+    assert.equal(getSession.mock.callCount(), 0);
+  });
+});
+
+describe("getAuth", () => {
+  let restore;
+  beforeEach(() => {
+    restore = withEnv(SIGN_IN);
+  });
+  afterEach(() => restore());
+
+  test("skips Better Auth's schema check, which dbmate's migrations make redundant", async () => {
+    const auth = await getAuth();
+    assert.equal(auth.options.advanced?.database?.validateSchema, false);
+  });
+});
+
+describe("hasSessionCookie", () => {
+  for (const [cookie, expected] of [
+    [undefined, false],
+    ["", false],
+    ["theme=dark; other=1", false],
+    ["better-auth.session_data=cache", false],
+    ["better-auth.session_token=t", true],
+    ["__Secure-better-auth.session_token=t", true],
+    ["theme=dark; __Secure-better-auth.session_token=t", true],
+  ]) {
+    test(`${JSON.stringify(cookie)} -> ${expected}`, () => {
+      assert.equal(
+        hasSessionCookie(req(cookie === undefined ? {} : { cookie })),
+        expected
+      );
     });
   }
 });

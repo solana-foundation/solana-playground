@@ -11,6 +11,7 @@
  * probe in `/api/sync` and the dev server both need that.
  */
 import { betterAuth } from "better-auth";
+import { getSessionCookie } from "better-auth/cookies";
 import { oAuthProxy } from "better-auth/plugins";
 
 import { authEnv } from "../../../shared/config/server-env.mjs";
@@ -274,6 +275,13 @@ export const getAuth = async () => {
       // that `mapProfileToUser` returns (`parseAdditionalUserInputFromProviderProfile`),
       // so `login` had never been stored.
       disabledPaths: ["/update-user"],
+      // Better Auth 1.7 checks the tables against its schema before it serves
+      // the first request of each instance: a connection through the Cloud
+      // SQL connector and a scan of the catalog, which every request waits
+      // for, a signed-out session read included (HOO-3067). dbmate owns the
+      // schema (`db/migrations`), and a column it lacks still fails the query
+      // that needs it.
+      advanced: { database: { validateSchema: false } },
       user: {
         additionalFields: {
           // The @handle. Better Auth's core schema has `name` and `image` but
@@ -326,6 +334,26 @@ export const getAuth = async () => {
 export const ACCOUNT_OPTIONS = Object.freeze({ encryptOAuthTokens: true });
 
 /**
+ * Whether a request carries a session cookie at all: Better Auth's own
+ * session-token cookie, under either of the names it issues (`__Secure-` on
+ * HTTPS). Says nothing about whether the session is valid; only Better Auth,
+ * with the database, can say that.
+ *
+ * Without one, every session lookup answers nobody before it reads a row. Ask
+ * this first, because building auth is what costs: on a cold function it
+ * opens the pool, which on Cloud SQL means loading Google's libraries and
+ * four calls to Google before the first query (HOO-3067: 4.2 s for a
+ * signed-out read right after a deploy, against 0.7 s warm).
+ *
+ * @param {{ headers: import("node:http").IncomingHttpHeaders }} req
+ */
+export const hasSessionCookie = (req) => {
+  const cookie = req.headers.cookie;
+  if (!cookie) return false;
+  return Boolean(getSessionCookie(new Headers({ cookie })));
+};
+
+/**
  * Who a request is signed in as. Never throws: `unavailable` when building auth
  * or the lookup threw, `unconfigured` when sign-in lacks its settings.
  *
@@ -343,6 +371,11 @@ export const ACCOUNT_OPTIONS = Object.freeze({ encryptOAuthTokens: true });
  * >}
  */
 export const readSession = async (req) => {
+  // Only once sign-in is configured: a deployment without it still answers
+  // `unconfigured`, cookie or not
+  if (!missingConfig().length && !hasSessionCookie(req)) {
+    return { status: "signed-out" };
+  }
   try {
     // Inside the `try`: building the instance opens the pool, and a route such
     // as `/api/mcp` must keep serving signed-out callers when that throws
