@@ -33,6 +33,7 @@ import { PgAssistant } from "../../../views/sidebar/assistant/store";
 import { SpinnerWithBg } from "../../Loading";
 import { createAutosave } from "./autosave";
 import { editorBuffersOf } from "./editor-buffers";
+import { readEditorPosition } from "./editor-position";
 import { initLanguages } from "./languages";
 import { createMountOpen } from "./mount-open";
 import { leavesFocusElsewhere } from "./open-focus";
@@ -525,17 +526,18 @@ const Monaco = () => {
       // Save position data
       positionDataIntervalId = setInterval(() => {
         // Disposed by a workspace re-read before the next open clears this
-        if (model.isDisposed()) return;
-        const selection = editor.getSelection();
-        if (!selection) return;
-
-        PgExplorer.saveEditorPosition(curFile.path, {
-          cursor: {
-            from: model.getOffsetAt(selection.getStartPosition()),
-            to: model.getOffsetAt(selection.getEndPosition()),
-          },
-          topLineNumber: editor.getVisibleRanges()[0].startLineNumber,
-        });
+        if (model.isDisposed() || editor.getModel() !== model) return;
+        const saved = readEditorPosition((error) => {
+          log.error(error, {
+            report: true,
+            context: {
+              path: curFile.path,
+              healed: "editor view re-attached to its model",
+              modelLines: model.getLineCount(),
+            },
+          });
+        }, editor);
+        if (saved) PgExplorer.saveEditorPosition(curFile.path, saved);
       }, 1000);
     });
 
