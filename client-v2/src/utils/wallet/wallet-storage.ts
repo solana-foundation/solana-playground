@@ -1009,6 +1009,10 @@ if (import.meta.vitest) {
         "../../shared/lib/logger"
       ));
     });
+    let openTimedOut: typeof import("../../shared/lib/indexeddb-retry").openTimedOut;
+    beforeAll(async () => {
+      ({ openTimedOut } = await import("../../shared/lib/indexeddb-retry"));
+    });
 
     beforeEach(() => {
       logged = memoryProvider();
@@ -1704,7 +1708,6 @@ if (import.meta.vitest) {
     });
 
     it("warns of a store that did not open in time, never reporting it", async () => {
-      const { openTimedOut } = await import("../../shared/lib/indexeddb-retry");
       const store = memoryStore(undefined);
       store.read.mockRejectedValue(openTimedOut("indexedDB open timed out"));
 

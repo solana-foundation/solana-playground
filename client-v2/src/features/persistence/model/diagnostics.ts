@@ -15,7 +15,7 @@
  * each one reached Sentry as noise (SOLANA-PLAYGROUND-E). The browser's
  * storage not opening in time (`isOpenTimeout`) is a slow device or a stalled
  * WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store keeps that open for
- * its next request (`withinOpenTimeout`). An `AbortError` is still reported:
+ * its next request (`limitOpenWith`). An `AbortError` is still reported:
  * here it is as likely an aborted IndexedDB write, or a timeout of ours on an
  * engine that drops the signal's reason, as a request the browser let go.
  *
@@ -108,6 +108,10 @@ if (import.meta.vitest) {
     let events: ReturnType<typeof telemetry.memoryProvider>;
     beforeAll(async () => {
       telemetry = await import("@/shared/lib/telemetry");
+    });
+    let openTimedOut: typeof import("@/shared/lib/indexeddb-retry").openTimedOut;
+    beforeAll(async () => {
+      ({ openTimedOut } = await import("@/shared/lib/indexeddb-retry"));
     });
 
     beforeEach(() => {
@@ -202,7 +206,6 @@ if (import.meta.vitest) {
     });
 
     it("records, but does not report, a read whose storage did not open in time", async () => {
-      const { openTimedOut } = await import("@/shared/lib/indexeddb-retry");
       const error = openTimedOut("Opening solana-playground timed out");
 
       report("read chat owner", error);

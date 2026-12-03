@@ -301,6 +301,23 @@ describe("utils/explorer/idb-backend", () => {
     vi.useRealTimers();
   });
 
+  it("loads the tree over the fresh open when the abandoned one answers first", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.saveSuperblock(new Map([["/", 1]]));
+    await backend.close();
+    const held = holdingOpens();
+    vi.stubGlobal("indexedDB", held.factory);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+    const load = backend.loadSuperblock().catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(held.opens()).toBe(2);
+    held.release();
+
+    expect(await load).toEqual(new Map([["/", 1]]));
+    vi.useRealTimers();
+  });
+
   it("logs a reopen that fails after its request stopped waiting", async () => {
     const backend = idbBackend(DB_NAME, STORE_NAME);
     await backend.writeFile(1, Uint8Array.of(1));

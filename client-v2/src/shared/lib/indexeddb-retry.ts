@@ -57,7 +57,7 @@ export const isOpenTimeout = (error: unknown) =>
  * Only the caller stops waiting: the open goes on, so its owner can keep it
  * for the next caller rather than close a connection that answered late.
  */
-export const withinOpenTimeout =
+export const limitOpenWith =
   (ms: number, message: string) =>
   <T>(opening: Promise<T>) =>
     new Promise<T>((resolve, reject) => {
@@ -110,7 +110,7 @@ if (import.meta.vitest) {
       let answer: (value: string) => void = () => undefined;
       const opening = new Promise<string>((resolve) => (answer = resolve));
 
-      const waited = withinOpenTimeout(5000, "Opening x timed out")(opening);
+      const waited = limitOpenWith(5000, "Opening x timed out")(opening);
       const outcome = waited.then(
         () => "resolved",
         (e: unknown) => e

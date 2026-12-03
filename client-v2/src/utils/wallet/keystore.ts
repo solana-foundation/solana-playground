@@ -1,8 +1,8 @@
 import {
   isConnectionLost,
+  limitOpenWith,
   namedError,
   withCause,
-  withinOpenTimeout,
 } from "../../shared/lib/indexeddb-retry";
 import { createLogger } from "../../shared/lib/logger";
 import type { SerializedWalletState } from "./types";
@@ -189,7 +189,7 @@ export const indexedDbStoreFor = (name: string): WalletStore => {
     });
     return opening;
   };
-  const waitForOpen = withinOpenTimeout(
+  const waitForOpen = limitOpenWith(
     OPEN_TIMEOUT_MS,
     "indexedDB open timed out"
   );

@@ -1,9 +1,9 @@
 import { uuid } from "@/shared/lib/ids";
 import {
   isConnectionLost,
+  limitOpenWith,
   namedError,
   withCause,
-  withinOpenTimeout,
 } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
 
@@ -376,7 +376,7 @@ class ReopeningIdbBackend implements IdbBackend {
   private async _open(): Promise<Connection> {
     const identity = this._identity;
     // Never time-limited here: a request that stops waiting leaves the open
-    // to the requests after it (`withinOpenTimeout` in `_attempt`)
+    // to the requests after it (`limitOpenWith` in `_attempt`)
     const db = await (identity
       ? openDatabaseWith(refuseDeleted)(this._dbName)
       : openDatabaseWith(createStore(this._storeName))(this._dbName));
@@ -444,7 +444,7 @@ class ReopeningIdbBackend implements IdbBackend {
   ): Promise<Connection> {
     if (this._identity === undefined) return connection;
     if (wait === "limited") {
-      return withinOpenTimeout(
+      return limitOpenWith(
         REOPEN_TIMEOUT_MS,
         `Opening ${this._dbName} timed out`
       )(connection);
@@ -457,7 +457,11 @@ class ReopeningIdbBackend implements IdbBackend {
           ),
         REOPEN_TIMEOUT_MS
       );
+      // Once abandoned, the old open's late answer is a closed connection
+      // (`_abandon` closes it) and must not settle this request
+      let abandoned = false;
       const abandon = setTimeout(() => {
+        abandoned = true;
         this._abandon(connection);
         this._waitFor(this._connect(), wait).then(resolve, reject);
       }, ABANDON_OPEN_MS);
@@ -467,10 +471,12 @@ class ReopeningIdbBackend implements IdbBackend {
       };
       connection.then(
         (value) => {
+          if (abandoned) return;
           done();
           resolve(value);
         },
         (error: unknown) => {
+          if (abandoned) return;
           done();
           reject(error);
         }
@@ -508,7 +514,7 @@ class ReopeningIdbBackend implements IdbBackend {
       (error: unknown) => {
         settle();
         // Logged here as well as rejected: a request that stopped waiting
-        // (`withinOpenTimeout`) never hears of a failure that comes later
+        // (`limitOpenWith`) never hears of a failure that comes later
         log.warn(`opening ${this._dbName} failed`, {
           context: {
             name: (error as { name?: unknown }).name,
