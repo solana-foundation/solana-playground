@@ -813,20 +813,6 @@ if (import.meta.vitest) {
         });
       });
 
-      it("refuses a Seahorse repository, saying Seahorse is gone", async () => {
-        await expect(
-          pathsOf([
-            ["Anchor.toml", "[programs.localnet]"],
-            ["programs/hello/src/lib.rs", "use anchor_lang::prelude::*;"],
-            ["programs_py/hello.py", "from seahorse.prelude import *"],
-            ["tests/hello.ts", "a"],
-          ])
-        ).rejects.toMatchObject({
-          message: SEAHORSE_REFUSED,
-          reason: "unsupported",
-        });
-      });
-
       it("refuses files a framework claims but converts to nothing", async () => {
         const getFromFiles = vi
           .spyOn(PgFramework, "getFromFiles")

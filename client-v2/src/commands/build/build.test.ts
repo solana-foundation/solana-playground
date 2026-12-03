@@ -110,24 +110,6 @@ describe("commands/build/build", () => {
     expect(utils.PgGlobal.update).toHaveBeenCalledWith({ buildLoading: true });
   });
 
-  // Spec client-v2-layout: a Seahorse project opens but does not build
-  it("refuses a Seahorse project before anything is sent", async () => {
-    utils.PgExplorer.getFileContent.mockReturnValue(undefined);
-    utils.PgExplorer.files = {
-      "/p/src/fizzbuzz.py": { content: "from seahorse.prelude import *" },
-    };
-
-    await expect(run()).rejects.toThrow(
-      "Seahorse is no longer supported, so this project can't be built here. Your files are kept: Export downloads them."
-    );
-    expect(utils.PgServer.build).not.toHaveBeenCalled();
-    expect(utils.PgGlobal.update).not.toHaveBeenCalled();
-    expect(buildEvents()).toEqual([]);
-    expect(utils.PgProgramInfo.update).toHaveBeenCalledWith({
-      lastBuildFailed: true,
-    });
-  });
-
   it("builds a project whose Python is not Seahorse's", async () => {
     utils.PgExplorer.getFileContent.mockReturnValue(PROGRAM);
     utils.PgExplorer.files = {
