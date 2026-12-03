@@ -1,17 +1,31 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { after, before, describe, it } from "node:test";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import {
+  CONFIG_FILE,
+  readConfig,
+  rootAbove,
+} from "../../quality-shared/scripts/config.mjs";
+import {
+  commitBase,
+  gitIn,
+  tempRoots,
+  writeAll,
+} from "../../quality-shared/scripts/fixture.mjs";
+import {
+  extractScenarios,
+  extractTestSites,
+  firstPerKey,
+  isReasonUrl,
+  keyOf,
+  parseReasons,
+  readScenarioCopies,
+  readTestSites,
+  run,
+} from "./spec-tests.mjs";
 
-import { CONFIG_FILE } from "../../quality-gates/scripts/config.mjs";
-import { gitEnv } from "../../quality-shared/scripts/git.mjs";
-import { run } from "./spec-tests.mjs";
-
-const TMP_PREFIX = "spec-tests-";
 const CAPABILITY = "fixture-capability";
 const CONFIG = {
   layout: {
@@ -23,84 +37,31 @@ const CONFIG = {
     tests: [{ dir: "client-v2", include: ["scripts/**/*.test.mjs"] }],
   },
 };
+const CONFIG_TEXT = { [CONFIG_FILE]: JSON.stringify(CONFIG) };
 const SPEC_FILE = `${CONFIG.layout.specs.main}/${CAPABILITY}/spec.md`;
 const TEST_DIR = "client-v2/scripts";
 const TEST_FILE = `${TEST_DIR}/fixture.test.mjs`;
-const BASE = "base";
 const ARGS = {
   pairs: ["--pairs"],
-  pairsAgainstBase: ["--pairs", "--base", BASE],
-};
-const GIT = "git";
-// A commit in a fresh repository needs an identity and no signing key
-const IDENTITY = (name) => [
-  "-c",
-  `user.name=${name}`,
-  "-c",
-  `user.email=${name}@example.invalid`,
-  "-c",
-  "commit.gpgsign=false",
-];
-const STEPS = {
-  init: ["init", "--quiet"],
-  addAll: ["add", "."],
-  commitEmpty: (message) => [
-    "commit",
-    "--quiet",
-    "--allow-empty",
-    "-m",
-    message,
-  ],
-  tag: (name) => ["tag", name],
+  pairsAgainstBase: ["--pairs", "--base", "base"],
 };
 const testLine = (name, body = "") =>
   `it("${CAPABILITY}: ${name}", () => {${body}});\n`;
+const key = (name) => keyOf({ capability: CAPABILITY, name });
 
-const root = fs.mkdtemp(path.join(os.tmpdir(), TMP_PREFIX));
-after(async () => fs.rm(await root, { recursive: true, force: true }));
+const nextRoot = tempRoots("spec-tests-");
 
-const writeUnder = (dir) => async (rel, text) => {
-  const full = path.join(dir, rel);
-  await fs.mkdir(path.dirname(full), { recursive: true });
-  await fs.writeFile(full, text);
-};
-
-const layout = async (dir, { spec, titles }) => {
-  const write = writeUnder(dir);
-  await write(CONFIG_FILE, JSON.stringify(CONFIG));
-  await write(SPEC_FILE, spec);
-  await write(TEST_FILE, titles.map((t) => testLine(t)).join(""));
-};
-
-const gitRepo = async (name, baseLayout) => {
-  const dir = path.join(await root, name);
-  await fs.mkdir(dir, { recursive: true });
-  const git = (args) =>
-    promisify(execFile)(GIT, [...IDENTITY("t"), ...args], {
-      cwd: dir,
-      env: gitEnv(),
-    });
-  await git(STEPS.init);
-  if (baseLayout) await layout(dir, baseLayout);
-  await git(STEPS.addAll);
-  await git(STEPS.commitEmpty(BASE));
-  await git(STEPS.tag(BASE));
-  return dir;
-};
+const layout = (dir, { spec, titles }) =>
+  writeAll(dir, {
+    ...CONFIG_TEXT,
+    [SPEC_FILE]: spec,
+    [TEST_FILE]: titles.map((t) => testLine(t)).join(""),
+  });
 
 describe("spec:coverage under a git hook", () => {
-  const OUTER = {
-    dir: "hook-outer",
-    user: "o",
-    message: "outer",
-    git: ".git",
-    index: "index",
-  };
-  const INNER = {
-    dir: "hooked",
-    spec: "#### Scenario: Tested\n",
-    title: "Tested",
-  };
+  const SPEC = "#### Scenario: Tested\n";
+  const TITLE = "Tested";
+  const GIT_DIR = ".git";
   const STATE = {
     head: ["rev-parse", "HEAD"],
     count: ["rev-list", "--count", "--all"],
@@ -109,28 +70,16 @@ describe("spec:coverage under a git hook", () => {
     index: ["ls-files", "--stage"],
   };
 
-  // A hook exports GIT_DIR, which outranks a child's working directory: a test's
-  // `git init`/`commit`/`tag` in its temporary folder then wrote to the pushing
-  // repository (core.bare=true, commits by "t", a `base` tag). The hook's
-  // repository here is a throwaway one, so a regression damages nothing.
+  // A hook exports GIT_DIR, which outranks a child's working directory: a test's git calls in its temporary folder wrote to the pushing repository
   it("leaves the repository of GIT_DIR untouched", async () => {
-    const outer = path.join(await root, OUTER.dir);
-    await fs.mkdir(outer, { recursive: true });
-    const outerGit = async (args) =>
-      (
-        await promisify(execFile)(GIT, [...IDENTITY(OUTER.user), ...args], {
-          cwd: outer,
-          env: gitEnv(),
-        })
-      ).stdout.trim();
-    await outerGit(STEPS.init);
-    await outerGit(STEPS.commitEmpty(OUTER.message));
+    const outer = await nextRoot();
+    await commitBase(outer);
     const state = async () =>
       Object.fromEntries(
         await Promise.all(
           Object.entries(STATE).map(async ([name, args]) => [
             name,
-            await outerGit(args),
+            (await gitIn(outer)(...args)).stdout.trim(),
           ])
         )
       );
@@ -138,9 +87,9 @@ describe("spec:coverage under a git hook", () => {
 
     // Mutates process.env across awaits: safe because node:test runs this file's tests serially
     const hook = {
-      GIT_DIR: path.join(outer, OUTER.git),
+      GIT_DIR: path.join(outer, GIT_DIR),
       GIT_WORK_TREE: outer,
-      GIT_INDEX_FILE: path.join(outer, OUTER.git, OUTER.index),
+      GIT_INDEX_FILE: path.join(outer, GIT_DIR, "index"),
     };
     const saved = Object.fromEntries(
       Object.keys(hook).map((name) => [name, process.env[name]])
@@ -148,14 +97,10 @@ describe("spec:coverage under a git hook", () => {
     Object.assign(process.env, hook);
     let result;
     try {
-      const dir = await gitRepo(INNER.dir, {
-        spec: INNER.spec,
-        titles: [INNER.title],
-      });
-      await layout(dir, {
-        spec: INNER.spec,
-        titles: [INNER.title, INNER.title],
-      });
+      const dir = await nextRoot();
+      await layout(dir, { spec: SPEC, titles: [TITLE] });
+      await commitBase(dir);
+      await layout(dir, { spec: SPEC, titles: [TITLE, TITLE] });
       result = await run(dir, ARGS.pairsAgainstBase);
     } finally {
       for (const [name, value] of Object.entries(saved)) {
@@ -172,7 +117,6 @@ describe("spec:coverage under a git hook", () => {
 
 describe("scenario-tests: Every pair", () => {
   const FIXTURE = {
-    dir: "pairs-all",
     spec: "#### Scenario: Open\n#### Scenario: Tested\n#### Scenario: Third\n",
     titles: ["Third", "Tested"],
   };
@@ -182,13 +126,10 @@ describe("scenario-tests: Every pair", () => {
   ];
 
   describe("WHEN `yarn spec:coverage --pairs` runs without `--base`", () => {
-    let result;
-    before(async () => {
-      const dir = path.join(await root, FIXTURE.dir);
+    it("THEN prints a row for every scenario that has a test", async () => {
+      const dir = await nextRoot();
       await layout(dir, FIXTURE);
-      result = await run(dir, ARGS.pairs);
-    });
-    it("THEN prints a row for every scenario that has a test", () => {
+      const result = await run(dir, ARGS.pairs);
       assert.equal(result.code, 0);
       assert.deepEqual(result.output.split("\n"), ROWS);
     });
@@ -202,15 +143,11 @@ const scenarioBlock = (name, clause) =>
   `#### Scenario: ${name}\n- **WHEN** ${clause}\n`;
 const specColumn = (output) =>
   Object.fromEntries(
-    output.split("\n").map((row) => {
-      const [key, spec] = row.split("\t");
-      return [key, spec];
-    })
+    output.split("\n").map((row) => row.split("\t").slice(0, 2))
   );
 
 describe("scenario-tests: A rewritten copy of a scenario", () => {
   const FIXTURE = {
-    dir: "pairs-rewritten-copy",
     inChange: "Rewritten in the change",
     inMain: "Rewritten in the main spec",
     clauseBefore: "before",
@@ -227,29 +164,21 @@ describe("scenario-tests: A rewritten copy of a scenario", () => {
   });
   // The change's copy of the first scenario starts at its line 2; the main spec's copy of the second at its line 3
   const EXPECTED = {
-    [`${CAPABILITY}: ${FIXTURE.inChange}`]: `${CHANGE_SPEC_FILE}:2`,
-    [`${CAPABILITY}: ${FIXTURE.inMain}`]: `${SPEC_FILE}:3`,
+    [key(FIXTURE.inChange)]: `${CHANGE_SPEC_FILE}:2`,
+    [key(FIXTURE.inMain)]: `${SPEC_FILE}:3`,
   };
 
   describe("WHEN `yarn spec:coverage --pairs --base <ref>` runs on a branch that rewrites one copy of a scenario that `openspec/specs/` and an active change both hold", () => {
-    let result;
-    before(async () => {
-      const dir = path.join(await root, FIXTURE.dir);
-      const write = writeUnder(dir);
-      const writeSpecs = async (files) => {
-        for (const [rel, text] of Object.entries(files)) await write(rel, text);
-      };
-      await write(CONFIG_FILE, JSON.stringify(CONFIG));
-      await write(
-        TEST_FILE,
-        testLine(FIXTURE.inChange) + testLine(FIXTURE.inMain)
-      );
-      await writeSpecs(specs(FIXTURE.clauseBefore, FIXTURE.clauseBefore));
-      await gitRepo(FIXTURE.dir);
-      await writeSpecs(specs(FIXTURE.clauseAfter, FIXTURE.clauseAfter));
-      result = await run(dir, ARGS.pairsAgainstBase);
-    });
-    it("THEN prints the row with the rewritten copy's spec file and line", () => {
+    it("THEN prints the row with the rewritten copy's spec file and line", async () => {
+      const dir = await nextRoot();
+      await writeAll(dir, {
+        ...CONFIG_TEXT,
+        [TEST_FILE]: testLine(FIXTURE.inChange) + testLine(FIXTURE.inMain),
+        ...specs(FIXTURE.clauseBefore, FIXTURE.clauseBefore),
+      });
+      await commitBase(dir);
+      await writeAll(dir, specs(FIXTURE.clauseAfter, FIXTURE.clauseAfter));
+      const result = await run(dir, ARGS.pairsAgainstBase);
       assert.equal(result.code, 0);
       assert.deepEqual(specColumn(result.output), EXPECTED);
     });
@@ -257,67 +186,201 @@ describe("scenario-tests: A rewritten copy of a scenario", () => {
 });
 
 describe("scenario-tests: A scenario an active change holds", () => {
-  const FIXTURE = { dir: "pairs-change-copy", name: "Held twice" };
-  const BLOCK = scenarioBlock(FIXTURE.name, FIXTURE.name);
-  const EXPECTED = {
-    [`${CAPABILITY}: ${FIXTURE.name}`]: `${CHANGE_SPEC_FILE}:2`,
-  };
+  const NAME = "Held twice";
+  const BLOCK = scenarioBlock(NAME, NAME);
 
   describe("WHEN `yarn spec:coverage --pairs` runs without `--base` over a scenario that `openspec/specs/` and an active change both hold", () => {
-    let result;
-    before(async () => {
-      const dir = path.join(await root, FIXTURE.dir);
-      await layout(dir, { spec: BLOCK, titles: [FIXTURE.name] });
-      await writeUnder(dir)(CHANGE_SPEC_FILE, DELTA_HEADING + BLOCK);
-      result = await run(dir, ARGS.pairs);
-    });
-    it("THEN prints the row with the active change's spec file and line", () => {
+    it("THEN prints the row with the active change's spec file and line", async () => {
+      const dir = await nextRoot();
+      await layout(dir, { spec: BLOCK, titles: [NAME] });
+      await writeAll(dir, { [CHANGE_SPEC_FILE]: DELTA_HEADING + BLOCK });
+      const result = await run(dir, ARGS.pairs);
       assert.equal(result.code, 0);
-      assert.deepEqual(specColumn(result.output), EXPECTED);
+      assert.deepEqual(specColumn(result.output), {
+        [key(NAME)]: `${CHANGE_SPEC_FILE}:2`,
+      });
     });
   });
 });
 
 describe("scenario-tests: The pairs of a branch", () => {
   const FIXTURE = {
-    dir: "pairs-branch",
     reworded: "Reworded",
     retested: "Retested",
     unchanged: "Unchanged",
-    clauseBefore: "before",
-    clauseAfter: "after",
     newBody: " assert.ok(true); ",
   };
   const spec = (clause) =>
     `#### Scenario: Reworded\n- **WHEN** ${clause}\n#### Scenario: Retested\n#### Scenario: Unchanged\n`;
-  const testFile = (name) => `${TEST_DIR}/${name.toLowerCase()}.test.mjs`;
-  const KEYS = [
-    `${CAPABILITY}: ${FIXTURE.retested}`,
-    `${CAPABILITY}: ${FIXTURE.reworded}`,
-  ];
+  const test = (name, body) => ({
+    [`${TEST_DIR}/${name.toLowerCase()}.test.mjs`]: testLine(name, body),
+  });
 
   describe("WHEN `yarn spec:coverage --pairs --base <ref>` runs on a branch that changes one scenario's text and the test file of one other scenario", () => {
-    let result;
-    before(async () => {
-      const dir = path.join(await root, FIXTURE.dir);
-      const write = writeUnder(dir);
-      const test = (name, body) => write(testFile(name), testLine(name, body));
-      await write(CONFIG_FILE, JSON.stringify(CONFIG));
-      await write(SPEC_FILE, spec(FIXTURE.clauseBefore));
-      await test(FIXTURE.reworded);
-      await test(FIXTURE.retested);
-      await test(FIXTURE.unchanged);
-      await gitRepo(FIXTURE.dir);
-      await write(SPEC_FILE, spec(FIXTURE.clauseAfter));
-      await test(FIXTURE.retested, FIXTURE.newBody);
-      result = await run(dir, ARGS.pairsAgainstBase);
-    });
-    it("THEN prints a row for each of the two scenarios and no other row", () => {
+    it("THEN prints a row for each of the two scenarios and no other row", async () => {
+      const dir = await nextRoot();
+      await writeAll(dir, {
+        ...CONFIG_TEXT,
+        [SPEC_FILE]: spec("before"),
+        ...test(FIXTURE.reworded),
+        ...test(FIXTURE.retested),
+        ...test(FIXTURE.unchanged),
+      });
+      await commitBase(dir);
+      await writeAll(dir, {
+        [SPEC_FILE]: spec("after"),
+        ...test(FIXTURE.retested, FIXTURE.newBody),
+      });
+      const result = await run(dir, ARGS.pairsAgainstBase);
       assert.equal(result.code, 0);
       assert.deepEqual(
         result.output.split("\n").map((row) => row.split("\t")[0]),
-        KEYS
+        [key(FIXTURE.retested), key(FIXTURE.reworded)]
       );
     });
   });
+});
+
+describe("spec:coverage", () => {
+  const SPEC = `## ADDED Requirements
+
+### Requirement: A theme survives a reload
+
+#### Scenario: A saved Dracula theme
+- WHEN the page reloads
+
+#### Scenario: Switching with the keyboard (manual)
+
+## REMOVED Requirements
+
+#### Scenario: Gone with the old picker
+`;
+
+  it("reads scenarios with their (manual) mark and skips REMOVED ones", () => {
+    assert.deepEqual(
+      extractScenarios(SPEC, CAPABILITY).map((s) => [s.name, s.manual, s.line]),
+      [
+        ["A saved Dracula theme", false, 5],
+        ["Switching with the keyboard", true, 8],
+      ]
+    );
+  });
+
+  const SOURCE = `
+      describe("${CAPABILITY}: Kept", () => {});
+      test.describe("${CAPABILITY}: Grouped", () => {});
+      it("${CAPABILITY}: Flat", () => {});
+      test.only("${CAPABILITY}: Only", () => {});
+      describe.skip("${CAPABILITY}: Parked", () => {});
+      it.todo("${CAPABILITY}: Later");
+      test.fixme("${CAPABILITY}: Broken", () => {});
+      test.describe.skip("${CAPABILITY}: Off", () => {});
+    `;
+  const COUNTED = ["Flat", "Grouped", "Kept", "Only"];
+
+  it("counts it, describe, and test.describe titles, not their skip, fixme, or todo forms", () => {
+    assert.deepEqual(
+      extractTestSites(SOURCE)
+        .map((s) => s.title)
+        .sort(),
+      COUNTED.map(key)
+    );
+  });
+
+  const titled = (letter) =>
+    `describe("${CAPABILITY}: ${letter}", () => {});\n`;
+  // Each file holds a title named by a letter; only a, b, e, and f sit in a group's include
+  const TITLE_FILES = {
+    "client-v2/e2e/a.e2e.spec.ts": titled("a"),
+    "client-v2/src/b.test.ts": titled("b"),
+    "client-v2/src/c.ts": `if (import.meta.vitest) { ${titled("c")} }`,
+    "client-v2/src/d.ts": titled("d"),
+    "client-v2/scripts/e.test.mjs": titled("e"),
+    ".claude/skills/x/scripts/f.test.mjs": titled("f"),
+    "client-v2/node_modules/g/g.test.mjs": titled("g"),
+  };
+  const GROUPS = [
+    { dir: "client-v2", include: ["e2e/**/*.ts"] },
+    { dir: "client-v2", include: ["src/**/*.{spec,test}.{js,ts}"] },
+    { dir: "client-v2", include: ["*.test.mjs", "scripts/**/*.test.mjs"] },
+    { dir: ".claude/skills", include: ["*/scripts/*.test.mjs"] },
+  ];
+
+  it("reads titles from e2e, vitest files, node tests, and skill tests, and not from other modules", async () => {
+    const dir = await nextRoot();
+    await writeAll(dir, TITLE_FILES);
+    assert.deepEqual(
+      (await readTestSites(dir, GROUPS)).map((s) => s.title).sort(),
+      ["a", "b", "e", "f"].map(key)
+    );
+  });
+
+  const SPECS = {
+    main: "docs/specs",
+    changes: "docs/changes",
+    archive: "docs/changes/archive",
+  };
+  const LIVE_SPEC = `${SPECS.main}/${CAPABILITY}/spec.md`;
+  const SPEC_FILES = {
+    [LIVE_SPEC]: "#### Scenario: Live\n",
+    [`${SPECS.changes}/ui-migration/specs/${CAPABILITY}/spec.md`]:
+      "## MODIFIED Requirements\n#### Scenario: Live\n#### Scenario: Proposed\n",
+    [`${SPECS.archive}/2026-01-01-old/specs/${CAPABILITY}/spec.md`]:
+      "#### Scenario: Archived\n",
+  };
+
+  it("walks specs/ and active changes once per scenario, skipping changes/archive", async () => {
+    const dir = await nextRoot();
+    await writeAll(dir, SPEC_FILES);
+    const got = firstPerKey(await readScenarioCopies(dir, SPECS));
+    assert.deepEqual(got.map((s) => [keyOf(s), s.gated]).sort(), [
+      [key("Live"), true],
+      [key("Proposed"), false],
+    ]);
+    assert.equal(got.find((s) => s.name === "Live").file, LIVE_SPEC);
+  });
+
+  it("fails the run on a --base ref git cannot read", async () => {
+    const dir = await nextRoot();
+    await layout(dir, { spec: "#### Scenario: A\n", titles: [] });
+    await gitIn(dir)("init", "--quiet");
+    await assert.rejects(run(dir, ["--pairs", "--base", "no-such-ref"]));
+  });
+});
+
+describe("a line of manual.txt", () => {
+  const LINEAR_URL = "https://linear.app/acme/issue/ABC-12";
+  const QUOTING = "The agent decides, see https://example.com/why.";
+
+  it("splits at the first field holding a URL, so the reason may hold another", () => {
+    assert.deepEqual(
+      parseReasons(`${key("By hand")} ${LINEAR_URL} ${QUOTING}`),
+      [{ key: key("By hand"), url: LINEAR_URL, reason: QUOTING }]
+    );
+  });
+});
+
+const { urlPatterns } = (
+  await readConfig(
+    await rootAbove(path.dirname(fileURLToPath(import.meta.url)))
+  )
+).layout.manualRegister;
+
+// One URL per branch of the patterns: each host and repository accepted, and each near miss refused
+const REASON_URLS = [
+  ["https://linear.app/acme/issue/ABC-12/some-title", true],
+  ["https://github.com/solana-foundation/solana-playground/pull/231", true],
+  ["https://github.com/hoodieshq/solana-playground/pull/7#discussion_r1", true],
+  ["https://github.com/solana-playground/solana-playground/pull/5", false],
+  ["https://github.com/solana-foundation/solana-playground/issues/5", false],
+  ["https://linear.app/acme/project/x", false],
+  [undefined, false],
+];
+
+describe("the reason URL patterns of quality.config.json", () => {
+  for (const [url, accepted] of REASON_URLS) {
+    it(`${accepted ? "accepts" : "refuses"} ${url} as a reason`, () => {
+      assert.equal(isReasonUrl(urlPatterns, url), accepted);
+    });
+  }
 });

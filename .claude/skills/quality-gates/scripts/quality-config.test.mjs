@@ -5,7 +5,11 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { globBase } from "../../quality-spec-tests/scripts/spec-tests.mjs";
-import { CONFIG_FILE, readConfig, rootAbove } from "./config.mjs";
+import {
+  CONFIG_FILE,
+  readConfig,
+  rootAbove,
+} from "../../quality-shared/scripts/config.mjs";
 
 const ENCODING = "utf8";
 // vitest's own configuration file, in the folder of the config's vitest test group

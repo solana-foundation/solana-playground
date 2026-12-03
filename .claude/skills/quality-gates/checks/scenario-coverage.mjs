@@ -1,19 +1,19 @@
 /** The scenario check of `yarn gates:check`, by the `scenario-tests` spec. */
-import fs from "fs/promises";
 import path from "path";
 
+import { duplicateLines } from "../../quality-shared/scripts/line-list.mjs";
 import {
   firstPerKey,
+  isReasonUrl,
   keyOf,
   placeOf,
   readBaseManualKeys,
+  readReasons,
   readScenarioCopies,
   readTestSites,
   splitKey,
 } from "../../quality-spec-tests/scripts/spec-tests.mjs";
-import { duplicateLines, parseExcluded } from "../scripts/exclude-list.mjs";
 
-const ENCODING = "utf8";
 const LIST_SEPARATOR = ", ";
 export const KIND = {
   untested: "untested-scenario",
@@ -40,19 +40,6 @@ const missingScenarios = (scenarios, titles) => {
   return scenarios.filter((s) => s.gated && !s.manual && !have.has(keyOf(s)));
 };
 
-/** Whether `url` matches one of `patterns`, regular expression sources */
-export const isReasonUrl = (patterns, url) =>
-  url !== undefined && patterns.some((p) => new RegExp(p).test(url));
-
-// Keys hold spaces and a reason may quote a URL, so the first field holding `://` is the link
-export const parseReasons = (text) =>
-  parseExcluded(text).map((line) => {
-    const m = /^(.*?\S)\s+(\S*:\/\/\S*)(?:\s+(.*))?$/.exec(line);
-    return m
-      ? { key: m[1], url: m[2], reason: m[3] }
-      : { key: line, url: undefined, reason: undefined };
-  });
-
 const reasonLine = (r) => (r.url ? FORMAT.reasonLine(r) : r.key);
 
 const checkReasons = (scenarios, reasons, linked) => {
@@ -72,16 +59,6 @@ const newManual = (scenarios, baseManualKeys, reasons, isLinked) => {
       (s) => s.manual && !baseManualKeys.has(keyOf(s)) && !linked.has(keyOf(s))
     )
   );
-};
-
-/** The lines of the register at `file`, as `{ key, url, reason }`; a missing file is an empty register */
-export const readReasons = async (file) => {
-  try {
-    return parseReasons(await fs.readFile(file, ENCODING));
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-    return [];
-  }
 };
 
 // A delta repeats a key of the main specs to modify it, so a key counts twice only within them or within one delta file

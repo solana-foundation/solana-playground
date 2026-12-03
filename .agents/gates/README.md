@@ -11,7 +11,7 @@ grep, a count.
 | Weight | 0.2 | 0.4 | 0.6 | 0.8 | 1.0 |
 | --- | --- | --- | --- | --- | --- |
 | Size | XS | S | M | L | XL |
-| Breaking it | acceptable, noted | suggestion | important | important | blocks the merge |
+| Breaking it | suggestion | suggestion | important | important | blocks the merge |
 
 A violation with a concrete production failure is critical at any weight. Violations are never summed.
 

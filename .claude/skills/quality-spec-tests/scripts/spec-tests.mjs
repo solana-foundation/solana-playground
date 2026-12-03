@@ -1,10 +1,11 @@
-/** The scenario and test-title readers of `checks/scenario-coverage.mjs`, and `yarn spec:coverage --pairs`, by the `scenario-tests` spec. */
+/** The scenario, test-title, and manual register readers of the scenario check, and `yarn spec:coverage --pairs`, by the `scenario-tests` spec. */
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
-import { readConfig, rootAbove } from "../../quality-gates/scripts/config.mjs";
+import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
 import { git, GIT_ARGS } from "../../quality-shared/scripts/git.mjs";
+import { parseExcluded } from "../../quality-shared/scripts/line-list.mjs";
 
 const ENCODING = "utf8";
 const SPEC_FILE = "spec.md";
@@ -70,9 +71,6 @@ export const extractTestSites = (source) =>
     line: source.slice(0, m.index).split("\n").length,
   }));
 
-export const extractTestTitles = (source) =>
-  extractTestSites(source).map((s) => s.title);
-
 const walk = async (dir, pick, skip = () => false) => {
   const found = [];
   let entries;
@@ -111,9 +109,6 @@ export const splitKey = (key) => {
 export const placeOf = (s) => FORMAT.place(s.file, s.line);
 
 // A scenario a delta modifies is also in `specs/`, and is owed one test, not two
-export const readScenarios = async (root, specs) =>
-  firstPerKey(await readScenarioCopies(root, specs));
-
 export const firstPerKey = (copies) => {
   const seen = new Map();
   for (const s of copies) if (!seen.has(keyOf(s))) seen.set(keyOf(s), s);
@@ -185,9 +180,6 @@ export const readTestSites = async (root, groups) => {
   return sites;
 };
 
-export const readTestTitles = async (root, groups) =>
-  (await readTestSites(root, groups)).map((s) => s.title);
-
 const readBaseScenarios = async (repoDir, ref, roots, archive) => {
   const { stdout } = await git(repoDir, ...GIT_ARGS.listAllAt(ref, roots));
   const archived = path.posix.join(archive, "/");
@@ -215,6 +207,29 @@ export const readBaseManualKeys = async (repoDir, ref, roots, archive) =>
       .filter((s) => s.manual)
       .map(keyOf)
   );
+
+/** Whether `url` matches one of `patterns`, regular expression sources */
+export const isReasonUrl = (patterns, url) =>
+  url !== undefined && patterns.some((p) => new RegExp(p).test(url));
+
+// Keys hold spaces and a reason may quote a URL, so the first field holding `://` is the link
+export const parseReasons = (text) =>
+  parseExcluded(text).map((line) => {
+    const m = /^(.*?\S)\s+(\S*:\/\/\S*)(?:\s+(.*))?$/.exec(line);
+    return m
+      ? { key: m[1], url: m[2], reason: m[3] }
+      : { key: line, url: undefined, reason: undefined };
+  });
+
+/** The lines of the register at `file`, as `{ key, url, reason }`; a missing file is an empty register */
+export const readReasons = async (file) => {
+  try {
+    return parseReasons(await fs.readFile(file, ENCODING));
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    return [];
+  }
+};
 
 const copiesByKey = (scenarios) => {
   const byKey = new Map();

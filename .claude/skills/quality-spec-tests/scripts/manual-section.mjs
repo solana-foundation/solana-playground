@@ -2,9 +2,8 @@
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
-import { readReasons } from "../../quality-gates/checks/scenario-coverage.mjs";
-import { readConfig, rootAbove } from "../../quality-gates/scripts/config.mjs";
-import { splitKey } from "./spec-tests.mjs";
+import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
+import { readReasons, splitKey } from "./spec-tests.mjs";
 
 // What may follow a pull request URL in a link to that same pull request
 const URL_CONTINUATIONS = "#/?";

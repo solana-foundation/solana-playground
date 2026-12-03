@@ -4,15 +4,14 @@ import { createRequire } from "module";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
-import { readAt } from "../../quality-shared/scripts/git.mjs";
 import {
   CONFIG_FILE,
-  kindId,
-  readBindings,
   readConfig,
   readConfigAt,
   rootAbove,
-} from "./config.mjs";
+} from "../../quality-shared/scripts/config.mjs";
+import { readAt } from "../../quality-shared/scripts/git.mjs";
+import { kindId, readBindings } from "./bindings.mjs";
 import {
   addedLines,
   duplicateLines,
@@ -33,8 +32,7 @@ import {
   splitGate,
 } from "./lint-gates.mjs";
 
-export { CONFIG_FILE };
-// The README's scale: a lighter gate's break is "acceptable, noted" or a suggestion
+// The README's scale: a lighter gate's break is a suggestion
 const FAILING_WEIGHT = 0.6;
 // Base branches from before quality.config.json keep these paths; gates-engine task 4.1 removes them once master has the configuration
 export const OLD_LISTS = [
@@ -150,7 +148,7 @@ const weightsOf = (files) =>
   );
 
 /** Whether `yarn lint`'s configuration turns `ruleId` on for any file it lints; the folders come from the lint script */
-export const eslintRuleIsOn = async (clientDir, ruleId) => {
+const eslintRuleIsOn = async (clientDir, ruleId) => {
   const pkg = JSON.parse(
     await fs.readFile(path.join(clientDir, PACKAGE_JSON), ENCODING)
   );

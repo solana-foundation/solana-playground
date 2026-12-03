@@ -1,40 +1,8 @@
-/** `quality.config.json`: its reader, and the bindings that tie a gate to the check kinds or ESLint rule settling it. */
-import fs from "fs/promises";
-import path from "path";
+/** The bindings of `quality.config.json`, which tie a gate to the check kinds or ESLint rule settling it. */
 
-import { readAt } from "../../quality-shared/scripts/git.mjs";
-
-export const CONFIG_FILE = "quality.config.json";
-const ENCODING = "utf8";
 const LIST_SEPARATOR = ", ";
 const FORMAT = {
-  noConfig: (dir) => `no ${CONFIG_FILE} at or above ${dir}`,
   kindTwice: (id, gates) => `${id} (${gates.join(LIST_SEPARATOR)})`,
-};
-
-/** The nearest folder at or above `dir` that holds the configuration; throws when none does */
-export const rootAbove = async (dir) => {
-  let at = path.resolve(dir);
-  for (;;) {
-    const found = await fs.access(path.join(at, CONFIG_FILE)).then(
-      () => true,
-      () => false
-    );
-    if (found) return at;
-    if (path.dirname(at) === at) {
-      throw new Error(FORMAT.noConfig(dir));
-    }
-    at = path.dirname(at);
-  }
-};
-
-export const readConfig = async (root) =>
-  JSON.parse(await fs.readFile(path.join(root, CONFIG_FILE), ENCODING));
-
-/** The configuration at `ref`, or `undefined` when `ref` has none */
-export const readConfigAt = async (root, ref) => {
-  const text = await readAt(root, ref, CONFIG_FILE);
-  return text === undefined ? undefined : JSON.parse(text);
 };
 
 const TOOLS = ["check", "eslint"];

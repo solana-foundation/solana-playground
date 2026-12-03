@@ -1,0 +1,68 @@
+/** Temporary repositories for the tests of the quality skills. */
+import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { after } from "node:test";
+import { promisify } from "node:util";
+
+import { gitEnv } from "./git.mjs";
+
+export const BASE = "base";
+const GIT = "git";
+// A commit in a fresh repository needs an identity and no signing key
+const IDENTITY = [
+  "-c",
+  "user.name=t",
+  "-c",
+  "user.email=t@example.invalid",
+  "-c",
+  "commit.gpgsign=false",
+];
+const STEPS = {
+  init: ["init", "--quiet"],
+  addAll: ["add", "."],
+  commit: (message) => ["commit", "--quiet", "--allow-empty", "-m", message],
+  tag: (name) => ["tag", name],
+};
+
+/** A maker of empty folders under one temporary folder, which `after` removes */
+export const tempRoots = (prefix) => {
+  const tmp = fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  after(async () => fs.rm(await tmp, { recursive: true, force: true }));
+  let made = 0;
+  return async () => {
+    const dir = path.join(await tmp, String(made++));
+    await fs.mkdir(dir, { recursive: true });
+    return dir;
+  };
+};
+
+export const writeAll = async (root, files) => {
+  for (const [rel, text] of Object.entries(files)) {
+    const full = path.join(root, rel);
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    await fs.writeFile(full, text);
+  }
+};
+
+/** Runs git in `root` without a hook's repository variables, so a test never writes to the repository it runs in */
+export const gitIn =
+  (root) =>
+  (...args) =>
+    promisify(execFile)(GIT, [...IDENTITY, ...args], {
+      cwd: root,
+      env: gitEnv(),
+    });
+
+export const commit = async (root, message) => {
+  await gitIn(root)(...STEPS.addAll);
+  await gitIn(root)(...STEPS.commit(message));
+};
+
+/** Makes `root` a repository whose one commit, tagged {@link BASE}, holds its files */
+export const commitBase = async (root) => {
+  await gitIn(root)(...STEPS.init);
+  await commit(root, BASE);
+  await gitIn(root)(...STEPS.tag(BASE));
+};

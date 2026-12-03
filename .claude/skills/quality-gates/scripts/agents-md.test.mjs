@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { readConfig, rootAbove } from "./config.mjs";
+import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
 import { OLD_LISTS } from "./gates-check.mjs";
 
 const AGENTS_MD = "AGENTS.md";

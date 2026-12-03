@@ -4,8 +4,8 @@ import { createRequire } from "module";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
+import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
 import { git, GIT_ARGS } from "../../quality-shared/scripts/git.mjs";
-import { readConfig, rootAbove } from "../scripts/config.mjs";
 
 const ENCODING = "utf8";
 const PACKAGE_JSON = "package.json";
@@ -372,7 +372,7 @@ export const analyse = async (root, config) => {
 };
 
 // Against the working tree, so a local run sees a file before it is committed
-export const addedLegacyTsx = async (root, config, base) => {
+const addedLegacyTsx = async (root, config, base) => {
   const { client, importGraph } = config.layout;
   const layeredPrefix = `${client}/${importGraph.layered}/`;
   const { stdout: mergeBase } = await git(root, ...GIT_ADDED.mergeBase(base));
@@ -420,7 +420,7 @@ export const run = async ({ root, base, config }) => {
 };
 
 /** Ca and Ce per slice, one row each */
-export const report = async (root, config) => {
+const report = async (root, config) => {
   const { metrics } = await analyse(root, config);
   const width = Math.max(
     ...metrics.map((m) => m.slice.length),

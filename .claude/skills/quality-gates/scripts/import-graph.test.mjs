@@ -1,16 +1,27 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { after, before, describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { analyse, KIND } from "../checks/import-graph.mjs";
-import { readConfig, rootAbove } from "./config.mjs";
-import { CONFIG_FILE, runWith } from "./gates-check.mjs";
-import { INDEX, renderIndex } from "./lint-gates.mjs";
+import {
+  CONFIG_FILE,
+  readConfig,
+  rootAbove,
+} from "../../quality-shared/scripts/config.mjs";
+import {
+  BASE,
+  commit,
+  commitBase,
+  gitIn,
+  tempRoots,
+  writeAll,
+} from "../../quality-shared/scripts/fixture.mjs";
+import { engineFiles } from "./fixture.mjs";
+import { runWith } from "./gates-check.mjs";
 
 const CONFIG = {
   layout: {
@@ -28,11 +39,12 @@ const COUPLING_LIMIT = CONFIG.limits.coupling;
 const LAYERED = path.posix.join(layout.client, layout.importGraph.layered);
 
 const CHECK = "import-graph";
-const CHECK_FILE = `${CHECK}.mjs`;
 const CHECK_MODULE = fileURLToPath(
   new URL("../checks/import-graph.mjs", import.meta.url)
 );
-const CONFIG_MODULE = fileURLToPath(new URL("./config.mjs", import.meta.url));
+const CONFIG_MODULE = fileURLToPath(
+  new URL("../../quality-shared/scripts/config.mjs", import.meta.url)
+);
 const GIT_MODULE = fileURLToPath(
   new URL("../../quality-shared/scripts/git.mjs", import.meta.url)
 );
@@ -45,23 +57,11 @@ const CLIENT_NODE_MODULES = path.join(
   (await readConfig(REAL_ROOT)).layout.client,
   NODE_MODULES
 );
-const TMP_PREFIX = "import-graph-";
 const ENCODING = "utf8";
 const REPORT_FLAG = "--report";
 const NO_MODULES = /client-v2\/node_modules.*yarn install/;
 
-const tmp = fs.mkdtemp(path.join(os.tmpdir(), TMP_PREFIX));
-after(async () => fs.rm(await tmp, { recursive: true, force: true }));
-let fixtures = 0;
-const nextRoot = async () => path.join(await tmp, String(fixtures++));
-
-const writeAll = async (root, files) => {
-  for (const [rel, text] of Object.entries(files)) {
-    const full = path.join(root, rel);
-    await fs.mkdir(path.dirname(full), { recursive: true });
-    await fs.writeFile(full, text);
-  }
-};
+const nextRoot = tempRoots("import-graph-");
 
 const TSCONFIG_TEXT = JSON.stringify({
   compilerOptions: { paths: { "@/*": ["./src/*"] } },
@@ -219,31 +219,22 @@ const GATE = {
 };
 const fixOf = (id) => `the fix of ${id}.`;
 const fixLine = (id) => `  Fix: ${fixOf(id)}`;
-const GATE_FILES = Object.fromEntries(
-  Object.values(GATE).map((id) => [
-    `${id}.md`,
-    `---\nweight: 0.6\ntest: a count\n---\n\nA rule.\n\nFix: ${fixOf(id)}\n`,
-  ])
-);
 const BINDINGS = [
   [GATE.cohesion, KIND.cohesion],
   [GATE.coupling, KIND.coupling],
   [GATE.exports, KIND.unusedExport],
   [GATE.legacy, KIND.legacyUi],
 ].map(([gate, kind]) => ({ gate, check: CHECK, kinds: [kind] }));
-const SETUP = {
-  ...Object.fromEntries(
-    Object.entries(GATE_FILES).map(([file, text]) => [
-      path.posix.join(layout.gates, file),
-      text,
+const SETUP = engineFiles(
+  { ...CONFIG, bindings: BINDINGS },
+  Object.fromEntries(
+    Object.values(GATE).map((id) => [
+      `${id}.md`,
+      `---\nweight: 0.6\ntest: a count\n---\n\nA rule.\n\nFix: ${fixOf(id)}\n`,
     ])
   ),
-  [path.posix.join(layout.gates, INDEX)]: renderIndex(BINDINGS, GATE_FILES),
-  [CONFIG_FILE]: JSON.stringify({ ...CONFIG, bindings: BINDINGS }),
-  [path.posix.join(layout.checks, CHECK_FILE)]: `export * from ${JSON.stringify(
-    CHECK_MODULE
-  )};\n`,
-};
+  { [CHECK]: CHECK_MODULE }
+);
 
 const FINDING = finding(KIND.cohesion, SLICE.split);
 const line = (gate, found) => `${gate}: ${found}`;
@@ -413,49 +404,27 @@ describe("the import-graph CLI", () => {
   });
 });
 
-const GIT = "git";
-// A commit in a fresh repository needs an identity and no signing key
-const IDENTITY = [
-  "-c",
-  "user.name=t",
-  "-c",
-  "user.email=t@example.invalid",
-  "-c",
-  "commit.gpgsign=false",
-];
-const BASE = "base";
-const STEPS = {
-  init: ["init", "--quiet"],
-  addAll: ["add", "."],
-  commit: (message) => ["commit", "--quiet", "-m", message],
-  tagBase: ["tag", BASE],
-  move: (from, to) => ["mv", from, to],
-};
 const AGAINST_BASE = ["--base", BASE];
-const COMMIT_MESSAGE = "c";
+const HEAD = "head";
 
-const gitFixture = async () => {
+/** A fixture whose commit tagged `base` holds `baseFiles`, then `headFiles` committed when given */
+const againstBase = async (baseFiles, headFiles) => {
   const root = await fixtureRoot();
-  const git = (args) =>
-    promisify(execFile)(GIT, [...IDENTITY, ...args], { cwd: root });
-  await git(STEPS.init);
-  const commit = async (files) => {
-    await writeAll(root, files);
-    await git(STEPS.addAll);
-    await git(STEPS.commit(COMMIT_MESSAGE));
-  };
-  return { root, git, commit };
+  await writeAll(root, baseFiles);
+  await commitBase(root);
+  if (headFiles) {
+    await writeAll(root, headFiles);
+    await commit(root, HEAD);
+  }
+  return root;
 };
 
 describe("architecture-checks: A line the base list lacks", () => {
   it("THEN exits with an error naming the line", async () => {
-    const { root, git, commit } = await gitFixture();
-    await commit({ ...ONE_FINDING, ...listOf([FINDING_LINE]) });
-    await git(STEPS.tagBase);
-    await commit({
-      ...src(splitSlice(SLICE.twin)),
-      ...listOf([FINDING_LINE, TWIN]),
-    });
+    const root = await againstBase(
+      { ...ONE_FINDING, ...listOf([FINDING_LINE]) },
+      { ...src(splitSlice(SLICE.twin)), ...listOf([FINDING_LINE, TWIN]) }
+    );
     const { code, output } = await gatesCheck(root, AGAINST_BASE);
     assert.equal(code, 1);
     outputHas(output, TWIN);
@@ -464,10 +433,10 @@ describe("architecture-checks: A line the base list lacks", () => {
 
 describe("architecture-checks: A base without the list", () => {
   it("THEN exits 0", async () => {
-    const { root, git, commit } = await gitFixture();
-    await commit(src(splitSlice(SLICE.split)));
-    await git(STEPS.tagBase);
-    await commit({ ...SETUP, ...listOf([FINDING_LINE]) });
+    const root = await againstBase(src(splitSlice(SLICE.split)), {
+      ...SETUP,
+      ...listOf([FINDING_LINE]),
+    });
     const { code, output } = await gatesCheck(root, AGAINST_BASE);
     assert.equal(code, 0, output);
   });
@@ -486,14 +455,14 @@ const COMPONENT = (name) => `export const ${name} = () => null;\n`;
 const EMPTY_MODULE = "export {};\n";
 const UI_EXT = ".tsx";
 
+const LISTED = { ...ONE_FINDING, ...listOf([FINDING_LINE]) };
+
 let legacyRun;
 // Both legacy scenarios read one run, started by whichever test asks first
 const legacyResult = () =>
   (legacyRun ??= (async () => {
-    const { root, git, commit } = await gitFixture();
-    await commit({ ...ONE_FINDING, ...listOf([FINDING_LINE]) });
-    await git(STEPS.tagBase);
-    await commit(
+    const root = await againstBase(
+      LISTED,
       src({
         [LEGACY.fresh]: COMPONENT(path.basename(LEGACY.fresh, UI_EXT)),
         [LEGACY.freshTest]: EMPTY_MODULE,
@@ -512,9 +481,7 @@ describe("architecture-checks: A new component under a legacy root", () => {
 
 describe("architecture-checks: An uncommitted component under a legacy root", () => {
   it("THEN exits with an error naming the file", async () => {
-    const { root, git, commit } = await gitFixture();
-    await commit({ ...ONE_FINDING, ...listOf([FINDING_LINE]) });
-    await git(STEPS.tagBase);
+    const root = await againstBase(LISTED);
     await writeAll(
       root,
       src({ [LEGACY.draft]: COMPONENT(path.basename(LEGACY.draft, UI_EXT)) })
@@ -527,18 +494,19 @@ describe("architecture-checks: An uncommitted component under a legacy root", ()
 
 describe("architecture-checks: A component moved under a legacy root", () => {
   it("THEN exits with an error naming the file", async () => {
-    const { root, git, commit } = await gitFixture();
-    await commit({
-      ...ONE_FINDING,
-      ...listOf([FINDING_LINE]),
+    const root = await againstBase({
+      ...LISTED,
       ...src({
         [LEGACY.movedFrom]: COMPONENT(path.basename(LEGACY.moved, UI_EXT)),
       }),
     });
-    await git(STEPS.tagBase);
     await fs.mkdir(path.join(root, inLayered(LEGACY.dir)));
-    await git(STEPS.move(inLayered(LEGACY.movedFrom), inLayered(LEGACY.moved)));
-    await git(STEPS.commit(COMMIT_MESSAGE));
+    await gitIn(root)(
+      "mv",
+      inLayered(LEGACY.movedFrom),
+      inLayered(LEGACY.moved)
+    );
+    await commit(root, HEAD);
     const { code, output } = await gatesCheck(root, AGAINST_BASE);
     assert.equal(code, 1);
     outputHas(output, inLayered(LEGACY.moved));

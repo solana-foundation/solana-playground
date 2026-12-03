@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { readConfig, rootAbove } from "./config.mjs";
+import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
 
 const WEIGHTS = ["0.2", "0.4", "0.6", "0.8", "1.0"];
 const HEAVIEST = WEIGHTS.at(-1);
@@ -20,7 +20,7 @@ export const SCRIPT = fileURLToPath(import.meta.url);
 const SELF = path.basename(SCRIPT);
 export const FLAGS = { writeIndex: "--write-index" };
 
-// gates-review skips a gate whose index line has SETTLED_BY and not LEFT_TO_REVIEW; agents-md.test.mjs pins both
+// gates-review skips a gate whose index line has SETTLED_BY and not LEFT_TO_REVIEW; gates-review.test.mjs pins both
 export const SETTLED_BY = "settled by";
 export const LEFT_TO_REVIEW = "left to gates-review";
 

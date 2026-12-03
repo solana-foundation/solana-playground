@@ -98,7 +98,7 @@ configuration is JSON, so no code of the base branch runs.
 ### 5. Weight decides whether a finding fails
 
 An unlisted finding of a gate of weight 0.6 or more fails the run; one of a lighter gate prints as a warning and never
-fails. This follows the scale of `.agents/gates/README.md`, where breaking a 0.2 gate is "acceptable, noted" and 0.6 is
+fails. This follows the scale of `.agents/gates/README.md`, where breaking a 0.2 or 0.4 gate is a "suggestion" and 0.6 is
 "important". The list's own errors (stale, duplicate, a line the base lacks) and the binding errors fail at any
 weight, because they concern the list and the bindings, not the code. A finding without a key fails at any weight
 too. Such a finding is a list or register error that no line can hold, so a warning would let it merge for good. A

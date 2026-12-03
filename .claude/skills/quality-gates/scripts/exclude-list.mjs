@@ -1,15 +1,12 @@
-/**
- * The exclude list of `yarn gates:check`: one `<gate id>: <key>` per line, `#` comment lines, and a list that only
- * shrinks against the base branch's copy.
- */
+/** The exclude list of `yarn gates:check`: one `<gate id>: <key>` per line, shrinking only against the base branch's copy. */
+import {
+  duplicateLines,
+  parseExcluded,
+} from "../../quality-shared/scripts/line-list.mjs";
+
+export { duplicateLines, parseExcluded };
 
 const SEPARATOR = ": ";
-
-export const parseExcluded = (text) =>
-  text
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter((line) => line && !line.startsWith("#"));
 
 export const formatLine = ({ gate, key }) => `${gate}${SEPARATOR}${key}`;
 
@@ -19,13 +16,7 @@ export const parseLine = (line) => {
   return { gate: line.slice(0, at), key: line.slice(at + SEPARATOR.length) };
 };
 
-export const duplicateLines = (lines) => [
-  ...new Set(lines.filter((k, i) => lines.indexOf(k) !== i)),
-];
-
-// A base without the list (`undefined`) adds none, so the PR that introduces a list passes its own check
-export const addedLines = (base, head, allowed = new Set()) => {
-  if (base === undefined) return [];
+export const addedLines = (base, head, allowed) => {
   const had = new Set(base);
   return head.filter((k) => !had.has(k) && !allowed.has(k));
 };
