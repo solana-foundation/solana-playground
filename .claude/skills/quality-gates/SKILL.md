@@ -71,7 +71,7 @@ tree files under `<root>/.agents/gates/`, print `gates read from the working tre
 the warnings.
 
 Then run `node <skill>/scripts/lint-gates.mjs <root>/.agents/gates`. Print each error it reports as a warning: a
-malformed gate in the working tree fails the PR that adds it, through the reviewers, not through this run.
+malformed gate in the working tree fails the PR that adds it through `yarn gates:check`, not through this run.
 
 ## 4. Collect the lines
 

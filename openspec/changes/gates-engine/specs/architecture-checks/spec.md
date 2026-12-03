@@ -86,12 +86,18 @@ runs that branch.
 With `--base <ref>`, the import-graph check of `yarn gates:check` SHALL report, under the gate
 `architecture/ui-in-current-structure`, each `.tsx` file added since the merge base of `<ref>` and `HEAD` under a
 top-level folder of `client-v2/src` other than `app`, `widgets`, `features`, `entities`, and `shared`, a file moved
-there from elsewhere included. Test files SHALL NOT count. The finding SHALL have no key, so the exclude list cannot
+there from elsewhere included. A file added in the working tree and not yet committed SHALL count. Test files SHALL
+NOT count. The finding SHALL have no key, so the exclude list cannot
 name it.
 
 #### Scenario: A new component under a legacy root
 
 - **WHEN** a commit since the base adds `client-v2/src/components/<name>.tsx`
+- **THEN** exits with an error naming the file
+
+#### Scenario: An uncommitted component under a legacy root
+
+- **WHEN** the working tree adds `client-v2/src/components/<name>.tsx` that no commit holds
 - **THEN** exits with an error naming the file
 
 #### Scenario: A new test file under a legacy root

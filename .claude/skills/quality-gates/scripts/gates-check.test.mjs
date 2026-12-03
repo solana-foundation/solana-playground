@@ -7,6 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { promisify } from "node:util";
 
 import { LIST_PATH, MAP_PATH, runWith } from "./gates-check.mjs";
+import { renderIndex } from "./lint-gates.mjs";
 
 const tmp = fs.mkdtemp(path.join(os.tmpdir(), "gates-check-"));
 after(async () => fs.rm(await tmp, { recursive: true, force: true }));
@@ -25,14 +26,18 @@ const gateFile = (weight) =>
 /** A repository with `gates` ({ id: weight }) and the map `map` */
 const fixture = async (name, gates, map) => {
   const root = path.join(await tmp, name);
+  const files = Object.fromEntries(
+    Object.entries(gates).map(([id, w]) => [`${id}.md`, gateFile(w)])
+  );
   await writeAll(root, {
     ...Object.fromEntries(
-      Object.entries(gates).map(([id, w]) => [
-        `.agents/gates/${id}.md`,
-        gateFile(w),
+      Object.entries(files).map(([file, text]) => [
+        `.agents/gates/${file}`,
+        text,
       ])
     ),
     ".agents/gates/README.md": "# Gates\n",
+    ".agents/gates/INDEX.md": renderIndex(files),
     [MAP_PATH]: JSON.stringify(map),
   });
   return root;
@@ -85,6 +90,25 @@ describe("quality-gates: A map entry with no gate", () => {
     it("THEN exits with an error, naming the entry", () => {
       assert.equal(result.code, 1);
       assert.match(result.output, /writing\/gone/);
+    });
+  });
+});
+
+describe("quality-gates: A gate file the linter rejects", () => {
+  describe("WHEN `yarn gates:check` runs over a gate file whose weight is off the scale", () => {
+    let result;
+    before(async () => {
+      const root = await fixture(
+        "bad-weight",
+        { "writing/a": 0.8 },
+        { "writing/a": { judgement: true } }
+      );
+      await writeAll(root, { ".agents/gates/writing/a.md": gateFile(8) });
+      result = await runIn(root, [], new Set());
+    });
+    it("THEN exits with an error, naming the gate", () => {
+      assert.equal(result.code, 1);
+      assert.match(result.output, /^ {2}writing\/a: weight is 8/m);
     });
   });
 });
@@ -447,6 +471,10 @@ describe("quality-gates: The pull request that adds a scripted gate", () => {
       await git(root)("tag", "base");
       await writeAll(root, {
         ".agents/gates/writing/heavy.md": gateFile(0.6),
+        ".agents/gates/INDEX.md": renderIndex({
+          "writing/a.md": gateFile(0.6),
+          "writing/heavy.md": gateFile(0.6),
+        }),
         [MAP_PATH]: JSON.stringify({
           "writing/a": { judgement: true },
           "writing/heavy": FAKE,

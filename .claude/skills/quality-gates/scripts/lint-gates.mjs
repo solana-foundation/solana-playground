@@ -66,7 +66,9 @@ export const renderIndex = (files) =>
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([id, text]) => {
         const { fields, body } = splitGate(text);
-        return `## ${id}\n\nweight: ${fields.weight} · test: ${fields.test}\n\n${body.trim()}`;
+        return `## ${id}\n\nweight: ${fields.weight} · test: ${
+          fields.test
+        }\n\n${body.trim()}`;
       }),
   ].join("\n\n") + "\n";
 
@@ -82,7 +84,7 @@ export const lintGates = (files) => {
   return errors;
 };
 
-const readGates = async (dir) => {
+export const readGates = async (dir) => {
   const files = (await readdir(dir, { recursive: true })).filter((file) =>
     file.endsWith(".md")
   );
@@ -96,7 +98,10 @@ const readGates = async (dir) => {
   );
 };
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const write = process.argv[2] === "--write-index";
   const dir = process.argv[write ? 3 : 2];
   if (!dir) {

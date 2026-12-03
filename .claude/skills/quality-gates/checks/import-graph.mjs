@@ -312,17 +312,25 @@ const git = (root, ...args) =>
     maxBuffer: 16 << 20,
   });
 
+// Against the working tree, so a local run sees a file before it is committed
 export const addedLegacyTsx = async (root, base) => {
-  const { stdout } = await git(
+  const { stdout: mergeBase } = await git(root, "merge-base", base, "HEAD");
+  const { stdout: added } = await git(
     root,
     "diff",
     "--name-only",
     // A rename is a delete and an add, so a file moved into a legacy root counts as added
     "--no-renames",
     "--diff-filter=A",
-    `${base}...HEAD`
+    mergeBase.trim()
   );
-  return stdout.split("\n").filter((file) => {
+  const { stdout: untracked } = await git(
+    root,
+    "ls-files",
+    "--others",
+    "--exclude-standard"
+  );
+  return `${added}${untracked}`.split("\n").filter((file) => {
     const parts = file.split("/");
     return (
       parts[0] === "client-v2" &&

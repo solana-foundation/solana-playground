@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 
 import { COUPLING_LIMIT, analyse, report } from "../checks/import-graph.mjs";
 import { LIST_PATH, MAP_PATH, runWith } from "./gates-check.mjs";
+import { renderIndex } from "./lint-gates.mjs";
 
 const CHECK_MODULE = fileURLToPath(
   new URL("../checks/import-graph.mjs", import.meta.url)
@@ -121,17 +122,23 @@ describe("architecture-checks: An export the else branch of an in-source test bl
 
 const GATE_FILES = Object.fromEntries(
   [
-    ["architecture/cohesive-module", 0.6],
-    ["architecture/narrow-coupling", 0.6],
-    ["architecture/ui-in-current-structure", 0.6],
-  ].map(([id, w]) => [
-    `.agents/gates/${id}.md`,
-    `---\nweight: ${w}\ntest: a count\n---\n\nA rule.\n`,
+    "architecture/cohesive-module",
+    "architecture/narrow-coupling",
+    "architecture/ui-in-current-structure",
+  ].map((id) => [
+    `${id}.md`,
+    `---\nweight: 0.6\ntest: a count\n---\n\nA rule.\n`,
   ])
 );
 const GRAPH = { check: "import-graph" };
 const SETUP = {
-  ...GATE_FILES,
+  ...Object.fromEntries(
+    Object.entries(GATE_FILES).map(([file, text]) => [
+      `.agents/gates/${file}`,
+      text,
+    ])
+  ),
+  ".agents/gates/INDEX.md": renderIndex(GATE_FILES),
   [MAP_PATH]: JSON.stringify({
     "architecture/cohesive-module": GRAPH,
     "architecture/narrow-coupling": GRAPH,
@@ -342,6 +349,21 @@ describe("architecture-checks: A new component under a legacy root", () => {
     const { code, output } = await legacyResult();
     assert.equal(code, 1);
     assert.match(output, /^ {2}client-v2\/src\/components\/Fresh\.tsx$/m);
+  });
+});
+
+describe("architecture-checks: An uncommitted component under a legacy root", () => {
+  it("THEN exits with an error naming the file", async () => {
+    const { root, git, commit } = await gitFixture("legacy-uncommitted");
+    await commit({ ...ONE_FINDING, ...listOf([FINDING_LINE]) });
+    await git("tag", "base");
+    await writeAll(
+      root,
+      src({ "components/Draft.tsx": "export const Draft = () => null;\n" })
+    );
+    const { code, output } = await gatesCheck(root, ["--base", "base"]);
+    assert.equal(code, 1);
+    assert.match(output, /^ {2}client-v2\/src\/components\/Draft\.tsx$/m);
   });
 });
 

@@ -19,6 +19,16 @@ that tool settles all of it.
 - **WHEN** `yarn gates:check` runs over a map entry whose gate file does not exist
 - **THEN** exits with an error, naming the entry
 
+### Requirement: Every gate file passes the gates linter
+
+`yarn gates:check` SHALL run the gates linter over `.agents/gates/` and SHALL exit with an error on each file it
+rejects, a stale `INDEX.md` included, naming the file and the error.
+
+#### Scenario: A gate file the linter rejects
+
+- **WHEN** `yarn gates:check` runs over a gate file whose weight is off the scale
+- **THEN** exits with an error, naming the gate
+
 ### Requirement: A run executes each check once
 
 `yarn gates:check` SHALL run each check the map names once, however many gates name it, and SHALL pass `--base <ref>`

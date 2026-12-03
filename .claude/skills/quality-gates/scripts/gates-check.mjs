@@ -20,6 +20,7 @@ import {
   parseExcluded,
   readExcludedAt,
 } from "../../quality-shared/scripts/exclude-list.mjs";
+import { lintGates, readGates as readGateFiles } from "./lint-gates.mjs";
 
 export const MAP_PATH = ".claude/skills/quality-gates/settled-by.json";
 export const LIST_PATH = ".claude/skills/quality-gates/excluded.txt";
@@ -236,6 +237,10 @@ export const runWith = (ruleIsOn) => async (root, args) => {
     .filter((f) => !map[f.gate]?.check)
     .map((f) => `${f.gate}: ${f.key ?? f.where}`);
 
+  // A weight the scale lacks reads as NaN, which would turn a failing gate's findings into warnings
+  const malformedFiles = lintGates(
+    await readGateFiles(path.join(root, GATES_DIR))
+  );
   const unmapped = [...gates.keys()].filter((id) => !(id in map)).sort();
   const noGate = Object.keys(map)
     .filter((id) => !gates.has(id))
@@ -289,6 +294,10 @@ export const runWith = (ruleIsOn) => async (root, args) => {
       foreign
     ),
     ...section(
+      `Gate files the gates linter rejects (fix the file; for ${GATES_DIR}/INDEX.md run node .claude/skills/quality-gates/scripts/lint-gates.mjs --write-index ${GATES_DIR}):`,
+      malformedFiles
+    ),
+    ...section(
       "Gates the map does not name (add each to settled-by.json: a check, an ESLint rule, or judgement):",
       unmapped
     ),
@@ -309,7 +318,8 @@ export const runWith = (ruleIsOn) => async (root, args) => {
     } lines on the exclude list`,
   ];
   const failed =
-    unmapped.length +
+    malformedFiles.length +
+      unmapped.length +
       noGate.length +
       malformed.length +
       rulesOff.length +
