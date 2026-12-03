@@ -1,4 +1,5 @@
 /* eslint-disable max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
+import { Button } from "@solana/ui/button";
 import type { ReactNode } from "react";
 
 import type {
@@ -10,7 +11,6 @@ import type {
 } from "@/entities/tutorial";
 import type { RunResult, Turn, Wrote } from "@/features/tutorial-conversation";
 import { shortKey } from "@/shared/lib/short-key";
-import { Button } from "@/shared/ui/button";
 
 import { linesNow } from "../model/lines-now";
 import BaseActCard from "./BaseActCard";
@@ -267,7 +267,7 @@ const TurnView = ({
         ? followButton(turn.follow, nextTutorial, on)
         : null;
       return (
-        <div className="flex flex-col items-start gap-2">
+        <div className="flex flex-col items-start gap-xs">
           <BaseSay text={turn.text} />
           {button && (
             <Button variant="ghost" size="sm" onClick={button.onClick}>

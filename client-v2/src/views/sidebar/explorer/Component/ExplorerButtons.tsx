@@ -1,36 +1,36 @@
+import type { RemixiconComponentType } from "@remixicon/react";
 import {
-  FilePlus,
-  FolderPlus,
-  LucideIcon,
-  Minimize2,
-  Undo2,
-} from "lucide-react";
+  RiArrowGoBackLine,
+  RiCollapseDiagonalLine,
+  RiFileAddFill,
+  RiFileAddLine,
+  RiFolderAddFill,
+  RiFolderAddLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
 import { FC } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
 
 import { PgExplorer, PgRouter } from "../../../../utils";
 import { CreateItem } from "./Modals";
 import { useCreateItem } from "./useCreateItem";
 
+const NewFileIcon = icon(RiFileAddLine, RiFileAddFill);
+const NewFolderIcon = icon(RiFolderAddLine, RiFolderAddFill);
+
 const ExplorerButtons = () => (
-  <div
-    className={cn(
-      "flex justify-end px-2 py-1 [&_button]:my-2",
-      // Muted at rest; the ghost button's hover brings the foreground colour
-      "[&_button]:text-muted-foreground"
-    )}
-  >
+  // Muted at rest; the ghost button's hover brings the strong colour
+  <div className="flex justify-end gap-2xs px-xs py-xs [&_button]:text-subtle">
     <NewItemButton
-      Icon={FilePlus}
+      Icon={NewFileIcon}
       title="New file"
       failureAction="add a file"
     />
     <NewItemButton
-      Icon={FolderPlus}
+      Icon={NewFolderIcon}
       title="New folder"
       failureAction="add a folder"
     />
@@ -41,7 +41,7 @@ const ExplorerButtons = () => (
 );
 
 interface ButtonProps {
-  Icon: LucideIcon;
+  Icon: RemixiconComponentType;
   title: string;
   /** What did not happen when the click fails, completing "Could not …" */
   failureAction: string;
@@ -59,12 +59,11 @@ const NewItemButton: FC<React.PropsWithChildren<ButtonProps>> = ({
       onClick={createItem}
       onError={reportButtonFailure(failureAction)}
       variant="ghost"
-      size="icon-sm"
+      size="sm"
       title={title}
-      loadingText={<span className="sr-only">{title}</span>}
-    >
-      <Icon className="size-4" />
-    </AsyncButton>
+      aria-label={title}
+      icon={<Icon aria-hidden />}
+    />
   );
 };
 
@@ -72,11 +71,11 @@ const CollapseAllButton = () => (
   <Button
     onClick={() => PgExplorer.collapseAllFolders()}
     variant="ghost"
-    size="icon-sm"
+    size="sm"
     title="Collapse folders"
-  >
-    <Minimize2 className="size-4" />
-  </Button>
+    aria-label="Collapse folders"
+    icon={<RiCollapseDiagonalLine aria-hidden />}
+  />
 );
 
 const GoBackButton = () => (
@@ -84,14 +83,12 @@ const GoBackButton = () => (
     onClick={() => PgRouter.navigate()}
     onError={reportButtonFailure("go back to your projects")}
     variant="ghost"
-    size="icon-sm"
+    size="sm"
     title="Go back to projects"
     // The button's name; without it `title` would rename the button
     aria-label="Go back to your project"
-    loadingText={<span className="sr-only">Go back to your project</span>}
-  >
-    <Undo2 className="size-4" />
-  </AsyncButton>
+    icon={<RiArrowGoBackLine aria-hidden />}
+  />
 );
 
 export default ExplorerButtons;

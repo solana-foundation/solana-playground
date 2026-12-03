@@ -2,6 +2,7 @@ import type { StandardProperties } from "csstype";
 
 import { resolveColor } from "../../shared/lib/css-color";
 import { createLogger } from "../../shared/lib/logger";
+import { CODE_COLORS } from "../../themes/code-colors";
 import { PgCommon } from "../common";
 import type { ValueOf } from "../types";
 import { alpha } from "./alpha";
@@ -447,8 +448,12 @@ export class PgTheme {
 
           settings: {
             background:
-              // Transparent background results with a full black background
-              editorStyles.default.bg === "transparent"
+              // The design system's editor colours have a background of their
+              // own (`code-colors.css`), as the editor's is transparent
+              CODE_COLORS === "ds"
+                ? "var(--code-textmate-bg)"
+                : // Transparent background results with a full black background
+                editorStyles.default.bg === "transparent"
                 ? theme.colors.default.bgPrimary
                 : editorStyles.default.bg,
             foreground: editorStyles.default.color,

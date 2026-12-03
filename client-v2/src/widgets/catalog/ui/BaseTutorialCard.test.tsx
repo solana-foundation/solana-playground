@@ -8,8 +8,8 @@ import BaseTutorialCard from "./BaseTutorialCard";
 
 // The entity's entry reaches the store; the card needs only its cover
 vi.mock("@/entities/tutorial", async () => ({
-  TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-    .default,
+  TutorialThumb: (await import("@/entities/tutorial/ui/TutorialRow"))
+    .TutorialThumb,
 }));
 
 /** Hello Anchor's card at `progress`, with this Open and busy state */
@@ -110,7 +110,7 @@ describe("BaseTutorialCard", () => {
     const { container } = render(
       <BaseTutorialCard {...props({ state: "new" })} />
     );
-    expect(container.querySelector('[data-slot="action-card"]')).not.toBeNull();
+    expect(container.querySelector("[data-orientation]")).not.toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     const corner = container.querySelector("[data-card-corner]");
     expect(corner).not.toBeNull();
@@ -120,7 +120,7 @@ describe("BaseTutorialCard", () => {
   it("puts the word over the name", () => {
     render(<BaseTutorialCard {...props({ state: "new" })} />);
     const word = screen.getByText("Beginner · Anchor");
-    expect(word.dataset.slot).toBe("action-card-eyebrow");
+    expect(word.closest("p")).not.toBeNull();
     const title = screen.getByRole("heading", { name: "Hello Anchor" });
     expect(
       word.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
@@ -131,8 +131,7 @@ describe("BaseTutorialCard", () => {
     const { container } = render(
       <BaseTutorialCard {...props({ state: "new" })} eyebrow="" />
     );
-    expect(
-      container.querySelector('[data-slot="action-card-eyebrow"]')
-    ).toBeNull();
+    // The title and the description are the lines left
+    expect(container.querySelectorAll("p")).toHaveLength(2);
   });
 });

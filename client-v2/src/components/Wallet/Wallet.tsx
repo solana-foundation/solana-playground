@@ -1,4 +1,15 @@
 import {
+  RiArrowDownSLine,
+  RiCloseLine,
+  RiQuestionFill,
+  RiQuestionLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Menu } from "@solana/ui/menu";
+import { Popover } from "@solana/ui/popover";
+import { Tooltip } from "@solana/ui/tooltip";
+import {
   FC,
   useCallback,
   useEffect,
@@ -9,17 +20,7 @@ import {
 import { Rnd } from "react-rnd";
 import styled, { css } from "styled-components";
 
-import { Button } from "@/shared/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
-import { HelpTip } from "@/shared/ui/help-tip";
-import { Icon } from "@/shared/ui/icon";
-import { MenuItemText } from "@/shared/ui/menu-extras";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+import { ValidatedField } from "@/shared/ds/validated-input";
 
 import {
   useKeybind,
@@ -30,7 +31,6 @@ import {
 import {
   Fn,
   PgCommon,
-  PgTheme,
   PgView,
   PgWallet,
   Wallet as WalletType,
@@ -38,13 +38,14 @@ import {
 import ErrorBoundary from "../ErrorBoundary";
 import FadeIn from "../FadeIn";
 import Img from "../Img";
-import Input from "../Input";
 import { forgetWalletAnchor, onWalletAnchor, walletAnchor } from "./anchor";
 import Balance from "./Balance";
 import { useDarken } from "./hooks";
 import Send from "./Send";
 import Settings from "./Settings";
 import Transactions from "./Transactions";
+
+const QuestionIcon = icon(RiQuestionLine, RiQuestionFill);
 
 const Wallet = () => {
   const show = useRenderOnChange(PgWallet.onDidChangeShow);
@@ -73,6 +74,8 @@ const FloatingWallet = () => {
     return () => {
       stop();
       forgetWalletAnchor();
+      // A drag cut short by closing the window must not leave the page unselectable
+      document.body.style.userSelect = "";
     };
   }, []);
 
@@ -109,6 +112,12 @@ const FloatingWallet = () => {
         ref={rnd}
         onDragStart={() => {
           isDragged.current = true;
+          // Dragging over the page behind would select its text. Only while
+          // the drag lasts, so the page's own selection is untouched after it
+          document.body.style.userSelect = "none";
+        }}
+        onDragStop={() => {
+          document.body.style.userSelect = "";
         }}
         default={{
           x: window.innerWidth - (WALLET_WIDTH + 12),
@@ -125,12 +134,21 @@ const FloatingWallet = () => {
         // full pages (`z-40`) and the dialogs and menus (`z-50`)
         style={{ zIndex: 30 }}
       >
-        <WalletWrapper>
+        {/* A design-system area: the window and everything in it. Two
+            backgrounds: `elevated` is a faint tint of white, so it needs the
+            page colour under it to be opaque, or the page shows through */}
+        <FadeIn
+          data-ds
+          className={[
+            "size-full rounded-card bg-page shadow-elevation-3",
+            "bg-[linear-gradient(var(--surface-elevated),var(--surface-elevated))]",
+          ].join(" ")}
+        >
           <ErrorBoundary>
             <WalletTop />
             <WalletMain />
           </ErrorBoundary>
-        </WalletWrapper>
+        </FadeIn>
       </Rnd>
     </>
   );
@@ -157,12 +175,6 @@ const WalletBound = styled.div`
   `}
 `;
 
-const WalletWrapper = styled(FadeIn)`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.default)};
-  `}
-`;
-
 const WalletTop = () => {
   const [rename, setRename] = useState(false);
 
@@ -170,19 +182,13 @@ const WalletTop = () => {
   const hideRename = useCallback(() => setRename(false), []);
 
   return (
-    <WalletTopWrapper>
+    <div className="relative flex h-12 items-center justify-center px-3">
       <Settings showRename={showRename} />
       {rename ? <WalletRename hideRename={hideRename} /> : <WalletName />}
       <WalletClose />
-    </WalletTopWrapper>
+    </div>
   );
 };
-
-const WalletTopWrapper = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.top.default)};
-  `}
-`;
 
 export const WalletName = () => {
   const wallet = useWallet();
@@ -204,64 +210,103 @@ export const WalletName = () => {
   if (!wallet) return null;
 
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <DropdownMenu onOpenChange={(open) => (open ? darken() : lighten())}>
-        {/* One element carries both triggers: each `asChild` passes its props
-          and ref on to `WalletTitleWrapper` */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <WalletTitleWrapper>
-                {!wallet.isPg && (
-                  <WalletTitleIcon src={wallet.icon} alt={wallet.name} />
-                )}
-                <WalletTitleText>
-                  {getAccountDisplayName(wallet)}
-                </WalletTitleText>
-                <Icon name="chevron-down" size={16} />
-              </WalletTitleWrapper>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
-          <TooltipContent>Accounts</TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent>
-          {/* All of the Playground Wallet accounts */}
-          {PgWallet.accounts.map((acc, i) => (
-            <DropdownMenuItem
-              key={"pg-" + i}
-              // A running deploy holds the accounts (`PgWallet.holdSwitch`)
-              disabled={PgWallet.isSwitchHeld}
-              onSelect={() => PgWallet.switch(i)}
-            >
-              <MenuItemText>
-                {getAccountDisplayName(PgWallet.create(acc))}
-              </MenuItemText>
-            </DropdownMenuItem>
-          ))}
-          {/* All of the connected Wallet Standard accounts */}
-          {PgWallet.getConnectedStandardWallets().map((standardWallet) => (
-            <DropdownMenuItem
-              key={"standard-" + standardWallet.name}
-              disabled={PgWallet.isSwitchHeld}
-              onSelect={() => PgWallet.selectStandard(standardWallet.name)}
-            >
-              {/* An image, which the item does not size as it does its icons */}
-              <Img
-                src={standardWallet.icon}
-                alt={standardWallet.name}
-                className="size-4 shrink-0 rounded-sm"
+    <span className="inline-flex items-center gap-2xs">
+      <Menu.Root onOpenChange={(open) => (open ? darken() : lighten())}>
+        {/* One button carries both triggers: the tooltip's renders the
+          menu's, which renders the button */}
+        <Tooltip.Root>
+          <Tooltip.Trigger
+            render={
+              <Menu.Trigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    startIcon={
+                      wallet.isPg ? undefined : (
+                        <Img
+                          src={wallet.icon}
+                          alt={wallet.name}
+                          className="size-icon-sm shrink-0"
+                        />
+                      )
+                    }
+                    endIcon={<RiArrowDownSLine aria-hidden />}
+                    className="text-subtle hover:text-strong data-popup-open:text-strong"
+                  />
+                }
               />
-              <MenuItemText>
-                {getAccountDisplayName(standardWallet)}
-              </MenuItemText>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            }
+          >
+            {getAccountDisplayName(wallet)}
+          </Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Positioner>
+              <Tooltip.Popup>Accounts</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+        <Menu.Portal>
+          <Menu.Positioner>
+            <Menu.Popup>
+              {/* All of the Playground Wallet accounts */}
+              {PgWallet.accounts.map((acc, i) => (
+                <Menu.Item
+                  key={"pg-" + i}
+                  // A running deploy holds the accounts (`PgWallet.holdSwitch`)
+                  disabled={PgWallet.isSwitchHeld}
+                  onClick={() => PgWallet.switch(i)}
+                >
+                  {getAccountDisplayName(PgWallet.create(acc))}
+                </Menu.Item>
+              ))}
+              {/* All of the connected Wallet Standard accounts */}
+              {PgWallet.getConnectedStandardWallets().map((standardWallet) => (
+                <Menu.Item
+                  key={"standard-" + standardWallet.name}
+                  disabled={PgWallet.isSwitchHeld}
+                  onClick={() => PgWallet.selectStandard(standardWallet.name)}
+                >
+                  {/* An image, which the item does not size as it does its icons */}
+                  <Img
+                    src={standardWallet.icon}
+                    alt={standardWallet.name}
+                    className="size-icon-sm shrink-0 rounded-xs"
+                  />
+                  {getAccountDisplayName(standardWallet)}
+                </Menu.Item>
+              ))}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
       {/* Beside the trigger, not in it: a button inside a button. Only a
-          Playground wallet is kept here and signs without asking */}
+          Playground wallet is kept here and signs without asking. A popover,
+          not a tooltip: it opens on tap too, and screen readers get it */}
       {wallet.isPg && (
-        <HelpTip label="About the Playground wallet">{PG_WALLET_HELP}</HelpTip>
+        <Popover.Root>
+          <Popover.Trigger
+            openOnHover
+            render={
+              <Button
+                variant="ghost"
+                size="xs"
+                icon={<QuestionIcon aria-hidden />}
+                aria-label="About the Playground wallet"
+                className="text-subtle hover:text-strong"
+              />
+            }
+          />
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup className="max-w-64">
+                <Popover.Description className="type-body-sm text-pretty">
+                  {PG_WALLET_HELP}
+                </Popover.Description>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
       )}
     </span>
   );
@@ -270,24 +315,6 @@ export const WalletName = () => {
 /** Spec 12's "Wallet panel help" */
 const PG_WALLET_HELP =
   "A wallet kept in this browser. Playground uses it to deploy and to sign your calls without asking. Use it for devnet, testnet and local clusters only.";
-
-const WalletTitleWrapper = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.top.title.default)};
-  `}
-`;
-
-const WalletTitleIcon = styled(Img)`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.top.title.icon)};
-  `}
-`;
-
-const WalletTitleText = styled.span`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.top.title.text)};
-  `}
-`;
 
 interface WalletRenameProps {
   hideRename: Fn;
@@ -324,59 +351,49 @@ const WalletRename: FC<React.PropsWithChildren<WalletRenameProps>> = ({
   ]);
 
   return (
-    <div>
-      <Input
-        ref={inputRef}
-        id={PgView.ids.WALLET_RENAME_INPUT}
-        value={name}
-        onChange={(ev) => setName(ev.target.value)}
-        validator={PgWallet.validateAccountName}
-        placeholder="Rename wallet..."
-      />
-    </div>
+    <ValidatedField
+      ref={inputRef}
+      id={PgView.ids.WALLET_RENAME_INPUT}
+      size="sm"
+      value={name}
+      onChange={(ev) => setName(ev.target.value)}
+      validator={PgWallet.validateAccountName}
+      placeholder="Rename wallet..."
+    />
   );
 };
 
 const WalletClose = () => (
   <Button
     variant="ghost"
-    size="icon-sm"
+    size="xs"
+    icon={<RiCloseLine aria-hidden />}
+    aria-label="Close"
     onClick={() => (PgWallet.show = false)}
     title="Close"
-    className="absolute right-4"
-  >
-    <Icon name="close" />
-  </Button>
+    className="absolute end-3"
+  />
 );
 
+/**
+ * Darkened while one of the window's menus is open (`useDarken` adds the
+ * class); the top-down tint is the old theme's brand glow
+ */
 const WalletMain = () => (
-  <MainWrapper id={PgView.ids.WALLET_MAIN}>
+  <div
+    id={PgView.ids.WALLET_MAIN}
+    className={[
+      "relative cursor-auto rounded-card p-lg",
+      "bg-[linear-gradient(0deg,var(--surface-elevated)_75%,var(--surface-brand-subtle)_100%)]",
+      "after:pointer-events-none after:absolute after:inset-0 after:rounded-card after:transition-colors after:content-['']",
+      // `PgView.classNames.DARKEN`, spelled out so Tailwind finds the class
+      "[&.darken]:after:bg-scrim",
+    ].join(" ")}
+  >
     <Balance />
     <Send />
     <Transactions />
-  </MainWrapper>
+  </div>
 );
-
-const MainWrapper = styled.div`
-  ${({ theme }) => css`
-    &::after {
-      content: "";
-      width: 100%;
-      height: 100%;
-      position: absolute;
-      inset: 0;
-      background: transparent;
-      pointer-events: none;
-      transition: all ${theme.default.transition.duration.short}
-        ${theme.default.transition.type};
-    }
-
-    &.${PgView.classNames.DARKEN}::after {
-      ${PgTheme.convertToCSS(theme.components.wallet.main.backdrop)};
-    }
-
-    ${PgTheme.convertToCSS(theme.components.wallet.main.default)};
-  `}
-`;
 
 export default Wallet;

@@ -1,7 +1,6 @@
-import { FrownIcon } from "lucide-react";
+import { RiEmotionUnhappyFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
 import { FC } from "react";
-
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
 
 interface FallbackProps {
   /** Error that was thrown */
@@ -9,13 +8,13 @@ interface FallbackProps {
 }
 
 const Fallback: FC<React.PropsWithChildren<FallbackProps>> = ({ error }) => (
-  <Callout variant="error">
-    <FrownIcon />
-    <CalloutDescription>
+  <Alert.Root tone="danger">
+    <RiEmotionUnhappyFill aria-hidden />
+    <Alert.Description>
       <div>There was an unexpected error!</div>
       {error.message && <div>Reason: {error.message}</div>}
-    </CalloutDescription>
-  </Callout>
+    </Alert.Description>
+  </Alert.Root>
 );
 
 export default Fallback;

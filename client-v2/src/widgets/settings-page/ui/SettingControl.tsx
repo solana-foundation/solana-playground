@@ -1,18 +1,11 @@
-import { FC, useMemo } from "react";
+import { Badge } from "@solana/ui/badge";
+import { Select } from "@solana/ui/select";
+import { Switch } from "@solana/ui/switch";
+import { FC, Fragment, useMemo } from "react";
 
 import { useRenderOnChange } from "@/hooks";
+import { SEGMENTED_ITEM, SEGMENTED_TRACK } from "@/shared/ds/segmented-look";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
-import { Switch } from "@/shared/ui/switch";
-import { Tag } from "@/shared/ui/tag";
 import { PgCommon, PgView, RequiredKey, Setting as SettingType } from "@/utils";
 import { CustomSetting } from "@/views/flow/settings/CustomSetting";
 
@@ -59,6 +52,8 @@ const SettingSetterSegmented: FC<SettingSetterSegmentedProps> = ({
   setValue,
 }) => (
   <Segmented
+    variant="boxed"
+    className={SEGMENTED_TRACK}
     aria-label={name}
     disabled={disabled}
     value={getValue()}
@@ -80,7 +75,7 @@ const SettingSetterSegmented: FC<SettingSetterSegmentedProps> = ({
             // itself; the group carries the setting's name
             id={o.value === getValue() ? controlId : undefined}
             aria-label={o.label}
-            className="max-md:h-11 max-md:px-4"
+            className={`${SEGMENTED_ITEM} max-md:h-11 max-md:px-4`}
           >
             {o.label}
           </SegmentedItem>
@@ -98,8 +93,8 @@ type Entry = Option | Group;
 const isGroup = (e: Entry): e is Group => "options" in e;
 
 /**
- * Stands for the "Custom" row. An empty string cannot, because Radix refuses
- * an item with an empty value and no setting may have one as its default.
+ * Stands for the "Custom" row. An empty string cannot: no setting may have
+ * one as its default, and `""` stands for a stored value no option has.
  */
 const CUSTOM_VALUE = "__custom__";
 
@@ -125,65 +120,66 @@ export const SettingSetterSelect: FC<
   };
 
   const renderOption = (o: Option) => {
-    // Picking the row that is already selected fires no `onValueChange`, yet
-    // `CustomSetting` is how the user edits the custom value they have, and
-    // the old select reopened it. So the current Custom row opens the modal
-    // itself, on pointer and on Enter/Space. Any other pick goes through
-    // `onValueChange`, so the two paths never both run.
-    const reopens = o.value === CUSTOM_VALUE && value === CUSTOM_VALUE;
+    // Picking the Custom row while it is current still fires `onValueChange`,
+    // which opens `CustomSetting`, how the user edits the custom value they have
     const isNotReady = setting.notReady?.includes(o.value) ?? false;
     return (
-      <SelectItem
-        key={o.value}
-        value={o.value}
-        disabled={isNotReady}
-        onPointerUp={reopens ? openCustom : undefined}
-        onKeyDown={
-          reopens
-            ? (ev) => {
-                if (ev.key === "Enter" || ev.key === " ") openCustom();
-              }
-            : undefined
-        }
-      >
-        {o.label}
-        {isNotReady && <Tag>{COMING_SOON}</Tag>}
-      </SelectItem>
+      <Select.Item key={o.value} value={o.value} disabled={isNotReady}>
+        <Select.ItemText>{o.label}</Select.ItemText>
+        {isNotReady && (
+          <Badge size="sm" className="ms-xs">
+            {COMING_SOON}
+          </Badge>
+        )}
+        <Select.ItemIndicator />
+      </Select.Item>
     );
   };
 
   return (
-    <Select
+    <Select.Root
       disabled={setting.disabled}
+      // The trigger names the picked row while the list is closed
+      items={entries.flatMap((e) => (isGroup(e) ? e.options : [e]))}
       // A stored value no option has, and no Custom row to stand for it:
-      // `""` keeps the select controlled and shows the empty trigger, where
-      // `undefined` would hand the value to Radix's own state
+      // `""` keeps the select controlled and shows the empty trigger
       value={value ?? ""}
       onValueChange={(v) => {
         if (v === CUSTOM_VALUE) openCustom();
-        else setting.setValue(v);
+        else setting.setValue(v as string);
       }}
     >
-      <SelectTrigger
+      <Select.Trigger
         id={setting.controlId}
         aria-label={setting.name}
-        className="w-full max-md:text-body font-read max-md:data-[size=default]:h-12"
+        size="sm"
+        className="w-full"
       >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent position="popper">
-        {entries.map((e) =>
-          isGroup(e) ? (
-            <SelectGroup key={e.label}>
-              <SelectLabel>{e.label}</SelectLabel>
-              {e.options.map(renderOption)}
-            </SelectGroup>
-          ) : (
-            renderOption(e)
-          )
-        )}
-      </SelectContent>
-    </Select>
+        <Select.Value />
+        <Select.Icon />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner>
+          <Select.Popup>
+            <Select.List>
+              {entries.map((e, index) =>
+                isGroup(e) ? (
+                  <Fragment key={e.label}>
+                    {index > 0 && <Select.Separator />}
+                    <Select.Group>
+                      <Select.GroupLabel>{e.label}</Select.GroupLabel>
+                      {e.options.map(renderOption)}
+                    </Select.Group>
+                  </Fragment>
+                ) : (
+                  renderOption(e)
+                )
+              )}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
   );
 };
 
@@ -226,13 +222,16 @@ type SettingSetterSwitchProps = Omit<SettingSetterProps, "values">;
 const SettingSetterSwitch: FC<
   React.PropsWithChildren<SettingSetterSwitchProps>
 > = ({ name, controlId, disabled, getValue, setValue }) => (
-  <Switch
+  <Switch.Root
+    size="sm"
     id={controlId}
     aria-label={name}
     // A setting that is not finished cannot be turned on; one already on
     // from before can still be turned off, so it never holds the user there
     disabled={disabled && !getValue()}
     checked={getValue()}
-    onCheckedChange={setValue}
-  />
+    onCheckedChange={(checked) => setValue(checked)}
+  >
+    <Switch.Thumb />
+  </Switch.Root>
 );

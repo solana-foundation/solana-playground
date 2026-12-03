@@ -264,14 +264,14 @@ const startTutorial = async (page: Page, from: "home" | "navigation") => {
   if (from === "home") {
     await expect(home(page)).toBeVisible({ timeout: 20_000 });
     await homeRegion(page)
-      .getByRole("button", { name: "Open Hello Anchor" })
+      .getByRole("button", { name: "Hello Anchor", exact: true })
       .click();
   } else {
     const gallery = newProjectPage(page);
     await openGallery(page);
     await expect(gallery).toBeVisible();
 
-    await gallery.getByRole("radio", { name: /^Tutorials/ }).click();
+    await gallery.getByRole("tab", { name: "Tutorials" }).click();
     await gallery.getByRole("button", { name: "Open Hello Anchor" }).click();
   }
 

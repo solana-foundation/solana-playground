@@ -363,7 +363,7 @@ const pressOutside = (el: HTMLElement) => {
 const renderOpen = (onOpenChange: (open: boolean) => void) =>
   render(
     <>
-      <div data-sonner-toaster="true">
+      <div data-pg-toaster="true">
         <button type="button">toast close</button>
       </div>
       <button type="button">page</button>

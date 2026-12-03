@@ -1,11 +1,10 @@
+import { RiCheckboxCircleFill, RiUploadLine } from "@remixicon/react";
 import { FC } from "react";
 import { DropzoneOptions, DropzoneState, useDropzone } from "react-dropzone";
 
 import { cn } from "@/shared/lib/utils";
-import { Icon } from "@/shared/ui/icon";
 
 import { PgCommon } from "../../utils";
-import Input from "../Input";
 
 interface UploadAreaProps extends DropzoneOptions {
   /** Callback to run on drop or import */
@@ -19,6 +18,14 @@ interface UploadAreaProps extends DropzoneOptions {
   className?: string;
 }
 
+/**
+ * The drop target of the project import, on the design system's tokens (it
+ * draws inside a design-system dialog): a
+ * dashed area that takes files, or a Cargo workspace directory, dropped on
+ * it or picked with a click. It stays a `react-dropzone` area rather than
+ * `FileUpload.Dropzone`: the import reads the dropped directory's tree
+ * through the dropzone's file reader.
+ */
 const UploadArea: FC<React.PropsWithChildren<UploadAreaProps>> = ({
   className,
   ...props
@@ -29,16 +36,14 @@ const UploadArea: FC<React.PropsWithChildren<UploadAreaProps>> = ({
     <div
       {...getRootProps()}
       className={cn(
-        "flex flex-col items-center justify-center rounded-[12px] p-8 [transition:all_50ms_linear]",
-        "border-2 border-dashed border-[color-mix(in_srgb,var(--primary)_39%,transparent)] bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]",
-        "hover:cursor-pointer hover:border-[color-mix(in_srgb,var(--primary)_73%,transparent)] hover:[&>div]:text-[var(--text-primary)]",
-        "[&>svg]:size-6 [&>svg]:text-primary",
-        isDragActive ? "opacity-[0.55]" : "opacity-100",
+        "flex cursor-pointer flex-col items-center justify-center gap-xs rounded-card border border-dashed border-default bg-emphasized p-3xl text-subtle transition-colors",
+        "hover:border-default-hover hover:text-strong focus-visible:focus-ring",
+        isDragActive && "border-default-selected bg-emphasized-hover",
         className
       )}
     >
-      <Input {...getInputProps()} />
-      <Icon name="upload" />
+      <input {...getInputProps()} />
+      <RiUploadLine aria-hidden className="size-icon-lg" />
       <ImportResult isDragActive={isDragActive} {...props} />
     </div>
   );
@@ -70,7 +75,7 @@ const ImportResult: FC<React.PropsWithChildren<ImportResultProps>> = ({
     return (
       <div>
         <ImportResultText result="success">
-          <Icon name="success" size={16} />
+          <RiCheckboxCircleFill aria-hidden className="size-icon-sm" />
           Imported {filesLength} {PgCommon.makePlural("file", filesLength)}.
         </ImportResultText>
       </div>
@@ -87,8 +92,8 @@ const ImportResult: FC<React.PropsWithChildren<ImportResultProps>> = ({
 };
 
 const RESULT_CLASSES = {
-  error: "text-error",
-  success: "text-primary",
+  error: "text-danger",
+  success: "text-success",
 };
 
 const ImportResultText: FC<
@@ -96,7 +101,7 @@ const ImportResultText: FC<
 > = ({ result, children }) => (
   <div
     className={cn(
-      "mt-4 flex items-center font-bold text-[var(--text-secondary)] [&>svg]:mr-2",
+      "flex items-center gap-xs type-body-sm-strong",
       result && RESULT_CLASSES[result]
     )}
   >

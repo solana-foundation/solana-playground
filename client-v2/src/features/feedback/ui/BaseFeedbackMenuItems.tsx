@@ -1,6 +1,9 @@
-import { ArrowUpRight, Bug, MessageCircle } from "lucide-react";
-
-import { DropdownMenuItem } from "@/shared/ui/dropdown-menu";
+import {
+  RiArrowRightUpLine,
+  RiBugLine,
+  RiMessage2Line,
+} from "@remixicon/react";
+import { Menu } from "@solana/ui/menu";
 
 import type { GithubLink } from "../lib/github-links";
 import { GITHUB_LINKS } from "../lib/github-links";
@@ -23,20 +26,18 @@ export const BaseFeedbackMenuItems = ({
 }: BaseFeedbackMenuItemsProps) => (
   <>
     {canShare && (
-      <DropdownMenuItem onSelect={onShare}>
-        <MessageCircle /> Share feedback
-      </DropdownMenuItem>
+      <Menu.Item onClick={onShare}>
+        <RiMessage2Line /> Share feedback
+      </Menu.Item>
     )}
-    <DropdownMenuItem asChild>
-      <a
-        href={GITHUB_LINKS.bug}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() => onGithub("bug")}
-      >
-        <Bug /> Report a bug
-        <ArrowUpRight aria-hidden className="ml-auto text-muted-foreground" />
-      </a>
-    </DropdownMenuItem>
+    <Menu.LinkItem
+      href={GITHUB_LINKS.bug}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={() => onGithub("bug")}
+    >
+      <RiBugLine /> Report a bug
+      <RiArrowRightUpLine aria-hidden className="ms-auto text-subtle" />
+    </Menu.LinkItem>
   </>
 );

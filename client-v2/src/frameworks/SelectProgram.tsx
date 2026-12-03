@@ -1,9 +1,9 @@
-import { InfoIcon } from "lucide-react";
+import { RiInformationFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
 import { FC, useState } from "react";
 
 import { cn } from "@/shared/lib/utils";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 interface SelectProgramProps {
   /** Program names to select from */
@@ -16,7 +16,7 @@ export const SelectProgram: FC<React.PropsWithChildren<SelectProgramProps>> = ({
   const [selected, setSelected] = useState<string | null>(null);
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="select-program"
       title="Select the program to import"
       buttonProps={{
@@ -25,23 +25,23 @@ export const SelectProgram: FC<React.PropsWithChildren<SelectProgramProps>> = ({
       }}
     >
       <div className="max-w-[32rem]">
-        <Callout variant="info">
-          <InfoIcon />
-          <CalloutDescription>
+        <Alert.Root tone="info" role="note">
+          <RiInformationFill aria-hidden="true" />
+          <Alert.Description className="type-body-sm">
             Multiple programs have been found but playground currently supports
             one program per project.
-          </CalloutDescription>
-        </Callout>
+          </Alert.Description>
+        </Alert.Root>
 
-        <div className="mt-4">
+        <div className="mt-lg">
           {programNames.map((name) => (
             <div
               key={name}
               className={cn(
-                "my-3 cursor-pointer rounded-[12px] border px-4 py-2 font-bold transition-all duration-150 ease-linear hover:text-[var(--text-primary)]",
+                "my-md cursor-pointer rounded-card border px-lg py-xs type-body-sm-strong transition-colors hover:text-strong",
                 name === selected
-                  ? "border-primary text-[var(--text-primary)]"
-                  : "border-border text-[var(--text-secondary)] hover:border-[var(--text-primary)]"
+                  ? "border-default-selected text-strong"
+                  : "border-default text-subtle hover:border-default-hover"
               )}
               onClick={() => setSelected((s) => (s === name ? null : name))}
             >
@@ -50,6 +50,6 @@ export const SelectProgram: FC<React.PropsWithChildren<SelectProgramProps>> = ({
           ))}
         </div>
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };

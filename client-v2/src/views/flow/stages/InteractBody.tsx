@@ -97,12 +97,12 @@ const InteractBody = ({
       {/* The stage's own width decides the columns: the chat and Files panels
           beside it change that width, the viewport does not */}
       <div className="@container">
-        <div className="flex max-w-[64.5rem] flex-col gap-6 px-6 py-6">
+        <div className="flex max-w-[64.5rem] flex-col gap-2xl px-2xl py-2xl">
           <div
             data-slot="interact-columns"
-            className="grid grid-cols-1 gap-6 @min-[40rem]:grid-cols-[minmax(0,42rem)_18rem]"
+            className="grid grid-cols-1 gap-2xl @min-[40rem]:grid-cols-[minmax(0,42rem)_18rem]"
           >
-            <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex min-w-0 flex-col gap-xs">
               {idl.instructions.map((idlInstruction) => {
                 const outcome = resultOf(idlInstruction.name);
                 return (
@@ -198,7 +198,7 @@ const FeePayer = () => {
   const who = wallet.isPg ? "Playground wallet" : wallet.name;
   const sol = typeof balance === "number" ? `${+balance.toFixed(4)} SOL` : "—";
   return (
-    <p className="m-0 text-xs text-muted-foreground">
+    <p className="m-0 type-body-xs text-subtle">
       Fee payer · {who} · {sol}
     </p>
   );
@@ -209,10 +209,8 @@ const Section = ({
   title,
   children,
 }: React.PropsWithChildren<{ title: string }>) => (
-  <section className="flex flex-col gap-2">
-    <h3 className="m-0 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-      {title}
-    </h3>
+  <section className="flex flex-col gap-xs">
+    <h3 className="m-0 type-caption text-subtle">{title}</h3>
     {children}
   </section>
 );

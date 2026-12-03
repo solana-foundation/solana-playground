@@ -20,6 +20,15 @@ import {
   resetTelemetry,
 } from "@/shared/lib/telemetry";
 
+// The DS composer measures its text with a `ResizeObserver`, which jsdom lacks
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+beforeEach(() => vi.stubGlobal("ResizeObserver", NoopResizeObserver));
+afterEach(() => vi.unstubAllGlobals());
+
 const utils = vi.hoisted(() => ({
   ExplorerLimitError: class ExplorerLimitError extends Error {},
   PgTutorial: { all: [] as unknown[], open: vi.fn() },
@@ -132,16 +141,22 @@ const titles = (home: ReturnType<typeof draw>["home"]) =>
   within(home.getByRole("navigation", { name: "Quick start" }))
     .getAllByRole("button")
     .map((b) => b.textContent);
+/** The program listing is read after the first draw; wait for it to land, past the last assertion */
+const listingRead = async () => {
+  await waitFor(() => expect(utils.PgCommon.fetchJSON).toHaveBeenCalled());
+  await act(async () => {});
+};
 const events = (name: string) =>
   sent.events.filter((e) => e.name === name).map((e) => e.params);
 
 it("leads with the example on a first visit, then a new Anchor project and the first beginner tutorial", async () => {
   const { home } = draw();
-  await home.findByText("3 tutorials, 34 programs");
+  await listingRead();
   expect(titles(home)).toEqual([
-    "Try an exampleThe Anchor starter, built for you",
-    "New Anchor projectA working starter to change",
-    "Hello AnchorBeginner tutorial",
+    "Try an example",
+    "New Anchor project",
+    "Follow the Hello Anchor tutorial",
+    "Browse tutorials",
   ]);
 });
 
@@ -162,7 +177,7 @@ it("makes the example and builds it once from its quick start", async () => {
 it("offers no example once the browser holds a project", async () => {
   utils.PgExplorer.allWorkspaceNames = ["counter"];
   const { home } = draw();
-  await home.findByText("3 tutorials, 34 programs");
+  await listingRead();
   expect(titles(home).some((t) => t?.startsWith("Try an example"))).toBe(false);
 });
 
@@ -170,7 +185,7 @@ it("puts Continue first when a project is open and goes back to it without a swi
   utils.PgExplorer.currentWorkspaceName = "counter";
   utils.PgExplorer.allWorkspaceNames = ["counter"];
   const { home, onContinue } = draw();
-  expect(titles(home)[0]).toBe("Continue counterYour last project");
+  expect(titles(home)[0]).toBe("Continue counter");
   fireEvent.click(home.getByRole("button", { name: /Continue counter/ }));
   await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
   expect(utils.PgExplorer.switchWorkspace).not.toHaveBeenCalled();
@@ -268,11 +283,11 @@ it("toasts the message of a failure that is not an Error", async () => {
 
 it("opens the Tutorials page from Browse, and no gallery", async () => {
   const { home, onOpenPage } = draw();
-  fireEvent.click(home.getByRole("button", { name: "Browse" }));
+  fireEvent.click(home.getByRole("button", { name: "Browse tutorials" }));
   expect(onOpenPage).toHaveBeenCalledWith("tutorials");
   expect(utils.PgView.setModal).not.toHaveBeenCalled();
   // The program count lands after the listing's fetch, past the last assertion
-  await home.findByText("3 tutorials, 34 programs");
+  await listingRead();
 });
 
 it("hands the typed question to the assistant and reports it", async () => {
@@ -283,7 +298,7 @@ it("hands the typed question to the assistant and reports it", async () => {
   fireEvent.click(home.getByRole("button", { name: "Send" }));
   expect(onAsk).toHaveBeenCalledWith("What is a PDA?");
   expect(events("home_composer_opened")).toEqual([{}]);
-  await home.findByText("3 tutorials, 34 programs");
+  await listingRead();
 });
 
 it("switches to the project Continue names when another opened since Home drew it", async () => {
@@ -306,8 +321,8 @@ it.each([
   set();
   session.whenRead.mockReturnValue(new Promise(() => {}));
   const { home } = draw();
-  await home.findByText("3 tutorials, 34 programs");
-  expect(titles(home)[0]).toBe("New Anchor projectA working starter to change");
+  await listingRead();
+  expect(titles(home)[0]).toBe("New Anchor project");
 });
 
 it("offers the example to a signed-in account with no projects", async () => {
@@ -318,10 +333,8 @@ it("offers the example to a signed-in account with no projects", async () => {
     login: "ada",
   });
   const { home } = draw();
-  await home.findByText("3 tutorials, 34 programs");
-  expect(titles(home)[0]).toBe(
-    "Try an exampleThe Anchor starter, built for you"
-  );
+  await listingRead();
+  expect(titles(home)[0]).toBe("Try an example");
 });
 
 it("opens the example another tab made since Home drew it, and builds nothing", async () => {
@@ -369,10 +382,8 @@ it("offers Try again above the quick starts once a failed check has spent its re
   try {
     session.readState = "failed";
     const { home } = draw();
-    await home.findByText("3 tutorials, 34 programs");
-    expect(titles(home)[0]).toBe(
-      "New Anchor projectA working starter to change"
-    );
+    await listingRead();
+    expect(titles(home)[0]).toBe("New Anchor project");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
@@ -400,6 +411,6 @@ it("offers no example quick start while a signed-in account's list is unread", a
   });
   accountList.state = "unknown";
   const { home } = draw();
-  await home.findByText("3 tutorials, 34 programs");
+  await listingRead();
   expect(titles(home).some((t) => t?.startsWith("Try an example"))).toBe(false);
 });

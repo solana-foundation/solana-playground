@@ -847,7 +847,7 @@ test("a started tutorial hands over its keypair and progress", async ({
   await page.goto("/");
   await expect(home(page)).toBeVisible(LONG);
   await homeRegion(page)
-    .getByRole("button", { name: "Open Hello Anchor" })
+    .getByRole("button", { name: "Hello Anchor", exact: true })
     .click();
   // Opening it creates its workspace: a tutorial with a definition has no
   // About page to Start from

@@ -1,22 +1,14 @@
-import { ExternalLink } from "lucide-react";
-import type { CSSProperties, FormEvent, RefObject } from "react";
+import { RiExternalLinkLine } from "@remixicon/react";
+import { Dialog } from "@solana/ui/dialog";
+import { Field } from "@solana/ui/field";
+import { Input } from "@solana/ui/input";
+import { Link } from "@solana/ui/link";
+import { Textarea } from "@solana/ui/textarea";
+import type { FormEvent, RefObject } from "react";
 import { useRef } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { brandButtonVariants } from "@/shared/ui/brand-button";
-import { Input } from "@/shared/ui/input";
-import { Label } from "@/shared/ui/label";
-import {
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalDescription,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-} from "@/shared/ui/modal";
-import { Textarea } from "@/shared/ui/textarea";
 
 import type { GithubLink } from "../lib/github-links";
 import { GITHUB_LINKS } from "../lib/github-links";
@@ -40,11 +32,13 @@ export interface BaseFeedbackFormProps {
   onGithub: (link: GithubLink) => void;
   /** The modal opens from a menu item, not a trigger of its own, so focus goes here on close */
   returnFocusTo?: RefObject<HTMLElement | null>;
-  /** The modal portals outside the app wrapper that sets the font, so it is given here */
-  font?: CSSProperties;
 }
 
-/** The feedback modal: a dialog on a wide screen, a page of its own on a phone */
+/**
+ * The feedback modal, the design system's `Dialog`: a dialog on a wide
+ * screen, a bottom sheet on a phone. Its own Base UI portal makes it a
+ * design-system area.
+ */
 export const BaseFeedbackForm = ({
   open,
   send,
@@ -54,13 +48,15 @@ export const BaseFeedbackForm = ({
   onSubmit,
   onGithub,
   returnFocusTo,
-  font,
 }: BaseFeedbackFormProps) => {
   const sending = send === "sending";
   const message = useRef<HTMLTextAreaElement>(null);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // The busy Submit stays focusable, so Enter in a field still submits the
+    // form; the old kit's disabled Submit held a second send off
+    if (sending) return;
     // `required` accepts a message of only spaces; refuse it as the browser refuses an empty one
     if (!draft.message.trim()) {
       message.current?.setCustomValidity("Write your feedback first");
@@ -71,103 +67,97 @@ export const BaseFeedbackForm = ({
   };
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange}>
-      <ModalContent
-        style={font}
-        // The modal would focus its first button, the close cross; the message is what the user came to write
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          message.current?.focus();
-        }}
-        onCloseAutoFocus={(event) => {
-          if (!returnFocusTo?.current) return;
-          event.preventDefault();
-          returnFocusTo.current.focus();
-        }}
-      >
-        <ModalHeader>
-          <ModalTitle>Give feedback</ModalTitle>
-          <ModalDescription>
-            Something missing, or an idea to share? Tell us below.
-          </ModalDescription>
-        </ModalHeader>
-        <form onSubmit={submit} className="contents">
-          <ModalBody className="flex flex-col gap-4">
-            <BaseStarRating
-              value={draft.rating}
-              onChange={(rating) => onDraftChange({ ...draft, rating })}
-              disabled={sending}
-            />
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="feedback-message">Feedback</Label>
-              <Textarea
-                ref={message}
-                id="feedback-message"
-                name="message"
-                required
-                maxLength={MESSAGE_MAX_LENGTH}
-                rows={5}
-                value={draft.message}
-                onChange={(event) => {
-                  event.target.setCustomValidity("");
-                  onDraftChange({ ...draft, message: event.target.value });
-                }}
-                // A send clears the draft when it succeeds, so text typed meanwhile would be lost
-                readOnly={sending}
-                className="resize-none"
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop />
+        <Dialog.Popup
+          size="md"
+          // The dialog would focus its first button, the close cross; the message is what the user came to write
+          initialFocus={message}
+          finalFocus={() => returnFocusTo?.current ?? true}
+        >
+          <Dialog.Header close>
+            <Dialog.Title>Give feedback</Dialog.Title>
+            <Dialog.Description>
+              Something missing, or an idea to share? Tell us below.
+            </Dialog.Description>
+          </Dialog.Header>
+          <form onSubmit={submit} className="contents">
+            <div className="flex flex-col gap-lg">
+              <BaseStarRating
+                value={draft.rating}
+                onChange={(rating) => onDraftChange({ ...draft, rating })}
+                disabled={sending}
               />
+              <Field.Root>
+                <Field.Label>Feedback</Field.Label>
+                <Textarea
+                  // The design system types its Textarea's ref as an input's
+                  ref={message as unknown as RefObject<HTMLInputElement>}
+                  id="feedback-message"
+                  name="message"
+                  required
+                  maxLength={MESSAGE_MAX_LENGTH}
+                  rows={5}
+                  value={draft.message}
+                  onChange={(event) => {
+                    event.target.setCustomValidity("");
+                    onDraftChange({ ...draft, message: event.target.value });
+                  }}
+                  // A send clears the draft when it succeeds, so text typed meanwhile would be lost
+                  readOnly={sending}
+                  className="resize-none"
+                />
+              </Field.Root>
+              <Field.Root>
+                <Field.Label>
+                  X handle <span className="text-subtle">(optional)</span>
+                </Field.Label>
+                <Input
+                  id="feedback-contact"
+                  name="contact"
+                  maxLength={CONTACT_MAX_LENGTH}
+                  value={draft.contact}
+                  onChange={(event) =>
+                    onDraftChange({ ...draft, contact: event.target.value })
+                  }
+                  readOnly={sending}
+                />
+                <Field.Description>
+                  So we can reach you if we have a question
+                </Field.Description>
+              </Field.Root>
+              {send === "failed" && (
+                <p role="alert" className="type-body-sm text-danger">
+                  Could not send feedback. Try again, or use the GitHub links
+                  below.
+                </p>
+              )}
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="feedback-contact">
-                X handle{" "}
-                <span className="font-read text-muted-foreground">
-                  (optional)
-                </span>
-              </Label>
-              <Input
-                id="feedback-contact"
-                name="contact"
-                maxLength={CONTACT_MAX_LENGTH}
-                value={draft.contact}
-                onChange={(event) =>
-                  onDraftChange({ ...draft, contact: event.target.value })
-                }
-                readOnly={sending}
-              />
-              <p className="text-xs text-muted-foreground">
-                So we can reach you if we have a question
+            <Dialog.Footer layout="split">
+              <p className="type-body-xs text-subtle">
+                Prefer GitHub?{" "}
+                <GithubAnchor link="idea" onGithub={onGithub}>
+                  Suggest an idea
+                </GithubAnchor>{" "}
+                or{" "}
+                <GithubAnchor link="bug" onGithub={onGithub}>
+                  report a bug
+                </GithubAnchor>
               </p>
-            </div>
-            {send === "failed" && (
-              <p role="alert" className="text-sm text-destructive">
-                Could not send feedback. Try again, or use the GitHub links
-                below.
-              </p>
-            )}
-          </ModalBody>
-          <ModalFooter className="justify-between">
-            <p className="text-xs text-muted-foreground">
-              Prefer GitHub?{" "}
-              <GithubAnchor link="idea" onGithub={onGithub}>
-                Suggest an idea
-              </GithubAnchor>{" "}
-              or{" "}
-              <GithubAnchor link="bug" onGithub={onGithub}>
-                report a bug
-              </GithubAnchor>
-            </p>
-            <AsyncButton
-              type="submit"
-              loading={sending}
-              onError={reportButtonFailure("send your feedback")}
-              className={brandButtonVariants({ variant: "accent" })}
-            >
-              Submit
-            </AsyncButton>
-          </ModalFooter>
-        </form>
-      </ModalContent>
-    </Modal>
+              <AsyncButton
+                type="submit"
+                variant="primary"
+                loading={sending}
+                onError={reportButtonFailure("send your feedback")}
+              >
+                Submit
+              </AsyncButton>
+            </Dialog.Footer>
+          </form>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 };
 
@@ -180,14 +170,17 @@ const GithubAnchor = ({
   onGithub: (link: GithubLink) => void;
   children: string;
 }) => (
-  <a
+  <Link
     href={GITHUB_LINKS[link]}
     target="_blank"
     rel="noopener noreferrer"
+    color="brand"
     onClick={() => onGithub(link)}
-    className="text-primary-ink hover:underline"
   >
     {children}
-    <ExternalLink aria-hidden="true" className="ml-0.5 inline size-3" />
-  </a>
+    <RiExternalLinkLine
+      aria-hidden="true"
+      className="ms-0.5 inline size-icon-xs"
+    />
+  </Link>
 );

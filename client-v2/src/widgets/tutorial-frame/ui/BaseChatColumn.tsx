@@ -81,9 +81,10 @@ const BaseChatColumn = ({
 
   return (
     <aside
+      data-ds
       aria-label="Tutorial chat"
       style={{ width }}
-      className="relative flex min-h-0 shrink-0 flex-col border-r border-border"
+      className="relative flex min-h-0 shrink-0 flex-col"
     >
       <BaseChatHead {...head} />
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
@@ -104,8 +105,8 @@ const BaseChatColumn = ({
         onDoubleClick={onReset}
         onKeyDown={onKeyDown}
         className={cn(
-          "group absolute inset-y-0 -right-[5px] z-20 w-[9px] cursor-col-resize touch-none outline-none",
-          "after:absolute after:inset-y-0 after:left-1 after:w-px after:transition-colors after:duration-150 hover:after:bg-border focus-visible:after:w-0.5 focus-visible:after:bg-ring active:after:bg-ring motion-reduce:after:transition-none"
+          "group absolute inset-y-0 -end-[5px] z-20 w-[9px] cursor-col-resize touch-none outline-none",
+          "after:absolute after:inset-y-0 after:start-1 after:w-px after:transition-colors hover:after:bg-border-default focus-visible:after:w-0.5 focus-visible:after:bg-border-brand active:after:bg-border-brand motion-reduce:after:transition-none"
         )}
       />
     </aside>

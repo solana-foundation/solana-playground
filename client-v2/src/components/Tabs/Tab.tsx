@@ -1,4 +1,11 @@
-import { FileCode2, FileJson } from "lucide-react";
+import {
+  RiBracesFill,
+  RiBracesLine,
+  RiFileCodeFill,
+  RiFileCodeLine,
+} from "@remixicon/react";
+import { ContextMenu } from "@solana/ui/context-menu";
+import { icon } from "@solana/ui/icon";
 import {
   ComponentPropsWithoutRef,
   forwardRef,
@@ -7,21 +14,17 @@ import {
   useState,
 } from "react";
 
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuShortcut,
-  ContextMenuTrigger,
-} from "@/shared/ui/context-menu";
-import { MenuItemText } from "@/shared/ui/menu-extras";
+import { Kbd } from "@/shared/ds/kbd";
 
 import { PgExplorer } from "../../utils";
 import type { SortableItemCommonProps } from "../Dnd/Sortable";
 import { BaseEditorTab, EditorTabDrag } from "./BaseEditorTab";
 
-/** A tab draws the design system's line icons, as its Editor tabs block
- * does: a config file gets the braces, everything else the code file */
+const ConfigFileIcon = icon(RiBracesLine, RiBracesFill);
+const CodeFileIcon = icon(RiFileCodeLine, RiFileCodeFill);
+
+/** A tab draws the design system's icons, as its Editor tabs block does: a
+ * config file gets the braces, everything else the code file */
 const isConfigFile = (path: string) => /\.(json|toml)$/i.test(path);
 
 type SortableFlags = Partial<
@@ -96,42 +99,51 @@ const Tab = forwardRef<HTMLDivElement, TabProps>(
     }, []);
 
     return (
-      <ContextMenu onOpenChange={setIsSelected}>
-        <ContextMenuTrigger asChild>
-          <BaseEditorTab
-            ref={ref}
-            path={path}
-            name={fileName}
-            icon={isConfigFile(path) ? <FileJson /> : <FileCode2 />}
-            current={path === PgExplorer.currentFilePath}
-            menuOpen={isSelected}
-            onSelect={changeTab}
-            onClose={closeFile}
-            drag={dragOf({ isDragging, isDragOverlay })}
-            {...props}
-          />
-        </ContextMenuTrigger>
-        {/* Every label is a MenuItemText: one element to match, and the shortcut stays at the far edge */}
-        <ContextMenuContent>
-          <ContextMenuItem onSelect={closeFile}>
-            <MenuItemText>Close</MenuItemText>
-            <ContextMenuShortcut>Alt+W</ContextMenuShortcut>
-          </ContextMenuItem>
-          {PgExplorer.tabs.length > 1 && (
-            <ContextMenuItem onSelect={closeOthers}>
-              <MenuItemText>Close others</MenuItemText>
-            </ContextMenuItem>
-          )}
-          {PgExplorer.tabs.length - 1 > index && (
-            <ContextMenuItem onSelect={closeToTheRight}>
-              <MenuItemText>Close to the right</MenuItemText>
-            </ContextMenuItem>
-          )}
-          <ContextMenuItem onSelect={closeAll}>
-            <MenuItemText>Close all</MenuItemText>
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+      <ContextMenu.Root onOpenChange={setIsSelected}>
+        <ContextMenu.Trigger
+          render={
+            <BaseEditorTab
+              ref={ref}
+              path={path}
+              name={fileName}
+              icon={
+                isConfigFile(path) ? (
+                  <ConfigFileIcon aria-hidden />
+                ) : (
+                  <CodeFileIcon aria-hidden />
+                )
+              }
+              current={path === PgExplorer.currentFilePath}
+              menuOpen={isSelected}
+              onSelect={changeTab}
+              onClose={closeFile}
+              drag={dragOf({ isDragging, isDragOverlay })}
+              {...props}
+            />
+          }
+        />
+        <ContextMenu.Portal>
+          <ContextMenu.Positioner>
+            <ContextMenu.Popup>
+              <ContextMenu.Item onClick={closeFile}>
+                Close
+                <Kbd className="ms-auto">Alt+W</Kbd>
+              </ContextMenu.Item>
+              {PgExplorer.tabs.length > 1 && (
+                <ContextMenu.Item onClick={closeOthers}>
+                  Close others
+                </ContextMenu.Item>
+              )}
+              {PgExplorer.tabs.length - 1 > index && (
+                <ContextMenu.Item onClick={closeToTheRight}>
+                  Close to the right
+                </ContextMenu.Item>
+              )}
+              <ContextMenu.Item onClick={closeAll}>Close all</ContextMenu.Item>
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
     );
   }
 );

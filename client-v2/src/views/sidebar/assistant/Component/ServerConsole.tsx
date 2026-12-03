@@ -1,3 +1,6 @@
+import { Button } from "@solana/ui/button";
+import { Select } from "@solana/ui/select";
+import { Textarea } from "@solana/ui/textarea";
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -5,8 +8,6 @@ import remarkGfm from "remark-gfm";
 import type { McpServerEntry, McpTool } from "@/features/mcp";
 import { callTool } from "@/features/mcp";
 import { ImageAddress } from "@/shared/lib/image-address";
-import { cn } from "@/shared/lib/utils";
-import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 
 import { PgConnection } from "../../../../utils";
 import { PgAssistant } from "../store";
@@ -20,19 +21,17 @@ interface ServerConsoleProps {
   scope: string;
 }
 
-const MUTED = "text-[0.7rem] text-[var(--text-secondary)]";
+const MUTED = "type-body-xs text-subtle";
 
-const FIELD_LABEL = cn(MUTED, "block pt-2 pb-1 tracking-[0.06em]");
-
-const ACTION =
-  "cursor-pointer rounded-panel border border-border bg-transparent px-2.5 py-[0.3125rem] text-[0.7rem] text-[var(--text-secondary)] hover:enabled:bg-surface-hover hover:enabled:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-45";
+/** A field's label over its control, in tracked caps as a group label */
+const FIELD_LABEL = "block pt-xs pb-1 type-caption text-subtle";
 
 /** Descriptions past this many characters start collapsed */
 const LONG_DESCRIPTION = 220;
 
 /** The Markdown a tool description renders to, spaced for the card's small type */
 const DESCRIPTION_MARKDOWN =
-  "[overflow-wrap:anywhere] [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-[1.125rem] [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-[1.125rem] [&_li+li]:mt-1 [&_li>p]:mt-1 [&_li>p]:mb-0 [&_li>ul]:mt-1 [&_li>ul]:mb-0 [&>:last-child]:mb-0 [&_strong]:font-semibold [&_strong]:text-[var(--text-primary)] [&_code]:rounded [&_code]:bg-surface-hover [&_code]:px-1 [&_code]:py-px [&_code]:font-pg-code [&_code]:text-[0.95em]";
+  "[overflow-wrap:anywhere] [&_ol]:mb-xs [&_ol]:list-decimal [&_ol]:ps-lg [&_p]:mb-xs [&_ul]:mb-xs [&_ul]:list-disc [&_ul]:ps-lg [&_li+li]:mt-1 [&_li>p]:mt-1 [&_li>p]:mb-0 [&_li>ul]:mt-1 [&_li>ul]:mb-0 [&>:last-child]:mb-0 [&_strong]:font-(--type-body-xs-strong-weight) [&_strong]:text-strong [&_code]:rounded-xs [&_code]:bg-emphasized [&_code]:px-1 [&_code]:type-mono-inline";
 
 /** Argument names that mean the Solana cluster, whatever the server calls it */
 const CLUSTER_KEYS = ["cluster", "network"];
@@ -157,58 +156,75 @@ const ServerConsole = ({ server, providerName, scope }: ServerConsoleProps) => {
   };
 
   return (
-    <div className="mb-3 rounded-panel border border-border bg-surface-base p-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-[0.75rem] text-[var(--text-primary)]">
+    <div className="mb-md rounded-card border border-default p-sm">
+      <div className="flex items-center justify-between gap-xs">
+        <div className="type-body-xs-strong text-strong">
           {server.name || server.id}
         </div>
       </div>
 
-      <div className={cn(MUTED, "pt-1.5 leading-[1.55]")}>
+      <div className={`${MUTED} pt-2xs`}>
         Callable straight from here — no backend, no key, no tokens.
       </div>
 
-      <div className="flex gap-1.5 pt-2">
-        <button className={ACTION} onClick={discover} disabled={busy}>
+      <div className="flex gap-2xs pt-xs">
+        <Button variant="tertiary" size="xs" onClick={discover} disabled={busy}>
           {busy ? "Working…" : tools.length ? "Refresh tools" : "Connect"}
-        </button>
+        </Button>
       </div>
 
       {tools.length > 0 && (
         <>
           <label
+            id={`${scope}mcp-tool-${server.id}-label`}
             htmlFor={`${scope}mcp-tool-${server.id}`}
             className={FIELD_LABEL}
           >
             TOOL
           </label>
-          <NativeSelect
-            size="sm"
-            className="w-full [&_select]:font-mono [&_select]:text-xs"
-            id={`${scope}mcp-tool-${server.id}`}
+          <Select.Root
             value={selected ?? ""}
-            onChange={(ev) => pick(ev.target.value)}
+            onValueChange={(value) => {
+              if (typeof value === "string" && value) pick(value);
+            }}
           >
-            <NativeSelectOption value="">Pick a tool…</NativeSelectOption>
-            {tools.map((tool) => (
-              <NativeSelectOption key={tool.name} value={tool.name}>
-                {tool.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            <Select.Trigger
+              id={`${scope}mcp-tool-${server.id}`}
+              aria-labelledby={`${scope}mcp-tool-${server.id}-label`}
+              size="sm"
+              className="w-full"
+            >
+              <Select.Value placeholder="Pick a tool…" />
+              <Select.Icon />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner>
+                <Select.Popup>
+                  <Select.List>
+                    {tools.map((tool) => (
+                      <Select.Item key={tool.name} value={tool.name}>
+                        <Select.ItemIndicator />
+                        <Select.ItemText>{tool.name}</Select.ItemText>
+                      </Select.Item>
+                    ))}
+                  </Select.List>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
 
           {selected && (
             <>
               <div
-                className={cn(
+                className={[
                   MUTED,
-                  "pt-1.5 leading-[1.55]",
+                  "pt-2xs",
                   DESCRIPTION_MARKDOWN,
                   // Cut by height rather than sliced, so the full text stays selectable; the fade marks the cut
-                  !descriptionOpen &&
-                    descriptionIsLong &&
-                    "max-h-[4.75em] overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]"
-                )}
+                  !descriptionOpen && descriptionIsLong
+                    ? "max-h-[4.75em] overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]"
+                    : "",
+                ].join(" ")}
               >
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
@@ -224,7 +240,7 @@ const ServerConsole = ({ server, providerName, scope }: ServerConsoleProps) => {
                   type="button"
                   aria-expanded={descriptionOpen}
                   onClick={() => setDescriptionOpen((open) => !open)}
-                  className="mt-1 cursor-pointer p-0 text-xs text-muted-foreground underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="mt-1 cursor-pointer rounded-xs p-0 type-body-xs text-subtle underline transition-colors hover:text-strong focus-visible:focus-ring"
                 >
                   {descriptionOpen ? "Show less" : "Show more"}
                 </button>
@@ -236,29 +252,37 @@ const ServerConsole = ({ server, providerName, scope }: ServerConsoleProps) => {
               >
                 ARGUMENTS
               </label>
-              <textarea
+              <Textarea
                 id={`${scope}mcp-args-${server.id}`}
                 value={args}
                 onChange={(ev) => setArgs(ev.target.value)}
                 spellCheck={false}
                 rows={5}
-                className="w-full resize-y rounded-panel border border-border bg-surface-base px-2 py-1.5 font-pg-code text-[0.75rem] leading-normal text-[var(--text-primary)]"
+                variant="outlined"
+                size="sm"
+                className="resize-y type-mono-sm"
               />
 
-              <div className="flex gap-1.5 pt-2">
+              <div className="flex gap-2xs pt-xs">
                 {/* Asking the model is the usual next step after the arguments, so it comes first in tab order; Call ends the form */}
                 {PgAssistant.isConnected && (
-                  <button
-                    className={ACTION}
+                  <Button
+                    variant="tertiary"
+                    size="xs"
                     onClick={askAssistant}
                     disabled={busy}
                   >
                     Ask {providerName ?? "the assistant"}
-                  </button>
+                  </Button>
                 )}
-                <button className={ACTION} onClick={call} disabled={busy}>
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  onClick={call}
+                  disabled={busy}
+                >
                   {busy ? "Calling…" : "Call"}
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -266,15 +290,12 @@ const ServerConsole = ({ server, providerName, scope }: ServerConsoleProps) => {
       )}
 
       {error && (
-        <div
-          role="alert"
-          className="pt-2 text-[0.7rem] leading-normal text-error"
-        >
+        <div role="alert" className="pt-xs type-body-xs text-danger">
           {error}
         </div>
       )}
       {result !== null && (
-        <pre className="mt-2 max-h-56 overflow-auto rounded-panel border border-border bg-surface-base p-2 font-pg-code text-[0.7rem] leading-normal [word-break:break-word] whitespace-pre-wrap text-[var(--text-primary)]">
+        <pre className="mt-xs max-h-56 overflow-auto rounded-control border border-default bg-sunken p-xs type-mono-xs [word-break:break-word] whitespace-pre-wrap text-strong">
           {result}
         </pre>
       )}

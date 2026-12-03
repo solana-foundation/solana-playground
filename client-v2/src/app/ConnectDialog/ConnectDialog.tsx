@@ -7,7 +7,7 @@ import type { Connection } from "@/views/sidebar/assistant/store";
 import { PgAssistant } from "@/views/sidebar/assistant/store";
 import type { ConnectOpener, ConnectPreset } from "@/widgets/assistant";
 import { assistantTelemetry, useDefaultBackend } from "@/widgets/assistant";
-import { ModalFrame, useModalId } from "@/widgets/overlays";
+import { DsModalFrame, useModalId } from "@/widgets/overlays";
 
 const log = createLogger("assistant:connect");
 
@@ -41,7 +41,7 @@ interface ConnectDialogProps {
 const ConnectDialog = ({ preset }: ConnectDialogProps) => {
   const probed = useDefaultBackend();
   const id = useModalId();
-  // Above `ModalFrame`, so a dialog stacked on this one does not reset it
+  // Above `DsModalFrame`, so a dialog stacked on this one does not reset it
   const opened = useRef(PgAssistant.connection);
   const closed = useRef(false);
 
@@ -95,11 +95,12 @@ const ConnectDialog = ({ preset }: ConnectDialogProps) => {
       defaultBackend={probed.state === "unreachable" ? "absent" : probed.state}
       preset={preset}
       frame={({ action, form }) => (
-        <ModalFrame
+        <DsModalFrame
           name="connect-model"
           title="Connect a model"
-          // One column, as the prototype's 27rem card holds it
-          size="narrow"
+          // The default width: the backend cards and the Model and Effort
+          // fields get room to breathe
+          size="default"
           // A preset comes from a key the provider refused, so the fields
           // take the focus; otherwise the dialog does, with nothing ringed
           openFocus={preset ? "field" : "dialog"}
@@ -116,7 +117,7 @@ const ConnectDialog = ({ preset }: ConnectDialogProps) => {
           }}
         >
           {form}
-        </ModalFrame>
+        </DsModalFrame>
       )}
     />
   );
@@ -154,7 +155,7 @@ export const openConnectDialog: ConnectOpener = (via, preset) => {
       // the team must hear of it, and the user is told why nothing opened
       log.error(error, { report: true, context: { via } });
       PgView.setToast(CouldNotOpen, {
-        options: { name: "connect-model-failed" },
+        options: { name: "connect-model-failed", tone: "danger" },
       });
       // Nothing is choosing any more: a send may connect the default again
       if (PgAssistant.isPickingBackend) PgAssistant.keepBackend();

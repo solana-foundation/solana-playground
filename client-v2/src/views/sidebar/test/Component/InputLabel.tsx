@@ -1,6 +1,5 @@
+import { Badge } from "@solana/ui/badge";
 import { FC } from "react";
-
-import { Tag } from "@/shared/ui/tag";
 
 interface InputLabelProps {
   name: string;
@@ -20,18 +19,23 @@ const InputLabel: FC<React.PropsWithChildren<InputLabelProps>> = ({
   isMut,
   isSigner,
 }) => (
-  <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-    <span className="font-mono text-caption text-foreground">{name}</span>
+  <div className="mb-2xs flex flex-wrap items-baseline gap-x-xs gap-y-1">
+    <span className="type-mono-xs text-strong">{name}</span>
     {type && (
-      <span
-        data-slot="input-type"
-        className="font-mono text-caption text-muted-foreground"
-      >
+      <span data-slot="input-type" className="type-mono-xs text-subtle">
         {type}
       </span>
     )}
-    {isMut && <Tag>mut</Tag>}
-    {isSigner && <Tag>signer</Tag>}
+    {isMut && (
+      <Badge data-slot="tag" tone="neutral">
+        mut
+      </Badge>
+    )}
+    {isSigner && (
+      <Badge data-slot="tag" tone="neutral">
+        signer
+      </Badge>
+    )}
   </div>
 );
 

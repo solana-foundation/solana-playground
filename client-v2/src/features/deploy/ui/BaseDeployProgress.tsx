@@ -1,6 +1,6 @@
 import type { DeployRunState, DeployStep } from "@/commands/deploy/run";
+import { StatusDot } from "@/shared/ds/status-dot";
 import { cn } from "@/shared/lib/utils";
-import { StatusDot } from "@/shared/ui/status-dot";
 
 export interface BaseDeployProgressProps {
   state: DeployRunState;
@@ -39,7 +39,7 @@ const BaseDeployProgress = ({ state }: BaseDeployProgressProps) => {
     <ol
       role="status"
       aria-label="Deploy progress"
-      className="flex w-full flex-col gap-1.5 text-control"
+      className="flex w-full flex-col gap-2xs type-body-sm"
     >
       {steps.map((step, i) => {
         const status = statusOf(i);
@@ -48,14 +48,14 @@ const BaseDeployProgress = ({ state }: BaseDeployProgressProps) => {
             key={step}
             data-status={status}
             className={cn(
-              "flex items-center gap-2",
-              status === "waiting" ? "text-subtle" : "text-foreground"
+              "flex items-center gap-xs",
+              status === "waiting" ? "text-subtle" : "text-strong"
             )}
           >
             <StatusDot variant={STATUS_DOT[status]} />
             {label(step, state)}
             {status === "running" && state.approval && (
-              <span className="text-muted-foreground">
+              <span className="text-subtle">
                 {state.approval.n === "close"
                   ? ` · Approve in ${state.approval.wallet} to close the buffer`
                   : ` · Approve in ${state.approval.wallet} (${state.approval.n} of 2)`}

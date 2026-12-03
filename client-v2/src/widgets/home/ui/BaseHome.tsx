@@ -1,36 +1,43 @@
 import {
-  ChevronRight,
-  FlaskConical,
-  Folder,
-  GraduationCap,
-} from "lucide-react";
-import type { ReactNode } from "react";
-import { useState } from "react";
+  RiAlertFill,
+  RiFlaskFill,
+  RiFlaskLine,
+  RiFolderFill,
+  RiFolderLine,
+  RiGraduationCapFill,
+  RiGraduationCapLine,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Avatar } from "@solana/ui/avatar";
+import { Badge } from "@solana/ui/badge";
+import { Card } from "@solana/ui/card";
+import { icon } from "@solana/ui/icon";
+import { Link } from "@solana/ui/link";
+import { List } from "@solana/ui/list";
 
 import type { TutorialProgress } from "@/entities/tutorial";
-import { TutorialCover } from "@/entities/tutorial";
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+import { TutorialRow } from "@/entities/tutorial";
+import { AsyncButton } from "@/shared/ds/async-button";
+import type { BrandIconName } from "@/shared/ds/brand-icon";
+import { BrandIcon } from "@/shared/ds/brand-icon";
 import {
-  ActionCard,
-  ActionCardAction,
-  ActionCardContent,
-  ActionCardDescription,
-  ActionCardEyebrow,
-  ActionCardGroup,
-  ActionCardLink,
-  ActionCardMedia,
-  ActionCardTitle,
-} from "@/shared/ui/action-card";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Badge } from "@/shared/ui/badge";
-import { BrandButton, BrandButtonIcon } from "@/shared/ui/brand-button";
-import { BrandIcon } from "@/shared/ui/brand-icon";
-import { Button } from "@/shared/ui/button";
+  CARD_TITLE_BUTTON,
+  LIST_ITEM_BUTTON,
+  LIST_ITEM_ROUND,
+  LIST_TITLE_BUTTON,
+  LIST_TITLE_ROUND,
+} from "@/shared/ds/stretched-title";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+import { LogoLockupMark } from "@/shared/ui/logo";
 import type { TutorialData } from "@/utils";
 
 import type { RecentEntry } from "../model/recent";
 import type { HomeTile } from "../model/telemetry";
 import HomeComposer from "./HomeComposer";
+
+const FlaskIcon = icon(RiFlaskLine, RiFlaskFill);
+const FolderIcon = icon(RiFolderLine, RiFolderFill);
+const TutorialIcon = icon(RiGraduationCapLine, RiGraduationCapFill);
 
 /** What a tutorial's card shows: the tutorial model's own fields */
 export type HomeTutorial = Pick<
@@ -43,10 +50,6 @@ export interface TutorialFailure {
   name: string;
   message: string;
 }
-
-/** The example's one line (spec `client-v2-first-run`) */
-const EXAMPLE_LINE =
-  "This program saves a number in an account and writes it to the logs.";
 
 /**
  * What leads Home, by visit: the example on a first one, recent work on a
@@ -87,53 +90,37 @@ export interface BaseHomeProps {
 
 const SHOWN_TUTORIALS = 4;
 
-/**
- * "Run it", the view's one brand action. Not an `AsyncButton`, which wraps
- * `Button`: the brand look needs `BrandButton`, which has no busy state, so
- * the busy flag is kept here and a second press while the first runs does
- * nothing.
- */
-const RunButton = ({ onRun }: { onRun: () => Promise<void> }) => {
-  const [running, setRunning] = useState(false);
-  return (
-    <BrandButton
-      disabled={running}
-      aria-busy={running || undefined}
-      onClick={() => {
-        setRunning(true);
-        // Through `then`, so a synchronous throw is caught as well
-        Promise.resolve()
-          .then(onRun)
-          .catch(reportButtonFailure("open the example"))
-          .finally(() => setRunning(false));
-      }}
-    >
-      Run it
-      <BrandButtonIcon />
-    </BrandButton>
-  );
-};
+const EXAMPLE_LINE =
+  "This program saves a number in an account and writes it to the logs.";
 
 const Example = ({ onRun }: { onRun: () => Promise<void> }) => (
-  <section aria-label="Try an example">
-    {/* The phone's flask tile, so the entry looks the same on both, and a
-        faint green from the left to set it apart from the cards below */}
-    <ActionCard className="items-center bg-linear-to-r from-brand-green/5 to-transparent to-45%">
-      <ActionCardMedia className="bg-brand-green/15 text-brand-green">
-        <FlaskConical aria-hidden="true" />
-      </ActionCardMedia>
-      <ActionCardContent>
-        {/* Two lines, a title and its line: the title says what to do, so
-            no eyebrow above it */}
-        <ActionCardTitle>Try the Anchor starter</ActionCardTitle>
-        <ActionCardDescription>{EXAMPLE_LINE}</ActionCardDescription>
-      </ActionCardContent>
-      {/* Not `ActionCardAction`, which hides below md: here the button is
-          the only way in */}
-      <div className="relative z-10 ml-auto shrink-0 self-center">
-        <RunButton onRun={onRun} />
-      </div>
-    </ActionCard>
+  // Named "Try an example" for the spec and the tests; the title is the visible question
+  <section aria-label="Try an example" className="flex flex-col gap-xl">
+    <h2 id="home-example" className="type-heading-lg text-strong">
+      Unsure where to start?
+    </h2>
+    {/* One card, in the slot Recent takes once there is a project: "Run it"
+        is the only way in, so the card is a div and the button the action */}
+    <div className="flex items-center gap-md rounded-card bg-emphasized p-lg">
+      <Avatar.Root size="lg" shape="square" color="green">
+        <FlaskIcon aria-hidden />
+      </Avatar.Root>
+      <Card.Group className="min-w-0 flex-1">
+        <Card.Title>Try the Anchor starter</Card.Title>
+        <Card.Description>{EXAMPLE_LINE}</Card.Description>
+      </Card.Group>
+      {/* The view's one call to action. A second press while the first runs
+          does nothing (`AsyncButton`). `raised`: it sits on the card's grey fill */}
+      <AsyncButton
+        variant="raised"
+        size="sm"
+        onClick={onRun}
+        onError={reportButtonFailure("open the example")}
+        className="shrink-0"
+      >
+        Run it
+      </AsyncButton>
+    </div>
   </section>
 );
 
@@ -142,32 +129,33 @@ const Example = ({ onRun }: { onRun: () => Promise<void> }) => (
  * designers' Spec 08 has no row for a failed account check.
  */
 export const RetryLine = ({ onRetry }: { onRetry: () => Promise<void> }) => (
-  <div
+  <Alert.Root
+    tone="warning"
     role="status"
-    className="flex items-center justify-between gap-3 text-caption text-muted-foreground"
+    className="items-center! [&>svg]:my-0!"
   >
-    <span>We could not check your account.</span>
+    <RiAlertFill aria-hidden />
+    <Alert.Title className="min-w-0 flex-1">
+      We could not check your account
+    </Alert.Title>
     <AsyncButton
-      variant="outline"
+      variant="primary"
       size="sm"
       onClick={onRetry}
       onError={reportButtonFailure("check your account")}
     >
       Try again
     </AsyncButton>
-  </div>
+  </Alert.Root>
 );
 
 /** A row's tile: what it is, in the phone's tints */
 const RECENT_TILE: Record<
   RecentEntry["kind"],
-  { icon: ReactNode; tint?: string }
+  { Icon: typeof FolderIcon; color?: "purple" }
 > = {
-  project: { icon: <Folder aria-hidden="true" /> },
-  tutorial: {
-    icon: <GraduationCap aria-hidden="true" />,
-    tint: "bg-brand-purple/15 text-brand-purple",
-  },
+  project: { Icon: FolderIcon },
+  tutorial: { Icon: TutorialIcon, color: "purple" },
 };
 
 /** The line under a row's name: what it is, and a tutorial's page as the project list writes it */
@@ -193,51 +181,92 @@ const Recent = ({
   progressOf: (name: string) => TutorialProgress;
   onOpen: (entry: RecentEntry) => Promise<void>;
 }) => (
-  <section aria-labelledby="home-recent" className="flex flex-col gap-2">
-    <h2
-      id="home-recent"
-      className="text-caption font-label text-muted-foreground"
-    >
+  <section aria-labelledby="home-recent" className="flex flex-col gap-xl">
+    <h2 id="home-recent" className="type-heading-lg text-strong">
       Pick up where you left off
     </h2>
-    <ActionCardGroup>
-      {entries.map((entry) => (
-        <li key={entry.name}>
-          <ActionCard>
-            <ActionCardMedia className={RECENT_TILE[entry.kind].tint}>
-              {RECENT_TILE[entry.kind].icon}
-            </ActionCardMedia>
-            <ActionCardContent>
-              <ActionCardTitle>
-                {/* The whole row is the one target */}
-                <ActionCardLink asChild>
+    <List.Root aria-labelledby="home-recent">
+      {entries.map((entry) => {
+        const { Icon, color } = RECENT_TILE[entry.kind];
+        return (
+          <List.Item
+            key={entry.name}
+            className={`${LIST_ITEM_BUTTON} ${LIST_ITEM_ROUND}`}
+          >
+            <List.Media>
+              <Avatar.Root size="lg" shape="square" color={color}>
+                <Icon aria-hidden />
+              </Avatar.Root>
+            </List.Media>
+            <List.Content>
+              {/* The whole row is the one target */}
+              <List.Title
+                className="type-body-sm-strong"
+                render={
                   <button
                     type="button"
                     aria-label={`Open ${entry.name}`}
+                    className={`${LIST_TITLE_BUTTON} ${LIST_TITLE_ROUND}`}
                     onClick={() => {
                       Promise.resolve()
                         .then(() => onOpen(entry))
                         .catch(reportButtonFailure(`open ${entry.name}`));
                     }}
-                  >
-                    {entry.name}
-                  </button>
-                </ActionCardLink>
-              </ActionCardTitle>
-              <ActionCardDescription>
+                  />
+                }
+              >
+                {entry.name}
+              </List.Title>
+              <List.Description>
                 {recentMeta(entry, progressOf(entry.name))}
-              </ActionCardDescription>
-            </ActionCardContent>
-            {entry.current && <Badge variant="secondary">Open now</Badge>}
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground"
-            />
-          </ActionCard>
-        </li>
-      ))}
-    </ActionCardGroup>
+              </List.Description>
+            </List.Content>
+            {entry.current && (
+              <List.End>
+                <Badge>Open now</Badge>
+              </List.End>
+            )}
+          </List.Item>
+        );
+      })}
+    </List.Root>
   </section>
+);
+
+/** A tile: the mark's glyph alone above the title, as the nav draws the same destination */
+const Tile = ({
+  glyph,
+  title,
+  description,
+  onOpen,
+}: {
+  glyph: BrandIconName;
+  title: string;
+  description: string;
+  onOpen: () => void;
+}) => (
+  <Card.Root
+    render={<div />}
+    variant="filled"
+    orientation="horizontal"
+    className="items-center gap-md"
+  >
+    <BrandIcon name={glyph} className="size-icon-xl shrink-0 text-subtle" />
+    <Card.Group>
+      <Card.Title
+        render={
+          <button
+            type="button"
+            className={CARD_TITLE_BUTTON}
+            onClick={onOpen}
+          />
+        }
+      >
+        {title}
+      </Card.Title>
+      <Card.Description>{description}</Card.Description>
+    </Card.Group>
+  </Card.Root>
 );
 
 const BaseHome = ({
@@ -251,134 +280,95 @@ const BaseHome = ({
   onAsk,
   sendHint,
 }: BaseHomeProps) => {
-  const tutorialCount = tutorials.length;
-
   return (
-    <section
-      aria-label="Home"
-      className="mx-auto flex w-full max-w-[50rem] flex-col gap-5 px-8 pt-20 pb-16"
-    >
-      <h1 className="text-center font-heading text-display font-headline text-foreground">
-        Where should we begin?
-      </h1>
-      {/* Above the composer, so Tab reaches "Run it" first (spec
-          `client-v2-first-run`) */}
-      {start?.kind === "example" && <Example onRun={start.onRun} />}
-      {start?.kind === "retry" && <RetryLine onRetry={start.onRetry} />}
-      {start?.kind === "recent" && (
-        <Recent
-          entries={start.entries}
-          progressOf={start.progressOf}
-          onOpen={start.onOpen}
-        />
-      )}
-      <HomeComposer onAsk={onAsk} sendHint={sendHint} />
+    // A page of its own on the DS's page surface, filling the column it
+    // scrolls in, so the window's brand pattern does not show behind Home
+    <div data-ds className="flex flex-1 flex-col bg-page">
+      <section
+        aria-label="Home"
+        className="mx-auto flex w-full max-w-[50rem] flex-col gap-(--layout-app-section-y) px-3xl pt-20 pb-16"
+      >
+        {/* The mark over the welcome, as on the phone. Display, not the app
+            page title: the welcome moment the DS keeps display type for */}
+        <div className="flex flex-col items-center gap-xl">
+          <LogoLockupMark aria-hidden="true" className="w-16 text-strong" />
+          <h1 className="text-center type-display-sm">
+            Where should we begin?
+          </h1>
+        </div>
+        {/* One group: the composer sits as far from the tiles as they do from each other */}
+        <div className="flex flex-col gap-xs">
+          {start?.kind === "retry" && <RetryLine onRetry={start.onRetry} />}
+          <HomeComposer onAsk={onAsk} sendHint={sendHint} />
 
-      <div className="grid grid-cols-3 gap-3">
-        <ActionCard orientation="vertical">
-          {/* Each tile: the icon alone above the title, as the prototype's
-              tiles draw it, and the BrandIcon the nav draws for the same
-              destination */}
-          <ActionCardMedia variant="glyph">
-            <BrandIcon name="new" />
-          </ActionCardMedia>
-          <ActionCardContent>
-            <ActionCardTitle>
-              <ActionCardLink asChild>
-                <button type="button" onClick={() => onTile("new-project")}>
-                  New project
-                </button>
-              </ActionCardLink>
-            </ActionCardTitle>
-            <ActionCardDescription>Anchor or Native</ActionCardDescription>
-          </ActionCardContent>
-        </ActionCard>
-        <ActionCard orientation="vertical">
-          <ActionCardMedia variant="glyph">
-            <BrandIcon name="tutorial" />
-          </ActionCardMedia>
-          <ActionCardContent>
-            <ActionCardTitle>
-              <ActionCardLink asChild>
-                <button type="button" onClick={() => onTile("tutorials")}>
-                  Follow a tutorial
-                </button>
-              </ActionCardLink>
-            </ActionCardTitle>
-            <ActionCardDescription>
-              {`${tutorialCount} guided paths`}
-            </ActionCardDescription>
-          </ActionCardContent>
-        </ActionCard>
-        <ActionCard orientation="vertical">
-          <ActionCardMedia variant="glyph">
-            <BrandIcon name="programs" />
-          </ActionCardMedia>
-          <ActionCardContent>
-            <ActionCardTitle>
-              <ActionCardLink asChild>
-                <button type="button" onClick={() => onTile("programs")}>
-                  Open a program
-                </button>
-              </ActionCardLink>
-            </ActionCardTitle>
-            <ActionCardDescription>
-              {`${programCount ?? "…"} real programs`}
-            </ActionCardDescription>
-          </ActionCardContent>
-        </ActionCard>
-      </div>
+          <div className="grid grid-cols-2 gap-xs">
+            <Tile
+              glyph="new"
+              title="New project"
+              description="Anchor or Native"
+              onOpen={() => onTile("new-project")}
+            />
+            <Tile
+              glyph="programs"
+              title="Open a program"
+              description={`${programCount ?? "…"} real programs`}
+              onOpen={() => onTile("programs")}
+            />
+          </div>
+        </div>
 
-      <div className="flex items-center justify-between">
-        <p className="text-caption font-label text-muted-foreground">
-          Or learn from one of these
-        </p>
-        <Button variant="ghost" onClick={onAllTutorials}>
-          {`All ${tutorialCount}`}
-        </Button>
-      </div>
-      <div className="grid grid-cols-2 gap-3 max-lg:grid-cols-1">
-        {tutorials.slice(0, SHOWN_TUTORIALS).map((t) => (
-          <ActionCard key={t.name}>
-            <ActionCardMedia variant="image" className="h-14">
-              <TutorialCover name={t.name} framework={t.framework} />
-            </ActionCardMedia>
-            <ActionCardContent>
-              {/* One plain line, as the catalog's cards write it */}
-              <ActionCardEyebrow>
-                {[t.level, t.framework].filter(Boolean).join(" · ")}
-              </ActionCardEyebrow>
-              <ActionCardTitle>
-                {/* The whole card opens the tutorial, as the catalog's cards
-                    do, so the card is one target */}
-                <ActionCardLink asChild>
-                  <button type="button" onClick={() => onTutorial(t.name)}>
-                    {t.name}
-                  </button>
-                </ActionCardLink>
-              </ActionCardTitle>
-              <ActionCardDescription>{t.description}</ActionCardDescription>
-              {tutorialError?.name === t.name ? (
-                <p role="alert" className="text-caption text-error">
-                  {tutorialError.message}
-                </p>
-              ) : null}
-            </ActionCardContent>
-            <ActionCardAction>
-              <AsyncButton
-                type="button"
-                variant="outline"
-                aria-label={`Open ${t.name}`}
-                onClick={() => onTutorial(t.name)}
-                onError={reportButtonFailure("open the tutorial")}
-              >
-                Open
-              </AsyncButton>
-            </ActionCardAction>
-          </ActionCard>
-        ))}
-      </div>
-    </section>
+        {start?.kind === "example" && <Example onRun={start.onRun} />}
+        {start?.kind === "recent" && (
+          <Recent
+            entries={start.entries}
+            progressOf={start.progressOf}
+            onOpen={start.onOpen}
+          />
+        )}
+
+        <section
+          aria-labelledby="home-tutorials"
+          className="flex flex-col gap-xl"
+        >
+          <div className="flex items-center justify-between">
+            <h2 id="home-tutorials" className="type-heading-lg text-strong">
+              Tutorials
+            </h2>
+            {/* No href: it swaps Home for the page in place, so a button wears
+                the link's look */}
+            <Link
+              variant="standalone"
+              color="neutral"
+              render={<button type="button" onClick={onAllTutorials} />}
+            >
+              See all
+            </Link>
+          </div>
+          <ul
+            aria-labelledby="home-tutorials"
+            className="m-0 flex list-none flex-col p-0"
+          >
+            {tutorials.slice(0, SHOWN_TUTORIALS).map((t) => (
+              <TutorialRow
+                key={t.name}
+                name={t.name}
+                description={t.description}
+                level={t.level}
+                framework={t.framework}
+                line={
+                  tutorialError?.name === t.name ? (
+                    <p role="alert" className="type-body-xs text-danger">
+                      {tutorialError.message}
+                    </p>
+                  ) : undefined
+                }
+                onOpen={() => onTutorial(t.name)}
+              />
+            ))}
+          </ul>
+        </section>
+      </section>
+    </div>
   );
 };
 

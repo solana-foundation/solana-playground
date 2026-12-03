@@ -129,7 +129,7 @@ const events = () => sent.events.map((e) => [e.name, e.params]);
 const fileInput = () => {
   const input = screen
     .getByText("Drop a program keypair here")
-    .closest("label")
+    .closest('[data-slot="drop-zone"]')
     ?.querySelector("input");
   if (!input) throw new Error("the keypair drop zone has no file input");
   return input;
@@ -155,7 +155,7 @@ describe("features/program-keypair/ui/ProgramKeypair", () => {
     const secret = JSON.stringify([...Keypair.generate().secretKey]);
     const input = screen
       .getByText("Drop a program keypair here")
-      .closest("label")
+      .closest('[data-slot="drop-zone"]')
       ?.querySelector("input");
     if (!input) throw new Error("the keypair drop zone has no file input");
 

@@ -1,17 +1,17 @@
 import { FC, useState } from "react";
 
 import { cn } from "@/shared/lib/utils";
-import { FieldError } from "@/shared/ui/field";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 import Img from "../../../../../components/Img";
-import Input from "../../../../../components/Input";
 import {
   Fn,
   Framework as FrameworkType,
   PgExplorer,
   PgFramework,
 } from "../../../../../utils";
+import { LimitError } from "./LimitError";
+import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 export const CreateWorkspace = () => {
@@ -27,7 +27,7 @@ export const CreateWorkspace = () => {
   };
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="create-workspace"
       buttonProps={{
         text: "Create",
@@ -35,28 +35,22 @@ export const CreateWorkspace = () => {
         disabled: !!error || !selected,
       }}
     >
-      <div className="flex flex-col justify-center">
-        <FieldError data-testid="explorer-limit-error" className="mb-2">
-          {limitError}
-        </FieldError>
-        <div>
-          <div className="mb-2 text-[0.875rem] font-bold">Project name</div>
-          <Input
-            autoFocus
-            value={name}
-            onChange={(ev) => setName(ev.target.value)}
-            validator={PgExplorer.isWorkspaceNameValid}
-            error={error}
-            setError={setError}
-            placeholder="my project..."
-          />
-        </div>
+      <div className="flex flex-col justify-center gap-lg">
+        <LimitError>{limitError}</LimitError>
+        <NameField
+          autoFocus
+          label="Project name"
+          value={name}
+          onChange={(ev) => setName(ev.target.value)}
+          validator={PgExplorer.isWorkspaceNameValid}
+          error={error}
+          setError={setError}
+          placeholder="my project..."
+        />
 
-        <div className="mt-4 mb-2">
-          <div className="mb-2 text-[0.875rem] font-bold">
-            Choose a framework
-          </div>
-          <div className="flex gap-8">
+        <div className="flex flex-col gap-xs">
+          <div className="type-label-md text-strong">Choose a framework</div>
+          <div className="flex flex-wrap gap-md">
             {PgFramework.all.map((f) => (
               <Framework
                 key={f.name}
@@ -70,7 +64,7 @@ export const CreateWorkspace = () => {
           </div>
         </div>
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };
 
@@ -89,27 +83,25 @@ const Framework: FC<React.PropsWithChildren<FrameworkProps>> = ({
 }) => (
   <div
     className={cn(
-      "group w-fit rounded-[12px] border p-4 transition-all duration-150 ease-linear hover:cursor-pointer",
+      "group w-fit cursor-pointer rounded-card border p-lg transition-colors",
       isSelected
-        ? "border-primary"
-        : "border-border hover:border-[color:var(--text-primary)]"
+        ? "border-default-selected"
+        : "border-default hover:border-default-hover"
     )}
     onClick={select}
   >
     <div
       className={cn(
-        "flex size-32 items-center [&>img]:w-full",
-        circleImage && "[&>img]:rounded-[50%]"
+        "flex size-[7rem] items-center [&>img]:w-full",
+        circleImage && "[&>img]:rounded-full"
       )}
     >
       <Img src={icon} alt={name} />
     </div>
     <div
       className={cn(
-        "mt-3 text-center font-bold group-hover:text-[color:var(--text-primary)]",
-        isSelected
-          ? "text-[color:var(--text-primary)]"
-          : "text-[color:var(--text-secondary)]"
+        "mt-md text-center type-body-sm-strong group-hover:text-strong",
+        isSelected ? "text-strong" : "text-subtle"
       )}
     >
       {name}({language})

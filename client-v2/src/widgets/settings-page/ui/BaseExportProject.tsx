@@ -1,6 +1,7 @@
-import { ExportFile } from "@/components/Icons";
+import { RiFileUploadLine } from "@remixicon/react";
+
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
 
 /** The Export current project row's name and help line */
 export interface ExportRowCopy {
@@ -40,15 +41,16 @@ const BaseExportProject = ({
   className,
 }: BaseExportProjectProps) => (
   <AsyncButton
-    variant="outline"
+    variant="secondary"
+    size="sm"
     className={className}
+    startIcon={<RiFileUploadLine aria-hidden />}
     aria-label="Export project"
     disabled={!name}
     // The project the line names, not whatever is open when the click lands
     onClick={() => (name ? onExport(name) : undefined)}
     onError={reportButtonFailure("export the project")}
   >
-    <ExportFile data-icon="inline-start" />
     Export
   </AsyncButton>
 );

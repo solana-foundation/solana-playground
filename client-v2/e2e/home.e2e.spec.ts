@@ -29,17 +29,15 @@ test.describe("on a desktop window", () => {
     await expect(
       region.getByRole("button", { name: /^New project/ })
     ).toBeVisible();
-    await expect(
-      region.getByRole("button", { name: "Follow a tutorial" })
-    ).toBeVisible();
+    // The way into the tutorials is the list's "See all"
+    await expect(region.getByRole("button", { name: "See all" })).toBeVisible();
     await expect(
       region.getByRole("button", { name: "Open a program" })
     ).toBeVisible();
-    await expect(region.getByRole("button", { name: /^Open / })).toHaveCount(4);
-    // The tutorial cards, the start's three: every "Open ..." button but the
-    // "Open a program" tile
+    // The tutorial rows, the start's three: each is a button named by its
+    // tutorial, in the Tutorials list
     await expect(
-      region.getByRole("button", { name: /^Open (?!a program)/ })
+      region.getByRole("list", { name: "Tutorials" }).getByRole("button")
     ).toHaveCount(3);
 
     await expect(page.locator("[data-new-project]")).toHaveCount(0);
@@ -79,7 +77,7 @@ test.describe("on a desktop window", () => {
     await expect(home(page)).toBeVisible();
 
     await homeRegion(page)
-      .getByRole("button", { name: "Open Hello Anchor" })
+      .getByRole("button", { name: "Hello Anchor", exact: true })
       .click();
 
     // Hello Anchor has a definition: opening it creates its workspace and
@@ -136,7 +134,7 @@ test.describe("on a desktop window", () => {
 
     const region = homeRegion(page);
     await expect(
-      region.getByText("Sign in or add a key to send")
+      region.getByText("Add an API key to ask an AI model")
     ).toBeVisible();
     await expect(
       region.getByRole("textbox", { name: "Ask the assistant" })
@@ -145,7 +143,9 @@ test.describe("on a desktop window", () => {
     // A deployment with no hosted model: the newer route answers first
     await stubAiStatus(page, "own");
     await page.reload();
-    await expect(region.getByText("Add a key to send")).toBeVisible();
+    await expect(
+      region.getByText("Add an API key to ask an AI model")
+    ).toBeVisible();
   });
 
   test("client-v2-layout: Opening a tile", async ({ page }) => {
@@ -154,12 +154,12 @@ test.describe("on a desktop window", () => {
     await expect(home(page)).toBeVisible();
 
     await homeRegion(page)
-      .getByRole("button", { name: "Follow a tutorial" })
+      .getByRole("button", { name: "Open a program" })
       .click();
 
     await expect
       .poll(() => lineOf(lines, "home_tile_opened"))
-      .toContain("tile: tutorials");
+      .toContain("tile: programs");
   });
 });
 
@@ -269,9 +269,11 @@ test.describe("on a phone", () => {
       region.getByRole("button", { name: /New Anchor project/ })
     ).toBeVisible();
     await expect(
-      region.getByRole("button", { name: /Beginner tutorial/ })
+      region.getByRole("button", { name: /^Follow the .* tutorial$/ })
     ).toBeVisible();
-    await expect(region.getByRole("button", { name: "Browse" })).toBeVisible();
+    await expect(
+      region.getByRole("button", { name: "Browse tutorials" })
+    ).toBeVisible();
     await expect(
       region.getByRole("textbox", { name: "Ask the assistant" })
     ).toBeVisible();

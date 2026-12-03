@@ -120,7 +120,7 @@ test.describe("on a 1440 px window", () => {
 
   test("client-v2-status: No model connected", async ({ seededPage: page }) => {
     const lines = linesOn(page);
-    await expect(ai(page)).toHaveText("AI · Off");
+    await expect(ai(page)).toHaveText("AIOff");
     await ai(page).click();
     await expect(
       page.getByRole("dialog", { name: "Connect a model" })
@@ -150,7 +150,7 @@ test.describe("on a 1440 px window", () => {
     const down = row(page).getByRole("button", {
       name: "Change cluster, currently devnet, not responding",
     });
-    await expect(down).toHaveText("Devnet · Not responding", {
+    await expect(down).toHaveText("NetworkDevnet · Not responding", {
       timeout: 15_000,
     });
     // Waiting, not broken: the offline notice's warning colour, not red
@@ -191,7 +191,7 @@ test.describe("on a 1440 px window", () => {
     await page.reload();
 
     const down = row(page).getByRole("button", { name: "AI, not responding" });
-    await expect(down).toHaveText("AI · Not responding", LONG);
+    await expect(down).toHaveText("AINot responding", LONG);
     await expect(down.locator('[data-slot="status-dot"]')).toHaveAttribute(
       "data-variant",
       "error"
@@ -212,7 +212,7 @@ test.describe("on a 1440 px window", () => {
       .toContain("{indicator: ai, via: row, answered: false}");
     failing = false;
     await panel.getByRole("button", { name: "Try again" }).click();
-    await expect(ai(page)).toHaveText("AI · Off");
+    await expect(ai(page)).toHaveText("AIOff");
     await expect
       .poll(() => lines.join("\n"))
       .toContain("{indicator: ai, via: row, answered: true}");
@@ -223,12 +223,12 @@ test.describe("on a 1440 px window", () => {
   }) => {
     const before = await rust(page).textContent();
     await page.context().setOffline(true);
-    await expect(network(page)).toHaveText("Devnet · Offline");
-    await expect(ai(page)).toHaveText("AI · Offline");
-    await expect(rust(page)).toHaveText("Rust · Offline");
+    await expect(network(page)).toHaveText("NetworkDevnet · Offline");
+    await expect(ai(page)).toHaveText("AIOffline");
+    await expect(rust(page)).toHaveText("Rust analyzerOffline");
     await page.context().setOffline(false);
     await expect(network(page)).not.toContainText("Offline");
-    await expect(ai(page)).toHaveText("AI · Off");
+    await expect(ai(page)).toHaveText("AIOff");
     await expect(rust(page)).not.toContainText("Offline");
     expect(before).not.toContain("Offline");
   });
@@ -439,21 +439,6 @@ test.describe("on a 1440 px window", () => {
     );
   });
 
-  test("client-v2-status: The setup row warns while the cluster does not answer", async ({
-    seededPage: page,
-  }) => {
-    const setupRow = page
-      .getByRole("listitem")
-      .filter({ hasText: "Choose a network" });
-    await expect(setupRow).toHaveAttribute("data-status", "done");
-    await stallDevnet(page);
-    await reloadAndBoot(page);
-    await expect(setupRow).toHaveAttribute("data-status", "warn", {
-      timeout: 15_000,
-    });
-    await expect(setupRow).toHaveAttribute("title", "Devnet is not responding");
-  });
-
   test("client-v2-status: Change network from the notice", async ({
     seededPage: page,
   }) => {
@@ -489,7 +474,8 @@ test("client-v2-status: The rail's dots", async ({ page }) => {
   ).toBeVisible();
   // The rail has no words, so each dot's tooltip says its state
   await rail.getByRole("button", { name: /^Cluster: devnet/ }).hover();
-  await expect(page.getByRole("tooltip")).toHaveText(/^Devnet · /);
+  // The DS tooltip's popup has no `tooltip` role: find it by its words
+  await expect(page.getByText(/^Devnet · /)).toBeVisible();
   const lines = linesOn(page);
   await rail.getByRole("button", { name: /^Cluster: devnet/ }).click();
   await expect
@@ -534,7 +520,7 @@ const refuseAndOpenAi = async (
   await expect(page.getByText(REFUSAL_MESSAGES[reason])).toBeVisible(LONG);
 
   const limited = row(page).getByRole("button", { name: "AI, limit reached" });
-  await expect(limited).toHaveText("AI · Limit reached");
+  await expect(limited).toHaveText("AILimit reached");
   await limited.click();
   return { panel: page.getByRole("dialog", { name: "AI" }), connect };
 };

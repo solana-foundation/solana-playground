@@ -1,17 +1,34 @@
-import { FrownIcon } from "lucide-react";
+import {
+  RiCloseCircleFill,
+  RiCloseCircleLine,
+  RiEmotionUnhappyFill,
+  RiEmotionUnhappyLine,
+  RiExternalLinkLine,
+  RiRefreshLine,
+  RiTimeFill,
+  RiTimeLine,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Link } from "@solana/ui/link";
+import { Spinner } from "@solana/ui/spinner";
 import { FC, useCallback, useEffect, useRef, useState } from "react";
-import styled, { css } from "styled-components";
 
 import { createLogger } from "@/shared/lib/logger";
-import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { Icon } from "@/shared/ui/icon";
 
 import { useBlockExplorer, useConnection } from "../../hooks";
-import { PgCommon, PgConnection, PgTheme, PgWallet, PgWeb3 } from "../../utils";
-import Link from "../Link";
-import { SpinnerWithBg } from "../Loading";
+import { PgCommon, PgConnection, PgWallet, PgWeb3 } from "../../utils";
 import { describeTxsError } from "./txs-error";
+
+const FrownIcon = icon(RiEmotionUnhappyLine, RiEmotionUnhappyFill);
+const ErrorIcon = icon(RiCloseCircleLine, RiCloseCircleFill);
+const TimeIcon = icon(RiTimeLine, RiTimeFill);
+
+/** The columns' widths, shared by the heading row and the rows under it */
+const SIGNATURE = "flex w-[40%] items-center gap-1";
+const SLOT = "w-[40%]";
+const TIME = "flex w-[20%] items-center justify-end gap-1";
 
 const log = createLogger("wallet:transactions");
 
@@ -82,108 +99,64 @@ const Transactions = () => {
   }, [refresh]);
 
   return (
-    <TxsWrapper>
-      <TxsTitleWrapper>
-        <TxsTitleText>Transactions</TxsTitleText>
+    <div>
+      <div className="flex items-center justify-between">
+        <span className="type-body-sm-strong">Transactions</span>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="sm"
+          icon={<RiRefreshLine aria-hidden />}
+          aria-label="Refresh"
           title="Refresh"
+          trim="end"
           onClick={refresh}
-          className="mr-2"
-        >
-          <Icon name="refresh" />
-        </Button>
-      </TxsTitleWrapper>
+        />
+      </div>
 
-      <TxsTable>
-        <TxsTableHeader>
-          <Signature>Signature</Signature>
-          <Slot>Slot</Slot>
-          <Time>
+      <div className="mt-xs overflow-hidden rounded-card border border-default bg-sunken">
+        <div className="flex border-b border-separator px-lg py-xs type-body-xs-strong text-subtle">
+          <div className={SIGNATURE}>Signature</div>
+          <div className={SLOT}>Slot</div>
+          <div className={TIME}>
             Time
-            <Icon name="time" size={16} />
-          </Time>
-        </TxsTableHeader>
+            <TimeIcon aria-hidden className="size-icon-sm" />
+          </div>
+        </div>
 
-        <SpinnerWithBg loading={loading}>
+        {/* The list under a veil and a spinner while it loads */}
+        <div className="relative">
+          {loading && (
+            <div className="absolute inset-0 z-1 grid place-items-center bg-scrim">
+              <Spinner />
+            </div>
+          )}
           {signatures?.length ? (
             signatures.map((info, i) => <Tx key={i} {...info} />)
           ) : (
-            <NoTransaction>
+            <div className="flex items-center justify-center p-3xl text-subtle">
               {!loading &&
                 (error ? (
-                  <Callout variant="error">
-                    <FrownIcon />
-                    <CalloutDescription>{error}</CalloutDescription>
-                  </Callout>
+                  <Alert.Root tone="danger">
+                    <FrownIcon aria-hidden />
+                    <Alert.Description className="type-body-sm">
+                      {error}
+                    </Alert.Description>
+                  </Alert.Root>
                 ) : (
-                  <Callout>
-                    <FrownIcon />
-                    <CalloutDescription>
+                  <Alert.Root>
+                    <FrownIcon aria-hidden />
+                    <Alert.Description className="type-body-sm">
                       No transaction found.
-                    </CalloutDescription>
-                  </Callout>
+                    </Alert.Description>
+                  </Alert.Root>
                 ))}
-            </NoTransaction>
+            </div>
           )}
-        </SpinnerWithBg>
-      </TxsTable>
-    </TxsWrapper>
+        </div>
+      </div>
+    </div>
   );
 };
-
-const TxsWrapper = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.main.transactions.default)};
-  `}
-`;
-
-const TxsTitleWrapper = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.title.default
-    )};
-  `}
-`;
-
-const TxsTitleText = styled.span`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.title.text
-    )};
-  `}
-`;
-
-const TxsTable = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.table.default
-    )};
-  `}
-`;
-
-const TxsTableHeader = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.table.header
-    )};
-  `}
-`;
-
-const NoTransaction = styled.div`
-  padding: 2rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: ${({ theme }) => theme.colors.default.textSecondary};
-
-  & > svg {
-    margin-right: 0.5rem;
-    width: 1.5rem;
-    height: 1.5rem;
-  }
-`;
 
 const Tx: FC<React.PropsWithChildren<PgWeb3.ConfirmedSignatureInfo>> = ({
   signature,
@@ -221,79 +194,39 @@ const Tx: FC<React.PropsWithChildren<PgWeb3.ConfirmedSignatureInfo>> = ({
   const blockExplorer = useBlockExplorer();
 
   return (
-    <TxWrapper ref={wrapperRef} onMouseEnter={enter} onMouseLeave={leave}>
+    <div
+      ref={wrapperRef}
+      onMouseEnter={enter}
+      onMouseLeave={leave}
+      className="flex px-lg py-xs type-body-xs text-subtle not-last:border-b not-last:border-separator hover:bg-emphasized-hover hover:text-strong [&>div]:h-4"
+    >
       {hover ? (
-        <HoverWrapper>
-          <Link href={blockExplorer.getTxUrl(signature)}>
+        <div className="flex w-full justify-around">
+          <Link
+            href={blockExplorer.getTxUrl(signature)}
+            target="_blank"
+            rel="noopener noreferrer"
+            color="brand"
+            className="inline-flex items-center gap-1 no-underline hover:underline"
+          >
             {blockExplorer.name}
+            <RiExternalLinkLine aria-hidden className="size-icon-sm" />
           </Link>
-        </HoverWrapper>
+        </div>
       ) : (
         <>
-          <Signature>
-            {err && <Icon name="error" size={16} className="text-error" />}
+          <div className={SIGNATURE}>
+            {err && (
+              <ErrorIcon aria-hidden className="size-icon-sm text-danger" />
+            )}
             {signature.substring(0, 5)}...
-          </Signature>
-          <Slot>{slot}</Slot>
-          {timePassed && <Time>{timePassed}</Time>}
+          </div>
+          <div className={SLOT}>{slot}</div>
+          {timePassed && <div className={TIME}>{timePassed}</div>}
         </>
       )}
-    </TxWrapper>
+    </div>
   );
 };
-
-const TxWrapper = styled.div`
-  ${({ theme }) => css`
-    &:not(:last-child) {
-      border-bottom: 1px solid ${theme.colors.default.border};
-    }
-
-    & > div {
-      height: 1rem;
-    }
-
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.table.row.default
-    )};
-  `}
-`;
-
-const HoverWrapper = styled.div`
-  display: flex;
-  justify-content: space-around;
-  width: 100%;
-`;
-
-const Signature = styled.div`
-  ${({ theme }) => css`
-    & > svg {
-      margin-right: 0.25rem;
-    }
-
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.table.row.signature
-    )};
-  `}
-`;
-
-const Slot = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.table.row.slot
-    )};
-  `}
-`;
-
-const Time = styled.div`
-  ${({ theme }) => css`
-    & > svg {
-      margin-left: 0.25rem;
-    }
-
-    ${PgTheme.convertToCSS(
-      theme.components.wallet.main.transactions.table.row.time
-    )};
-  `}
-`;
 
 export default Transactions;

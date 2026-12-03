@@ -1,4 +1,6 @@
 export { ModalHost } from "./ui/ModalHost";
+export { DsModalFrame } from "./ui/DsModalFrame";
+export type { DsModalFrameProps } from "./ui/DsModalFrame";
 export { ModalFrame, SubmitCancelled } from "./ui/ModalFrame";
 export {
   ModalIdContext,

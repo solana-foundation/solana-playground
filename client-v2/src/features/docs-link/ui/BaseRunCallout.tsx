@@ -1,15 +1,16 @@
-import { CircleAlert, CircleCheck, Info, Wallet } from "lucide-react";
+import {
+  RiCheckboxCircleFill,
+  RiErrorWarningFill,
+  RiInformationFill,
+  RiWallet3Fill,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
+import { Link } from "@solana/ui/link";
 import type { FC, ReactNode } from "react";
 
+import { CopyButton } from "@/shared/ds/copy-button";
 import { faucetUrlFor } from "@/shared/lib/faucet";
-import {
-  Callout,
-  CalloutAction,
-  CalloutActions,
-  CalloutDescription,
-  CalloutTitle,
-} from "@/shared/ui/callout";
-import { CopyButton } from "@/shared/ui/copy-button";
 
 import { restingOf } from "../model/resting";
 import type { RunState } from "../model/run";
@@ -38,33 +39,41 @@ const sol = (amount: number) => `${Number(amount.toFixed(4))} SOL`;
 interface NoteProps {
   /** The callout's `data-state`, which the tests and the stand read */
   state: string;
-  variant: "info" | "success" | "error";
+  tone: "info" | "success" | "danger";
   icon: ReactNode;
   title: ReactNode;
   children: ReactNode;
   actions?: ReactNode;
 }
 
+/** The row of an alert's actions, under its words: the first raised, the rest ghost */
+const Actions = ({ children }: { children: ReactNode }) => (
+  <div className="mt-xs flex flex-wrap gap-2xs">{children}</div>
+);
+
 /** One of the callout's plain states: an icon, a title, a line, buttons */
 const Note: FC<NoteProps> = ({
   state,
-  variant,
+  tone,
   icon,
   title,
   children,
   actions,
 }) => (
-  <Callout
+  <Alert.Root
     id="client-run-callout"
+    data-slot="callout"
     data-state={state}
-    variant={variant}
-    className="mb-2"
+    tone={tone}
+    className="mb-xs"
   >
     {icon}
-    <CalloutTitle>{title}</CalloutTitle>
-    <CalloutDescription>{children}</CalloutDescription>
-    {actions && <CalloutActions>{actions}</CalloutActions>}
-  </Callout>
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <Alert.Title>{title}</Alert.Title>
+      <Alert.Description>{children}</Alert.Description>
+      {actions && <Actions>{actions}</Actions>}
+    </div>
+  </Alert.Root>
 );
 
 /**
@@ -79,7 +88,11 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
   onNotNow,
   onCopyError,
 }) => {
-  const again = <CalloutAction onClick={onRunAgain}>Run again</CalloutAction>;
+  const again = (
+    <Button size="sm" variant="raised" onClick={onRunAgain}>
+      Run again
+    </Button>
+  );
 
   // Under any other overlay (a run going, the question before a link's first
   // Run) the callout keeps what was there; the funding card is its own
@@ -93,8 +106,8 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
       return (
         <Note
           state="source"
-          variant="info"
-          icon={<Info />}
+          tone="info"
+          icon={<RiInformationFill aria-hidden />}
           title={`Opened from a link: ${source.title}`}
         >
           {source.from
@@ -103,14 +116,9 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
               )}. Playground can't check that, so read the code before you run it with your Playground wallet.`
             : "Playground can't check where this code came from, so read the code before you run it with your Playground wallet."}{" "}
           {source.from && (
-            <a
-              className="underline underline-offset-4"
-              href={source.from}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <Link href={source.from} target="_blank" rel="noopener noreferrer">
               View the docs page
-            </a>
+            </Link>
           )}
         </Note>
       );
@@ -120,8 +128,8 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
       return (
         <Note
           state="done"
-          variant="success"
-          icon={<CircleCheck />}
+          tone="success"
+          icon={<RiCheckboxCircleFill aria-hidden />}
           title={`Ran in ${Math.round(shown.ms / 1000)} s`}
           actions={again}
         >
@@ -133,8 +141,8 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
       return (
         <Note
           state="failed"
-          variant="error"
-          icon={<CircleAlert />}
+          tone="danger"
+          icon={<RiErrorWarningFill aria-hidden />}
           title="Run failed"
           actions={again}
         >
@@ -146,11 +154,12 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
       return (
         <Note
           state="missing-package"
-          variant="error"
-          icon={<CircleAlert />}
+          tone="danger"
+          icon={<RiErrorWarningFill aria-hidden />}
           title={
             <>
-              Playground can't load <code>{shown.pkg}</code> yet
+              Playground can't load{" "}
+              <code className="type-mono-sm">{shown.pkg}</code> yet
             </>
           }
         >
@@ -160,25 +169,28 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
 
     case "funding":
       return (
-        <Callout
+        <Alert.Root
           id="client-run-callout"
+          data-slot="callout"
           data-state="funding"
-          variant="warning"
-          className="mb-2"
+          tone="warning"
+          className="mb-xs"
         >
-          <Wallet />
-          <CalloutTitle>Not enough SOL on devnet</CalloutTitle>
+          <RiWallet3Fill aria-hidden />
           {/* The card holds the words and the actions together, but draws no
-              box: both sit in the callout's grid, the actions a row of their
-              own, out of the description's link underline. Full opacity, as
-              in any callout with actions */}
-          <div id="client-run-funding" className="contents">
-            <CalloutDescription className="opacity-100">
+              box: both sit in the alert's column, the actions a row of their
+              own, out of the description's link underline */}
+          <div
+            id="client-run-funding"
+            className="flex min-w-0 flex-1 flex-col gap-1"
+          >
+            <Alert.Title>Not enough SOL on devnet</Alert.Title>
+            <Alert.Description render={<div />}>
               <p>
                 This script pays a few small fees. Your Playground wallet needs
                 about {sol(shown.needed)}.
               </p>
-              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 font-mono text-xs">
+              <dl className="mt-xs grid grid-cols-[auto_1fr] gap-x-md type-mono-xs">
                 <dt>Wallet</dt>
                 <dd className="truncate">{shown.address}</dd>
                 <dt>Balance</dt>
@@ -186,30 +198,40 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
                 <dt>Needed</dt>
                 <dd>{sol(shown.needed)}</dd>
               </dl>
-            </CalloutDescription>
-            <CalloutActions>
-              <CalloutAction asChild>
-                <a
-                  href={faucetUrlFor("devnet")(shown.address)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Get devnet SOL
-                </a>
-              </CalloutAction>
+            </Alert.Description>
+            <Actions>
+              <Button
+                size="sm"
+                variant="raised"
+                nativeButton={false}
+                // A link that looks like a button: it opens a page, so it keeps a link's role
+                role="link"
+                render={
+                  // eslint-disable-next-line jsx-a11y/anchor-has-content -- the Button gives the link its label
+                  <a
+                    href={faucetUrlFor("devnet")(shown.address)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
+              >
+                Get devnet SOL
+              </Button>
               <CopyButton
                 value={shown.address}
                 label="Copy address"
+                size="sm"
                 onError={onCopyError}
-                className="max-md:size-11"
               />
-              <CalloutAction onClick={onCheckAgain}>Check again</CalloutAction>
-              <CalloutAction quiet onClick={onNotNow}>
+              <Button size="sm" variant="raised" onClick={onCheckAgain}>
+                Check again
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onNotNow}>
                 Not now
-              </CalloutAction>
-            </CalloutActions>
+              </Button>
+            </Actions>
           </div>
-        </Callout>
+        </Alert.Root>
       );
   }
 };

@@ -94,7 +94,7 @@ test.describe("client-v2-command-stop", () => {
       page.getByRole("heading", { name: /^Build (succeeded|failed)/ })
     ).toHaveCount(0);
     await page.waitForTimeout(TOAST_RENDER_MS);
-    expect(await page.locator("[data-sonner-toast]").count()).toBe(0);
+    expect(await page.locator("[data-pg-toast]").count()).toBe(0);
   });
 
   test("client-v2-command-stop: Ctrl+C during a build", async ({

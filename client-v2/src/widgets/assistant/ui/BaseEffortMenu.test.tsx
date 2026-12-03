@@ -38,8 +38,10 @@ describe("BaseEffortMenu", () => {
   it("lists the ladder with a check on the current level", async () => {
     const { user } = setup("medium");
     await user.click(screen.getByRole("button", { name: "Medium: 2 of 5" }));
-    expect(screen.getAllByRole("menuitemradio").length).toBe(5);
-    const checked = screen.getAllByRole("menuitemradio", { checked: true });
+    expect((await screen.findAllByRole("menuitemradio")).length).toBe(5);
+    const checked = await screen.findAllByRole("menuitemradio", {
+      checked: true,
+    });
     expect(checked.length).toBe(1);
     expect(checked[0].textContent).toContain("Medium");
   });
@@ -47,7 +49,9 @@ describe("BaseEffortMenu", () => {
   it("reports the picked level", async () => {
     const { user, onChange } = setup("medium");
     await user.click(screen.getByRole("button", { name: "Medium: 2 of 5" }));
-    await user.click(screen.getByRole("menuitemradio", { name: "High" }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "High" })
+    );
     expect(onChange).toHaveBeenCalledWith("high");
   });
 

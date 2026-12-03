@@ -1,8 +1,8 @@
+import { Spinner } from "@solana/ui/spinner";
 import { FC } from "react";
 
 import { useAsyncEffect } from "../../hooks";
 import type { Fn } from "../../utils";
-import { SpinnerWithBg } from "../Loading";
 
 interface ThrowErrorProps {
   /** Refresh the element */
@@ -13,7 +13,11 @@ const ThrowError: FC<React.PropsWithChildren<ThrowErrorProps>> = ({
   refresh,
 }) => {
   useAsyncEffect(refresh, [refresh]);
-  return <SpinnerWithBg loading size="2rem" />;
+  return (
+    <div data-ds className="grid size-full place-items-center">
+      <Spinner className="size-8" />
+    </div>
+  );
 };
 
 export default ThrowError;

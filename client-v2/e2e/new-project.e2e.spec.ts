@@ -27,9 +27,9 @@ import {
 // dropdown instead
 test.use({ viewport: DOCK_DESK });
 
-/** One of the two lists, by its name (its count follows the name) */
+/** One of the two lists' tabs, by its name */
 const list = (page: Page, name: "Tutorials" | "Programs") =>
-  newProjectPage(page).getByRole("radio", { name: new RegExp(`^${name}`) });
+  newProjectPage(page).getByRole("tab", { name });
 
 test("client-v2-layout: New project from the navigation", async ({
   seededPage: page,
@@ -46,7 +46,7 @@ test("client-v2-layout: New project from the navigation", async ({
     page
       .locator('[data-slot="sidebar"]')
       .getByRole("button", { name: "New project" })
-  ).toHaveAttribute("data-active", "true");
+  ).toHaveAttribute("aria-current", "page");
   await expect
     .poll(() => lineOf(lines, "catalog_shown"))
     .toContain("new-project");
@@ -58,11 +58,14 @@ test("client-v2-layout: New project lists only the ready tutorials", async ({
   await openGallery(page);
   await expect(newProjectPage(page)).toBeVisible();
 
-  await expect(list(page, "Tutorials")).toHaveText("Tutorials3");
+  await expect(list(page, "Tutorials")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
   const cards = newProjectPage(page).getByRole("button", {
     name: /^(Open|Continue) /,
   });
-  await expect(cards).toHaveText(["", "", ""]);
+  await expect(cards).toHaveCount(3);
   for (const name of ["Hello Anchor", "Lumberjack", "Zero Copy"]) {
     await expect(
       newProjectPage(page).getByRole("button", { name: `Open ${name}` })
@@ -100,20 +103,26 @@ test("client-v2-layout: New project's controls line up", async ({
 
   const boxes = await Promise.all(
     [
-      newProjectPage(page).getByRole("radio", { name: /Anchor/ }),
+      newProjectPage(page).getByRole("radiogroup").first(),
       newProjectPage(page).getByLabel("Project name"),
       newProjectPage(page).getByRole("button", { name: /^Start/ }),
     ].map(async (l) =>
       requireFor("a control's bounding box")(await l.boundingBox())
     )
   );
-  const heights = boxes.map((b) => Math.round(b.height));
+  const [, field, startBox] = boxes;
+  // The picker is taller than the field, by design: each segment has a name
+  // and a subtitle. The three share their edges, and the name field and Start
+  // are one height
+  expect(new Set(boxes.map((b) => Math.round(b.x))).size).toBe(1);
+  expect(new Set(boxes.map((b) => Math.round(b.x + b.width))).size).toBe(1);
+  expect(Math.round(field.height)).toBe(Math.round(startBox.height));
+  // Framework, the name and Start are a row each, in that order, Start across
+  // the form's width
   const middles = boxes.map((b) => Math.round(b.y + b.height / 2));
-  expect(new Set(heights).size).toBe(1);
-  // Framework is its own row; the name and Start share the one under it
   const [framework, name, start] = middles;
-  expect(name).toBe(start);
   expect(framework).toBeLessThan(name);
+  expect(name).toBeLessThan(start);
 });
 
 test("client-v2-layout: Opening a program from New project", async ({
@@ -124,7 +133,7 @@ test("client-v2-layout: Opening a program from New project", async ({
   await openGallery(page);
 
   await list(page, "Programs").click();
-  await expect(list(page, "Programs")).toHaveText("Programs1");
+  await expect(list(page, "Programs")).toHaveAttribute("aria-selected", "true");
   await newProjectPage(page)
     .getByRole("button", { name: `Open ${PROGRAM.name}` })
     .click();
@@ -186,34 +195,45 @@ test.describe("on a phone", () => {
 
     await expect(newProjectPage(page)).toBeVisible();
     await expect(
-      page.getByRole("region", { name: "Work" }).getByText("New project", {
-        exact: true,
-      })
+      page
+        .getByRole("region", { name: "Work" })
+        .getByRole("heading", { name: "New project", level: 1 })
     ).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
     ).toBeLessThanOrEqual(PHONE.width);
-    // Nothing inside the page runs off its side either, on either list
+    // Nothing inside the page runs off its side either, on either list: every
+    // element's box stays inside the window (a description cut short with an
+    // ellipsis is by design, and its box is still inside)
     const fits = () =>
-      newProjectPage(page).evaluate((d) =>
-        [d]
-          .concat(Array.from(d.querySelectorAll("*")))
-          .every(
-            (el) => el.scrollWidth <= el.clientWidth + 1 || el.clientWidth === 0
-          )
+      newProjectPage(page).evaluate(
+        (d, width) =>
+          [d]
+            .concat(Array.from(d.querySelectorAll<HTMLElement>("*")))
+            .every((el) => {
+              const { left, right } = el.getBoundingClientRect();
+              return left >= -1 && right <= width + 1;
+            }),
+        PHONE.width
       );
     expect(await fits()).toBe(true);
 
-    const cards = newProjectPage(page).locator('[data-slot="action-card"]');
-    await expect(cards.first()).toBeVisible();
-    // A tutorial's card keeps its one button, drawn as the corner square
-    await expect(cards.first().locator("[data-card-corner]")).toBeVisible();
+    const rows = newProjectPage(page)
+      .getByRole("list", { name: "Tutorials" })
+      .getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    // A tutorial's row keeps its one button
     await expect(
-      cards.first().getByRole("button", { name: /^Open / })
+      rows.first().getByRole("button", { name: /^Open / })
     ).toBeVisible();
 
     await list(page, "Programs").click();
-    await expect(cards.first()).toBeVisible();
+    await expect(
+      newProjectPage(page)
+        .getByRole("list", { name: "Programs" })
+        .getByRole("listitem")
+        .first()
+    ).toBeVisible();
     expect(await fits()).toBe(true);
   });
 });

@@ -106,9 +106,8 @@ it("names Ctrl+R in the assistant's hint, and no key when told none", async () =
     assistant: { open: false, onToggle: vi.fn() },
   });
   await userEvent.tab();
-  expect((await screen.findByRole("tooltip")).textContent).toBe(
-    "Expand assistant (Ctrl+R)"
-  );
+  // The design system's tooltip has no tooltip role: the hint is its text
+  expect(await screen.findByText("Expand assistant (Ctrl+R)")).toBeTruthy();
   unmount();
 
   render(
@@ -121,28 +120,23 @@ it("names Ctrl+R in the assistant's hint, and no key when told none", async () =
     </TooltipProvider>
   );
   await userEvent.tab();
-  expect((await screen.findByRole("tooltip")).textContent).toBe(
-    "Expand assistant"
-  );
+  expect(await screen.findByText("Expand assistant")).toBeTruthy();
 });
 
-it("draws the title muted and the controls as 32 px squares", () => {
+it("draws the title muted and the controls as 28 px squares", () => {
   const { container } = draw({
     title: "Counter",
     assistant: { open: false, onToggle: vi.fn() },
   });
-  expect(screen.getByText("Counter").className).toMatch(
-    /\btext-muted-foreground\b/
-  );
-  for (const control of container.querySelectorAll(
-    '[data-slot="stage-bar"] [data-slot="button"]'
-  )) {
-    expect(control.className).toMatch(/\bh-8\b/);
-    expect(control.className).toMatch(/\brounded-lg\b/);
+  expect(screen.getByText("Counter").className).toMatch(/\btext-subtle\b/);
+  // The design system's extra small icon button: 28 px, square
+  const controls = container.querySelectorAll('[data-slot="stage-bar"] button');
+  expect(controls.length).toBeGreaterThan(0);
+  for (const control of controls) {
+    expect(control.className).toMatch(/\bh-control-xs\b/);
+    expect(control.className).toMatch(/\brounded-control-sm\b/);
+    expect(control.className).toMatch(/\bdata-icon-only:aspect-square\b/);
   }
-  expect(
-    screen.getByRole("button", { name: "Expand assistant" }).className
-  ).toMatch(/\bsize-8\b/);
 });
 
 it("puts More last, after the toggles", () => {

@@ -1,15 +1,29 @@
-import { InfoIcon } from "lucide-react";
+import { RiInformationFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Field } from "@solana/ui/field";
+import { Input } from "@solana/ui/input";
 import { FC, useEffect, useRef, useState } from "react";
 
-import Input from "@/components/Input";
 import Markdown from "@/components/Markdown";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
 import { Setting } from "@/utils";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 interface CustomSettingProps {
   setting: Setting;
 }
+
+/**
+ * Why `value` is refused: the parser's message, `true` for a parser that
+ * answered `false` without one, `""` for a value it takes. The check the old
+ * kit's `Input` ran on each change.
+ */
+const errorOf = (parse: (value: string) => unknown, value: string) => {
+  try {
+    return parse(value) === false ? true : "";
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+};
 
 export const CustomSetting: FC<React.PropsWithChildren<CustomSettingProps>> = ({
   setting,
@@ -27,7 +41,7 @@ export const CustomSetting: FC<React.PropsWithChildren<CustomSettingProps>> = ({
       return "";
     }
   });
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | boolean>("");
 
   // Select the full input value on mount
   const inputRef = useRef<HTMLInputElement>(null);
@@ -36,7 +50,7 @@ export const CustomSetting: FC<React.PropsWithChildren<CustomSettingProps>> = ({
   }, []);
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="custom-setting"
       title
       buttonProps={{
@@ -46,30 +60,37 @@ export const CustomSetting: FC<React.PropsWithChildren<CustomSettingProps>> = ({
       }}
     >
       <div className="max-w-[25rem]">
-        <div className="mb-2 font-bold">
-          {setting.name}
-          {custom.type ? ` (${custom.type})` : ""}
-        </div>
-        <Input
-          ref={inputRef}
-          autoFocus
-          value={value}
-          onChange={(ev) => setValue(ev.target.value)}
-          validator={custom.parse}
-          error={error}
-          setError={setError}
-          placeholder={custom.placeholder}
-        />
+        <Field.Root invalid={!!error}>
+          <Field.Label>
+            {setting.name}
+            {custom.type ? ` (${custom.type})` : ""}
+          </Field.Label>
+          <Input
+            ref={inputRef}
+            autoFocus
+            autoComplete="off"
+            value={value}
+            onChange={(ev) => {
+              setError(errorOf(custom.parse, ev.target.value));
+              setValue(ev.target.value);
+            }}
+            placeholder={custom.placeholder}
+          />
+          {typeof error === "string" && error && (
+            <Field.Error match>{error}</Field.Error>
+          )}
+        </Field.Root>
 
         {custom.tip && (
-          <Callout variant="info" className="mt-4">
-            <InfoIcon />
-            <CalloutDescription>
+          <Alert.Root tone="info" role="note" className="mt-lg">
+            <RiInformationFill aria-hidden="true" />
+            {/* The tip is Markdown, which draws its own blocks */}
+            <Alert.Description render={<div />} className="type-body-sm">
               <Markdown codeFontOnly>{custom.tip}</Markdown>
-            </CalloutDescription>
-          </Callout>
+            </Alert.Description>
+          </Alert.Root>
         )}
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };

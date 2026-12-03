@@ -71,7 +71,8 @@ it("lists the programs the registry returns", async () => {
     await screen.findByRole("button", { name: "Open drift-v2" })
   ).toBeTruthy();
   expect(utils.PgCommon.fetchJSON).toHaveBeenCalledWith(PROGRAMS_URL);
-  expect(screen.getByText("Anchor · NFT")).toBeTruthy();
+  expect(screen.getAllByText("Anchor").length).toBeGreaterThan(0);
+  expect(screen.getByText("NFT")).toBeTruthy();
 });
 
 it("finds a program by its category", async () => {
@@ -118,11 +119,14 @@ it("refuses a second Open while an import runs", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open drift-v2" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Open mpl-bubblegum" }));
-  fireEvent.click(screen.getByRole("button", { name: "drift-v2" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open drift-v2" }));
   expect(utils.PgGithub.import).toHaveBeenCalledTimes(1);
   expect(
-    (screen.getByRole("button", { name: "mpl-bubblegum" }) as HTMLButtonElement)
-      .disabled
+    (
+      screen.getByRole("button", {
+        name: "Open mpl-bubblegum",
+      }) as HTMLButtonElement
+    ).disabled
   ).toBe(true);
 });
 

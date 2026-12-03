@@ -1,19 +1,28 @@
-import { FileCode, Send } from "lucide-react";
+import {
+  RiFileCodeFill,
+  RiFileCodeLine,
+  RiSendPlaneFill,
+  RiSendPlaneLine,
+} from "@remixicon/react";
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
 import { useEffect } from "react";
 
 import type { Win } from "@/entities/tutorial";
 import type { PassedVia, PassReason } from "@/features/tutorial-conversation";
+import { Kbd } from "@/shared/ds/kbd";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import { Kbd } from "@/shared/ui/kbd";
-import { Tag } from "@/shared/ui/tag";
 
 import { nextStepLabel, stepDoneLabel } from "../model/card-labels";
 import { BaseDrawnCheck } from "./BaseDrawnCheck";
-import { PHONE_CTA } from "./card-action";
+import { ACTION_FILL, PHONE_CTA } from "./card-action";
 import { nothingFocused } from "./keys";
 import { phoneCtaWidth, usePhone } from "./phone";
 import { HEADLINE, noStop, Prose, READ } from "./Prose";
+
+const FileCodeIcon = icon(RiFileCodeLine, RiFileCodeFill);
+const SendIcon = icon(RiSendPlaneLine, RiSendPlaneFill);
 
 export interface BaseWinCardProps {
   win: Win;
@@ -86,11 +95,11 @@ const BaseWinCard = ({
   if (reason === "exists" && win.existsLine) line = win.existsLine;
   const writeInClient = fromPanel && (
     <Button
-      variant="outline"
-      size={live ? "default" : "xs"}
+      variant="tertiary"
+      size={live ? "md" : "xs"}
+      startIcon={<FileCodeIcon aria-hidden="true" />}
       onClick={onWriteInClient}
     >
-      <FileCode aria-hidden="true" />
       Write it in client.ts
     </Button>
   );
@@ -98,15 +107,15 @@ const BaseWinCard = ({
   return (
     <section
       aria-label={stepDoneLabel(index)}
-      className="flex flex-col gap-3 rounded-panel border border-border bg-surface-panel p-4"
+      className="flex flex-col gap-md rounded-card border border-default bg-elevated p-lg"
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-md">
         <BaseDrawnCheck draw={live} />
         {/* One column beside the check, so the line and the buttons start
             where the headline does */}
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-md">
           <div className="flex flex-col gap-1">
-            <Tag className="w-fit">{stepDoneLabel(index)}</Tag>
+            <Badge className="w-fit">{stepDoneLabel(index)}</Badge>
             <p className={HEADLINE}>
               <Prose text={noStop(win.headline, phone)} />
             </p>
@@ -117,9 +126,10 @@ const BaseWinCard = ({
             </p>
           )}
           {(canNext || openCall || fromPanel) && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2xs">
               {canNext && (
                 <Button
+                  variant={ACTION_FILL}
                   onClick={onNext}
                   className={cn(phone && PHONE_CTA, phoneCtaWidth(layout))}
                 >
@@ -127,7 +137,7 @@ const BaseWinCard = ({
                   {!phone && (
                     <Kbd
                       aria-hidden="true"
-                      className="bg-white/15 text-primary-foreground/80"
+                      className="bg-glass text-on-primary"
                     >
                       ↵
                     </Kbd>
@@ -136,11 +146,11 @@ const BaseWinCard = ({
               )}
               {openCall && (
                 <Button
-                  variant="outline"
-                  size={live ? "default" : "xs"}
+                  variant="tertiary"
+                  size={live ? "md" : "xs"}
+                  startIcon={<SendIcon aria-hidden="true" />}
                   onClick={openCall}
                 >
-                  <Send aria-hidden="true" />
                   Open Call
                 </Button>
               )}

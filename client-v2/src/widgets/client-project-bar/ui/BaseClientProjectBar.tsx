@@ -1,8 +1,11 @@
-import { FlaskConical, Plus } from "lucide-react";
+import { RiAddLine, RiFlaskFill, RiFlaskLine } from "@remixicon/react";
+import { Badge } from "@solana/ui/badge";
+import { icon } from "@solana/ui/icon";
 import type { FC, ReactNode } from "react";
 
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Badge } from "@/shared/ui/badge";
+import { AsyncButton } from "@/shared/ds/async-button";
+
+const FlaskIcon = icon(RiFlaskLine, RiFlaskFill);
 
 export interface BaseClientProjectBarProps {
   /** The cluster the project runs on; none while the endpoint is unread */
@@ -30,37 +33,40 @@ const BaseClientProjectBar: FC<BaseClientProjectBarProps> = ({
   onTestError,
   run,
 }) => (
-  <div className="flex h-11 min-w-0 shrink-0 items-center gap-2 border-b border-border px-3 font-sans">
-    <Badge variant="outline" id="flow-client-project">
+  <div
+    data-ds
+    className="flex h-11 min-w-0 shrink-0 items-center gap-xs border-b border-separator px-md"
+  >
+    <Badge tone="neutral" id="flow-client-project">
       Client project
     </Badge>
     {cluster && (
       <span
         id="flow-client-cluster"
-        className="truncate text-sm text-muted-foreground"
+        className="truncate type-body-sm text-subtle"
       >
         {cluster}
       </span>
     )}
-    <div className="ml-auto flex shrink-0 items-center gap-2">
+    <div className="ms-auto flex shrink-0 items-center gap-2xs">
       <AsyncButton
         id="flow-add-program"
         variant="ghost"
         size="sm"
+        startIcon={<RiAddLine aria-hidden />}
         onClick={onAddProgram}
         onError={onAddProgramError}
       >
-        <Plus data-icon="inline-start" />
         Add program
       </AsyncButton>
       <AsyncButton
         id="flow-test"
-        variant="outline"
+        variant="tertiary"
         size="sm"
+        startIcon={<FlaskIcon aria-hidden />}
         onClick={onTest}
         onError={onTestError}
       >
-        <FlaskConical data-icon="inline-start" />
         Test
       </AsyncButton>
       {run}

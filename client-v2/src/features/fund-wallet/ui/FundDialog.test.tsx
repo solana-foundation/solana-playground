@@ -155,12 +155,12 @@ describe("features/fund-wallet/ui/FundDialog", () => {
     ).toBe(`https://explorer.test/address/${RECEIVER_ADDRESS}?cluster=devnet`);
   });
 
-  it("draws the desk's foot: Cancel, then the ring Send", async () => {
+  it("draws the desk's foot: Cancel, then the primary Send", async () => {
     await renderOpen();
     await connectPhantom();
 
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
-    expect(sendButton().getAttribute("data-variant")).toBe("ring");
+    expect(sendButton().getAttribute("data-variant")).toBe("primary");
   });
 
   it("draws no foot on the desk before a payer is connected: the cross closes it", async () => {
@@ -171,13 +171,13 @@ describe("features/fund-wallet/ui/FundDialog", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 
-  it("draws the phone's foot: no Cancel, the accent Send", async () => {
+  it("draws the phone's foot: no Cancel, Send across it", async () => {
     viewport.current = "phone";
     await renderOpen();
 
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     await connectPhantom();
-    expect(sendButton().getAttribute("data-variant")).toBe("accent");
+    expect(sendButton().className).toContain("w-full");
   });
 
   it("links nothing on a cluster the explorer cannot open", async () => {

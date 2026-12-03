@@ -6,17 +6,25 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { TutorialProgress } from "@/entities/tutorial";
 
 import type { BaseHomeProps, HomeTutorial } from "./BaseHome";
 import BaseHome from "./BaseHome";
 
-// The entity's entry reaches the store; these tests need only its cover
+// The entity's entry reaches the store; these tests need only its row
+// The DS composer measures its text with a `ResizeObserver`, which jsdom lacks
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+beforeEach(() => vi.stubGlobal("ResizeObserver", NoopResizeObserver));
+afterEach(() => vi.unstubAllGlobals());
+
 vi.mock("@/entities/tutorial", async () => ({
-  TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-    .default,
+  TutorialRow: (await import("@/entities/tutorial/ui/TutorialRow")).default,
 }));
 
 const tutorial = (name: string): HomeTutorial => ({
@@ -48,12 +56,12 @@ it("asks the question and offers the assistant", () => {
   expect(home.getByRole("textbox", { name: "Ask the assistant" })).toBeTruthy();
 });
 
-it("shows the three tiles with their counts", () => {
+it("shows the two tiles with what each opens", () => {
   const home = draw(props(undefined));
   expect(home.getByRole("button", { name: "New project" })).toBeTruthy();
-  expect(home.getByRole("button", { name: "Follow a tutorial" })).toBeTruthy();
   expect(home.getByRole("button", { name: "Open a program" })).toBeTruthy();
-  expect(home.getByText("6 guided paths")).toBeTruthy();
+  expect(home.queryByRole("button", { name: "Follow a tutorial" })).toBeNull();
+  expect(home.getByText("Anchor or Native")).toBeTruthy();
   expect(home.getByText("34 real programs")).toBeTruthy();
 });
 
@@ -64,35 +72,37 @@ it("shows an ellipsis while the program count loads", () => {
   expect(home.getByText("… real programs")).toBeTruthy();
 });
 
+/** The tutorials' list, under its heading */
+const tutorialList = (home: ReturnType<typeof draw>) =>
+  within(home.getByRole("list", { name: "Tutorials" }));
+
 it("shows four of the tutorials and links to all of them", () => {
   const p = props(undefined);
   const home = draw(p);
-  expect(home.getAllByRole("button", { name: /^Open [A-Z]/ }).length).toBe(4);
-  expect(home.queryByRole("button", { name: "Open E" })).toBeNull();
-  fireEvent.click(home.getByRole("button", { name: "All 6" }));
+  expect(tutorialList(home).getAllByRole("button").length).toBe(4);
+  expect(tutorialList(home).queryByRole("button", { name: "E" })).toBeNull();
+  fireEvent.click(home.getByRole("button", { name: "See all" }));
   expect(p.onAllTutorials).toHaveBeenCalledTimes(1);
 });
 
-it("draws a tutorial's brand cover with the lesson's icon", () => {
+/** The DS card a title button sits in */
+const cardOf = (title: HTMLElement) =>
+  title.closest<HTMLElement>("[data-tutorial-row]");
+
+it("draws a tutorial's image with the lesson's icon", () => {
   const home = draw(props(undefined));
-  const media = home
-    .getByRole("button", { name: "Hello Anchor" })
-    .closest<HTMLElement>("[data-slot=action-card]")
-    ?.querySelector<HTMLElement>("[data-slot=action-card-media]");
-  expect(media?.querySelector("img")).toBeNull();
-  const cover = media?.firstElementChild as HTMLElement | null;
-  expect(cover?.getAttribute("aria-hidden")).toBe("true");
-  expect(cover?.querySelector("svg")?.classList).toContain("lucide-anchor");
+  const card = cardOf(home.getByRole("button", { name: "Hello Anchor" }));
+  const thumb = card?.firstElementChild as HTMLElement | null;
+  expect(thumb?.getAttribute("aria-hidden")).toBe("true");
+  expect(thumb?.querySelector("svg")).not.toBeNull();
 });
 
-it("writes a tutorial's level and framework as one plain line", () => {
+it("writes a tutorial's level and framework as badges", () => {
   const home = draw(props(undefined));
-  const card = home
-    .getByRole("button", { name: "Hello Anchor" })
-    .closest<HTMLElement>("[data-slot=action-card]");
-  const eyebrow = card?.querySelector("[data-slot=action-card-eyebrow]");
-  expect(eyebrow?.textContent).toBe("Beginner · Anchor");
-  expect(eyebrow?.querySelector("[data-slot=tag]")).toBeNull();
+  const card = cardOf(home.getByRole("button", { name: "Hello Anchor" }));
+  // Two badges under the description, not one line of text
+  expect(within(card as HTMLElement).getByText("Beginner")).toBeTruthy();
+  expect(within(card as HTMLElement).getByText("Anchor")).toBeTruthy();
 });
 
 it("writes the level alone for a tutorial with no framework", () => {
@@ -106,21 +116,19 @@ it("writes the level alone for a tutorial with no framework", () => {
     },
   ];
   const home = draw(p);
-  const eyebrow = home
-    .getByRole("button", { name: "Bare" })
-    .closest<HTMLElement>("[data-slot=action-card]")
-    ?.querySelector("[data-slot=action-card-eyebrow]");
-  expect(eyebrow?.textContent).toBe("Beginner");
+  const card = cardOf(home.getByRole("button", { name: "Bare" }));
+  expect(within(card as HTMLElement).getByText("Beginner")).toBeTruthy();
+  expect(within(card as HTMLElement).queryByText("Anchor")).toBeNull();
 });
 
 it("draws the tiles' icons bare, with no tile behind them", () => {
   const home = draw(props(undefined));
-  for (const name of ["New project", "Follow a tutorial", "Open a program"]) {
-    const media = home
+  for (const name of ["New project", "Open a program"]) {
+    const card = home
       .getByRole("button", { name })
-      .closest<HTMLElement>("[data-slot=action-card]")
-      ?.querySelector("[data-slot=action-card-media]");
-    expect(media?.getAttribute("data-variant")).toBe("glyph");
+      .closest<HTMLElement>("[data-variant][data-orientation]");
+    const glyph = card?.firstElementChild;
+    expect(glyph?.getAttribute("data-slot")).toBe("brand-icon");
   }
 });
 
@@ -133,29 +141,21 @@ it("opens the New project page from its tile", () => {
   expect(p.onTile).toHaveBeenCalledWith("new-project");
 });
 
-it("reports the other tiles", () => {
+it("reports the other tile", () => {
   const p = props(undefined);
   const home = draw(p);
   fireEvent.click(home.getByRole("button", { name: "Open a program" }));
   expect(p.onTile).toHaveBeenCalledWith("programs");
-  fireEvent.click(home.getByRole("button", { name: "Follow a tutorial" }));
-  expect(p.onTile).toHaveBeenCalledWith("tutorials");
 });
 
-it("opens a tutorial by name", async () => {
+it("opens a tutorial by name from its row", async () => {
   const p = props(undefined);
   const home = draw(p);
-  // Async: Open is an AsyncButton, which settles once `onTutorial` resolves
   await act(async () => {
-    fireEvent.click(home.getByRole("button", { name: "Open Hello Anchor" }));
+    fireEvent.click(
+      tutorialList(home).getByRole("button", { name: "Hello Anchor" })
+    );
   });
-  expect(p.onTutorial).toHaveBeenCalledWith("Hello Anchor");
-});
-
-it("opens a tutorial from its card, where the Open button is hidden below md", () => {
-  const p = props(undefined);
-  const home = draw(p);
-  fireEvent.click(home.getByRole("button", { name: "Hello Anchor" }));
   expect(p.onTutorial).toHaveBeenCalledWith("Hello Anchor");
 });
 
@@ -196,7 +196,8 @@ it("says beside Send what a send needs while no model can answer", () => {
     sendHint: "Sign in or add a key to send",
   };
   const home = draw(p);
-  expect(home.getByText("Sign in or add a key to send")).toBeTruthy();
+  // `sendHint` is the signal; the one line beside Send says what to do
+  expect(home.getByText("Add an API key to ask an AI model")).toBeTruthy();
   // The box still takes the question: the panel asks for the sign-in
   fireEvent.change(home.getByRole("textbox", { name: "Ask the assistant" }), {
     target: { value: "What is a PDA?" },
@@ -205,20 +206,23 @@ it("says beside Send what a send needs while no model can answer", () => {
   expect(p.onAsk).toHaveBeenCalledWith("What is a PDA?");
 });
 
-it("lays out the prototype's 736 px column, 20 px apart, with its send", () => {
+it("lays out the 736 px column on the design system, a section gap apart", () => {
   draw(props(undefined));
   const home = screen.getByRole("region", { name: "Home" });
+  expect(home.closest("[data-ds]")?.className).toMatch(/\bbg-page\b/);
   // min(50rem, 100%) less 2rem a side
   expect(home.className).toMatch(/\bmax-w-\[50rem\]/);
-  expect(home.className).toMatch(/\bpx-8\b/);
-  expect(home.className).toMatch(/\bgap-5\b/);
-  expect(home.querySelector('[data-slot="logo-play"]')).not.toBeNull();
+  expect(home.className).toMatch(/\bpx-3xl\b/);
+  expect(home.className).toContain("gap-(--layout-app-section-y)");
 });
 
-it("offers the example on a first visit, ahead of the composer", async () => {
+it("offers the example on a first visit, below the tiles", async () => {
   const onRun = vi.fn().mockResolvedValue(undefined);
   const home = draw(props({ kind: "example", onRun }));
   const example = within(home.getByRole("region", { name: "Try an example" }));
+  expect(
+    example.getByRole("heading", { level: 2, name: "Unsure where to start?" })
+  ).toBeTruthy();
   expect(
     example.getByText(
       "This program saves a number in an account and writes it to the logs."
@@ -226,9 +230,9 @@ it("offers the example on a first visit, ahead of the composer", async () => {
   ).toBeTruthy();
   const run = example.getByRole("button", { name: "Run it" });
   const ask = home.getByRole("textbox", { name: "Ask the assistant" });
-  // Tab reaches Run it before the composer (spec `client-v2-first-run`)
+  // The composer leads: Tab reaches it before Run it
   expect(
-    run.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING
+    ask.compareDocumentPosition(run) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy();
   fireEvent.click(run);
   // A second press while the first runs does nothing
@@ -274,7 +278,7 @@ it("offers to check the account again once the automatic re-reads are spent", as
   const onRetry = vi.fn().mockResolvedValue(undefined);
   const home = draw(props({ kind: "retry", onRetry }));
   expect(home.getByRole("status").textContent).toContain(
-    "We could not check your account."
+    "We could not check your account"
   );
   expect(home.queryByRole("region", { name: "Try an example" })).toBeNull();
   fireEvent.click(home.getByRole("button", { name: "Try again" }));

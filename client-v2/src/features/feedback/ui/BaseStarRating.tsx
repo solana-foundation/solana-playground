@@ -1,4 +1,4 @@
-import { Star } from "lucide-react";
+import { RiStarFill } from "@remixicon/react";
 import { useId } from "react";
 
 import { cn } from "@/shared/lib/utils";
@@ -40,13 +40,13 @@ export const BaseStarRating = ({
             onChange={() => onChange(star)}
             className="peer sr-only"
           />
-          <Star
+          {/* Filled either way, as the old stars were: lit up to the rating,
+              grey past it */}
+          <RiStarFill
             aria-hidden="true"
             className={cn(
-              "size-8 rounded-sm transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
-              value && star <= value
-                ? "fill-primary text-primary"
-                : "fill-surface-raised text-surface-raised"
+              "size-8 rounded-item transition-colors peer-focus-visible:focus-ring",
+              value && star <= value ? "text-brand" : "text-muted"
             )}
           />
         </label>

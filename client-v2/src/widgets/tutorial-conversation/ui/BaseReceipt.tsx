@@ -1,8 +1,8 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import { ArrowUpRight } from "lucide-react";
+import { RiArrowRightUpLine } from "@remixicon/react";
 
 import type { LandedCall } from "@/features/tutorial-conversation";
-import { CopyButton } from "@/shared/ui/copy-button";
+import { CopyButton } from "@/shared/ds/copy-button";
 
 import {
   explorerAddress,
@@ -79,19 +79,17 @@ export interface BaseReceiptProps {
 const BaseReceipt = ({ call, onCopyError }: BaseReceiptProps) => {
   const log = logOf(call);
   return (
-    <div className="flex flex-col gap-2 text-caption">
+    <div className="flex flex-col gap-xs type-body-xs">
       <ul className="flex flex-col gap-1">
         {rowsOf(call).map((row) => (
           <li
             key={`${row.label}:${row.key}`}
-            className="flex items-center gap-2"
+            className="flex items-center gap-xs"
           >
             {/* Wraps rather than cuts: "Your wallet · signer" is the
                 wallet copy, verbatim */}
-            <span className="min-w-0 flex-1 text-muted-foreground">
-              {row.label}
-            </span>
-            <span className="font-mono text-foreground">
+            <span className="min-w-0 flex-1 text-subtle">{row.label}</span>
+            <span className="type-mono-xs text-strong">
               {shortKey(row.key)}
             </span>
             <CopyButton
@@ -104,20 +102,19 @@ const BaseReceipt = ({ call, onCopyError }: BaseReceiptProps) => {
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`${row.label} in Explorer`}
-              className="inline-flex size-6 items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand-purple"
+              // The copy button's size beside it: a 28 px square
+              className="inline-flex size-control-xs items-center justify-center rounded-control-sm text-subtle transition-colors hover:bg-secondary-hover hover:text-strong focus-visible:focus-ring"
             >
-              <ArrowUpRight aria-hidden="true" className="size-3.5" />
+              <RiArrowRightUpLine aria-hidden="true" className="size-icon-xs" />
             </a>
           </li>
         ))}
       </ul>
       {call.receipt?.fee !== undefined && (
-        <p className="text-muted-foreground tabular-nums">
-          {feeLine(call.receipt.fee)}
-        </p>
+        <p className="text-subtle tabular-nums">{feeLine(call.receipt.fee)}</p>
       )}
       {log.length > 0 && (
-        <pre className="overflow-x-auto rounded-control bg-surface-well px-3 py-2 font-mono text-[0.75rem] leading-[1.6] text-foreground">
+        <pre className="overflow-x-auto rounded-control bg-sunken px-md py-xs type-mono-xs text-strong">
           {log.join("\n")}
         </pre>
       )}

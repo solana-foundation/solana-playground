@@ -1,18 +1,26 @@
-import { HardDrive, MemoryStick } from "lucide-react";
+import {
+  RiHardDrive2Fill,
+  RiHardDrive2Line,
+  RiRam2Fill,
+  RiRam2Line,
+} from "@remixicon/react";
+import { icon } from "@solana/ui/icon";
 
 import { shortKey } from "@/shared/lib/short-key";
 import { cn } from "@/shared/lib/utils";
 
 import { BLOCK, HEAP, KB } from "../model/account-card";
 
+const HardDrive = icon(RiHardDrive2Line, RiHardDrive2Fill);
+const MemoryStick = icon(RiRam2Line, RiRam2Fill);
+
 const kb = (bytes: number) =>
   `${(bytes / KB).toLocaleString("en-US", { maximumFractionDigits: 1 })} KB`;
 
 const LABEL =
-  "flex items-center gap-2 text-caption text-muted-foreground [&>svg]:size-3.5";
-// Mono at 12 sits level with the 13px labels
-const VALUE =
-  "text-right font-mono text-[0.75rem] whitespace-nowrap tabular-nums";
+  "flex items-center gap-xs type-body-xs text-subtle [&>svg]:size-3.5";
+// Mono at 13, level with the 13px labels
+const VALUE = "text-end type-mono-xs whitespace-nowrap tabular-nums";
 
 /** The account's bytes as 10 KB blocks, the size realloc adds at a time */
 const Blocks = ({ size, capacity }: { size: number; capacity: number }) => (
@@ -23,8 +31,8 @@ const Blocks = ({ size, capacity }: { size: number; capacity: number }) => (
         data-testid="memory-block"
         data-filled={(i + 1) * BLOCK <= size}
         className={cn(
-          "h-1 flex-1 rounded-full transition-colors duration-300 motion-reduce:transition-none",
-          (i + 1) * BLOCK <= size ? "bg-brand-green" : "bg-foreground/15"
+          "h-1 flex-1 rounded-full [transition:background-color_var(--motion-value-in)] motion-reduce:transition-none",
+          (i + 1) * BLOCK <= size ? "bg-green-strong" : "bg-emphasized"
         )}
       />
     ))}
@@ -45,20 +53,20 @@ const HeapBar = ({ used, capacity }: { used: number; capacity: number }) => {
     >
       <span
         aria-hidden="true"
-        className="absolute inset-x-0 h-1 rounded-full bg-foreground/15"
+        className="absolute inset-x-0 h-1 rounded-full bg-emphasized"
       />
       <span
         aria-hidden="true"
         className={cn(
-          "absolute left-0 h-1 rounded-full transition-[width] duration-300 motion-reduce:transition-none",
-          used > HEAP ? "bg-error" : "bg-foreground/45"
+          "absolute start-0 h-1 rounded-full [transition:width_var(--motion-value-in)] motion-reduce:transition-none",
+          used > HEAP ? "bg-danger-strong" : "bg-track-strong"
         )}
         style={{ width: pct(used) }}
       />
       <span
         aria-hidden="true"
-        className="absolute inset-y-0 w-px -translate-x-1/2 rounded-full bg-foreground/60"
-        style={{ left: pct(HEAP) }}
+        className="absolute inset-y-0 w-px -translate-x-1/2 rounded-full bg-inverse"
+        style={{ insetInlineStart: pct(HEAP) }}
       />
     </span>
   );
@@ -90,37 +98,32 @@ const BaseMemoryCard = ({
 }: BaseMemoryCardProps) => {
   const isOver = heap !== undefined && heap > HEAP;
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
-      <div className="flex items-center gap-2 text-caption text-muted-foreground">
-        <span className="font-act text-foreground">
+    <div className={cn("flex flex-col gap-xs", className)}>
+      <div className="flex items-center gap-xs type-body-xs text-subtle">
+        <span className="type-body-xs-strong text-strong">
           {zero ? "Big map · zero copy" : "Map account"}
         </span>
-        <span
-          className="min-w-0 truncate font-mono text-[0.75rem]"
-          title={address}
-        >
+        <span className="min-w-0 truncate type-mono-xs" title={address}>
           {shortKey(address)}
         </span>
       </div>
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-md gap-y-xs">
         <span className={LABEL}>
           <HardDrive aria-hidden="true" />
           Account
         </span>
         <Blocks size={size} capacity={capacity} />
-        <span className={cn(VALUE, "text-foreground")}>
+        <span className={cn(VALUE, "text-strong")}>
           {kb(size)} / {kb(capacity)}
         </span>
         {heap !== undefined && (
           <>
-            <span className={cn(LABEL, isOver && "[&>svg]:text-error")}>
+            <span className={cn(LABEL, isOver && "[&>svg]:text-danger")}>
               <MemoryStick aria-hidden="true" />
               Heap
             </span>
             <HeapBar used={heap} capacity={capacity} />
-            <span
-              className={cn(VALUE, isOver ? "text-error" : "text-foreground")}
-            >
+            <span className={cn(VALUE, isOver ? "text-danger" : "text-strong")}>
               {zero ? "0 KB, in place" : `${kb(heap)} / 32 KB`}
             </span>
           </>

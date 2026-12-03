@@ -1,10 +1,33 @@
-import { Globe, Keyboard, Palette } from "lucide-react";
+import {
+  RiCodeSSlashFill,
+  RiCodeSSlashLine,
+  RiFolderDownloadFill,
+  RiFolderDownloadLine,
+  RiFolderFill,
+  RiFolderLine,
+  RiGithubLine,
+  RiGlobalFill,
+  RiGlobalLine,
+  RiHammerFill,
+  RiHammerLine,
+  RiKeyboardFill,
+  RiKeyboardLine,
+  RiMessage2Fill,
+  RiMessage2Line,
+  RiPaletteFill,
+  RiPaletteLine,
+  RiSettings3Fill,
+  RiSettings3Line,
+  RiWallet3Fill,
+  RiWallet3Line,
+} from "@remixicon/react";
+import { icon } from "@solana/ui/icon";
+import { Link } from "@solana/ui/link";
 import type { ReactNode } from "react";
 import { useState, useSyncExternalStore } from "react";
 
-import { Github } from "@/components/Icons";
-import Link from "@/components/Link";
 import { useBlockExplorer, useProgramInfo, useWallet } from "@/hooks";
+import { AsyncButton } from "@/shared/ds/async-button";
 import { useOnline } from "@/shared/lib/hooks/use-online";
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
@@ -12,8 +35,6 @@ import type {
   SettingsExit,
   SettingsFocus,
 } from "@/shared/lib/settings-request";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Icon } from "@/shared/ui/icon";
 import { PgCommon, PgProgramInfo, PgSettings, PgView } from "@/utils";
 import {
   ImportFs,
@@ -53,18 +74,27 @@ const ANALYTICS_CONTROL_ID = "setting-analytics";
 
 type Row = SettingRow<typeof PgSettings.all[number]>;
 
-// The line set's glyphs; it has none yet for a network, a theme or a
-// keyboard, so those three are Lucide at the set's stroke
+const NetworkIcon = icon(RiGlobalLine, RiGlobalFill);
+const AssistantIcon = icon(RiMessage2Line, RiMessage2Fill);
+const EditorIcon = icon(RiCodeSSlashLine, RiCodeSSlashFill);
+const BuildIcon = icon(RiHammerLine, RiHammerFill);
+const WalletIcon = icon(RiWallet3Line, RiWallet3Fill);
+const AppearanceIcon = icon(RiPaletteLine, RiPaletteFill);
+const ShortcutsIcon = icon(RiKeyboardLine, RiKeyboardFill);
+const ProjectIcon = icon(RiFolderLine, RiFolderFill);
+const AdvancedIcon = icon(RiSettings3Line, RiSettings3Fill);
+const ImportIcon = icon(RiFolderDownloadLine, RiFolderDownloadFill);
+
 const ICONS: Record<SectionId, ReactNode> = {
-  network: <Globe strokeWidth={1.5} aria-hidden />,
-  assistant: <Icon name="assistant" />,
-  editor: <Icon name="write" />,
-  build: <Icon name="build" />,
-  wallet: <Icon name="wallet" />,
-  appearance: <Palette strokeWidth={1.5} aria-hidden />,
-  shortcuts: <Keyboard strokeWidth={1.5} aria-hidden />,
-  project: <Icon name="folder" />,
-  advanced: <Icon name="settings" />,
+  network: <NetworkIcon aria-hidden />,
+  assistant: <AssistantIcon aria-hidden />,
+  editor: <EditorIcon aria-hidden />,
+  build: <BuildIcon aria-hidden />,
+  wallet: <WalletIcon aria-hidden />,
+  appearance: <AppearanceIcon aria-hidden />,
+  shortcuts: <ShortcutsIcon aria-hidden />,
+  project: <ProjectIcon aria-hidden />,
+  advanced: <AdvancedIcon aria-hidden />,
 };
 
 /** Settings whose few values read better side by side than in a select */
@@ -194,9 +224,7 @@ const LiveSettingsPage = ({
             phone={phone}
           />
         </BaseSettingsCard>
-        <BaseSettingsCard title={GROUPS.sources}>
-          <AssistantSources />
-        </BaseSettingsCard>
+        <AssistantSources />
       </>
     ),
     editor: cardsOf("editor"),
@@ -241,7 +269,7 @@ const LiveSettingsPage = ({
     title: sectionTitle(id),
     description: SECTION_DESCRIPTIONS[id],
     icon: ICONS[id],
-    content: <div className="flex flex-col gap-6">{content[id]}</div>,
+    content: <div className="flex flex-col gap-2xl">{content[id]}</div>,
   }));
 
   return (
@@ -270,8 +298,8 @@ const SettingsPage = (props: SettingsPageProps) => (
 
 export default SettingsPage;
 
-/** Row buttons on a phone: a fingertip tall in the control type */
-const PHONE_BUTTON = "h-11 flex-1 rounded-lg text-control font-act";
+/** Row buttons on a phone: share the row's width */
+const PHONE_BUTTON = "flex-1";
 
 interface ProjectProps {
   phone: boolean;
@@ -284,7 +312,7 @@ const Project = ({ phone, onImported }: ProjectProps) => {
   const open = (dialog: typeof ImportGithub | typeof ImportFs) => async () => {
     if (isImported(await PgView.setModal(dialog))) onImported();
   };
-  const size = phone ? "default" : "sm";
+  const size = phone ? "lg" : "sm";
   // Names what Export takes: the page shows no other sign of it (HOO-2691)
   const exportRow = useExportRowCopy();
   return (
@@ -301,27 +329,27 @@ const Project = ({ phone, onImported }: ProjectProps) => {
         description="Open a project from GitHub or your computer."
         phone={phone}
         control={
-          <div className="flex w-full justify-end gap-2">
+          <div className="flex w-full justify-end gap-2xs">
             <AsyncButton
-              variant="outline"
+              variant="secondary"
               size={size}
               className={phone ? PHONE_BUTTON : undefined}
               aria-label="Import from GitHub"
+              startIcon={<RiGithubLine aria-hidden />}
               onClick={open(ImportGithub)}
               onError={reportButtonFailure("open the GitHub import")}
             >
-              <Github data-icon="inline-start" />
               GitHub
             </AsyncButton>
             <AsyncButton
-              variant="outline"
+              variant="secondary"
               size={size}
               className={phone ? PHONE_BUTTON : undefined}
               aria-label="Import from files"
+              startIcon={<ImportIcon aria-hidden />}
               onClick={open(ImportFs)}
               onError={reportButtonFailure("open the file import")}
             >
-              <Icon name="import" data-icon="inline-start" />
               Files
             </AsyncButton>
           </div>
@@ -344,14 +372,34 @@ const ExplorerLinks = ({ phone }: { phone: boolean }) => {
       description="Your wallet and program in the block explorer."
       phone={phone}
       control={
-        <div className="flex flex-wrap justify-end gap-3 text-caption">
+        <div className="flex flex-wrap justify-end gap-md type-body-sm">
           {wallet && (
-            <Link href={explorer.getAddressUrl(wallet.publicKey.toBase58())}>
+            <Link
+              href={explorer.getAddressUrl(wallet.publicKey.toBase58())}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               Wallet
             </Link>
           )}
-          {pk && <Link href={explorer.getAddressUrl(pk)}>Program</Link>}
-          {pk && <Link href={explorer.getIdlUrl(pk)}>Program IDL</Link>}
+          {pk && (
+            <Link
+              href={explorer.getAddressUrl(pk)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Program
+            </Link>
+          )}
+          {pk && (
+            <Link
+              href={explorer.getIdlUrl(pk)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Program IDL
+            </Link>
+          )}
         </div>
       }
     />

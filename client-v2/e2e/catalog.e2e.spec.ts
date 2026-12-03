@@ -190,21 +190,21 @@ test.describe("on a phone", () => {
       .getByRole("button", { name: "Tutorials", exact: true })
       .click();
 
-    // The page's own heading names it, so the bar keeps only the menu
+    // The page's heading names it, and so does the phone bar, on every page
     await expect(
       work.getByRole("heading", { level: 1, name: "Tutorials" })
     ).toBeVisible();
-    await expect(work.getByTestId("phone-bar")).not.toContainText("Tutorials");
+    await expect(work.getByTestId("phone-bar")).toContainText("Tutorials");
     await expect(
       work.getByRole("button", { name: "Search tutorials" })
     ).toBeInViewport();
-    const cards = work.locator('[data-slot="action-card"]');
+    const cards = work.locator("[data-tutorial-row]");
     await expect(cards.first()).toBeVisible();
     // Both boxes in one frame: the pager may still be scrolling to the work
     // page, and two separate reads would see the cards at different places
     // Not `evaluateAll`: over these cards it crashes Playwright 1.65's Firefox 159 content process
     const [first, second] = await work.evaluate((root) =>
-      Array.from(root.querySelectorAll('[data-slot="action-card"]'))
+      Array.from(root.querySelectorAll("[data-tutorial-row]"))
         .slice(0, 2)
         .map((el) => {
           const { x, y, height } = el.getBoundingClientRect();
@@ -232,7 +232,7 @@ test.describe("on a phone", () => {
     await expect(search(page, "tutorials")).toBeFocused();
     await expect(heading).toBeHidden();
     await search(page, "tutorials").pressSequentially("lumber");
-    const cards = page.locator('[data-slot="action-card"]');
+    const cards = page.locator("[data-tutorial-row]");
     await expect(cards).toHaveCount(1);
 
     await page.getByRole("button", { name: "Cancel" }).click();

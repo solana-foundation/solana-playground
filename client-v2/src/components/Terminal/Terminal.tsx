@@ -124,7 +124,7 @@ const Terminal: FC<React.PropsWithChildren<TerminalProps>> = ({
   return (
     <div
       ref={terminalRef}
-      className="bg-surface-well [&_.xterm]:p-3 [&_.xterm-viewport]:w-full! [&_.xterm-viewport]:bg-inherit!"
+      className="bg-(--code-terminal-bg) [&_.xterm]:p-3 [&_.xterm-viewport]:w-full! [&_.xterm-viewport]:bg-inherit!"
     />
   );
 };

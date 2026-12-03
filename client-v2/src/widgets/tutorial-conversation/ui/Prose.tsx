@@ -26,9 +26,8 @@ export const formatSeconds = (seconds: number): string =>
     ? `${Math.round(seconds * 10) / 10} s`
     : `${Math.round(seconds)} s`;
 
-/** The code chip's ground: darker than the surface under it, with a 1 px ring inside */
-export const CHIP =
-  "bg-black/35 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.18)]";
+/** The code chip's ground: the sunken surface, with a 1 px ring inside */
+export const CHIP = "bg-sunken inset-ring inset-ring-default";
 
 /**
  * The chip's sizes, in whole pixels rather than a share of the text, so it is
@@ -36,9 +35,9 @@ export const CHIP =
  * the question (its capitals stand higher), 19 for a note on a 20 px line
  */
 const CHIP_SIZE = {
-  normal: "px-1 pt-[3px] pb-[3px] text-[14px] leading-4",
-  large: "px-1 pt-[5px] pb-[2px] text-[14px] leading-4",
-  small: "px-[3px] pt-px pb-[2px] text-[12px] leading-4",
+  normal: "px-1 pt-[3px] pb-[3px] type-mono-sm [line-height:1rem]",
+  large: "px-1 pt-[5px] pb-[2px] type-mono-sm [line-height:1rem]",
+  small: "px-[3px] pt-px pb-[2px] type-mono-2xs [line-height:1rem]",
 } as const;
 
 /** A stop right after a chip, which stays on the chip's line */
@@ -85,7 +84,7 @@ export const Prose = ({
       <code
         key={i}
         className={cn(
-          "inline-block rounded-[4px] font-mono font-[350] whitespace-nowrap text-current",
+          "inline-block rounded-item whitespace-nowrap text-current",
           CHIP,
           CHIP_SIZE[chip],
           stop && "mr-[2px]",
@@ -111,27 +110,23 @@ export const Prose = ({
 };
 
 /**
- * The 31 Oct reading scale (the prototype's `ui/type.ts` at `f7d42bf2e`):
- * the assistant's text 16/24 at 320, a step under the headings' white so a
- * long read does not glare
+ * The design system's small reading text (`body/sm`): the assistant's lines
+ * are a passage read through, a step under the 16 px of the 31 Oct reading
+ * scale (the designer, 3 Dec)
  */
-export const READ =
-  "text-[1rem] leading-[1.5rem] font-read tracking-normal text-foreground/80";
+export const READ = "type-body-sm text-strong";
 
-/** A card's heading: 20/24 at 500 */
-export const HEADING =
-  "font-heading text-[1.25rem] leading-[1.5rem] font-medium tracking-normal text-foreground";
+/** A card's heading */
+export const HEADING = "type-heading-lg text-strong";
 
-/** A step's heading and the intro's title: 24/28 at 500 */
-export const TITLE =
-  "font-heading text-[1.5rem] leading-[1.75rem] font-medium tracking-normal text-foreground";
+/** A step's heading and the intro's title */
+export const TITLE = "type-heading-xl text-strong";
 
-/** Code written out in a card, as a listing: 14/24 */
-export const LISTING = "font-mono text-[0.875rem] leading-[1.5rem]";
+/** Code written out in a card, as a listing */
+export const LISTING = "type-mono-code";
 
-/** The win and finish headlines: 28/32 at 500 */
-export const HEADLINE =
-  "font-heading text-[1.75rem] leading-8 font-medium tracking-[-0.02em] text-foreground";
+/** The win and finish headlines: the design system's success moment */
+export const HEADLINE = "type-display-sm text-strong";
 
 /** A headline or a step's heading carries no full stop, whatever the definition wrote */
 export const noStop = (text: Text, phone: boolean): string =>

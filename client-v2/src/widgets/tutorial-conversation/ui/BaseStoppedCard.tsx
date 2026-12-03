@@ -1,6 +1,9 @@
-import { CircleStop } from "lucide-react";
+import { RiStopCircleFill, RiStopCircleLine } from "@remixicon/react";
+import { icon } from "@solana/ui/icon";
 
 import type { Act } from "@/entities/tutorial";
+
+const CircleStop = icon(RiStopCircleLine, RiStopCircleFill);
 
 /** Each act's head once the learner stopped it (HOO-2822) */
 export const STOPPED_TITLE: Record<Act, string> = {
@@ -24,13 +27,13 @@ export interface BaseStoppedCardProps {
 const BaseStoppedCard = ({ act }: BaseStoppedCardProps) => (
   <div
     role="status"
-    className="flex h-9 items-center gap-2 overflow-hidden rounded-control border border-border bg-surface-panel px-3"
+    className="flex h-9 items-center gap-xs overflow-hidden rounded-control border border-default bg-elevated px-md"
   >
     <CircleStop
       aria-hidden="true"
-      className="size-4 shrink-0 text-muted-foreground"
+      className="size-icon-sm shrink-0 text-subtle"
     />
-    <span className="text-[0.8125rem] font-label whitespace-nowrap text-foreground">
+    <span className="type-label-sm whitespace-nowrap text-strong">
       {STOPPED_TITLE[act]}
     </span>
   </div>

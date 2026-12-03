@@ -19,12 +19,15 @@ import {
   type SettingsFocus,
   type SettingsRequest,
 } from "@/shared/lib/settings-request";
-import { LogoLockup, LogoLockupMark } from "@/shared/ui/logo";
-import { Pattern } from "@/shared/ui/pattern";
-import { Tag } from "@/shared/ui/tag";
 import { PgCommon, PgExplorer, PgTutorial, PgView } from "@/utils";
 import { PgAssistant } from "@/views/sidebar/assistant/store";
-import { AppNav, ProjectList, readProjectFiles } from "@/widgets/app-nav";
+import {
+  AppNav,
+  NavLogo,
+  NavRailLogo,
+  ProjectList,
+  readProjectFiles,
+} from "@/widgets/app-nav";
 import {
   AI_OFF_SEND_HINT,
   Assistant,
@@ -482,22 +485,16 @@ const FlowFrame = () => {
   return (
     // `h-dvh` is the visible height: on iPad and iPhone Safari 100vh is the
     // height with the toolbar hidden, so the foot of the navigation started
-    // under it. `isolate` is the window's stacking context, so the pattern can
-    // sit under it all
-    <div className="relative isolate flex h-dvh w-screen flex-col overflow-hidden bg-surface-base">
-      {/* One ground for the whole window, as the prototype lays it, so the
-          grid runs on unbroken wherever a pane lets it through: faint, a
-          quarter of the landing's strength, rising from the bottom edge, and
-          lit where the pointer is. The nav and the files cover it. It sits
-          below everything in the window's own stacking context (`isolation`
-          on the window's root), on a compositing layer of its own: the light
-          repaints it on every frame it moves, and nothing above it should
-          repaint with it. */}
-      <Pattern
-        rest={0.025}
-        lit={0.07}
-        fade={1}
-        className="-z-10 will-change-transform"
+    // under it
+    <div className="relative isolate flex h-dvh w-screen flex-col overflow-hidden">
+      {/* The ground behind the frame's cards and the navigation column: the
+          design system's canvas, which the cards (its page colour) stand on.
+          Its own `data-ds` element, since the root holds old-kit areas too */}
+      <div
+        data-ds
+        aria-hidden="true"
+        data-slot="frame-ground"
+        className="pointer-events-none absolute inset-0 -z-10 bg-canvas"
       />
       {/* Outside the part that goes inert, so it still speaks over the
           settings. No stage while they cover the work: the stage's notice is
@@ -579,20 +576,9 @@ const FlowFrame = () => {
                 onToggle={toggle}
                 // The frame, and so its pin, shows on a wide window only
                 pin={viewport === "wide" ? tutorial.pin : undefined}
-                logo={
-                  // Beta beside the lockup, on the line of "Playground"
-                  <span className="flex items-end gap-2">
-                    <LogoLockup aria-hidden="true" />
-                    <Tag
-                      variant="neutral"
-                      className="mb-px h-4 px-1 text-[0.5625rem] text-foreground"
-                    >
-                      Beta
-                    </Tag>
-                  </span>
-                }
-                railLogo={<LogoLockupMark aria-hidden="true" />}
-                projects={(open) => (
+                logo={<NavLogo />}
+                railLogo={<NavRailLogo />}
+                projects={() => (
                   <ProjectList
                     onPicked={catalogPage.close}
                     onShareGist={openShareGistDialogFor("project_menu")}
@@ -600,29 +586,12 @@ const FlowFrame = () => {
                       page.leaveHome("current-project");
                       closeSheet();
                     }}
-                    empty={{
-                      onStartProject: () => open("new-project"),
-                      onOpenTutorials: () => open("tutorials"),
-                    }}
                   />
                 )}
                 footer={
                   <SessionFooter
                     page={menuPage}
                     closeSheet={closeSheet}
-                    status={
-                      <StatusRow
-                        settingsOpen={settingsOpen}
-                        onOpenNetwork={() =>
-                          toggleSettings(closeSheet)({
-                            from: "cluster",
-                            focus: "network",
-                          })
-                        }
-                        onConnectAi={() => openConnectDialog("status")}
-                        onRetryAi={retryHostedModel}
-                      />
-                    }
                     onToggleSettings={toggleSettings(closeSheet)}
                   />
                 }
@@ -645,10 +614,27 @@ const FlowFrame = () => {
                   />
                 }
                 setup={
-                  <SetupList
-                    defaultFolded={menuPage}
-                    onConnectAssistant={() => openConnectDialog("setup")}
-                  />
+                  <>
+                    {/* The status sits over Get set up, not in the foot (the
+                        design lead's, 2 Dec), so the foot is the account alone */}
+                    <div className="px-2 pb-1.5">
+                      <StatusRow
+                        settingsOpen={settingsOpen}
+                        onOpenNetwork={() =>
+                          toggleSettings(closeSheet)({
+                            from: "cluster",
+                            focus: "network",
+                          })
+                        }
+                        onConnectAi={() => openConnectDialog("status")}
+                        onRetryAi={retryHostedModel}
+                      />
+                    </div>
+                    <SetupList
+                      onConnectAssistant={() => openConnectDialog("setup")}
+                      defaultFolded={menuPage}
+                    />
+                  </>
                 }
               />
             );

@@ -159,8 +159,8 @@ vi.mock("@/entities/tutorial", async () => {
     docForLink: docs.docForLink,
     requestDoc: docs.requestDoc,
     requestCode: docs.requestCode,
-    TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-      .default,
+    TutorialThumb: (await import("@/entities/tutorial/ui/TutorialRow"))
+      .TutorialThumb,
   };
 });
 // The listed tutorials, for the finish card's "Next: <tutorial>"
@@ -171,8 +171,6 @@ vi.mock("@/utils/tutorial", () => ({
   },
 }));
 
-// The mocked barrel above hands back the real cover, the one the widget draws
-import { TutorialCover } from "@/entities/tutorial";
 import { onCodeRequest } from "@/entities/tutorial/model/docs";
 import { tutorialTelemetry } from "@/entities/tutorial/model/telemetry";
 import {
@@ -790,22 +788,14 @@ describe("TutorialConversation", () => {
 
     const card = screen.getByRole("region", { name: definition.name });
     expect(card.querySelector("img")).toBeNull();
-    // Hello Anchor's cover: the anchor on Anchor's deep ground, 40 square
-    const icon = card.querySelector("svg.lucide-anchor");
-    expect(icon).not.toBeNull();
-    const cover = icon?.parentElement;
-    expect(cover?.classList.contains("size-10")).toBe(true);
-    // The ground follows the framework: a native tutorial's would differ
-    const { container: native } = render(
-      <TutorialCover name={definition.name} framework="Native" />
+    // Hello Anchor's cover: the shared tutorial image with the lesson's
+    // icon in its middle, 40 square, as Home and New project draw it
+    const cover = card.querySelector<HTMLElement>(
+      '[aria-hidden="true"].size-10'
     );
-    const { container: anchor } = render(
-      <TutorialCover name={definition.name} framework="Anchor" />
-    );
-    const groundOf = (box: HTMLElement) =>
-      box.querySelector<HTMLElement>("span")?.style.backgroundColor;
-    expect(cover?.style.backgroundColor).toBe(groundOf(anchor));
-    expect(cover?.style.backgroundColor).not.toBe(groundOf(native));
+    expect(cover).not.toBeNull();
+    expect(cover?.style.backgroundImage).toMatch(/^url\(/);
+    expect(cover?.querySelector("svg")).not.toBeNull();
   });
 
   it("frees the editor when the tutorial closes on its intro card", () => {

@@ -1,12 +1,10 @@
-import { InfoIcon } from "lucide-react";
+import { RiInformationFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
 import { FC, useState } from "react";
 
 import { trackImport, trackImportFailure } from "@/features/project-files";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { FieldError } from "@/shared/ui/field";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
-import Input from "../../../../../components/Input";
 import UploadArea from "../../../../../components/UploadArea";
 import { useMounted } from "../../../../../hooks";
 import {
@@ -17,6 +15,8 @@ import {
   TupleFiles,
 } from "../../../../../utils";
 import { IMPORTED } from "./imported";
+import { LimitError } from "./LimitError";
+import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 interface ImportFsProps {
@@ -62,7 +62,7 @@ export const ImportFs: FC<React.PropsWithChildren<ImportFsProps>> = (props) => {
   };
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="import-fs"
       title="Import project"
       buttonProps={{
@@ -77,39 +77,33 @@ export const ImportFs: FC<React.PropsWithChildren<ImportFsProps>> = (props) => {
         disabled: !files || !!nameError || !!importError,
       }}
     >
-      <div className="flex flex-col justify-center">
-        <FieldError data-testid="explorer-limit-error" className="mb-2">
-          {limitError}
-        </FieldError>
-        <div className="mb-1">
-          <div className="mb-2 font-bold">Project name</div>
-          <Input
-            autoFocus
-            value={name}
-            onChange={(ev) => setName(ev.target.value)}
-            validator={PgExplorer.isWorkspaceNameValid}
-            error={nameError}
-            setError={setNameError}
-            placeholder="my local project..."
-          />
-        </div>
+      <div className="flex flex-col justify-center gap-lg">
+        <LimitError>{limitError}</LimitError>
+        <NameField
+          autoFocus
+          label="Project name"
+          value={name}
+          onChange={(ev) => setName(ev.target.value)}
+          validator={PgExplorer.isWorkspaceNameValid}
+          error={nameError}
+          setError={setNameError}
+          placeholder="my local project..."
+        />
 
-        <div className="mt-4">
-          <UploadArea
-            onDrop={onDrop}
-            error={importError}
-            filesLength={files?.length}
-            text="Drop a program or a workspace"
-          />
-        </div>
+        <UploadArea
+          onDrop={onDrop}
+          error={importError}
+          filesLength={files?.length}
+          text="Drop a program or a workspace"
+        />
 
-        <Callout variant="info" className="mt-4">
-          <InfoIcon />
-          <CalloutDescription>
+        <Alert.Root tone="info">
+          <RiInformationFill aria-hidden />
+          <Alert.Description className="type-body-sm">
             You can drag & drop a Cargo workspace directory.
-          </CalloutDescription>
-        </Callout>
+          </Alert.Description>
+        </Alert.Root>
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };

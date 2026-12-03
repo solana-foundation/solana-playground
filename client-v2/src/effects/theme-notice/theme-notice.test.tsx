@@ -27,7 +27,7 @@ describe("themeNotice", () => {
 
     expect(setToast).toHaveBeenCalledTimes(1);
     expect(setToast.mock.calls[0][1]).toEqual({
-      options: { name: "theme-removed", duration: "persistent" },
+      options: { name: "theme-removed", tone: "info", duration: "persistent" },
     });
   });
 

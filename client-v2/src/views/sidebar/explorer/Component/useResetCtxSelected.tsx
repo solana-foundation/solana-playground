@@ -3,8 +3,8 @@ import { RefObject } from "react";
 import { useOnClickOutside } from "../../../../hooks";
 import { PgExplorer } from "../../../../utils";
 
-/** The context menu's content, which Radix portals to the body. */
-export const MENU_CONTENT_SELECTOR = '[data-slot="context-menu-content"]';
+/** The context menu's popup, which the design system portals to the body. */
+export const MENU_CONTENT_SELECTOR = '[role="menu"]';
 
 /**
  * Reset the context-selected element on clicks outside of the explorer.

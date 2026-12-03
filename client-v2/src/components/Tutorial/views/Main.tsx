@@ -1,14 +1,14 @@
+import { RiArrowLeftLine, RiArrowRightLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 import { FC, useEffect, useRef } from "react";
 
-import { Button } from "@/shared/ui/button";
-import { Icon } from "@/shared/ui/icon";
+import { Markdown } from "@/shared/ds/markdown";
 
 import { Emoji } from "../../../constants";
 import { useAsyncEffect } from "../../../hooks";
 import { PgCommon, PgRouter, PgTutorial, PgView } from "../../../utils";
 import EditorWithTabs from "../../EditorWithTabs";
 import { SpinnerWithBg } from "../../Loading";
-import Markdown from "../../Markdown";
 import Resizable from "../../Resizable";
 import type { TutorialMainComponentProps } from "../types";
 
@@ -91,8 +91,12 @@ export const Main: FC<React.PropsWithChildren<TutorialMainComponentProps>> = ({
         </Resizable>
       )}
 
-      <div ref={tutorialPageRef} className="max-w-[60rem] overflow-auto pt-10">
-        <div className="bg-surface-base p-8 font-sans text-[1rem]">
+      <div
+        ref={tutorialPageRef}
+        data-ds
+        className="max-w-[60rem] overflow-auto pt-4xl"
+      >
+        <div className="bg-page p-3xl type-body-md">
           {typeof currentContent === "string" ? (
             <Markdown
               linkable
@@ -108,16 +112,17 @@ export const Main: FC<React.PropsWithChildren<TutorialMainComponentProps>> = ({
           )}
 
           <div className="py-12">
-            <div className="flex w-full border-t border-border pt-6 text-[0.875rem] font-bold">
+            <div className="flex w-full border-t border-separator pt-2xl type-body-sm-strong">
               {pageNumber !== 1 && (
                 <div className="w-full">
                   <div>Previous</div>
                   <Button
                     onClick={previousPage}
                     variant="ghost"
+                    trim="start"
+                    startIcon={<RiArrowLeftLine />}
                     className={NAVIGATION_BUTTON}
                   >
-                    <Icon name="back" data-icon="inline-start" />
                     {pages[pageNumber - 2].title ??
                       `${pageNumber - 1}/${pages.length}`}
                   </Button>
@@ -130,20 +135,22 @@ export const Main: FC<React.PropsWithChildren<TutorialMainComponentProps>> = ({
                   <Button
                     onClick={finishTutorial}
                     variant="ghost"
+                    trim="end"
+                    endIcon={<span>{Emoji.CHECKMARK}</span>}
                     className={`${NAVIGATION_BUTTON} text-success`}
                   >
                     Finish
-                    <span data-icon="inline-end">{Emoji.CHECKMARK}</span>
                   </Button>
                 ) : (
                   <Button
                     onClick={nextPage}
                     variant="ghost"
+                    trim="end"
+                    endIcon={<RiArrowRightLine />}
                     className={NAVIGATION_BUTTON}
                   >
                     {pages[pageNumber].title ??
                       `${pageNumber + 1}/${pages.length}`}
-                    <Icon name="forward" data-icon="inline-end" />
                   </Button>
                 )}
               </div>
@@ -155,5 +162,4 @@ export const Main: FC<React.PropsWithChildren<TutorialMainComponentProps>> = ({
   );
 };
 
-const NAVIGATION_BUTTON =
-  "mt-2 text-base font-bold [&_svg:not([class*='size-'])]:size-5";
+const NAVIGATION_BUTTON = "mt-xs";

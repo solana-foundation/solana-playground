@@ -1,5 +1,5 @@
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
 
 import type { DownloadFailure } from "../model/program";
 
@@ -18,15 +18,20 @@ export interface BaseDownloadProgramProps {
   note: DownloadNote | undefined;
   /** Fetches and saves the binary; a rejection is a failure to report */
   onDownload: () => Promise<void>;
-  /** An outline beside other actions, or a link under a stage's pills */
+  /**
+   * An outline beside other actions (the DS `tertiary`), or a quiet one
+   * under a stage's pills (`ghost`)
+   */
   look?: "outline" | "link";
 }
+
+const VARIANT = { outline: "tertiary", link: "ghost" } as const;
 
 /** Saves the program binary the last build produced; nothing is kept here */
 const BaseDownloadProgram = (p: BaseDownloadProgramProps) => (
   <>
     <AsyncButton
-      variant={p.look ?? "outline"}
+      variant={VARIANT[p.look ?? "outline"]}
       title={`Save ${p.fileName}`}
       onClick={p.onDownload}
       onError={reportButtonFailure("download the program binary")}
@@ -34,7 +39,7 @@ const BaseDownloadProgram = (p: BaseDownloadProgramProps) => (
       Download .so
     </AsyncButton>
     {p.note && (
-      <span role="status" className="font-mono text-xs text-muted-foreground">
+      <span role="status" className="type-mono-xs text-subtle">
         {NOTES[p.note]}
       </span>
     )}

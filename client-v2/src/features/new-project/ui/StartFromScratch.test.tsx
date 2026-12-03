@@ -99,11 +99,14 @@ it("offers every framework but Seahorse and starts on the first of them", () => 
   render(<StartFromScratch />);
 
   const group = screen.getByRole("radiogroup", { name: "Framework" });
+  // Each option says its name, then what it is in one line
+  const radios = Array.from(group.querySelectorAll('[role="radio"]'));
   expect(
-    Array.from(group.querySelectorAll('[role="radio"]')).map(
-      (radio) => radio.textContent
-    )
-  ).toEqual(["Anchor", "Native"]);
+    radios.map((radio) => radio.textContent?.startsWith("Anchor"))
+  ).toEqual([true, false]);
+  expect(
+    radios.map((radio) => radio.textContent?.startsWith("Native"))
+  ).toEqual([false, true]);
   expect(
     screen.getByRole("radio", { name: /Anchor/ }).getAttribute("aria-checked")
   ).toBe("true");
@@ -161,7 +164,10 @@ it("names an unnamed project past the framework's names already taken", async ()
     "anchor-project-2",
   ];
   render(<StartFromScratch />);
-  expect(nameField()).toHaveProperty("placeholder", "anchor-project-3");
+  // The default name is said to a screen reader; the field shows a prompt
+  expect(nameField().getAttribute("aria-description")).toBe(
+    "Left empty, the project is named anchor-project-3"
+  );
 
   await act(async () => fireEvent.click(start()));
 

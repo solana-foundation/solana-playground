@@ -31,14 +31,14 @@ export const STAGE_BODY =
 
 /** A stage that reports results rather than an empty state: read from the left, from the top */
 export const STAGE_REPORT =
-  "my-0 items-start text-left max-md:[&>:first-child]:mt-0";
+  "my-0 items-start text-start max-md:[&>:first-child]:mt-0";
 
 /**
  * The action row, on `StageEmptyActions`: below `md` it is pushed to the
- * stage's foot, and its buttons and links (a `Button asChild` is an `a`) are
- * a fingertip tall (48 px) in the phone's 16 px type, as the prototype's phone pill. Its fade is left to the part,
- * which starts it from `--background`, the colour the stage column shows
- * below `md`.
+ * stage's foot. Its buttons are the design system's `lg` (`STAGE_ACTION`),
+ * which set their own height and type, stepping up on a phone.
  */
-export const STAGE_FOOT =
-  "max-md:mt-auto max-md:[&_a]:h-12 max-md:[&_a]:text-base max-md:[&_button]:h-12 max-md:[&_button]:text-base";
+export const STAGE_FOOT = "max-md:mt-auto";
+
+/** The size of a stage's action-row buttons: the pill, and the outlines beside it */
+export const STAGE_ACTION = "lg" as const;

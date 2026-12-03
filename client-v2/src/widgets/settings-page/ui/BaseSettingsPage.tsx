@@ -1,11 +1,11 @@
-import { ChevronLeft } from "lucide-react";
+import { RiArrowLeftSLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Sidebar } from "@solana/ui/sidebar";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
 import type { SettingsFocus } from "@/shared/lib/settings-request";
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
 
 const log = createLogger("settings-page:frame");
 
@@ -136,12 +136,9 @@ const BaseSettingsPage = <Id extends string>({
     <h1
       ref={heading}
       tabIndex={-1}
-      className={cn(
-        "text-foreground outline-none",
-        phone
-          ? "text-title font-act"
-          : "mb-2 text-[1.375rem] leading-tight font-act"
-      )}
+      className={`text-strong outline-none ${
+        phone ? "type-heading-lg" : "mb-xs type-heading-xl"
+      }`}
     >
       Settings
     </h1>
@@ -150,42 +147,46 @@ const BaseSettingsPage = <Id extends string>({
   return (
     <div
       ref={root}
+      data-ds
       role="region"
       aria-label="Settings"
       // The text face throughout, as the prototype sets the page; the app
       // under it is in the code face
-      className="fixed inset-0 z-40 flex bg-background font-sans text-foreground"
+      className="fixed inset-0 z-40 flex bg-page"
     >
       {!phone && (
-        <aside className="flex w-58 shrink-0 flex-col border-r border-border">
-          <div className="flex h-12 shrink-0 items-center border-b border-border px-3">
+        <aside className="flex shrink-0 flex-col border-e border-separator">
+          <div className="flex h-12 shrink-0 items-center border-b border-separator px-xs">
             <Button
               variant="ghost"
               size="sm"
-              className="-ml-1 font-sans text-caption font-normal text-muted-foreground hover:text-foreground"
+              startIcon={<RiArrowLeftSLine aria-hidden />}
               onClick={onBack}
             >
-              <ChevronLeft data-icon="inline-start" />
               Back to app
             </Button>
           </div>
-          <nav
+          <Sidebar.Root
             aria-label="Settings sections"
-            className="flex flex-col gap-px overflow-y-auto p-2"
+            className="min-h-0 flex-1 overflow-y-auto"
           >
-            {sections.map((s) => (
-              <Button
-                key={s.id}
-                variant="ghost"
-                aria-current={s.id === current ? "true" : undefined}
-                className="group/nav justify-start gap-2.5 px-2.5 font-sans text-caption font-normal text-muted-foreground hover:bg-surface-hover hover:text-foreground aria-[current=true]:bg-surface-raised aria-[current=true]:font-act aria-[current=true]:text-foreground [&_svg]:text-subtle aria-[current=true]:[&_svg]:text-foreground"
-                onClick={() => pick(s.id)}
-              >
-                {s.icon}
-                {s.title}
-              </Button>
-            ))}
-          </nav>
+            <Sidebar.Group>
+              {sections.map((s) => (
+                <Sidebar.Item
+                  key={s.id}
+                  render={<button type="button" />}
+                  // The section list scrolls a page, so the current one is
+                  // marked `true`, not as a page of its own
+                  aria-current={s.id === current ? "true" : undefined}
+                  className="aria-[current=true]:type-control-sm-strong aria-[current=true]:bg-emphasized-selected"
+                  onClick={() => pick(s.id)}
+                >
+                  {s.icon}
+                  {s.title}
+                </Sidebar.Item>
+              ))}
+            </Sidebar.Group>
+          </Sidebar.Root>
         </aside>
       )}
 
@@ -193,16 +194,14 @@ const BaseSettingsPage = <Id extends string>({
         {phone && (
           <div
             data-testid="settings-bar"
-            className="flex h-phone-bar shrink-0 items-center gap-2 border-b border-border px-2"
+            className="flex h-phone-bar shrink-0 items-center gap-xs border-b border-separator px-xs"
           >
             <Button
               variant="ghost"
-              size="icon"
               aria-label="Back to app"
               onClick={onBack}
-            >
-              <ChevronLeft />
-            </Button>
+              icon={<RiArrowLeftSLine aria-hidden />}
+            />
             {title}
           </div>
         )}
@@ -215,10 +214,11 @@ const BaseSettingsPage = <Id extends string>({
           onKeyDown={release}
         >
           <div
-            className={cn(
-              "mx-auto flex w-full max-w-160 flex-col",
-              phone ? "gap-8 px-4 pt-4 pb-12" : "gap-12 px-6 pt-12 pb-24"
-            )}
+            className={`mx-auto flex w-full max-w-[40rem] flex-col ${
+              phone
+                ? "gap-3xl px-lg pt-lg pb-[3rem]"
+                : "gap-[3rem] px-2xl pt-[3rem] pb-[6rem]"
+            }`}
           >
             {!phone && title}
             {sections.map((s) => (
@@ -226,10 +226,9 @@ const BaseSettingsPage = <Id extends string>({
                 key={s.id}
                 data-section={s.id}
                 aria-labelledby={headingId(s.id)}
-                className={cn(
-                  "flex scroll-mt-12 flex-col",
-                  phone ? "gap-2.5" : "gap-3"
-                )}
+                className={`flex scroll-mt-12 flex-col ${
+                  phone ? "gap-sm" : "gap-md"
+                }`}
                 ref={(node) => {
                   if (node) nodes.current.set(s.id, node);
                   else nodes.current.delete(s.id);
@@ -238,14 +237,12 @@ const BaseSettingsPage = <Id extends string>({
                 <div className="flex flex-col gap-1">
                   <h2
                     id={headingId(s.id)}
-                    className="text-title font-act text-foreground"
+                    className="type-heading-lg text-strong"
                   >
                     {s.title}
                   </h2>
                   {!phone && s.description && (
-                    <p className="text-caption text-muted-foreground">
-                      {s.description}
-                    </p>
+                    <p className="type-body-sm text-subtle">{s.description}</p>
                   )}
                 </div>
                 {s.content}

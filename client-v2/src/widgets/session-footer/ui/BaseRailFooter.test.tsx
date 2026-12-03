@@ -1,11 +1,8 @@
+import { Menu } from "@solana/ui/menu";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
-import {
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/shared/ui/dropdown-menu";
 import { SidebarProvider } from "@/shared/ui/sidebar";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
@@ -48,9 +45,13 @@ const view = (fields: Partial<AccountView>): AccountView => ({
 });
 
 const MENU = (
-  <DropdownMenuContent>
-    <DropdownMenuItem>Item</DropdownMenuItem>
-  </DropdownMenuContent>
+  <Menu.Portal>
+    <Menu.Positioner>
+      <Menu.Popup>
+        <Menu.Item>Item</Menu.Item>
+      </Menu.Popup>
+    </Menu.Positioner>
+  </Menu.Portal>
 );
 
 const draw = (props: {
@@ -85,8 +86,9 @@ it("opens the account menu from Account, not the navigation", async () => {
   await userEvent.click(
     screen.getByRole("button", { name: "Account, signed out" })
   );
-  expect(screen.getByRole("menuitem", { name: "Item" })).toBeTruthy();
-  expect(onMenuOpenChange).toHaveBeenCalledWith(true);
+  expect(await screen.findByRole("menuitem", { name: "Item" })).toBeTruthy();
+  // Base UI adds the event's details after the flag
+  expect(onMenuOpenChange).toHaveBeenCalledWith(true, expect.anything());
 });
 
 it("shows a send in flight on Account, with the labelled spinner", () => {

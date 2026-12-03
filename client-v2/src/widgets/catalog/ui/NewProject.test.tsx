@@ -50,8 +50,8 @@ const progress = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("@/entities/tutorial", async () => ({
   startTutorials: (await import("@/entities/tutorial/model/start-ladder"))
     .startTutorials,
-  TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-    .default,
+  TutorialThumb: (await import("@/entities/tutorial/ui/TutorialRow"))
+    .TutorialThumb,
   useTutorialProgress: () => (name: string) =>
     progress.get(name) ?? { state: "new" },
 }));
@@ -154,17 +154,26 @@ afterEach(() => {
   resetLogger();
 });
 
+/** The programs are read after the first draw: wait for the read to land, past the last assertion */
+const listingRead = async () => {
+  await waitFor(() => expect(utils.PgCommon.fetchJSON).toHaveBeenCalled());
+  await act(async () => {});
+};
 const named = (name: string) => sent.events.filter((e) => e.name === name);
-const choice = (name: RegExp) => screen.getByRole("radio", { name });
+const choice = (name: RegExp) =>
+  within(screen.getByRole("tablist", { name: "Gallery source" })).getByRole(
+    "tab",
+    { name }
+  );
 
-it("holds Start from scratch, the two lists with their counts, and the tutorials", async () => {
+it("holds Start from scratch, the two lists to pick from, and the tutorials", async () => {
   render(<NewProject />);
 
   expect(screen.getByTestId("scratch")).toBeTruthy();
-  expect(choice(/Tutorials/).textContent).toBe("Tutorials1");
-  expect(choice(/Programs/).textContent).toBe("Programs…");
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
-  expect(choice(/Tutorials/).getAttribute("aria-checked")).toBe("true");
+  expect(choice(/Tutorials/).textContent).toBe("Tutorials");
+  expect(choice(/Programs/).textContent).toBe("Programs");
+  await listingRead();
+  expect(choice(/Tutorials/).getAttribute("aria-selected")).toBe("true");
   expect(
     screen.getByRole("button", { name: "Open Hello Anchor" })
   ).toBeTruthy();
@@ -173,20 +182,19 @@ it("holds Start from scratch, the two lists with their counts, and the tutorials
   ).toBeTruthy();
 });
 
-it("draws each tutorial as the tutorial card, with its level and framework", async () => {
+it("draws each tutorial as a row, with its level and framework as badges", async () => {
   render(<NewProject />);
 
   const open = screen.getByRole("button", { name: "Open Hello Anchor" });
-  const card = requireFor("the tutorial card")(
-    open.closest<HTMLElement>('[data-slot="action-card"]')
-  );
-  expect(within(card).getByText("Beginner · Anchor")).toBeTruthy();
+  const card = requireFor("the tutorial row")(open.closest<HTMLElement>("li"));
+  expect(within(card).getByText("Beginner")).toBeTruthy();
+  expect(within(card).getByText("Anchor")).toBeTruthy();
   expect(within(card).queryByText(/\d+ of \d+/)).toBeNull();
   expect(within(card).getAllByRole("button")).toEqual([open]);
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
 });
 
-it("offers only the start ladder's tutorials, and counts only those", async () => {
+it("offers only the start ladder's tutorials", async () => {
   utils.PgTutorial.all.push(
     {
       name: "Hello Solana",
@@ -209,7 +217,6 @@ it("offers only the start ladder's tutorials, and counts only those", async () =
   );
   render(<NewProject />);
 
-  expect(choice(/Tutorials/).textContent).toBe("Tutorials2");
   expect(
     screen.getByRole("button", { name: "Open Hello Anchor" })
   ).toBeTruthy();
@@ -217,7 +224,7 @@ it("offers only the start ladder's tutorials, and counts only those", async () =
   expect(
     screen.queryByRole("button", { name: "Open Hello Solana" })
   ).toBeNull();
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
   utils.PgTutorial.all.pop();
   utils.PgTutorial.all.pop();
 });
@@ -239,9 +246,7 @@ it("shows a failed tutorial Open on its own card and frees the others", async ()
   await act(async () => fireEvent.click(anchor));
 
   const card = (b: HTMLElement) =>
-    requireFor("the tutorial card")(
-      b.closest<HTMLElement>('[data-slot="action-card"]')
-    );
+    requireFor("the tutorial row")(b.closest<HTMLElement>("li"));
   expect(within(card(anchor)).getByRole("alert").textContent).toBe("gone");
   const other = screen.getByRole("button", { name: "Open Lumberjack" });
   expect(within(card(other)).queryByRole("alert")).toBeNull();
@@ -259,14 +264,15 @@ it("continues a started tutorial from the page it is on", async () => {
     screen.getByRole("button", { name: "Continue Hello Anchor" })
   ).toBeTruthy();
   expect(screen.getByText("2 of 6")).toBeTruthy();
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
 });
 
 it("keeps the programs' own card, with its Open button", async () => {
   render(<NewProject initialTab="programs" />);
 
   const open = await screen.findByRole("button", { name: "Open drift" });
-  expect(open.textContent).toBe("Open");
+  // The row's one button is its title; the whole row is its target
+  expect(open.textContent).toBe("drift");
 });
 
 it("switches to the programs and measures the switch", async () => {
@@ -294,7 +300,7 @@ it("opens on the tab it is given", async () => {
   expect(named("catalog_tab_switched")).toEqual([]);
 });
 
-it("counts programs it could not read as ? and offers Try again", async () => {
+it("says a program list it could not read, and offers Try again", async () => {
   utils.PgCommon.fetchJSON
     .mockReset()
     .mockRejectedValueOnce(new Error("offline"))
@@ -302,7 +308,6 @@ it("counts programs it could not read as ? and offers Try again", async () => {
   render(<NewProject initialTab="programs" />);
 
   const alert = await screen.findByRole("alert");
-  expect(choice(/Programs/).textContent).toBe("Programs?");
   fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("button", { name: "Open drift" })
@@ -326,7 +331,7 @@ it("keeps a failed program list off the Tutorials list", async () => {
   utils.PgCommon.fetchJSON.mockReset().mockRejectedValue(new Error("offline"));
   render(<NewProject />);
 
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs?"));
+  await listingRead();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(
     screen.getByRole("button", { name: "Open Hello Anchor" })
@@ -353,7 +358,7 @@ it("holds the other list's Opens and Start while one Open runs", async () => {
   fireEvent.click(choice(/Programs/));
   const drift = await screen.findByRole("button", { name: "Open drift" });
   expect(drift).toHaveProperty("disabled", true);
-  fireEvent.click(screen.getByRole("button", { name: "drift" }));
+  fireEvent.click(drift);
   expect(screen.getByTestId("scratch")).toHaveProperty("disabled", true);
   expect(screen.getByTestId("import")).toHaveProperty("disabled", true);
   expect(utils.PgGithub.import).not.toHaveBeenCalled();
@@ -372,7 +377,7 @@ it("holds every card while Start makes a project", async () => {
   ).toHaveProperty("disabled", true);
   expect(screen.getByTestId("import")).toHaveProperty("disabled", true);
   // The program count lands after the listing's fetch, past the last assertion
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
 });
 
 it("keeps the page for a cancelled import, and says nothing", async () => {
@@ -397,9 +402,9 @@ it("shows a failed import on its card and keeps the page", async () => {
   expect(close).not.toHaveBeenCalled();
 });
 
-it("keeps one query for both lists and counts each list whole", async () => {
+it("keeps one query for both lists", async () => {
   render(<NewProject />);
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
 
   fireEvent.change(
     screen.getByRole("searchbox", { name: "Search tutorials" }),
@@ -412,8 +417,6 @@ it("keeps one query for both lists and counts each list whole", async () => {
   expect(
     screen.getByRole("searchbox", { name: "Search programs" })
   ).toHaveProperty("value", "zzz");
-  expect(choice(/Tutorials/).textContent).toBe("Tutorials1");
-  expect(choice(/Programs/).textContent).toBe("Programs1");
 });
 
 it("toasts an Open that fails after the page was left", async () => {
@@ -474,7 +477,7 @@ it("toasts an Open that fails while its list is not the one shown", async () => 
 
 it("toasts a Start that fails after the page was left, and only then", async () => {
   const { unmount } = render(<NewProject />);
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
 
   act(() => scratch.onFailed?.("Workspace already exists"));
   expect(utils.PgView.setToast).not.toHaveBeenCalled();
@@ -502,7 +505,7 @@ it("holds Start and every card while an import runs", async () => {
 
   act(() => linkCard.props?.onRunning?.(false));
   expect(screen.getByTestId("scratch")).toHaveProperty("disabled", false);
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
 });
 
 it("closes the page once the import opens the project", () => {
@@ -516,7 +519,7 @@ it("closes the page once the import opens the project", () => {
 
 it("toasts an import that fails after the page was left, and only then", async () => {
   const { unmount } = render(<NewProject />);
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
+  await listingRead();
 
   act(() => linkCard.props?.onFailed?.("GitHub's hourly request limit"));
   expect(utils.PgView.setToast).not.toHaveBeenCalled();

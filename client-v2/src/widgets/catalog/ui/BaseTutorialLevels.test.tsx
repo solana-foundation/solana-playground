@@ -6,8 +6,9 @@ import BaseTutorialLevels from "./BaseTutorialLevels";
 
 // The entity's entry reaches the store; the card needs only its cover
 vi.mock("@/entities/tutorial", async () => ({
-  TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-    .default,
+  TutorialThumb: (await import("@/entities/tutorial/ui/TutorialRow"))
+    .TutorialThumb,
+  TutorialRow: (await import("@/entities/tutorial/ui/TutorialRow")).default,
 }));
 
 const beginner = (n: number): TutorialItem => ({

@@ -1,5 +1,4 @@
 import { act, render, screen } from "@testing-library/react";
-import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RAIL_WIDTH } from "@/shared/lib/hooks/use-viewport";
@@ -79,7 +78,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => {
-    toast.dismiss();
+    PgView.closeToast();
     vi.advanceTimersByTime(1000);
   });
   vi.useRealTimers();
@@ -94,7 +93,7 @@ const show = (options: Parameters<typeof PgView.setToast>[1]["options"]) => {
   act(() => {
     PgView.setToast(Message, { options });
   });
-  // Sonner mounts a toast on the next tick
+  // Let the toast mount and settle its starting style
   act(() => {
     vi.advanceTimersByTime(50);
   });
@@ -134,6 +133,37 @@ it("should remove the toast after 5000 ms by default", () => {
   expect(screen.queryByText("message d")).toBeNull();
 });
 
+it("should replace a toast shown again by its id, and restart its timer", () => {
+  render(<ToastHost />);
+  const Old = () => <span>old text</span>;
+  const New = () => <span>new text</span>;
+  act(() => {
+    PgView.setToast(Old, { options: { name: "demo", id: "r" } });
+  });
+  act(() => {
+    vi.advanceTimersByTime(4000);
+  });
+  act(() => {
+    PgView.setToast(New, { options: { name: "demo", id: "r" } });
+  });
+  act(() => {
+    vi.advanceTimersByTime(50);
+  });
+  expect(screen.queryByText("old text")).toBeNull();
+  expect(screen.getByText("new text")).toBeTruthy();
+
+  // 4 s after the second show, past the first one's 5 s, it still shows
+  act(() => {
+    vi.advanceTimersByTime(4000);
+  });
+  expect(screen.getByText("new text")).toBeTruthy();
+
+  act(() => {
+    vi.advanceTimersByTime(2000);
+  });
+  expect(screen.queryByText("new text")).toBeNull();
+});
+
 it("should remove the toast when it is closed by id", () => {
   render(<ToastHost />);
   show({ name: "demo", id: "c", duration: "persistent" });
@@ -141,8 +171,8 @@ it("should remove the toast when it is closed by id", () => {
   act(() => {
     PgView.closeToast("c");
   });
-  // Sonner dismisses on a frame, then removes after the exit animation; each
-  // step needs a render of its own
+  // The toast ends, then is removed after its exit; each step needs a render
+  // of its own
   act(() => {
     vi.advanceTimersByTime(50);
   });
@@ -191,27 +221,34 @@ it("should still show a raw event with no options, and warn", () => {
   ).toHaveLength(1);
 });
 
-const offsetLeft = () =>
+/** A length as the browser writes it back once set on a style */
+const asStyled = (length: string) => {
+  const probe = document.createElement("div");
+  probe.style.insetInlineStart = length;
+  return probe.style.insetInlineStart;
+};
+
+const toaster = () =>
   requireFor("the toaster")(
-    document.querySelector<HTMLElement>("[data-sonner-toaster]")
-  ).style.getPropertyValue("--offset-left");
+    document.querySelector<HTMLElement>("[data-pg-toaster]")
+  );
 
 it("should keep clear of the rail on a wide window", () => {
   vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
   render(<ToastHost />);
-  // Sonner draws its list once there is a toast
   show({ name: "demo", id: "o", duration: "persistent" });
 
-  expect(offsetLeft()).toBe(`calc(${RAIL_WIDTH} + 1rem)`);
+  expect(toaster().style.insetInlineStart).toBe(
+    asStyled(`calc(${RAIL_WIDTH} + 1rem)`)
+  );
 });
 
 it("should not reserve the rail below 768 px, where the pager shows", () => {
   vi.spyOn(window, "innerWidth", "get").mockReturnValue(700);
   render(<ToastHost />);
-  // Sonner draws its list once there is a toast
   show({ name: "demo", id: "o", duration: "persistent" });
 
-  expect(offsetLeft()).toBe("1rem");
+  expect(toaster().style.insetInlineStart).toBe("1rem");
 });
 
 it("should keep two toasts with no id apart, whatever the random draw", () => {
@@ -304,125 +341,38 @@ it("should take the default duration for one that is not a positive number, and 
   ]);
 });
 
-const toasterTheme = () =>
-  requireFor("the toaster")(
-    document.querySelector("[data-sonner-toaster]")
-  ).getAttribute("data-sonner-theme");
-
-describe("the progress bar", () => {
-  const barOf = (text: string) =>
-    screen
-      .getByText(text)
-      .closest("[data-sonner-toast]")
-      ?.querySelector<HTMLElement>('[data-slot="toast-progress"]') ?? null;
-
-  it("should drain over the default duration, hidden from assistive technology", () => {
+describe("the tone", () => {
+  it("should draw no icon for a toast without a tone", () => {
     render(<ToastHost />);
-    show({ name: "demo", id: "d" });
+    show({ name: "demo", id: "n", duration: "persistent" });
 
-    const bar = barOf("message d");
-    expect(bar).toBeTruthy();
-    expect(bar?.style.animationDuration).toBe(`${DEFAULT_TOAST_DURATION}ms`);
-    expect(bar?.closest('[aria-hidden="true"]')).toBeTruthy();
+    const toast = screen.getByText("message n").closest("[data-pg-toast]");
+    // The tone's icon leads the content; the Close's sits in its button
+    expect(toast?.querySelector(":scope > div > svg")).toBeNull();
   });
 
-  it("should drain over a toast's own duration", () => {
+  it("should draw the tone's icon, hidden from assistive technology", () => {
     render(<ToastHost />);
-    show({ name: "demo", id: "t", duration: 3000 });
+    show({ name: "demo", id: "s", tone: "success", duration: "persistent" });
 
-    expect(barOf("message t")?.style.animationDuration).toBe("3000ms");
-  });
-
-  it("should name the keyframe the stylesheet defines", async () => {
-    render(<ToastHost />);
-    show({ name: "demo", id: "k" });
-
-    expect(barOf("message k")?.className).toContain("toast-progress");
-    // The bar and its keyframes come from the design system's sonner
-    const { readFileSync } = await import("node:fs");
-    const css = readFileSync(
-      `${process.cwd()}/src/app/styles/playground-theme.css`,
-      "utf8"
-    );
-    expect(css).toContain("@keyframes toast-progress");
-  });
-
-  it("should start again when a toast is shown again by its id", () => {
-    render(<ToastHost />);
-    show({ name: "demo", id: "again" });
-    const first = barOf("message again");
-
-    show({ name: "demo", id: "again" });
-
-    // A new element: its animation runs from full, as Sonner's timer does
-    const second = barOf("message again");
-    expect(second).toBeTruthy();
-    expect(second).not.toBe(first);
-  });
-
-  it("should drain over the default for a duration that is not a positive number", () => {
-    render(<ToastHost />);
-    show({ name: "demo", id: "bad", duration: -1 });
-
-    expect(barOf("message bad")?.style.animationDuration).toBe(
-      `${DEFAULT_TOAST_DURATION}ms`
-    );
-  });
-
-  it("should stop while the page is hidden, as Sonner's timer does", () => {
-    render(<ToastHost />);
-    show({ name: "demo", id: "h" });
-    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    expect(barOf("message h")?.style.animationPlayState).toBe("paused");
-
-    hidden.mockReturnValue(false);
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    expect(barOf("message h")?.style.animationPlayState).toBe("");
-  });
-
-  it("should not show on a persistent toast", () => {
-    render(<ToastHost />);
-    show({ name: "demo", id: "p", duration: "persistent" });
-
-    expect(screen.getByText("message p")).toBeTruthy();
-    expect(barOf("message p")).toBeNull();
+    const toast = screen.getByText("message s").closest("[data-pg-toast]");
+    const icon = toast?.querySelector(':scope > div > svg[aria-hidden="true"]');
+    expect(icon?.getAttribute("class")).toContain("text-success");
   });
 });
 
-describe("the toaster's theme", () => {
-  // The host is still mounted here and its observer reports in a microtask
-  afterEach(async () => {
-    await act(async () => {
-      document.documentElement.classList.remove("dark");
-      await Promise.resolve();
-    });
+it("should close a toast from its Close button", () => {
+  render(<ToastHost />);
+  show({ name: "demo", id: "x", duration: "persistent" });
+
+  act(() => {
+    screen.getByLabelText("Close").click();
+  });
+  act(() => {
+    vi.advanceTimersByTime(1000);
   });
 
-  it("should be light when the app is in a light theme", () => {
-    render(<ToastHost />);
-    show({ name: "demo", id: "t", duration: "persistent" });
-
-    expect(toasterTheme()).toBe("light");
-  });
-
-  it("should follow the app when the theme changes", async () => {
-    render(<ToastHost />);
-    show({ name: "demo", id: "t", duration: "persistent" });
-
-    await act(async () => {
-      document.documentElement.classList.add("dark");
-      // A MutationObserver reports in a microtask
-      await Promise.resolve();
-    });
-
-    expect(toasterTheme()).toBe("dark");
-  });
+  expect(screen.queryByText("message x")).toBeNull();
 });
 
 it("should put the toaster on the page's body, above any dialog", () => {
@@ -435,12 +385,11 @@ it("should put the toaster on the page's body, above any dialog", () => {
   );
   show({ name: "demo", id: "b", duration: "persistent" });
 
-  const toaster = requireFor("the toaster")(
-    document.querySelector<HTMLElement>("[data-sonner-toaster]")
+  expect(container.contains(toaster())).toBe(false);
+  // Base UI's portal node, a design-system scope root, is the body's child
+  expect(toaster().closest("[data-base-ui-portal]")?.parentElement).toBe(
+    document.body
   );
-  expect(container.contains(toaster)).toBe(false);
-  // Sonner wraps its list in a section; that section is the body's own child
-  expect(toaster.closest("section")?.parentElement).toBe(document.body);
 });
 
 it("should offer a reload in a toast that stays, after the one reload for a removed chunk", () => {

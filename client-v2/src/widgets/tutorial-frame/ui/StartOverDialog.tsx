@@ -1,15 +1,8 @@
+import { Button } from "@solana/ui/button";
+import { Dialog } from "@solana/ui/dialog";
+
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
 
 interface StartOverDialogProps {
   open: boolean;
@@ -40,29 +33,32 @@ const StartOverDialog = ({
   passed = 0,
   onConfirm,
 }: StartOverDialogProps) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="sm:max-w-sm" showCloseButton={false}>
-      <DialogHeader>
-        <DialogTitle>Start {name} over?</DialogTitle>
-        <DialogDescription>{startOverText(passed)}</DialogDescription>
-      </DialogHeader>
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button variant="outline">Cancel</Button>
-        </DialogClose>
-        <AsyncButton
-          variant="destructive"
-          onClick={async () => {
-            await onConfirm();
-            onOpenChange(false);
-          }}
-          onError={reportButtonFailure("start over")}
-        >
-          Start over
-        </AsyncButton>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+  <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Portal>
+      <Dialog.Backdrop />
+      <Dialog.Popup size="sm">
+        <Dialog.Header close={false}>
+          <Dialog.Title>Start {name} over?</Dialog.Title>
+          <Dialog.Description>{startOverText(passed)}</Dialog.Description>
+        </Dialog.Header>
+        <Dialog.Footer layout="end">
+          <Dialog.Close render={<Button variant="secondary" />}>
+            Cancel
+          </Dialog.Close>
+          <AsyncButton
+            variant="danger"
+            onClick={async () => {
+              await onConfirm();
+              onOpenChange(false);
+            }}
+            onError={reportButtonFailure("start over")}
+          >
+            Start over
+          </AsyncButton>
+        </Dialog.Footer>
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>
 );
 
 export default StartOverDialog;

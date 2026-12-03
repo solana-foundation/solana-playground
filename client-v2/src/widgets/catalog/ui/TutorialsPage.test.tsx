@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -32,8 +33,9 @@ vi.mock("@/entities/tutorial", async () => {
   return {
     startTutorials: actual.startTutorials,
     ladderLine: actual.ladderLine,
-    TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-      .default,
+    TutorialThumb: (await import("@/entities/tutorial/ui/TutorialRow"))
+      .TutorialThumb,
+    TutorialRow: (await import("@/entities/tutorial/ui/TutorialRow")).default,
     useTutorialProgress: () => (name: string) =>
       progress.get(name) ?? { state: "new" },
   };
@@ -200,7 +202,7 @@ it("lists only the start's three, by level, with no framework filter", () => {
   ).toBeNull();
   expect(
     screen.getByRole("searchbox", { name: "Search tutorials" })
-  ).toHaveProperty("placeholder", "Search 3 tutorials");
+  ).toHaveProperty("placeholder", "Search tutorials");
   expect(
     screen.queryByRole("button", { name: "Filter by framework" })
   ).toBeNull();
@@ -233,7 +235,7 @@ it("picks up Hello Anchor half done", () => {
   expect(
     screen
       .getByRole("button", { name: "Continue Hello Anchor" })
-      .closest('[data-slot="action-card"]')?.textContent
+      .closest("[data-orientation]")?.textContent
   ).toContain("2 of 4");
 });
 
@@ -244,7 +246,7 @@ it("counts pages on the card of a tutorial without a definition", () => {
   expect(
     screen
       .getByRole("button", { name: "Continue Lumberjack" })
-      .closest('[data-slot="action-card"]')?.textContent
+      .closest("[data-orientation]")?.textContent
   ).toContain("2 of 4");
 });
 
@@ -311,11 +313,10 @@ it("filters by framework once the list holds two, and reports it", async () => {
     tutorial("Lumberjack", "Intermediate", "Seahorse", "An energy system"),
   ];
   render(<TutorialsPage />);
-  fireEvent.keyDown(
-    screen.getByRole("button", { name: "Filter by framework" }),
-    { key: "Enter" }
+  await userEvent.click(
+    screen.getByRole("button", { name: "Filter by framework" })
   );
-  fireEvent.click(
+  await userEvent.click(
     await screen.findByRole("menuitemradio", { name: "Seahorse" })
   );
 
@@ -333,5 +334,5 @@ it("filters by framework once the list holds two, and reports it", async () => {
   expect(screen.queryByRole("region", { name: "Hello Anchor" })).toBeNull();
   expect(
     screen.getByRole("searchbox", { name: "Search tutorials" })
-  ).toHaveProperty("placeholder", "Search Seahorse tutorials");
+  ).toHaveProperty("placeholder", "Search tutorials");
 });

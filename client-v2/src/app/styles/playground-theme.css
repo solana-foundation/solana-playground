@@ -190,15 +190,6 @@
       transform: translate3d(0, 0, 0) scale(1);
     }
   }
-  /* A timed toast's bar (sonner's ToastProgress), full to empty over the toast's duration */
-  @keyframes toast-progress {
-    from {
-      transform: scaleX(1);
-    }
-    to {
-      transform: scaleX(0);
-    }
-  }
   /* A run with no known end (StageEmptyProgress): a short stretch crosses the track and starts over */
   @keyframes indeterminate {
     from {

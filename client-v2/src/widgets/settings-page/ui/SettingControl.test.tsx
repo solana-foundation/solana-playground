@@ -298,7 +298,7 @@ describe("a setting not finished yet", () => {
     );
 
     const box = screen.getByRole("switch", { name: "Sandboxed builds" });
-    expect((box as HTMLButtonElement).disabled).toBe(true);
+    expect(box.getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(box);
     expect(setValue).not.toHaveBeenCalled();
   });

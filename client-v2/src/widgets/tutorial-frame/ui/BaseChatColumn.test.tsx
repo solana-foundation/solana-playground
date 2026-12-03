@@ -43,9 +43,11 @@ describe("BaseChatColumn", () => {
   it("lists Start over and Keyboard shortcuts in More", async () => {
     render(<BaseChatColumn {...props()} />);
     await userEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("menuitem", { name: "Start over…" })).toBeTruthy();
     expect(
-      screen.getByRole("menuitem", { name: "Keyboard shortcuts" })
+      await screen.findByRole("menuitem", { name: "Start over…" })
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("menuitem", { name: "Keyboard shortcuts" })
     ).toBeTruthy();
   });
 
@@ -53,9 +55,9 @@ describe("BaseChatColumn", () => {
     render(<BaseChatColumn {...props()} />);
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     expect(
-      screen
-        .getByRole("menuitem", { name: "Start over…" })
-        .hasAttribute("data-disabled")
+      (
+        await screen.findByRole("menuitem", { name: "Start over…" })
+      ).hasAttribute("data-disabled")
     ).toBe(true);
   });
 
@@ -64,10 +66,10 @@ describe("BaseChatColumn", () => {
     render(<BaseChatColumn {...props({ onStartOver })} />);
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Start over…" })
+      await screen.findByRole("menuitem", { name: "Start over…" })
     );
     expect(
-      screen.getByRole("dialog", { name: "Start Hello Anchor over?" })
+      await screen.findByRole("dialog", { name: "Start Hello Anchor over?" })
     ).toBeTruthy();
     expect(onStartOver).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Start over" }));
@@ -78,9 +80,11 @@ describe("BaseChatColumn", () => {
     render(<BaseChatColumn {...props()} />);
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Keyboard shortcuts" })
+      await screen.findByRole("menuitem", { name: "Keyboard shortcuts" })
     );
-    const dialog = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Keyboard shortcuts",
+    });
     expect(dialog.textContent).toContain("Run the live action");
     expect(dialog.textContent).toContain("Previous and next step");
     // In three groups, each under its name, in order

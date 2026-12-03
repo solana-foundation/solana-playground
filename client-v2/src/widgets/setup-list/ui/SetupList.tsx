@@ -2,21 +2,29 @@ import { useEffect } from "react";
 
 import { connectWallet } from "@/commands/connect/connect-wallet";
 import { isSetupRejected } from "@/commands/connect/setup-rejected";
-import { clusterName } from "@/constants";
 import { isSignInFailure, PgSession } from "@/features/auth";
 import { useRenderOnChange, useWallet } from "@/hooks";
 import { createLogger } from "@/shared/lib/logger";
 import { shortAddress } from "@/shared/lib/short-address";
-import { PgConnection, PgView, PgWallet, PgWeb3 } from "@/utils";
+import { PgView, PgWallet, PgWeb3 } from "@/utils";
 import { PgAssistant } from "@/views/sidebar/assistant/store";
 
 import type { StepView, TodoStep } from "../model/steps";
 import { counts, SETUP_STEPS } from "../model/steps";
 import { setupMarks, useSetupMarks } from "../model/storage";
 import { setupTelemetry } from "../model/telemetry";
+import type { AssistantMark } from "./BaseSetupList";
 import BaseSetupList from "./BaseSetupList";
 
 const log = createLogger("setup-list:actions");
+
+/** The connected provider, when its mark is one the list draws */
+const assistantMarkOf = (
+  provider: string | undefined
+): AssistantMark | undefined =>
+  provider === "anthropic" || provider === "openai" || provider === "gemini"
+    ? provider
+    : undefined;
 
 const warnWallet = () =>
   PgView.setToast(
@@ -42,19 +50,15 @@ export interface SetupListProps {
 }
 
 /**
- * "Get set up": the four steps' live state, and their actions. Folded as the
+ * "Get set up": the three steps' live state, and their actions. Folded as the
  * user last left it on this device; gone for good on it once dismissed, or
- * once all four were done together (a network that does not answer counts in
- * "n of 4" but is not done).
+ * once all three were done together.
  */
 const SetupList = ({
   onConnectAssistant,
   defaultFolded = false,
 }: SetupListProps) => {
   const marks = useSetupMarks();
-  const cluster = useRenderOnChange(PgConnection.onDidChangeCluster);
-  const isConnected = useRenderOnChange(PgConnection.onDidChangeIsConnected);
-  const slotStalled = useRenderOnChange(PgConnection.onDidChangeIsClusterDown);
   useRenderOnChange(PgSession.onDidChange);
   useRenderOnChange(PgAssistant.onDidChange);
   const wallet = useWallet();
@@ -78,30 +82,13 @@ const SetupList = ({
     },
   };
   const steps: StepView[] = SETUP_STEPS.map((step): StepView => {
-    // A network is always chosen: Devnet until the user picks another. One
-    // that does not answer, or whose slot stalls, warns instead of ticking,
-    // read as the status row's network indicator and the stage notice read it
-    if (step === "network") {
-      const value = clusterName(cluster) ?? undefined;
-      if (isConnected === false || slotStalled === true) {
-        return {
-          step,
-          done: false,
-          warn: `${value ?? "The network"} is not responding`,
-          value,
-        };
-      }
-      return { step, done: true, value };
-    }
     if (step === "wallet" && isWalletUnavailable) {
       return { step, done: false, problem: "unavailable" };
     }
     const { done, value } = states[step];
     return done ? { step, done, value } : { step, done };
   });
-  const done = steps.filter(counts).length;
-  // Every step done, not every step counted: a warning network counts in
-  // "n of 4" but needs the user still, and completing hides the list for good
+  // Completing hides the list for good
   const allDone = steps.every((view) => view.done);
 
   useEffect(() => {
@@ -161,7 +148,9 @@ const SetupList = ({
   };
 
   const dismiss = () => {
-    setupTelemetry.track("setup_dismissed", { done });
+    setupTelemetry.track("setup_dismissed", {
+      done: steps.filter(counts).length,
+    });
     setupMarks.mark("dismissed");
   };
 
@@ -176,6 +165,7 @@ const SetupList = ({
       onDismiss={dismiss}
       folded={marks.folded ?? defaultFolded}
       onFold={setupMarks.fold}
+      assistantMark={assistantMarkOf(PgAssistant.connection?.id)}
     />
   );
 };

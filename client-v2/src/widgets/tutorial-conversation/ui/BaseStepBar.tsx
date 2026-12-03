@@ -1,18 +1,12 @@
 /* eslint-disable max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
-import { Check, ChevronDown } from "lucide-react";
-import type { CSSProperties } from "react";
+import { RiArrowDownSLine, RiCheckLine } from "@remixicon/react";
+import { Menu } from "@solana/ui/menu";
 import { useEffect, useRef } from "react";
 
 import type { StepJumpVia } from "@/entities/tutorial";
 import type { StepBarItem } from "@/features/tutorial-conversation";
 import { COARSE_HIT_BELOW, COARSE_HIT_ROW } from "@/shared/lib/hit-area";
 import { cn } from "@/shared/lib/utils";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
 
 /** The ways the bar itself jumps; the feed adds the keys */
 export type JumpVia = Exclude<StepJumpVia, "key">;
@@ -31,8 +25,7 @@ export interface BaseStepBarProps {
   onJump: (index: number, via: JumpVia) => void;
 }
 
-const FOCUS =
-  "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-purple";
+const FOCUS = "outline-none focus-visible:focus-ring-inset";
 
 /** The newly lit segments sweep in one after another */
 const SWEEP_AFTER = 140;
@@ -57,17 +50,6 @@ const whereOf = (count: number, live: number | null, finished: boolean) => {
   return `Step ${live + 1} of ${count}`;
 };
 
-/**
- * One gradient laid across all the segments: each shows its own share, so
- * the gaps break a single bar instead of a colour a step. A percent position
- * moves an image n boxes wide by one box per n - 1
- */
-const shareOf = (index: number, count: number): CSSProperties => ({
-  backgroundImage: "var(--gradient-product-flat)",
-  backgroundSize: `${count * 100}% 100%`,
-  backgroundPosition: `${count > 1 ? (index / (count - 1)) * 100 : 0}% 0`,
-});
-
 /** Remembers how many segments were lit last time, so only the ones lit since sweep, in order */
 const useSweep = (lit: number) => {
   const before = useRef(lit);
@@ -84,18 +66,14 @@ const Glyph = ({ step, index }: { step: StepBarItem; index: number }) => (
   <span
     aria-hidden="true"
     className={cn(
-      "grid size-4 shrink-0 place-items-center rounded-full text-[0.625rem] font-act tabular-nums",
-      step.state === "done" && "bg-brand-green text-brand-ink",
-      step.state === "current" && "bg-brand-purple text-white",
+      "grid size-icon-sm shrink-0 place-items-center rounded-full type-body-xs-strong [font-size:0.625rem] [line-height:1] tabular-nums",
+      step.state === "done" && "bg-success-strong text-on-success",
+      step.state === "current" && "bg-primary text-on-primary",
       step.state === "not_reached" &&
-        "border-[1.5px] border-border-strong text-subtle"
+        "border-[1.5px] border-default-hover text-subtle"
     )}
   >
-    {step.state === "done" ? (
-      <Check className="size-2.5" strokeWidth={3} />
-    ) : (
-      index + 1
-    )}
+    {step.state === "done" ? <RiCheckLine className="size-2.5" /> : index + 1}
   </span>
 );
 
@@ -103,9 +81,10 @@ const Glyph = ({ step, index }: { step: StepBarItem; index: number }) => (
  * The tutorial's steps under the chat head, as the prototype's `StepBar` at
  * `f7d42bf2e` draws them: one line, "Step n of m · <short>" at 14/18, opens
  * the steps' menu (Done and Now, a step not reached disabled), and 8 px under
- * it one segment per step, a 4 px rounded bar on a 12% track, 4 px apart,
- * each a 12 px tall button that jumps to its step. A segment lights whole, in
- * the brand gradient, as its step is entered.
+ * it one segment per step, drawn as the design system's Progress is (a 4 px
+ * round bar on its track, the fill in the primary colour, 2 px apart), each
+ * a 12 px tall button that jumps to its step. A segment lights whole as its
+ * step is entered.
  *
  * Built from the menu and raw buttons: the design system's `stepper` is a
  * Tabs switch with one selection and `step-rail` the v1 vertical rail;
@@ -121,17 +100,17 @@ const BaseStepBar = ({ steps, live, viewing, onJump }: BaseStepBarProps) => {
   const name = live !== null && !finished ? steps[live]?.short : null;
 
   return (
-    <nav aria-label="Tutorial steps" className="shrink-0 px-5 pt-3 pb-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger
+    <nav aria-label="Tutorial steps" className="shrink-0 px-xl pt-md pb-1">
+      <Menu.Root>
+        <Menu.Trigger
           disabled={live === null}
           className={cn(
             COARSE_HIT_ROW,
-            "group -mx-1.5 flex h-[1.125rem] items-center gap-1.5 rounded-md px-1.5 text-[0.875rem] leading-[1.125rem] font-label hover:bg-surface-hover disabled:hover:bg-transparent data-[state=open]:bg-surface-hover",
+            "group -mx-xs flex h-control-xs items-center gap-xs rounded-control-sm px-xs type-label-md transition-colors not-data-disabled:hover:bg-emphasized-hover data-popup-open:bg-emphasized-hover",
             FOCUS
           )}
         >
-          <span className="text-muted-foreground tabular-nums">
+          <span className="text-subtle tabular-nums">
             {whereOf(count, live, finished)}
           </span>
           {name && (
@@ -139,45 +118,54 @@ const BaseStepBar = ({ steps, live, viewing, onJump }: BaseStepBarProps) => {
               <span aria-hidden="true" className="text-subtle">
                 ·
               </span>
-              <span className="font-medium text-foreground">{name}</span>
+              <span className="type-label-md-strong text-strong">{name}</span>
             </>
           )}
           {live !== null && (
-            <ChevronDown
+            <RiArrowDownSLine
               aria-hidden="true"
-              className="size-3.5 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+              className="size-3.5 text-subtle transition-transform group-data-popup-open:rotate-180 motion-reduce:transition-none"
             />
           )}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" alignOffset={-8} className="w-64">
-          {steps.map((step, index) => {
-            const now = step.state === "current";
-            const looking = viewing === index;
-            return (
-              <DropdownMenuItem
-                key={step.id}
-                disabled={step.state === "not_reached"}
-                aria-current={currentOf(looking, live === index)}
-                onSelect={() => onJump(index, "menu")}
-                className={cn(
-                  "min-h-10 gap-3 px-2.5",
-                  (now || looking) && "bg-foreground/[0.06]"
-                )}
-              >
-                <Glyph step={step} index={index} />
-                <span className="min-w-0 flex-1 truncate">{step.title}</span>
-                {step.state !== "not_reached" && (
-                  <span className="shrink-0 text-caption text-muted-foreground">
-                    {step.state === "done" ? "Done" : "Now"}
-                  </span>
-                )}
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner align="start" alignOffset={-8}>
+            <Menu.Popup className="w-64">
+              {steps.map((step, index) => {
+                const now = step.state === "current";
+                const looking = viewing === index;
+                return (
+                  <Menu.Item
+                    key={step.id}
+                    disabled={step.state === "not_reached"}
+                    aria-current={currentOf(looking, live === index)}
+                    onClick={() => onJump(index, "menu")}
+                    // Centred inline: the item aligns its content to the top, and a
+                    // taller row would leave it there
+                    style={{ alignItems: "center" }}
+                    className={cn(
+                      "gap-md",
+                      (now || looking) && "bg-emphasized"
+                    )}
+                  >
+                    <Glyph step={step} index={index} />
+                    <span className="min-w-0 flex-1 truncate">
+                      {step.title}
+                    </span>
+                    {step.state !== "not_reached" && (
+                      <span className="shrink-0 type-body-xs text-subtle">
+                        {step.state === "done" ? "Done" : "Now"}
+                      </span>
+                    )}
+                  </Menu.Item>
+                );
+              })}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
       <span
-        className="mt-2 grid gap-1"
+        className="mt-xs grid gap-0.5"
         style={{
           gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`,
         }}
@@ -204,15 +192,15 @@ const BaseStepBar = ({ steps, live, viewing, onJump }: BaseStepBarProps) => {
             >
               <span
                 aria-hidden="true"
-                className="relative block h-1 w-full overflow-hidden rounded-[4px] bg-foreground/[0.12]"
+                className="relative block h-1 w-full overflow-hidden rounded-full bg-track"
               >
                 <span
                   style={{
-                    ...shareOf(index, count),
                     clipPath: on ? "inset(0 0 0 0)" : "inset(0 100% 0 0)",
                     transitionDelay: on ? `${delayOf(index)}ms` : "0ms",
                   }}
-                  className="absolute inset-0 transition-[clip-path] duration-(--duration-slow) ease-out motion-reduce:transition-none"
+                  // Today's 620 ms sweep, which the stagger above is set to
+                  className="absolute inset-0 bg-primary transition-[clip-path] duration-[620ms] ease-(--easing-out) motion-reduce:transition-none"
                 />
               </span>
             </button>

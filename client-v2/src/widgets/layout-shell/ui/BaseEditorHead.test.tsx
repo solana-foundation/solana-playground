@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
+import { requireFor } from "../../../test-utils/require-for";
 import type { BaseEditorHeadProps } from "./BaseEditorHead";
 import BaseEditorHead from "./BaseEditorHead";
 
@@ -36,6 +37,7 @@ const draw = (props: BaseEditorHeadProps) =>
         terminalKey={props.terminalKey}
         title={props.title}
         onNewFile={props.onNewFile}
+        stageTabs={props.stageTabs}
       />
     </TooltipProvider>
   );
@@ -77,7 +79,7 @@ it("calls each toggle's onToggle on click", async () => {
   expect(terminal.onToggle).toHaveBeenCalledTimes(1);
 });
 
-it("is the 44 px head with a bottom line, its toggles 32 px with an 8 px radius", () => {
+it("is the 36 px head with a bottom line, its toggles 28 px with a 6 px radius", () => {
   draw({
     files: closed(),
     terminal: closed(),
@@ -87,11 +89,13 @@ it("is the 44 px head with a bottom line, its toggles 32 px with an 8 px radius"
     terminalKey: "Ctrl+J",
   });
   const head = headElement();
-  expect(head.className).toContain("h-11");
+  expect(head.className).toContain("h-9");
   expect(head.className).toContain("border-b");
   const files = screen.getByRole("button", { name: "Files" });
-  expect(files.className).toContain("size-8");
-  expect(files.className).toContain("rounded-lg");
+  // The design system's extra small icon button: 28 px, square, radius 6
+  expect(files.className).toContain("h-control-xs");
+  expect(files.className).toContain("data-icon-only:aspect-square");
+  expect(files.className).toContain("rounded-control-sm");
 });
 
 it.each([
@@ -247,4 +251,29 @@ it("names the project only when given a title", () => {
     </TooltipProvider>
   );
   expect(headElement().textContent).toContain("anchor-demo");
+});
+
+it("holds the toggles at the end of the stage row, and no head height, off the Write stage", () => {
+  draw({
+    files: closed(),
+    terminal: closed(),
+    showTabs: false,
+    hostRef: vi.fn(),
+    filesKey: "Ctrl+E",
+    terminalKey: "Ctrl+J",
+    stageTabs: <nav>stage tabs</nav>,
+  });
+  const row = requireFor("the stage row")(
+    document.querySelector('[data-slot="stage-row"]')
+  );
+  expect(within(row as HTMLElement).getByText("stage tabs")).toBeTruthy();
+  expect(
+    within(row as HTMLElement).getByRole("button", { name: "Files" })
+  ).toBeTruthy();
+  expect(
+    within(row as HTMLElement).getByRole("button", { name: "Terminal" })
+  ).toBeTruthy();
+  // The head under it draws nothing, so it takes no height
+  expect(headElement().className).toContain("h-0");
+  expect(within(headElement()).queryByRole("button")).toBeNull();
 });

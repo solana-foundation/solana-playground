@@ -1,50 +1,36 @@
+import type { RemixiconComponentType } from "@remixicon/react";
 import {
-  Check,
-  Copy,
-  CornerDownLeft,
-  Download,
-  EllipsisVertical,
-  Folder,
-  GraduationCap,
-  Pencil,
-  Pin,
-  PinOff,
-  Plus,
-  Share2,
-  Trash2,
-} from "lucide-react";
-import type { ComponentType, KeyboardEvent } from "react";
+  RiCheckLine,
+  RiCornerDownLeftLine,
+  RiDeleteBinFill,
+  RiDeleteBinLine,
+  RiDownloadLine,
+  RiFileCopyLine,
+  RiFolderFill,
+  RiFolderLine,
+  RiGraduationCapFill,
+  RiGraduationCapLine,
+  RiMore2Fill,
+  RiMore2Line,
+  RiPencilFill,
+  RiPencilLine,
+  RiPushpinFill,
+  RiPushpinLine,
+  RiShareFill,
+  RiShareLine,
+  RiUnpinFill,
+  RiUnpinLine,
+} from "@remixicon/react";
+import { Field } from "@solana/ui/field";
+import { icon } from "@solana/ui/icon";
+import { Input } from "@solana/ui/input";
+import { Menu } from "@solana/ui/menu";
+import { Sidebar } from "@solana/ui/sidebar";
+import type { KeyboardEvent } from "react";
 import { useId, useRef, useState } from "react";
 
 import type { SyncMarker } from "@/features/persistence";
-import { Button } from "@/shared/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/shared/ui/empty";
-import { Input } from "@/shared/ui/input";
-import { MenuItemText } from "@/shared/ui/menu-extras";
-import {
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSkeleton,
-} from "@/shared/ui/sidebar";
-import { StatusDot } from "@/shared/ui/status-dot";
+import { StatusDot } from "@/shared/ds/status-dot";
 
 import type { ProjectAction } from "../model/project-action";
 import type { LessonProgress, ProjectEntry } from "../model/project-entries";
@@ -68,11 +54,6 @@ export interface BaseProjectListProps {
   onRenameChange: (value: string) => void;
   onRenameCommit: (entry: ProjectEntry, value: string) => void;
   onRenameCancel: () => void;
-  /**
-   * The ways in once every project is gone (Spec 08's EMPTY-01); without
-   * it an empty list draws nothing, as a preview's does
-   */
-  empty?: { onStartProject: () => void; onOpenTutorials: () => void };
 }
 
 /** The prototype's key for each item; `pin` stands for Pin or Unpin */
@@ -107,12 +88,14 @@ const isAllowedFor =
     (!entry.isLesson || LESSON_ACTIONS.has(action)) &&
     (action !== "share-gist" || isCurrent);
 
-/**
- * On the row's middle at both its heights, 28 px on a desk and 52 on a phone;
- * `!` beats `SidebarMenuAction`'s own `peer-data-[size]` top, which fits a
- * 32 px row
- */
-const ROW_MIDDLE = "top-1/2! -translate-y-1/2";
+const FolderGlyph = icon(RiFolderLine, RiFolderFill);
+const LessonGlyph = icon(RiGraduationCapLine, RiGraduationCapFill);
+const MoreIcon = icon(RiMore2Line, RiMore2Fill);
+const PinIcon = icon(RiPushpinLine, RiPushpinFill);
+const UnpinIcon = icon(RiUnpinLine, RiUnpinFill);
+const RenameIcon = icon(RiPencilLine, RiPencilFill);
+const ShareIcon = icon(RiShareLine, RiShareFill);
+const DeleteIcon = icon(RiDeleteBinLine, RiDeleteBinFill);
 
 const pinAction = (entry: ProjectEntry): ProjectAction =>
   entry.pinned ? "unpin" : "pin";
@@ -122,8 +105,10 @@ const pinAction = (entry: ProjectEntry): ProjectAction =>
  * them: a row per workspace with the folder glyph (a lesson's with the
  * tutorial glyph, Spec 11), the open one marked, pinned ones with a pin, and
  * a menu of its actions whose letters work while it is open. Three skeleton
- * rows stand in while the names load, so no empty list flashes first. Draws
- * only what it is given; `ProjectList` connects it.
+ * rows stand in while the names load, so no empty list flashes first. With
+ * no projects the group is not drawn at all, label included: Home and the
+ * nav's own items are the ways in. Draws only what it is given;
+ * `ProjectList` connects it.
  */
 const BaseProjectList = (props: BaseProjectListProps) => (
   <Group label="Projects" entries={props.projects} list={props} />
@@ -144,102 +129,40 @@ const Group = ({
   list: BaseProjectListProps;
 }) => {
   const labelId = useId();
+  // eslint-disable-next-line unicorn/no-null -- a component renders nothing with null, not undefined
+  if (!list.loading && entries.length === 0) return null;
   return (
-    // No side padding of its own: the rows line up with the items above,
-    // whose group already insets them from the column's edges
-    <SidebarGroup role="group" aria-labelledby={labelId} className="px-0 pt-5">
-      {/* The prototype's section heading: small, grey, sentence case */}
-      <SidebarGroupLabel
-        id={labelId}
-        // The label type; on a phone, lined up with the 52 px rows' text
-        className="mb-1 h-4 text-xs font-label text-subtle max-md:mb-1.5 max-md:px-3 max-md:text-caption"
-      >
+    <Sidebar.Group data-sidebar="group" aria-labelledby={labelId}>
+      <Sidebar.GroupLabel data-sidebar="group-label" id={labelId}>
         {label}
-      </SidebarGroupLabel>
-      <SidebarMenu className="gap-px">
-        {list.loading &&
-          SKELETON_ROWS.map((row) => (
-            <SidebarMenuItem key={row}>
-              {/* The rows' own height, inset and glyph, so the list does not
-                  jump when the names arrive: 28 px, and 52 px on a phone */}
-              <SidebarMenuSkeleton
-                showIcon
-                className="h-7 max-md:h-13 max-md:gap-3 max-md:px-3 max-md:[&>[data-sidebar=menu-skeleton-icon]]:size-5"
-              />
-            </SidebarMenuItem>
-          ))}
-        {!list.loading &&
-          entries.map((entry) => (
-            <SidebarMenuItem key={entry.name}>
-              {list.renaming === entry.name ? (
-                <RenameField entry={entry} list={list} />
-              ) : (
-                <Row entry={entry} list={list} />
-              )}
-            </SidebarMenuItem>
-          ))}
-      </SidebarMenu>
-      {!list.loading && entries.length === 0 && list.empty && (
-        <NoProjects {...list.empty} />
-      )}
-    </SidebarGroup>
+      </Sidebar.GroupLabel>
+      {list.loading && SKELETON_ROWS.map((row) => <SkeletonRow key={row} />)}
+      {!list.loading &&
+        entries.map((entry) =>
+          list.renaming === entry.name ? (
+            <RenameField key={entry.name} entry={entry} list={list} />
+          ) : (
+            <Row key={entry.name} entry={entry} list={list} />
+          )
+        )}
+    </Sidebar.Group>
   );
 };
 
 /**
- * Spec 08's EMPTY-01 in the column: a quiet note the width of the rows, as
- * sidebars set an empty section (v0's Recent Chats, AirOps' Recents), not a
- * StageEmpty, whose display title and pill are for a stage. Its two ways in
- * are compact rows under the line, the text in line with it, the first in
- * the text's colour and the second quieter.
+ * A row's place and height while the names load, so the list does not jump
+ * when they arrive: an icon's square and a line of text, in the surface's
+ * own fill, breathing as the design system's progress does
  */
-const NoProjects = ({
-  onStartProject,
-  onOpenTutorials,
-}: {
-  onStartProject: () => void;
-  onOpenTutorials: () => void;
-}) => (
-  // Three steps of type: the title the strongest (14 px, the text's colour),
-  // the line a step below it, the actions the quietest (12 px) and set off
-  // by a wider gap. The ghost rows carry their own padding, so the frame's
-  // foot is shorter and the note reads evenly inset.
-  <Empty className="items-stretch gap-2.5 rounded-lg border border-sidebar-border bg-sidebar-accent/40 px-3 pt-3 pb-1.5 text-left">
-    <EmptyHeader className="max-w-none items-start gap-1">
-      <EmptyTitle
-        role="heading"
-        aria-level={3}
-        className="text-sm text-sidebar-foreground"
-      >
-        No projects
-      </EmptyTitle>
-      <EmptyDescription className="text-xs/normal font-read">
-        Start from a template, or follow a tutorial.
-      </EmptyDescription>
-    </EmptyHeader>
-    {/* One row on a phone's menu page, which has the width for both; a
-        column in the desk's narrower sidebar, where they do not fit */}
-    <EmptyContent className="max-w-none items-start gap-0 max-md:flex-row max-md:gap-4">
-      <Button
-        size="sm"
-        variant="ghost"
-        className="-ml-2 text-xs pointer-coarse:h-11"
-        onClick={onStartProject}
-      >
-        <Plus data-icon="inline-start" />
-        Start a project
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="-ml-2 text-xs text-muted-foreground pointer-coarse:h-11"
-        onClick={onOpenTutorials}
-      >
-        <GraduationCap data-icon="inline-start" />
-        Open tutorials
-      </Button>
-    </EmptyContent>
-  </Empty>
+const SkeletonRow = () => (
+  <div
+    aria-hidden
+    data-sidebar="menu-skeleton"
+    className="flex h-control-sm items-center gap-xs ps-sm pe-sm animate-[ds-progress-pulse_var(--timing-skeleton)_var(--easing-ease)_infinite]"
+  >
+    <span className="size-icon-sm shrink-0 rounded-item bg-emphasized" />
+    <span className="h-3 w-3/5 rounded-item bg-emphasized" />
+  </div>
 );
 
 const Row = ({
@@ -262,7 +185,22 @@ const Row = ({
       .filter(Boolean)
       .join(" ") || undefined;
   const isCurrent = entry.name === list.current;
-  const Glyph = entry.isLesson ? GraduationCap : Folder;
+  const Glyph = entry.isLesson ? LessonGlyph : FolderGlyph;
+
+  // As the old menu's `onCloseAutoFocus`: a close that began a rename gives
+  // focus to the field, and the flag is spent by that one close whether or
+  // not anything animates (reduced motion runs no transition)
+  const handleFinalFocus = () => {
+    const isRenaming = keepFocus.current;
+    keepFocus.current = false;
+    return !isRenaming;
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    // A flag the last close left unspent must not reach this menu's close
+    if (next) keepFocus.current = false;
+    setOpen(next);
+  };
 
   const run = (action: ProjectAction, via: Via) => {
     if (!isAllowedFor(isCurrent)(entry, action)) return;
@@ -271,9 +209,9 @@ const Row = ({
     list.onAction(entry, action, via);
   };
 
-  // Ahead of Radix's typeahead, which would only move focus to the item
+  // Ahead of the menu's typeahead, which would only move focus to the item
   // whose label starts with the letter
-  const onKeyDown = (event: KeyboardEvent) => {
+  const handleKeyDown = (event: KeyboardEvent) => {
     // A letter in either case: under Shift or Caps Lock, D is what the
     // item's hint shows; named keys (Backspace, Delete) are matched as named
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
@@ -284,129 +222,130 @@ const Row = ({
   };
 
   return (
-    <>
-      <SidebarMenuButton
-        isActive={isCurrent}
-        aria-current={isCurrent ? "page" : undefined}
+    <div className="group/row relative">
+      <Sidebar.Item
+        data-sidebar="menu-button"
+        render={<button type="button" />}
+        selected={isCurrent}
+        className="w-full"
         aria-describedby={describedBy}
         onClick={() => list.onAction(entry, "open", "click")}
       >
-        <Glyph
-          aria-hidden
-          data-glyph={entry.isLesson ? "lesson" : "project"}
-          className={isCurrent ? "text-primary" : undefined}
-        />
-        {/* The name and what follows it share one line and one baseline. The
-            name truncates only against what is shown: under the pointer the
-            marker steps aside (design sync 4.21) and the name takes its room */}
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="min-w-0 truncate">{entry.name}</span>
-          {(entry.pinned || entry.marker || entry.progress) && (
-            // Hidden from the row's name, which is the project's name alone;
-            // `aria-describedby` reads the marker and the progress by id
-            <span
-              aria-hidden
-              className="ml-auto flex shrink-0 items-baseline gap-2 text-xs font-label text-muted-foreground group-hover/menu-item:hidden"
-            >
-              {entry.marker && <Marker id={markerId} marker={entry.marker} />}
-              {entry.progress && (
-                <Progress id={progressId} progress={entry.progress} />
-              )}
-              {entry.pinned && (
-                <span title="Pinned" className="self-center">
-                  <Pin aria-hidden className="size-3" />
-                </span>
-              )}
-            </span>
-          )}
-        </span>
-      </SidebarMenuButton>
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger asChild>
-          {/* The open project's stays in view, as the prototype draws it;
-              the others show on hover */}
-          <SidebarMenuAction
-            showOnHover={!isCurrent}
-            className={ROW_MIDDLE}
-            aria-label={`Actions for ${entry.name}`}
+        <Glyph data-glyph={entry.isLesson ? "lesson" : "project"} />
+        <span className="cap-trim">{entry.name}</span>
+        {(entry.pinned || entry.marker || entry.progress) && (
+          // Hidden from the row's name, which is the project's name alone;
+          // `aria-describedby` reads the marker and the progress by id. Under
+          // the pointer it steps aside (design sync 4.21) and the name takes
+          // its room
+          <span
+            aria-hidden
+            className="ms-auto flex shrink-0 items-center gap-xs type-body-xs text-subtle group-hover/row:hidden group-has-data-popup-open/row:hidden"
           >
-            <EllipsisVertical />
-          </SidebarMenuAction>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          side="right"
-          align="start"
-          className="w-48"
-          onKeyDown={onKeyDown}
-          onCloseAutoFocus={(event) => {
-            if (keepFocus.current) event.preventDefault();
-            keepFocus.current = false;
-          }}
+            {entry.marker && <Marker id={markerId} marker={entry.marker} />}
+            {entry.progress && (
+              <Progress id={progressId} progress={entry.progress} />
+            )}
+            {entry.pinned && (
+              <span title="Pinned" className="grid">
+                <PinIcon aria-hidden className="size-icon-xs" />
+              </span>
+            )}
+          </span>
+        )}
+        {/* The menu's place on the end line, kept so the name and the marker
+            stop short of it */}
+        <span aria-hidden className="size-icon-sm shrink-0" />
+      </Sidebar.Item>
+      <Menu.Root open={open} onOpenChange={handleOpenChange}>
+        {/* The open project's stays in view, as the prototype draws it; the
+            others show on hover. The row's own height (`h-control-sm`) in the
+            small control's text, as a DS button is: the menu's rows follow
+            a trigger they find by its `h-control-*`, and take its text */}
+        <Menu.Trigger
+          data-sidebar="menu-action"
+          aria-label={`Actions for ${entry.name}`}
+          className={`absolute end-[calc(var(--padding-sm)-(var(--size-control-sm)-var(--size-icon-sm))/2)] top-1/2 grid h-control-sm aspect-square -translate-y-1/2 place-items-center rounded-control-sm type-control-sm text-subtle transition-colors hover:text-strong focus-visible:focus-ring-inset data-popup-open:text-strong [&_svg]:size-icon-sm ${
+            isCurrent
+              ? ""
+              : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
+          }`}
         >
-          <Item
-            icon={CornerDownLeft}
-            hint="O"
-            onSelect={() => run("open", "click")}
-          >
-            Open
-          </Item>
-          <Item
-            icon={entry.pinned ? PinOff : Pin}
-            hint="P"
-            onSelect={() => run(pinAction(entry), "click")}
-          >
-            {entry.pinned ? "Unpin" : "Pin"}
-          </Item>
-          <DropdownMenuSeparator />
-          {!entry.isLesson && (
-            <>
-              <Item
-                icon={Pencil}
-                hint="R"
-                label={`Rename ${entry.name}`}
-                onSelect={() => run("rename", "click")}
-              >
-                Rename
-              </Item>
-              <Item
-                icon={Copy}
-                hint="D"
-                onSelect={() => run("duplicate", "click")}
-              >
-                Duplicate
-              </Item>
-            </>
-          )}
-          <Item
-            icon={Download}
-            hint="E"
-            onSelect={() => run("export", "click")}
-          >
-            Export as zip
-          </Item>
-          {isCurrent && (
-            <Item
-              icon={Share2}
-              hint="G"
-              label={`Share ${entry.name}`}
-              onSelect={() => run("share-gist", "click")}
+          <MoreIcon />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner side="right" align="start">
+            <Menu.Popup
+              className="w-48"
+              onKeyDown={handleKeyDown}
+              finalFocus={handleFinalFocus}
             >
-              Share
-            </Item>
-          )}
-          <DropdownMenuSeparator />
-          <Item
-            icon={Trash2}
-            hint={"\u232B" /* the Backspace symbol */}
-            label={`Delete ${entry.name}`}
-            destructive
-            onSelect={() => run("delete", "click")}
-          >
-            Delete
-          </Item>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
+              <Item
+                icon={RiCornerDownLeftLine}
+                hint="O"
+                onSelect={() => run("open", "click")}
+              >
+                Open
+              </Item>
+              <Item
+                icon={entry.pinned ? UnpinIcon : PinIcon}
+                hint="P"
+                onSelect={() => run(pinAction(entry), "click")}
+              >
+                {entry.pinned ? "Unpin" : "Pin"}
+              </Item>
+              <Menu.Separator />
+              {!entry.isLesson && (
+                <>
+                  <Item
+                    icon={RenameIcon}
+                    hint="R"
+                    label={`Rename ${entry.name}`}
+                    onSelect={() => run("rename", "click")}
+                  >
+                    Rename
+                  </Item>
+                  <Item
+                    icon={RiFileCopyLine}
+                    hint="D"
+                    onSelect={() => run("duplicate", "click")}
+                  >
+                    Duplicate
+                  </Item>
+                </>
+              )}
+              <Item
+                icon={RiDownloadLine}
+                hint="E"
+                onSelect={() => run("export", "click")}
+              >
+                Export as zip
+              </Item>
+              {isCurrent && (
+                <Item
+                  icon={ShareIcon}
+                  hint="G"
+                  label={`Share ${entry.name}`}
+                  onSelect={() => run("share-gist", "click")}
+                >
+                  Share
+                </Item>
+              )}
+              <Menu.Separator />
+              <Item
+                icon={DeleteIcon}
+                hint={"\u232B" /* the Backspace symbol */}
+                label={`Delete ${entry.name}`}
+                destructive
+                onSelect={() => run("delete", "click")}
+              >
+                Delete
+              </Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
   );
 };
 
@@ -418,18 +357,16 @@ const MARKER_TEXT: Record<SyncMarker, string> = {
 
 /**
  * Where a project's work lives, when the account does not hold it. Spec 02
- * names the words, not the look: quiet caption text where the pin sits, so the
- * row's action keeps its place, and "Not synced" with a warning dot
+ * names the words, not the look: quiet text where the pin sits, so the row's
+ * action keeps its place, and "Not synced" with a warning dot
  */
 const Marker = ({ id, marker }: { id: string; marker: SyncMarker }) => (
   <span
     id={id}
     data-sync-marker={marker}
-    className="flex items-baseline gap-1.5 whitespace-nowrap text-subtle"
+    className="flex items-center gap-xs whitespace-nowrap"
   >
-    {marker === "not-synced" && (
-      <StatusDot variant="warning" className="self-center" />
-    )}
+    {marker === "not-synced" && <StatusDot variant="warning" />}
     {MARKER_TEXT[marker]}
   </span>
 );
@@ -449,12 +386,8 @@ const Progress = ({
 }) => {
   if (progress.state === "completed") {
     return (
-      <span
-        data-lesson-progress="completed"
-        title="Completed"
-        className="self-center"
-      >
-        <Check aria-hidden className="size-3" />
+      <span data-lesson-progress="completed" title="Completed" className="grid">
+        <RiCheckLine aria-hidden className="size-icon-xs" />
         <span id={id} className="sr-only">
           Completed
         </span>
@@ -462,7 +395,7 @@ const Progress = ({
     );
   }
   return (
-    <span data-lesson-progress="started" className="tabular-nums">
+    <span data-lesson-progress="started">
       <span aria-hidden>{`${progress.page} of ${progress.pages}`}</span>
       <span id={id} className="sr-only">
         {`Page ${progress.page} of ${progress.pages}`}
@@ -479,7 +412,7 @@ const Item = ({
   onSelect,
   children,
 }: {
-  icon: ComponentType<{ "aria-hidden"?: boolean }>;
+  icon: RemixiconComponentType | ReturnType<typeof icon>;
   hint: string;
   /** The accessible name, where the visible one would be ambiguous */
   label?: string;
@@ -487,15 +420,17 @@ const Item = ({
   onSelect: () => void;
   children: string;
 }) => (
-  <DropdownMenuItem
-    variant={destructive ? "destructive" : "default"}
+  <Menu.Item
     aria-label={label}
-    onSelect={onSelect}
+    className={destructive ? "text-danger" : undefined}
+    onClick={onSelect}
   >
     <Icon aria-hidden />
-    <MenuItemText>{children}</MenuItemText>
-    <DropdownMenuShortcut aria-hidden>{hint}</DropdownMenuShortcut>
-  </DropdownMenuItem>
+    {children}
+    <span aria-hidden className="ms-auto ps-lg type-body-xs text-subtle">
+      {hint}
+    </span>
+  </Menu.Item>
 );
 
 const RenameField = ({
@@ -506,7 +441,6 @@ const RenameField = ({
   list: BaseProjectListProps;
 }) => {
   const [value, setValue] = useState(entry.name);
-  const errorId = useId();
   // Enter and Escape end the edit; the blur that follows must not end it again
   const ended = useRef(false);
 
@@ -517,14 +451,12 @@ const RenameField = ({
   };
 
   return (
-    <div className="flex flex-col gap-1 px-1 py-0.5">
+    <Field.Root invalid={!!list.renameError}>
       <Input
         aria-label={`Rename ${entry.name}`}
-        aria-invalid={list.renameError ? true : undefined}
-        aria-describedby={list.renameError ? errorId : undefined}
         spellCheck={false}
         autoFocus
-        className="h-8"
+        size="sm"
         value={value}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => {
@@ -549,11 +481,9 @@ const RenameField = ({
           finish(true);
         }}
       />
-      {list.renameError && (
-        <p id={errorId} role="alert" className="px-1 text-xs text-destructive">
-          {list.renameError}
-        </p>
-      )}
-    </div>
+      <Field.Error match={!!list.renameError} role="alert">
+        {list.renameError}
+      </Field.Error>
+    </Field.Root>
   );
 };

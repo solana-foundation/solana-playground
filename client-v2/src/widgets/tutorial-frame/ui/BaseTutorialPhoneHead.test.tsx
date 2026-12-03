@@ -90,10 +90,10 @@ describe("BaseTutorialPhoneHead", () => {
     expect(screen.getByText("Done · 4 of 4")).toBeTruthy();
   });
 
-  it("draws a hairline before Start and the step track after it", () => {
+  it("draws the step track under the bar only after Start", () => {
     const { container, rerender, props } = draw({ started: false, live: null });
     expect(container.querySelectorAll("[data-segment]")).toHaveLength(0);
-    expect(container.querySelector("[data-hairline]")).toBeTruthy();
+    expect(container.querySelector("[data-testid='phone-bar']")).toBeTruthy();
 
     rerender(<Harness {...props} started live={1} />);
     const segments = container.querySelectorAll("[data-segment]");
@@ -103,20 +103,27 @@ describe("BaseTutorialPhoneHead", () => {
     );
   });
 
-  it("names the space the toggle goes to", async () => {
+  it("switches between Chat and Code with one outlined control", async () => {
     const { rerender, props } = draw({});
-    await userEvent.click(
-      screen.getByRole("button", { name: /show the code/i })
-    );
-    expect(screen.getByText("Code")).toBeTruthy();
+    const chat = screen.getByRole("button", { name: "Chat" });
+    const code = screen.getByRole("button", { name: "Code" });
+    expect(chat.getAttribute("aria-pressed")).toBe("true");
+    expect(code.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(code);
     expect(props.onSpace).toHaveBeenCalledWith("code", "toggle");
 
     rerender(<Harness {...props} space="code" />);
-    expect(screen.getByText("Chat")).toBeTruthy();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Back to the chat" })
-    );
+    expect(
+      screen.getByRole("button", { name: "Code" }).getAttribute("aria-pressed")
+    ).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Chat" }));
     expect(props.onSpace).toHaveBeenLastCalledWith("chat", "toggle");
+  });
+
+  it("does nothing on a press of the space already in view", async () => {
+    const { props } = draw({});
+    await userEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(props.onSpace).not.toHaveBeenCalled();
   });
 
   it("marks Code only while the assistant has written unseen lines", () => {
@@ -125,7 +132,7 @@ describe("BaseTutorialPhoneHead", () => {
     rerender(<Harness {...props} dot />);
     expect(container.querySelector("[data-dot]")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Show the code, new lines written" })
+      screen.getByRole("button", { name: "Code, new lines written" })
     ).toBeTruthy();
   });
 

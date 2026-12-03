@@ -33,6 +33,7 @@ import IdlActions, { loadIdlFile, openInteract } from "./IdlActions";
 import { builtAfterDeploy, solNeeded } from "./interact-callouts";
 import { interactFacts, interactSurface } from "./interact-surface";
 import InteractBody from "./InteractBody";
+import { STAGE_ACTION } from "./stage-layout";
 
 const log = createLogger("flow:interact");
 
@@ -157,6 +158,13 @@ const Interact = () => {
     : // The picker already says None yet, and the stage what is missing
       "";
 
+  // With nothing to call, Upload IDL and the guide sit in the stage's foot
+  // beside Go to Deploy, at the pill's size (BaseInteract's `isNothingToCall`)
+  const idlSize =
+    surface === "not-built" || surface === "not-deployed"
+      ? STAGE_ACTION
+      : undefined;
+
   return (
     <BaseInteract
       meta={meta}
@@ -170,10 +178,11 @@ const Interact = () => {
       cluster={clusterName(cluster)}
       network={networkInSentence(cluster)}
       onGoTo={(stage) => PgFlow.setStage(stage)}
-      idlLoad={<IdlActions mode="upload" />}
+      idlLoad={<IdlActions mode="upload" size={idlSize} />}
       idlGuide={
         <IdlBuildGuide
           surface="interact"
+          size={idlSize}
           onLoadIdl={loadIdlFile}
           onInteract={openInteract}
         />

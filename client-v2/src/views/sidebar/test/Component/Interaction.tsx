@@ -1,11 +1,5 @@
+import { Collapsible } from "@solana/ui/collapsible";
 import { FC } from "react";
-
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
 
 interface InteractionProps {
   name: string;
@@ -28,24 +22,23 @@ const Interaction: FC<React.PropsWithChildren<InteractionProps>> = ({
   onOpenChange,
   children,
 }) => (
-  <div className="rounded-xl border border-border bg-surface-panel">
-    <Collapsible open={open} onOpenChange={onOpenChange}>
-      <CollapsibleHeading className="min-h-12 w-full gap-2 px-4 py-3 font-mono text-control font-medium">
-        <CollapsibleChevron />
+  <div className="rounded-card border border-default bg-elevated">
+    <Collapsible.Root
+      open={open}
+      onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}
+    >
+      {/* The DS trigger draws its chevron after the label, at the row's end */}
+      <Collapsible.Trigger className="min-h-12 w-full gap-xs rounded-card px-lg py-md text-strong">
         {/* A long name wraps inside the card instead of running past it */}
-        <span className="min-w-0 flex-1 text-left [overflow-wrap:anywhere]">
+        <span className="min-w-0 flex-1 text-start type-mono-sm-strong [overflow-wrap:anywhere]">
           {name}
         </span>
-        {meta && (
-          <span className="font-sans text-caption font-normal text-muted-foreground">
-            {meta}
-          </span>
-        )}
-      </CollapsibleHeading>
-      <CollapsibleContent className="border-t border-border px-4 pt-4 pb-4">
-        {children}
-      </CollapsibleContent>
-    </Collapsible>
+        {meta && <span className="type-body-xs text-subtle">{meta}</span>}
+      </Collapsible.Trigger>
+      <Collapsible.Panel>
+        <div className="border-t border-separator p-lg">{children}</div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   </div>
 );
 

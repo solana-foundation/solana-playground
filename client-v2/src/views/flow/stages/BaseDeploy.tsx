@@ -1,4 +1,13 @@
-import { ExternalLink, Rocket } from "lucide-react";
+import {
+  RiExternalLinkLine,
+  RiRocketFill,
+  RiRocketLine,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Link } from "@solana/ui/link";
 import type { ReactNode } from "react";
 
 import type { DeployRunState } from "@/commands/deploy/run";
@@ -14,14 +23,7 @@ import {
   networkName,
   shortKey,
 } from "@/features/deploy";
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { solAmount } from "@/shared/lib/sol-amount";
-import { cn } from "@/shared/lib/utils";
-import { Badge } from "@/shared/ui/badge";
-import { BrandButton, BrandButtonIcon } from "@/shared/ui/brand-button";
-import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { CopyButton } from "@/shared/ui/copy-button";
+import { CopyButton } from "@/shared/ds/copy-button";
 import {
   StageEmpty,
   StageEmptyActions,
@@ -29,8 +31,11 @@ import {
   StageEmptyMedia,
   StageEmptyMeta,
   StageEmptyTitle,
-} from "@/shared/ui/stage-empty";
-import { StatusDot } from "@/shared/ui/status-dot";
+} from "@/shared/ds/stage-empty";
+import { StatusDot } from "@/shared/ds/status-dot";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+import { solAmount } from "@/shared/lib/sol-amount";
+import { cn } from "@/shared/lib/utils";
 
 import {
   isDeployBlocked,
@@ -39,11 +44,14 @@ import {
 import type { DeployRecord } from "../state/deploy-history";
 import type { DeployView } from "./deploy-view";
 import {
+  STAGE_ACTION,
   STAGE_BODY,
   STAGE_FOOT,
   STAGE_FRAME,
   STAGE_REPORT,
 } from "./stage-layout";
+
+const RocketIcon = icon(RiRocketLine, RiRocketFill);
 
 /**
  * What the chain says about the deployed program; absent when unknown or,
@@ -203,7 +211,7 @@ const payerLine = (p: BaseDeployProps) => {
  */
 const PayerNote = ({ payer }: { payer: DeployPayer | undefined }) =>
   payer && !payer.playground && payer.name ? (
-    <span className="block text-muted-foreground">
+    <span className="block text-subtle">
       {payer.name} asks twice: to send SOL for the deploy, then to deploy.
     </span>
   ) : // eslint-disable-next-line unicorn/no-null -- a component that draws nothing returns `null`
@@ -262,14 +270,19 @@ const ElsewhereLine = ({
     <StageEmptyDescription>
       {`This project has deploys on ${where}. `}
       {p.isNetworkOffered(elsewhere.cluster) && (
-        <Button
-          variant="link"
-          className="inline h-auto p-0 align-baseline text-[length:inherit] text-foreground"
-          disabled={p.view.kind === "running"}
+        <Link
+          color="neutral"
+          render={
+            <button
+              type="button"
+              disabled={p.view.kind === "running"}
+              className="disabled:cursor-not-allowed disabled:text-disabled"
+            />
+          }
           onClick={() => p.onShowNetwork(elsewhere.cluster)}
         >
           {`Show ${where}`}
-        </Button>
+        </Link>
       )}
     </StageEmptyDescription>
   );
@@ -287,18 +300,21 @@ const ExplorerLink = ({
   children: ReactNode;
   className?: string;
 }) => (
-  // The icon at cap height with a little air, not 14px squeezed against the text
   <Button
     size="sm"
     variant="ghost"
-    className={cn("gap-1.5", className)}
-    asChild
+    className={className}
+    endIcon={<RiExternalLinkLine aria-hidden />}
+    nativeButton={false}
+    // A link that looks like a button: it opens a page, so it keeps a link's role
+    role="link"
+    aria-label={label}
+    render={
+      // eslint-disable-next-line jsx-a11y/anchor-has-content -- the Button gives the link its label
+      <a href={href} target="_blank" rel="noopener noreferrer" />
+    }
   >
-    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
-      {/* One flex item, so the gap sits only before the icon */}
-      <span>{children}</span>
-      <ExternalLink data-icon="inline-end" className="size-3" />
-    </a>
+    {children}
   </Button>
 );
 
@@ -306,7 +322,7 @@ const ExplorerLink = ({
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   <>
     <dt className="text-subtle">{name}</dt>
-    <dd className="min-w-0 font-mono break-all text-foreground">{children}</dd>
+    <dd className="min-w-0 type-mono-xs break-all text-strong">{children}</dd>
   </>
 );
 
@@ -326,9 +342,9 @@ const DeployResult = ({
     <div
       role="status"
       aria-label="Deploy result"
-      className="flex w-full flex-col gap-3 rounded-xl border border-border bg-surface-panel p-4"
+      className="flex w-full flex-col gap-md rounded-card bg-elevated p-lg"
     >
-      <div className="flex items-center gap-2 text-control font-act text-foreground">
+      <div className="flex items-center gap-xs type-body-sm-strong text-strong">
         <StatusDot variant="success" size="lg" />
         {latest.upgraded
           ? "Upgraded. The program id stays the same."
@@ -336,10 +352,10 @@ const DeployResult = ({
               networkInSentence(latest.cluster) ?? UNKNOWN_NETWORK
             }`}
       </div>
-      <div className="flex items-center gap-2 rounded-lg bg-surface-base px-3 py-2">
-        <span className="shrink-0 text-caption text-subtle">Program id</span>
+      <div className="flex items-center gap-xs rounded-control bg-emphasized px-md py-xs">
+        <span className="shrink-0 type-body-xs text-subtle">Program id</span>
         <code
-          className="min-w-0 truncate font-mono text-code text-foreground"
+          className="min-w-0 truncate type-mono-sm text-strong"
           title={latest.programId}
         >
           {shortKey(latest.programId)}
@@ -347,11 +363,11 @@ const DeployResult = ({
         <CopyButton
           value={latest.programId}
           label="Copy the program id"
-          className="ml-auto"
+          className="ms-auto"
           onError={reportButtonFailure("copy the program id")}
         />
       </div>
-      <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-caption">
+      <dl className="grid grid-cols-[7rem_1fr] gap-x-md gap-y-2xs type-body-xs">
         {latest.cost !== undefined && (
           <Fact name="Cost">{formatSol(latest.cost)} SOL</Fact>
         )}
@@ -366,8 +382,8 @@ const DeployResult = ({
         )}
         <Fact name="When">{new Date(latest.at).toLocaleString()}</Fact>
       </dl>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={p.onInteract}>
+      <div className="flex flex-wrap gap-2xs">
+        <Button size="sm" variant="tertiary" onClick={p.onInteract}>
           Interact
         </Button>
         {programUrl && (
@@ -407,7 +423,7 @@ const HistoryLink = ({ p, r }: { p: BaseDeployProps; r: DeployRecord }) => {
   return (
     <ExplorerLink
       href={href}
-      className="-mr-2"
+      className="-me-2"
       label={`View deployment (${r.programId}) on Explorer (${network})`}
     >
       Explorer<span className="max-md:hidden"> ({network})</span>
@@ -425,24 +441,20 @@ const History = ({ p }: { p: BaseDeployProps }) => (
   // program and when, its Explorer link at the end
   <section
     aria-label="History"
-    className="flex w-full max-w-[28rem] shrink-0 flex-col gap-2 text-left"
+    className="flex w-full max-w-[28rem] shrink-0 flex-col gap-xs text-start"
   >
-    <h3 className="m-0 px-1 text-caption font-act text-muted-foreground">
-      History
-    </h3>
-    <ul className="m-0 flex list-none flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface-panel p-0">
+    <h3 className="m-0 px-1 type-body-xs-strong text-subtle">History</h3>
+    <ul className="m-0 flex list-none flex-col divide-y divide-separator overflow-hidden rounded-card bg-elevated p-0">
       {p.history.map((r) => (
         <li
           key={r.id}
-          className="flex min-h-10 items-center gap-3 px-4 py-3 text-caption"
+          className="flex min-h-10 items-center gap-md px-lg py-row type-body-xs"
         >
-          <Badge variant="outline" className="shrink-0 font-mono">
-            {networkName(r.cluster)}
-          </Badge>
+          <Badge className="shrink-0">{networkName(r.cluster)}</Badge>
           {/* The id over its time, so neither is cut to a stray mark in a
               narrow stage; the Explorer link keeps the row's end */}
-          <span className="flex min-w-0 flex-1 flex-col gap-1 leading-none">
-            <span className="truncate font-mono" title={r.programId}>
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="truncate type-mono-xs" title={r.programId}>
               {r.programId.slice(0, 8)}&hellip;{r.programId.slice(-4)}
             </span>
             <span className="truncate text-subtle">
@@ -471,10 +483,10 @@ const SummaryRow = ({
 }) => (
   <div
     aria-label={label}
-    className="flex min-h-10 items-center justify-between gap-4 px-4 py-2"
+    className="flex min-h-10 items-center justify-between gap-lg px-lg py-xs"
   >
-    <dt className="shrink-0 text-caption text-muted-foreground">{name}</dt>
-    <dd className="flex min-w-0 items-center gap-1.5 text-caption leading-none text-foreground">
+    <dt className="shrink-0 type-body-xs text-subtle">{name}</dt>
+    <dd className="flex min-w-0 items-center gap-2xs type-body-xs text-strong">
       {children}
     </dd>
   </div>
@@ -483,7 +495,7 @@ const SummaryRow = ({
 /** The IDL in use, by its program's name, as a row of a facts card */
 const IdlRow = ({ name }: { name: string }) => (
   <SummaryRow name="IDL">
-    <code className="min-w-0 truncate font-mono">{name}</code>
+    <code className="min-w-0 truncate type-mono-xs">{name}</code>
   </SummaryRow>
 );
 
@@ -504,24 +516,28 @@ const BeforeDeploySummary = ({
 }) => (
   // 24 px under the title and its line (the stage's 16 and 8 more): the
   // facts are a group of their own
-  <div className="mt-2 w-full max-w-[28rem] shrink-0 overflow-hidden rounded-xl border border-border bg-surface-panel text-left">
-    <dl className="m-0 divide-y divide-border">
+  <div className="mt-xs w-full max-w-[28rem] shrink-0 overflow-hidden rounded-card bg-elevated text-start">
+    <dl className="m-0 divide-y divide-separator">
       {p.cluster && (
         <SummaryRow name="Network" label="Network">
           <StatusDot />
           {networkName(p.cluster)}
-          <Button
-            variant="link"
-            size="xs"
-            // The value's own type and line, no edge, on the row's baseline;
-            // the link's colour, so the action reads apart from the fact
-            className="ml-2 h-auto border-0 px-1 py-0 text-[length:inherit] leading-[inherit]"
-            // A deploy keeps the network it started on
-            disabled={running}
+          {/* The value's own type and line, on the row's baseline; the
+              link's colour, so the action reads apart from the fact */}
+          <Link
+            className="ms-xs"
+            render={
+              <button
+                type="button"
+                // A deploy keeps the network it started on
+                disabled={running}
+                className="disabled:cursor-not-allowed disabled:text-disabled"
+              />
+            }
             onClick={p.onChangeNetwork}
           >
             Change
-          </Button>
+          </Link>
         </SummaryRow>
       )}
       {p.idlName && <IdlRow name={p.idlName} />}
@@ -529,14 +545,14 @@ const BeforeDeploySummary = ({
     {p.built && !running && !isDeployBlocked(p.cluster) && (
       <p
         aria-label="Who pays"
-        className="m-0 border-t border-border px-4 py-2.5 text-caption font-read text-muted-foreground"
+        className="m-0 border-t border-separator px-lg py-sm type-body-xs text-subtle"
       >
         {payerLine(p)}
         <PayerNote payer={p.payer} />
       </p>
     )}
     {/* The last row: the program id, which unfolds into its keypair */}
-    <div className="border-t border-border">{p.programKeypair}</div>
+    <div className="border-t border-separator">{p.programKeypair}</div>
   </div>
 );
 
@@ -557,30 +573,37 @@ const DeployPill = ({
   const running = p.view.kind === "running";
   if (isBlocked) {
     return (
-      <BrandButton onClick={() => p.onOpenCliGuide("mainnet-blocked")}>
+      <Button
+        data-slot="brand-button"
+        size={STAGE_ACTION}
+        onClick={() => p.onOpenCliGuide("mainnet-blocked")}
+      >
         Deploy from your machine
-        <BrandButtonIcon />
-      </BrandButton>
+      </Button>
     );
   }
   if (!p.built) {
     return (
-      <BrandButton onClick={p.onGoToBuild}>
+      <Button
+        data-slot="brand-button"
+        size={STAGE_ACTION}
+        onClick={p.onGoToBuild}
+      >
         Go to Build
-        <BrandButtonIcon />
-      </BrandButton>
+      </Button>
     );
   }
   return (
-    <BrandButton
+    <Button
+      data-slot="brand-button"
+      size={STAGE_ACTION}
       disabled={deployBlockedReason(p) !== undefined}
       aria-busy={running || undefined}
       title={deployBlockedReason(p)}
       onClick={p.onDeploy}
     >
       {deployLabel(p, redeploy)}
-      {!running && <BrandButtonIcon />}
-    </BrandButton>
+    </Button>
   );
 };
 
@@ -619,11 +642,11 @@ const BaseDeploy = (p: BaseDeployProps) => {
   const isBlocked = isDeployBlocked(p.cluster);
 
   return (
-    <div className={STAGE_FRAME}>
+    <div data-ds className={STAGE_FRAME}>
       <StageEmpty className={cn(STAGE_BODY, latest && STAGE_REPORT)}>
         {latest && (
           <StageEmptyMedia>
-            <Rocket />
+            <RocketIcon aria-hidden />
           </StageEmptyMedia>
         )}
         <StageEmptyTitle>{title(p, latest)}</StageEmptyTitle>
@@ -637,10 +660,7 @@ const BaseDeploy = (p: BaseDeployProps) => {
         )}
         {!latest && <BeforeDeploySummary p={p} running={running} />}
         {latest && p.built && !running && !isBlocked && (
-          <p
-            aria-label="Who pays"
-            className="text-caption text-muted-foreground"
-          >
+          <p aria-label="Who pays" className="type-body-xs text-subtle">
             {payerLine(p)}
             <PayerNote payer={p.payer} />
           </p>
@@ -661,20 +681,25 @@ const BaseDeploy = (p: BaseDeployProps) => {
           />
         )}
         {view.kind === "failed" && (
-          <Callout variant="error" role="alert">
-            <CalloutDescription>
+          <Alert.Root
+            tone="danger"
+            data-slot="callout"
+            role="alert"
+            className="w-full text-start"
+          >
+            <Alert.Description className="type-body-sm">
               Could not deploy. The full log has the details.
-            </CalloutDescription>
-          </Callout>
+            </Alert.Description>
+          </Alert.Root>
         )}
         {latest && <DeployResult latest={latest} p={p} />}
         {p.history.length > 0 && <History p={p} />}
         {latest && (
           // After a deploy the summary's card keeps what can still change:
           // the IDL, replaceable from this stage, and the id
-          <div className="w-full max-w-[28rem] shrink-0 overflow-hidden rounded-xl border border-border bg-surface-panel text-left">
+          <div className="w-full max-w-[28rem] shrink-0 overflow-hidden rounded-card bg-elevated text-start">
             {p.idlName && (
-              <dl className="m-0 border-b border-border">
+              <dl className="m-0 border-b border-separator">
                 <IdlRow name={p.idlName} />
               </dl>
             )}
@@ -689,10 +714,7 @@ const BaseDeploy = (p: BaseDeployProps) => {
           // On a phone the foot is solid, so the history scrolling under it
           // never shows through; no rule, which over an empty stage only
           // cut the pill off from the page
-          className={cn(
-            STAGE_FOOT,
-            "max-md:order-last max-md:bg-background max-md:bg-none"
-          )}
+          className={cn(STAGE_FOOT, "max-md:order-last")}
         >
           {running && p.run.step && <BaseDeployProgress state={p.run} />}
           <DeployPill
@@ -710,10 +732,14 @@ const BaseDeploy = (p: BaseDeployProps) => {
             first: it is the stage's one way on */}
         <div
           data-slot="deploy-outlines"
-          className="flex flex-wrap items-center justify-center gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 max-md:[&_[data-variant=outline]]:h-12 max-md:[&_[data-variant=outline]]:w-full max-md:[&_[data-variant=outline]]:px-3 max-md:[&_button]:text-sm! max-md:[&>span]:w-full max-md:[&>span>div]:w-full [&_[data-variant=outline]]:h-10 [&_[data-variant=outline]]:rounded-full [&_[data-variant=outline]]:px-5"
+          className="flex flex-wrap items-center justify-center gap-2xs max-md:grid max-md:w-full max-md:grid-cols-2 max-md:[&_[data-variant=secondary]]:w-full max-md:[&>span]:w-full max-md:[&>span>div]:w-full"
         >
           {offersRetry(p) && (
-            <Button variant="outline" onClick={p.onShowLog}>
+            <Button
+              variant="secondary"
+              size={STAGE_ACTION}
+              onClick={p.onShowLog}
+            >
               Show full log
             </Button>
           )}
@@ -721,7 +747,8 @@ const BaseDeploy = (p: BaseDeployProps) => {
           {p.idlGuide}
           {!isBlocked && (
             <Button
-              variant="outline"
+              variant="secondary"
+              size={STAGE_ACTION}
               onClick={() => p.onOpenCliGuide("deploy-stage")}
             >
               Deploy with the CLI

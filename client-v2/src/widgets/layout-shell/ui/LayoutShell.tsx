@@ -676,9 +676,8 @@ const LayoutShell = ({
 
   let phoneTitle = PgExplorer.currentWorkspaceName ?? "";
   if (screen.kind === "home") phoneTitle = homeTitle ?? "";
-  if (screen.kind === "page") {
-    phoneTitle = screen.cover.hasOwnHeading ? "" : screen.cover.title;
-  }
+  // The bar names every page, the one with a large title of its own too
+  if (screen.kind === "page") phoneTitle = screen.cover.title;
 
   // Share acts on the open project, so none is offered over Home or a page
   const shareName = PgExplorer.currentWorkspaceName;
@@ -785,7 +784,8 @@ const LayoutShell = ({
           />
         )
       }
-      stageTabs={stageTabs}
+      // Off a phone the head holds the stage tabs, the work's one top row
+      stageTabs={phone ? stageTabs : null}
       workHead={
         <BaseEditorHead
           files={{
@@ -822,6 +822,7 @@ const LayoutShell = ({
               : PgExplorer.currentWorkspaceName ?? undefined
           }
           onNewFile={requestNewFile}
+          stageTabs={phone ? undefined : stageTabs}
           controls={
             <BaseBarControls
               // The assistant's head has its own Collapse, so the row offers
