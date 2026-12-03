@@ -14,8 +14,9 @@ argument-hint: "<capability> | <capability>: <scenario> [--opus] | [--base <ref>
 
 # quality-spec-tests
 
-`<root>` is `git rev-parse --show-toplevel`. `<list>` is the lines of the exclude list, the `layout.excludeList` path
-of `<root>/quality.config.json`, that start with `specs/scenario-has-test:` and a space, read without that prefix; removing a key removes its whole line. Run commands with absolute paths, `git -C <root>`, or
+`<root>` is `git rev-parse --show-toplevel`. `<list>` is the lines of the exclude list (the `layout.excludeList` path
+of `<root>/quality.config.json`) that start with `specs/scenario-has-test:` and a space, read without that prefix.
+Removing a key removes its whole line. Run commands with absolute paths, `git -C <root>`, or
 `yarn --cwd <root>/client-v2`, never `cd`. The rules a test follows are the `scenario-tests` spec
 ([delta](../../../openspec/changes/scenario-tests/specs/scenario-tests/spec.md)) and `client-v2/AGENTS.md`.
 
@@ -92,11 +93,11 @@ whether the test or the product is wrong. Commit nothing.
 Run `make -C <root> quality-gates-check ARGS="<arguments>"` and print the blocks of the gates
 `specs/scenario-has-test` and `specs/test-names-one-scenario`. `--base <ref>` compares with the fetched base.
 
-`make quality-gates-update` rewrites every gate's lines from the current findings; run it only on a branch whose
-tests caught up, since a line it adds fails the base comparison.
+`make quality-gates-update` rewrites every gate's lines from the findings. Run it only on a branch whose tests caught
+up: a line it adds fails the base comparison.
 
 [`manual.txt`](manual.txt), the `layout.manualRegister.path` of `quality.config.json`, holds the link and the reason
-of each `(manual)` mark a pull request adds; the `urlPatterns` beside that path are the accepted links. The gate
+of each `(manual)` mark a pull request adds. The `urlPatterns` beside that path are the accepted links. The gate
 `specs/testable-scenario` judges whether the reason holds. To print a pull request's `## Manual scenarios` section
 from the register:
 

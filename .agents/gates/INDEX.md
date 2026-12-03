@@ -25,8 +25,8 @@ Fix: Move the code that combines the modules up a layer, or merge the modules th
 
 weight: 0.6 · test: entry exports no caller imports · settled by the import-graph check
 
-A module's entry file exports only what code outside the module imports, because each unused export is one more name
-the module must keep stable once a caller starts to import it.
+A module's entry file exports only what code outside the module imports, because each export is a name the module
+must keep stable once a caller imports it.
 
 Fails: a checkout module whose entry file exports twelve helpers that only its own files call.
 Passes: the checkout module's entry file exports the one component its page renders.
@@ -46,7 +46,7 @@ Passes: `` if (plan.isTrial(current)) showUpgrade() ``, where the plan module al
 
 weight: 0.6 · test: judgement · left to gates-review
 
-A domain record and the operations that create it, change it, and compute values from its fields form one abstraction (a set of functions, a factory, or a class that holds the record), because a rule written at a call site is missing at the next one. The code that uses the abstraction is functions that take an instance as an argument and return a result, so one function serves every instance.
+A domain record and the operations that create it, change it, and compute values from its fields form one abstraction (a set of functions, a factory, or a class that holds the record), because a rule written at a call site is missing at the next one. Code that uses the abstraction is functions that take an instance and return a result, so one function serves every instance.
 
 Fails: `` order.lines.push(line); order.total += line.price `` in a checkout handler.
 Passes: `` submit(addLine(line, order)) ``, where the order module alone keeps `total` equal to the sum of `lines`.
@@ -78,9 +78,9 @@ Every scenario of a specification is checked by an automated test that names it,
 
 Fails: `` #### Scenario: A saved theme survives a reload `` with no test titled with it and no checked-by-hand mark.
 Passes: a test titled with the scenario's capability and name, whose steps are the scenario's clauses.
-Fix: Add a test titled with the scenario's capability and name, or mark the scenario as checked by hand and give it one
-register entry that links an issue or pull request and states why no test can check it; remove a register entry that names
-no hand-checked scenario, and keep one entry per scenario.
+Fix: Add a test titled with the scenario's capability and name, or mark the scenario as checked by hand with one register
+entry that links an issue or pull request and says why no test can check it. Remove a register entry that names no
+hand-checked scenario, and keep one entry per scenario.
 
 ## specs/test-names-one-scenario
 
@@ -90,7 +90,7 @@ A test titled with a scenario names exactly one scenario, because a name two sce
 
 Fails: two `` #### Scenario: The wallet survives a reload `` headings in one capability's specification, which one test titled with the name covers at once.
 Passes: a test titled with a capability and a scenario name that one scenario of that capability holds.
-Fix: Rename one of two scenarios that share a name; retitle a test that names no scenario with the scenario it checks,
+Fix: Rename one of two scenarios that share a name. Retitle a test that names no scenario with the scenario it checks,
 or drop its capability prefix.
 
 ## specs/testable-scenario

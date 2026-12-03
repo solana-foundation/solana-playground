@@ -14,15 +14,15 @@ report, the generated `tests.md` of each capability, and the exclude list gate c
 
 Every `#### Scenario:` in a spec under `openspec/specs/` or an active change SHALL be checked by a test titled
 `<capability>: <scenario name>`, where `<capability>` is the folder that holds the `spec.md`, or SHALL end its heading
-with `(manual)`. An unconditionally skipped or unwritten test SHALL NOT count: `.skip`, `.fixme`, or `.todo` on
-`test`, `it`, or `describe`, `test.describe.skip` and `test.describe.fixme` included; a test whose body calls
-`test.skip()` or `test.fixme()` with no condition; and a `node:test` call whose `skip` or `todo` option is the literal
-`true` or a string. A conditionally skipped test SHALL count: an in-body `test.skip(<condition>, …)` or
-`test.fixme(<condition>, …)`, a `skip` or `todo` option holding any other expression, and vitest's `skipIf` and
-`runIf`. A scenario that only a `## REMOVED` section of a delta names SHALL owe no test from the delta. A scenario
-marked `(manual)` that a test cites SHALL be reported as a conflict, and `yarn gates:check` SHALL exit with an error
-on it, because the exclude list never names a `(manual)` scenario. A `(manual)` scenario SHALL name its reason as the
-requirement "A manual scenario names its reason" sets out.
+with `(manual)`. An unconditionally skipped or unwritten test SHALL NOT count. Unconditional skips are `.skip`,
+`.fixme`, or `.todo` on `test`, `it`, or `describe` (`test.describe.skip` and `test.describe.fixme` included), a test
+whose body calls `test.skip()` or `test.fixme()` with no condition, and a `node:test` call whose `skip` or `todo`
+option is the literal `true` or a string. A conditionally skipped test SHALL count. Conditional skips are an in-body
+`test.skip(<condition>, …)` or `test.fixme(<condition>, …)`, a `skip` or `todo` option holding any other expression,
+and vitest's `skipIf` and `runIf`. A scenario that only a `## REMOVED` section of a delta names SHALL owe no test
+from the delta. A scenario marked `(manual)` that a test cites SHALL be reported as a conflict. `yarn gates:check`
+SHALL exit with an error on the conflict. A `(manual)` scenario SHALL name its reason as the requirement "A manual
+scenario names its reason" sets out.
 
 #### Scenario: A scenario with a browser test
 
@@ -73,9 +73,10 @@ requirement "A manual scenario names its reason" sets out.
 ### Requirement: A scenario is checked at the integration or the end-to-end level
 
 A scenario SHALL be checked at the integration level, by a vitest file the `include` globs of
-`client-v2/vitest.config.ts` collect or a `node --test` file `yarn test-api` runs, when layers or slices working together show the behaviour
-without a browser. It SHALL be checked at the end-to-end level, by Playwright under `e2e/`, when it needs a real
-browser with user clicks or an environment: a running validator, a connected wallet, or the real wasm CLIs. An
+`client-v2/vitest.config.ts` collect or a `node --test` file `yarn test-api` runs, when layers or slices working
+together show the behaviour without a browser. It SHALL be checked at the end-to-end level, by Playwright under
+`e2e/`, when it needs a real browser with user clicks or an environment: a running validator, a connected wallet, or
+the real wasm CLIs. An
 in-source unit block SHALL NOT cite a scenario. The checker SHALL take a test's level from its file's path, not from
 the kind of test the file holds.
 
@@ -159,10 +160,9 @@ precondition. Steps whose title starts with no clause keyword SHALL be ignored.
 A vitest or `node --test` test that checks a scenario SHALL be a `describe` titled `<capability>: <scenario name>`
 holding an optional `describe` titled with the GIVEN clause, then a `describe` titled with the WHEN clause, then one
 `it` per THEN and per AND after a THEN. An AND after a GIVEN or a WHEN SHALL be a `describe` nested in the one
-before it. Each
-precondition and action SHALL run in a hook of its `describe`. A clause step SHALL count only inside the `describe`
-of the GIVEN, WHEN, or AND clause before it. A flat `it` or `test` titled `<capability>: <scenario name>` SHALL cite
-its scenario, and every clause of that scenario SHALL be missing for it, because it holds no clause step.
+before it. Each precondition and action SHALL run in a hook of its `describe`. A clause step SHALL count only inside
+the `describe` of the GIVEN, WHEN, or AND clause before it. A flat `it` or `test` titled
+`<capability>: <scenario name>` SHALL cite its scenario. Every clause of that scenario SHALL be missing for it.
 
 #### Scenario: A vitest test with a nested WHEN
 
@@ -188,9 +188,9 @@ its scenario, and every clause of that scenario SHALL be missing for it, because
 
 ### Requirement: Titles are string literals
 
-Every scenario, step, and clause title SHALL be a string literal or a template literal without a substitution,
-because the checker reads source text. A title built from a variable, a concatenation, or a substitution SHALL NOT
-count as the scenario or the clause it would name.
+Every scenario, step, and clause title SHALL be a string literal or a template literal without a substitution. A
+title built from a variable, a concatenation, or a substitution SHALL NOT count as the scenario or the clause it
+would name.
 
 #### Scenario: A title built from a variable
 
@@ -216,11 +216,11 @@ match exactly. A clause reworded in the spec SHALL be missing until its step is 
 
 ### Requirement: An assertion clause starts with a verb
 
-Every THEN clause, and every AND after a THEN, SHALL start with a verb after its keyword, because the clause is the
-test's title verbatim. A GIVEN, a WHEN, and an AND after either SHALL keep their subject. For a scenario not on the
-exclude list, `yarn gates:check` SHALL exit with an error on an assertion clause whose first word is on this closed
-list: the, a, an, it, its, no, nothing, that, each, every, both, neither, one; or whose first character is a backtick.
-For a scenario on the exclude list it SHALL report how many such clauses each capability holds.
+Every THEN clause, and every AND after a THEN, SHALL start with a verb after its keyword. A GIVEN, a WHEN, and an
+AND after either SHALL keep their subject. For a scenario not on the exclude list, `yarn gates:check` SHALL exit with
+an error on an assertion clause whose first word is on this closed list: the, a, an, it, its, no, nothing, that,
+each, every, both, neither, one. It SHALL also exit with an error on an assertion clause whose first character is a
+backtick. For a scenario on the exclude list, it SHALL report how many such clauses each capability holds.
 
 #### Scenario: A THEN that starts with an article in a scenario not on the exclude list
 
@@ -254,8 +254,8 @@ For a scenario on the exclude list it SHALL report how many such clauses each ca
 ### Requirement: The coverage report lists tests, levels, missing clauses, and duplicates
 
 `yarn spec:coverage` SHALL report, per scenario, each test that cites it (file and title), the test's level, and the
-clauses each test is missing. It SHALL list every scenario that more than one test cites, as a candidate duplicate,
-and SHALL NOT fail on one.
+clauses each test is missing. It SHALL list every scenario that more than one test cites as a candidate duplicate.
+It SHALL NOT fail on a candidate duplicate.
 
 #### Scenario: Two tests cite one scenario
 
@@ -268,8 +268,8 @@ and SHALL NOT fail on one.
 Each capability with a `spec.md` under `openspec/specs/` SHALL have a committed `tests.md` beside it, generated from
 `openspec/specs/` only. It SHALL hold one row per clause per test: clause, test file, test title, and level. A clause
 the test has no step for SHALL have a row naming that test's file and title, with "missing" in place of the level. A
-manual scenario SHALL have one row reading "manual"; an uncovered one, one row reading "none". The generator SHALL
-delete a `tests.md` whose folder has no `spec.md`.
+manual scenario SHALL have one row reading "manual". An uncovered scenario SHALL have one row reading "none". The
+generator SHALL delete a `tests.md` whose folder has no `spec.md`.
 
 #### Scenario: A tested scenario's rows
 
@@ -322,11 +322,11 @@ from the generator's output or a capability lacks one, naming each file and the 
 
 The gates' committed exclude list, `.claude/skills/quality-gates/excluded.txt`, SHALL name the scenarios of
 `openspec/specs/` that are not yet up to standard, one `specs/scenario-has-test: <capability>: <scenario>` per line,
-with `#` starting a comment line. A scenario is up to standard when a test cites it, every clause is a step of that test, and every
-assertion clause starts with a verb. `yarn gates:check` SHALL exit with an error on a scenario of `openspec/specs/`
-that is not on the list, not `(manual)`, and not up to standard; on a listed scenario that is up to standard; on a
-listed name that is no scenario of `openspec/specs/`, or is a `(manual)` one; and on a line that appears twice. A
-listed scenario that is not up to standard SHALL be reported only.
+with `#` starting a comment line. A scenario is up to standard when a test cites it, every clause is a step of that
+test, and every assertion clause starts with a verb. `yarn gates:check` SHALL exit with an error on a scenario of
+`openspec/specs/` that is not on the list, not `(manual)`, and not up to standard. It SHALL exit with an error on a
+listed scenario that is up to standard, on a listed name that is no scenario of `openspec/specs/` or is a `(manual)`
+one, and on a line that appears twice. A listed scenario that is not up to standard SHALL be reported only.
 
 #### Scenario: An uncovered scenario not on the exclude list
 
@@ -368,8 +368,7 @@ listed scenario that is not up to standard SHALL be reported only.
 
 Given a base branch with `--base <ref>`, `yarn gates:check` SHALL exit with an error on each line of the exclude
 list that the base branch's list lacks, unless the line's scenario is marked `(manual)` in `openspec/specs/` on the
-base branch, because the PR that drops a wrong `(manual)` mark turns the scenario into a gap and must be able to list
-it. A base branch without the file SHALL skip the comparison. Without `--base` it SHALL compare nothing.
+base branch. A base branch without the file SHALL skip the comparison. Without `--base`, it SHALL compare nothing.
 
 #### Scenario: A line added to the list
 
@@ -413,8 +412,7 @@ On every run, `yarn gates:check` SHALL exit with an error on a line whose key is
 `openspec/specs/` or an active change. It SHALL exit with an error on a line with no accepted URL, on a line with no
 reason, and on a key listed twice. Given a base branch with `--base <ref>`, it SHALL also exit with an error on each
 `(manual)` scenario whose key the base branch's `openspec/specs/` and active changes do not mark `(manual)` and no line
-of the register with an accepted URL lists. Without `--base` it SHALL compare no marks, so the marks that predate the
-register pass.
+of the register with an accepted URL lists. Without `--base`, it SHALL compare no marks.
 
 `.claude/skills/quality-spec-tests/scripts/manual-section.mjs <url>` SHALL print the `## Manual scenarios` section of
 the pull request at `<url>`. The section holds one line naming the capabilities, then one bullet per register line
@@ -500,8 +498,8 @@ SHALL NOT fail the run.
 
 The `quality-spec-tests` skill SHALL take a capability or one `<capability>: <scenario>` key from the exclude list,
 write each scenario's test from the scenario's clauses, remove the scenario's line from the list, and run the test and
-`yarn gates:check`. It SHALL take assertions from the THEN clauses, never from what the product code does, and
-SHALL NOT edit product code, specs, or other tests. A test that fails SHALL stay as written and be reported to the
+`yarn gates:check`. It SHALL take assertions from the THEN clauses, never from what the product code does. It SHALL
+NOT edit product code, specs, or other tests. A test that fails SHALL stay as written and be reported to the
 developer with its output.
 
 #### Scenario: A listed scenario gets its test (manual)

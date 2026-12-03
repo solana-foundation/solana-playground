@@ -85,11 +85,7 @@ const CLUSTER_NAMES = {
   literals: ["devnet", "testnet", "mainnet", "localnet"],
 };
 
-/**
- * Files that spelled a cluster name before `layers/owned-literal` existed. Data,
- * not code, so `quality.config.json` can declare it a shrink-only list that
- * `yarn gates:check --base` compares with the base branch's copy
- */
+/** Files that spelled a cluster name before `layers/owned-literal`; JSON, so `yarn gates:check --base` can keep it shrinking */
 const CLUSTER_NAME_BASELINE = require("./cluster-name-baseline.json");
 
 module.exports = [

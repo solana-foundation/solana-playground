@@ -68,6 +68,7 @@ The weight sets the severity, as `.agents/gates/README.md` states:
 | --- | --- | --- | --- |
 | Severity | suggestion | important | important, with the `blocks:` field |
 
+`suggestion` is the token `/sx:review-pr` parses; the README's "worth fixing" for 0.2 and 0.4 is what binds the author.
 A violation with a concrete production failure is critical at any weight.
 
 ## Output
@@ -78,10 +79,10 @@ One line per violation, sorted by weight, highest first:
 <path>: <symbol> | breaks <gate id> (weight <w>): <what is wrong> | <consequence> | <severity> | <fix direction>
 ```
 
-- `<symbol>` is the function, class, export, heading, or key that owns the site; when nothing is named, a short
-  quoted fragment of the line, short enough to find with a search. Never a line number. No field holds a `|`,
-  which separates the fields.
-- `<what is wrong>` and `<fix direction>` are one sentence each; the fix says what to write instead.
+- `<symbol>` is the function, class, export, heading, or key that owns the site. When nothing is named, it is a
+  quoted fragment of the line short enough to find with a search. Never a line number. No field holds a `|`, which
+  separates the fields.
+- `<what is wrong>` and `<fix direction>` are one sentence each. The fix says what to write instead.
 - `<consequence>` is the concrete result of keeping the violation, such as a comment a reader misreads; for
   `critical`, the production failure.
 

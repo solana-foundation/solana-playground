@@ -173,7 +173,8 @@ missing clauses; then the candidate duplicates (a scenario more than one test ci
 line, extended with the integration and end-to-end counts. Duplicates never change the exit code.
 
 A scenario marked `(manual)` that a test cites is reported as a conflict, and fails in a strict capability: the mark
-says the scenario needs no test, the test says it has one, and only the author knows which is right.
+says the scenario needs no test, the test says it has one, and only the author knows which is right. The exclude
+list never names a `(manual)` scenario, so no line can hold the conflict.
 
 ### 7. `tests.md`: one per capability, generated, checked in the `checks` job
 
@@ -220,6 +221,10 @@ missing file on the base is an empty list, so the PR that adds the file passes. 
 `--base origin/${{ github.base_ref }}` on `pull_request` runs and nothing on `push` runs. A capability may leave the
 list in the PR that deletes its `spec.md`, because a retired capability has no scenarios to gate and a listed name
 with no spec fails the run.
+
+A line whose scenario is `(manual)` in the base branch's `openspec/specs/` may be added. The PR that drops a wrong
+`(manual)` mark turns the scenario into a gap, and it must be able to list that gap. The manual register compares
+marks only with `--base`, so the marks that predate the register pass.
 
 ### 10. Active changes: added scenarios are reported, modified ones are matched by name, removed ones are not gated
 
@@ -291,7 +296,7 @@ in-source unit block cites no scenario.
 - [A GIVEN, WHEN, or AND clause containing "unit", "integration", or "e2e", or a scenario `describe` such as
   `client-v2-unit-tests: <scenario>`, becomes a `describe` title that `jest/valid-title` warns on, and the warning
   raises the total `--max-warnings` caps] → Task 2.3 narrows the rule's disallowed words to `describe` titles that
-  start with neither a clause keyword nor `<capability>: `.
+  start with neither a clause keyword nor the capability prefix (`<capability>:` and a space).
 - [A strict capability's test quarantined with an unconditional `.fixme` or `test.fixme()` is uncovered, so every
   PR fails until it is fixed] → Intended: the gate makes the quarantine visible. The PR that quarantines it either
   fixes the test or marks the scenario `(manual)` in the spec, and review sees both. The checker does not read

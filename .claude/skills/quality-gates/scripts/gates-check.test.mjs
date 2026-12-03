@@ -103,7 +103,6 @@ const headingAbove = (output, key) => {
   return lines.slice(0, at).findLast((l) => /^\S/.test(l));
 };
 
-// Fixture gate ids, eslint rules, and weights
 const GATE = {
   a: "writing/a",
   b: "writing/b",
@@ -300,7 +299,6 @@ const checkFixture = async ({
   return root;
 };
 
-// Finding keys and the lines that list them
 const KEY = { x: "x", y: "y", z: "z", a: "a", gone: "gone" };
 const HEAVY_LINE = Object.fromEntries(
   Object.values(KEY).map((k) => [k, line(GATE.heavy, k)])
@@ -730,7 +728,6 @@ describe("quality-gates: A base branch with only the old scenario list", () => {
   });
 });
 
-// Entries of the fixture's shrink-only list
 const ENTRY = { kept: "src/kept.ts", added: "src/added.ts" };
 const shrinkListOf = (...entries) => ({
   [SHRINK_LIST]: JSON.stringify(entries),

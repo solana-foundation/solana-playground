@@ -27,9 +27,8 @@ imports between them. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, `__fixtu
 The import-graph check of `yarn gates:check` SHALL report `coupling: <layer>/<slice>` under the gate
 `architecture/narrow-coupling` for a slice whose production files import more distinct other slices than the coupling
 limit, `limits.coupling` in `quality.config.json`, with the slice's count and the limit in the finding's place. The
-check's module, `.claude/skills/quality-gates/checks/import-graph.mjs`, run with `--report`,
-SHALL print one row per slice with Ca, the other modules that import it, and Ce, the other slices it imports, and
-SHALL fail nothing.
+check's module, `.claude/skills/quality-gates/checks/import-graph.mjs`, run with `--report`, SHALL print one row per
+slice with Ca, the other modules that import it, and Ce, the other slices it imports. That run SHALL fail nothing.
 
 #### Scenario: A slice at the limit
 
@@ -53,8 +52,7 @@ The import-graph check of `yarn gates:check` SHALL report `unused-export: <layer
 `architecture/narrow-exports` for each export of a slice's `index.ts`, `export *` resolved to its names, that no
 production file outside the slice imports. A namespace import, a dynamic import, or an `export *` of the entry SHALL
 count as importing every export. An import inside the `if (import.meta.vitest)` block of a production file SHALL NOT
-count, because the production build drops that block; an import in the block's `else` branch SHALL, because production
-runs that branch.
+count. An import in the block's `else` branch SHALL count.
 
 #### Scenario: An export only a test imports
 
@@ -88,8 +86,7 @@ With `--base <ref>`, the import-graph check of `yarn gates:check` SHALL report, 
 `architecture/ui-in-current-structure`, each `.tsx` file added since the merge base of `<ref>` and `HEAD` under a
 top-level folder of `client-v2/src` other than `app`, `widgets`, `features`, `entities`, and `shared`, a file moved
 there from elsewhere included. A file added in the working tree and not yet committed SHALL count. Test files SHALL
-NOT count. The finding SHALL have no key, so the exclude list cannot
-name it.
+NOT count. The finding SHALL have no key, so the exclude list cannot name it.
 
 #### Scenario: A new component under a legacy root
 

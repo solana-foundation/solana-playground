@@ -7,5 +7,5 @@ A test titled with a scenario names exactly one scenario, because a name two sce
 
 Fails: two `` #### Scenario: The wallet survives a reload `` headings in one capability's specification, which one test titled with the name covers at once.
 Passes: a test titled with a capability and a scenario name that one scenario of that capability holds.
-Fix: Rename one of two scenarios that share a name; retitle a test that names no scenario with the scenario it checks,
+Fix: Rename one of two scenarios that share a name. Retitle a test that names no scenario with the scenario it checks,
 or drop its capability prefix.

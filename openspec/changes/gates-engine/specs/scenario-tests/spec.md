@@ -6,15 +6,15 @@
 
 `yarn spec:coverage --pairs` SHALL print one row per test titled with a scenario that has no `(manual)` mark,
 `<capability>: <scenario>\topenspec/<spec file>:<line>\t<test file>:<line>`, sorted by key, with paths relative to
-the repository root. With `--base <ref>` it SHALL keep a row only when the scenario's block, its heading through the
-line before the next heading, differs from the block of the same key at `<ref>` or is absent there, or when the test
-file differs from `<ref>` or is untracked. A row of a key that `openspec/specs/` and an active change both hold SHALL
-point at a copy whose block differs from every block of the key at `<ref>`. Without such a copy, or without
-`--base`, the row SHALL point at the active change's copy. The `spec-tests-review` agent SHALL read each pair's scenario block and
-test. It SHALL report a pair whose test arranges a condition other than the WHEN, holds no assertion that fails when
-a THEN or AND outcome is missing, takes an expected value from the code's output rather than the scenario text, or
-asserts internal calls or mocks the code under test. Every finding SHALL be `important`. The agent SHALL edit
-nothing.
+the repository root. A scenario's block is its heading through the line before the next heading. With `--base <ref>`,
+it SHALL keep a row only when the scenario's block differs from the block of the same key at `<ref>` or is absent
+there, or when the test file differs from `<ref>` or is untracked. A row of a key that `openspec/specs/` and an active
+change both hold SHALL point at a copy whose block differs from every block of the key at `<ref>`. Without such a
+copy, or without `--base`, the row SHALL point at the active change's copy. The `spec-tests-review` agent SHALL read
+each pair's scenario block and test. It SHALL report a pair whose test arranges a condition other than the WHEN,
+holds no assertion that fails when a THEN or AND outcome is missing, takes an expected value from the code's output
+rather than the scenario text, or asserts internal calls or mocks the code under test. Every finding SHALL be
+`important`. The agent SHALL edit nothing.
 
 #### Scenario: The pairs of a branch
 
@@ -56,9 +56,9 @@ The scenario check SHALL report a finding of the gate `specs/test-names-one-scen
 `<capability>: <scenario>` that two scenarios hold within `openspec/specs/`, or within one delta file of an active
 change. The finding SHALL name every copy's spec file and line. A delta's scenario whose key a scenario of
 `openspec/specs/` holds SHALL NOT count as a second copy. The check SHALL report a finding for each literal test
-title whose text before the first `:` and space names a capability that holds a scenario, and that equals no scenario's key.
-That finding SHALL name the test file and line. A title whose prefix names no capability SHALL be ignored. A
-finding's key SHALL be the scenario key or the test title, so the exclude list can hold it.
+title that equals no scenario's key and whose text before the first colon and space names a capability that holds a
+scenario. That finding SHALL name the test file and line. A title whose prefix names no capability SHALL be ignored.
+A finding's key SHALL be the scenario key or the test title, so the exclude list can hold it.
 
 #### Scenario: Two scenarios with one key
 

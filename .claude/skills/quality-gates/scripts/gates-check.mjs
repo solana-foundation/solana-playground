@@ -32,9 +32,9 @@ import {
   splitGate,
 } from "./lint-gates.mjs";
 
-// The README's scale: a lighter gate's break is a suggestion
+// The README's scale: a 0.2 or 0.4 break is worth fixing, here or in a follow-up pull request, and never blocks the merge
 const FAILING_WEIGHT = 0.6;
-// Base branches from before quality.config.json keep these paths; gates-engine task 4.1 removes them once master has the configuration
+// Base branches from before quality.config.json hold these paths; gates-engine task 4.1 removes them
 export const OLD_LISTS = [
   {
     check: "scenario-coverage",

@@ -38,8 +38,8 @@ name.
 
 ### Requirement: Every gate file passes the gates linter
 
-`yarn gates:check` SHALL run the gates linter over `.agents/gates/` and SHALL exit with an error on each file it
-rejects, a stale `INDEX.md` included, naming the file and the error.
+`yarn gates:check` SHALL run the gates linter over `.agents/gates/`. It SHALL exit with an error on each file the
+linter rejects, a stale `INDEX.md` included, naming the file and the error.
 
 #### Scenario: A gate file the linter rejects
 
@@ -48,12 +48,11 @@ rejects, a stale `INDEX.md` included, naming the file and the error.
 
 ### Requirement: A run executes each check once
 
-`yarn gates:check` SHALL run each check a binding names once, however many gates it settles, and SHALL pass
-`--base <ref>` to it when given. Each finding SHALL name its kind, a stable key, and where it is; where it is SHALL
-carry any detail the gate's fix lacks, such as a count and its limit. The run SHALL report a finding under the gate its
-kind is bound to. The run SHALL exit
-with an error on a finding the exclude list does not name when the finding's gate weighs 0.6 or more. The run SHALL
-read a gate's weight as the gates linter reads it, quoted or bare.
+`yarn gates:check` SHALL run each check a binding names once, however many gates it settles. It SHALL pass
+`--base <ref>` to the check when given. Each finding SHALL name its kind, a stable key, and where it is. Where it is
+SHALL carry any detail the gate's fix lacks, such as a count and its limit. The run SHALL report a finding under the
+gate its kind is bound to. The run SHALL exit with an error on a finding the exclude list does not name when the
+finding's gate weighs 0.6 or more. The run SHALL read a gate's weight as the gates linter reads it, quoted or bare.
 
 #### Scenario: Two gates settled by one check
 
@@ -127,7 +126,7 @@ run nothing for either.
 
 A committed list, `.claude/skills/quality-gates/excluded.txt`, SHALL name listed findings as `<gate id>: <key>`, one
 per line, `#` starting a comment line. `yarn gates:check` SHALL exit with an error on a line that names no current
-finding, on a line written twice, and on a finding without a key, which no line can hold. `--update-excluded` SHALL
+finding, on a line written twice, and on a finding without a key. `--update-excluded` SHALL
 rewrite the list from the current findings, sorted, under a header comment. While a finding kind has no binding or a
 binding has an error, `--update-excluded` SHALL leave the list unchanged, print the errors, and exit with an error.
 
@@ -239,9 +238,10 @@ list. `yarn gates:check` SHALL exit with an error on a gate a check settles whos
 
 ### Requirement: A gate's weight sets what a violation costs
 
-A reviewer SHALL rate a violation by its gate's weight: 0.2 and 0.4 a suggestion, 0.6 and 0.8 important, 1.0
-blocking the merge. A violation with a concrete production failure SHALL be critical at any weight. Violations SHALL
-NOT be summed into a score.
+A reviewer SHALL rate a violation by its gate's weight. A violation of a 0.2 or 0.4 gate SHALL be worth fixing. The
+author SHALL fix it in the same pull request or in a follow-up pull request, and it SHALL NOT block the merge. A
+violation of a 0.6 or 0.8 gate SHALL be important. A violation of a 1.0 gate SHALL block the merge. A violation with
+a concrete production failure SHALL be critical at any weight. Violations SHALL NOT be summed into a score.
 
 #### Scenario: A violation of a 0.6 gate (manual)
 
@@ -255,10 +255,9 @@ NOT be summed into a score.
 
 ### Requirement: The quality-gates skill judges a pull request by the gates at its merge base
 
-`/quality-gates` SHALL read the gates at the merge base of `HEAD` and the base branch, so a pull request cannot
-weaken the gates that judge it, and SHALL warn, naming each file, when the range edits a gate. With no gate index at
-the merge base it SHALL read the working tree's index and say so. It SHALL stop on a range holding a
-`chore(upstream): sync` commit.
+`/quality-gates` SHALL read the gates at the merge base of `HEAD` and the base branch. It SHALL warn, naming each
+file, when the range edits a gate. With no gate index at the merge base, it SHALL read the working tree's index and
+say so. It SHALL stop on a range holding a `chore(upstream): sync` commit.
 
 #### Scenario: A pull request that edits a gate (manual)
 
@@ -282,9 +281,10 @@ the merge base it SHALL read the working tree's index and say so. It SHALL stop 
 
 ### Requirement: The quality-gates skill reports and changes nothing
 
-`/quality-gates` SHALL collect the added lines of a pull request, the lines of named files, or a draft text, leave
-out `server/` and `wasm/`, and in a pull request `.github/reviews/` too, run `gates-review` on them, and end with one
-summary line naming the highest open weight and the number of violations. It SHALL edit no file and block nothing.
+`/quality-gates` SHALL collect the added lines of a pull request, the lines of named files, or a draft text. It SHALL
+leave out `server/` and `wasm/`, and in a pull request `.github/reviews/` too. It SHALL run `gates-review` on the
+lines and end with one summary line naming the highest open weight and the number of violations. It SHALL edit no
+file and block nothing.
 
 #### Scenario: A pull request with findings (manual)
 
@@ -304,9 +304,8 @@ summary line naming the highest open weight and the number of violations. It SHA
 ### Requirement: The gate index is generated from the gate files
 
 `.agents/gates/INDEX.md` SHALL hold every gate's id, weight, test, how the bindings of `quality.config.json` settle
-it, and rule, sorted by id, and no other file of the folder, so a reviewer that takes one file per rule source reads
-every gate. The gates linter SHALL write it on request and SHALL exit with an error while the committed file differs
-from what it would write.
+it, and rule, sorted by id, and no other file of the folder. The gates linter SHALL write it on request. The linter
+SHALL exit with an error while the committed file differs from what it would write.
 
 #### Scenario: Writing the index
 

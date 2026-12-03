@@ -34,10 +34,10 @@ plan", lives only in `client-v2/CLAUDE.md`, so no spec states it and no requirem
 - Each capability under `openspec/specs/` gets a generated, committed `tests.md`: one row per clause naming the test
   file, test title, and level, "missing" for a clause the test has no step for, "manual", or "none". CI and `yarn run check`
   fail when a committed `tests.md` differs from the generator's output.
-- A committed exclude list, `.claude/skills/quality-spec-coverage/excluded.txt`, names the scenarios of
-  `openspec/specs/` not yet up to standard. CI fails on any other scenario that is uncovered, misses a clause, or has
-  an assertion clause whose first word is on a closed list of non-verbs; on a listed scenario that meets the standard
-  or no longer exists; and on a PR that adds a line its base branch lacks, so the list only shrinks. A new scenario
+- A committed exclude list, `.claude/skills/quality-gates/excluded.txt`, names the scenarios of `openspec/specs/`
+  not yet up to standard. CI fails on any other scenario that is uncovered, misses a clause, or has an assertion
+  clause whose first word is on a closed list of non-verbs. CI also fails on a listed scenario that meets the standard
+  or no longer exists, and on a PR that adds a line its base branch lacks, so the list only shrinks. A new scenario
   needs a test or the `(manual)` mark from the PR that adds it.
 - The quality tools share the `quality-` prefix and live in skill folders under `.claude/skills/`: the checker moves
   to `quality-spec-tests`, and the same skill writes the test of a listed scenario from its clauses and removes its
@@ -52,7 +52,7 @@ plan", lives only in `client-v2/CLAUDE.md`, so no spec states it and no requirem
   `client-v2-build-server-endpoint` for a THEN nested in its WHEN `describe`, where scenarios marked `(manual)` gain
   an integration test, the two flat `node --test` cases of `scripts/server-url-gate.test.mjs` take the clause form,
   and the scenario comments leave the in-source unit blocks.
-- Telemetry: no slice under `features/` or `widgets/` changes; the change adds, renames, and removes no telemetry
+- Telemetry: no slice under `features/` or `widgets/` changes. The change adds, renames, and removes no telemetry
   event, and touches no funnel step's code.
 
 User-visible consequence: none in the product. A contributor sees which clause of a scenario has no step, which
@@ -78,8 +78,8 @@ would leave the old clauses in `openspec/specs/`, which the gate reads, until ar
 
 ## Impact
 
-- Code: `.claude/skills/quality-spec-tests/` (the checker `scripts/spec-tests.mjs`, its tests, the exclude list
-  `excluded.txt`, and `SKILL.md`), `.claude/skills/quality-spec-tests/SKILL.md`, the root `Makefile` and
+- Code: `.claude/skills/quality-spec-tests/` (the checker `scripts/spec-tests.mjs`, its tests, and `SKILL.md`), the
+  exclude list `.claude/skills/quality-gates/excluded.txt`, the root `Makefile` and
   `Makefile.quality`, a `tests.md` generator under `client-v2/scripts/`, `client-v2/package.json` scripts, the
   `jest/valid-title` rule in `client-v2/eslint.config.mjs`, the `checks` job of
   `.github/workflows/reusable-client-v2.yml`, the tests of
