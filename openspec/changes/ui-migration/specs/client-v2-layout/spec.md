@@ -631,17 +631,16 @@ here and on the pages, SHALL be one target that ends in a chevron.
 
 ### Requirement: New project is measured
 
-New project SHALL send `new_project_started` with `framework` when Start
-makes a project, `new_project_start_failed` with `framework` when it fails,
-and `catalog_tab_switched` with `tab` when the user picks the other list. A
-failed Start SHALL be reported.
+New project SHALL send `catalog_tab_switched` with `tab` when the user picks
+the other list. Making a project is measured by the New project dialog
+(`new-project-dialog`, "The New project dialog is measured"), whose failed
+Create SHALL be reported.
 
-#### Scenario: Starting a project is measured
+#### Scenario: Switching lists is measured
 
-- **WHEN** a user picks Programs in New project, then Tutorials, then
-  presses Start with Native picked
+- **WHEN** a user picks Programs in New project, then Tutorials
 - **THEN** `catalog_tab_switched` is sent with `tab` `programs`, then
-  `tutorials`, and `new_project_started` with `framework` `Native`
+  `tutorials`
 
 ### Requirement: A start with no project opens on Home
 
@@ -651,9 +650,8 @@ page), and SHALL NOT open the gallery. Home SHALL hold the question "Where
 should we begin?" and a composer that takes a question and hands it to the
 assistant. From 768 px it
 SHALL hold three tiles, New project, Follow a tutorial and Open a program,
-and four tutorial cards; New project SHALL unfold the start-from-scratch
-row under the tiles, and the other two SHALL open the Tutorials and
-Programs pages. Below 768 px it SHALL hold quick starts for a new Anchor
+and four tutorial cards; New project SHALL open the New project dialog,
+and the other two SHALL open the Tutorials and Programs pages. Below 768 px it SHALL hold quick starts for a new Anchor
 project and a beginner tutorial, a Browse row that opens the Tutorials
 page, and the composer at its foot. Home SHALL give way to the work once a
 project is created or opened or a tutorial opens; projects listed
@@ -670,8 +668,8 @@ shows with no project open.
 
 #### Scenario: New project from Home
 
-- **WHEN** a user on Home clicks New project, names the project and starts
-  it
+- **WHEN** a user on Home clicks New project, names the project in the New
+  project dialog and presses Create
 - **THEN** Home gives way to the work, with the new project's files in the
   files column and its default file in the editor
 

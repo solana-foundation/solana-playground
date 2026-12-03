@@ -4,11 +4,7 @@ import { startTutorials } from "@/entities/tutorial";
 import { PgTutorial } from "@/utils";
 
 import type { BaseNewProjectProps } from "../ui/BaseNewProject";
-import {
-  toastImportFailed,
-  toastOpenFailed,
-  toastStartFailed,
-} from "../ui/open-failed-toast";
+import { toastImportFailed, toastOpenFailed } from "../ui/open-failed-toast";
 import { catalogPage } from "./catalog-page";
 import { importProgram, isImportCancel } from "./program-open";
 import type { CatalogPage } from "./telemetry";
@@ -19,15 +15,11 @@ import { useTutorialList } from "./use-tutorial-list";
 
 /** New project's state, held by its page and drawn by `NewProject` */
 export interface NewProjectState {
-  /** Everything `BaseNewProject` takes but Start from scratch */
-  view: Omit<BaseNewProjectProps, "scratch">;
-  /** An Open or an import runs: Start from scratch waits */
+  /** Everything `BaseNewProject` takes but the actions above the lists */
+  view: Omit<BaseNewProjectProps, "actions">;
+  /** An Open or an import runs: the New project button waits */
   busy: boolean;
-  /** Start from scratch reports its own run here, so the cards wait on it */
-  onStarting: (starting: boolean) => void;
-  /** Start from scratch's failure: a toast once the page was left */
-  onStartFailed: (message: string) => void;
-  /** An Open or Start runs: Import from GitHub waits */
+  /** An Open runs: Import from GitHub waits */
   isImportHeld: boolean;
   /** Import from GitHub reports its own run here, so the rest waits on it */
   onImporting: (importing: boolean) => void;
@@ -38,11 +30,10 @@ export interface NewProjectState {
 }
 
 /**
- * New project's state, held by its page. Whatever opens or starts from here
+ * New project's state, held by its page. Whatever opens or imports from here
  * closes the page (`close`), if this visit still shows it. A failure stays where it happened, or comes up
  * as a toast where nothing shows it: the page was left, or the failing card's
- * list is not the one shown. One Open, Start or import at a time across the
- * page.
+ * list is not the one shown. One Open or import at a time across the page.
  */
 export const useNewProject = (
   close: () => void,
@@ -51,7 +42,6 @@ export const useNewProject = (
   // Tutorials lead: a verified path is what this fork is for
   const [tab, setTab] = useState<CatalogPage>(initialTab);
   const [query, setQuery] = useState("");
-  const [starting, setStarting] = useState(false);
   const [importing, setImporting] = useState(false);
 
   // Whether the page still shows: once it is left, no card is left
@@ -70,7 +60,7 @@ export const useNewProject = (
   // Only this visit closes the page: an Open from an earlier one that ends
   // after the page was left and opened again must not close the new visit.
   // Kept by the store, not by this mount: the page remounts within one visit
-  // (Start from scratch switches the project under it)
+  // (an Open switches the project under it)
   const visit = useRef(catalogPage.visit());
   const closeIfOpen = () => {
     if (catalogPage.visit() === visit.current) close();
@@ -97,9 +87,9 @@ export const useNewProject = (
     startTutorials(PgTutorial.all)
   );
   const programs = useProgramList(query, programOpen.cardOpen);
-  const held = busy || starting || importing;
+  const held = busy || importing;
   // Each list refuses its own second Open; this refuses the other's while
-  // one runs, and any while Start runs
+  // one runs, and any while an import runs
   const unlessHeld =
     (openProject: (id: string) => Promise<void>) => async (id: string) => {
       if (!held) await openProject(id);
@@ -134,14 +124,9 @@ export const useNewProject = (
       },
     },
     busy: busy || importing,
-    onStarting: setStarting,
-    // Start sits above both lists, so only a left page hides its failure
-    onStartFailed: (message) => {
-      if (!open.current) toastStartFailed(message);
-    },
-    isImportHeld: busy || starting,
+    isImportHeld: busy,
     onImporting: setImporting,
-    // Import sits under Start, so only a left page hides its failure too
+    // Import sits above the lists, so only a left page hides its failure
     onImportFailed: (message) => {
       if (!open.current) toastImportFailed(message);
     },

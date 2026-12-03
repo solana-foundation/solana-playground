@@ -6,7 +6,7 @@ import {
   LONG,
   newProjectPage,
   openFiles,
-  openGallery,
+  openNewProjectPage,
   test,
 } from "./fixtures";
 
@@ -49,9 +49,8 @@ const stubTypeScriptRepository = async (page: Page) => {
 
 /** Opens New project and imports the link from its Import from GitHub card */
 const importFromNewProject = async (page: Page, link: string) => {
-  await openGallery(page);
+  await openNewProjectPage(page);
   const card = newProjectPage(page);
-  await expect(card).toBeVisible();
   await card.getByLabel("Import from GitHub").fill(link);
   await card.getByRole("button", { name: "Import", exact: true }).click();
 };

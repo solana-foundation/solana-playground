@@ -3,8 +3,9 @@ import { expect, test } from "@playwright/test";
 
 import {
   applyWrite,
+  createInDialog,
   currentProject,
-  openGallery,
+  openNewProjectDialog,
   projectMenu,
   projectRow,
 } from "./fixtures";
@@ -439,11 +440,8 @@ const createdProjectSurvives = async ({
 
   // A new project in A. B loaded with a list that does not have it, and
   // every re-open in B saves B's list back over the store's.
-  await openGallery(a);
-  const gallery = a.locator("[data-new-project]");
-  await gallery.getByLabel("Project name").fill("Second");
-  await gallery.getByRole("button", { name: /^Start/ }).click();
-  await expect(gallery).toBeHidden(LONG);
+  await openNewProjectDialog(a);
+  await createInDialog(a, "Second");
   await expect(currentProject(a)).toHaveText("Second", LONG);
 
   // Back to Shared, and a new file there: B has Shared open, so it re-opens

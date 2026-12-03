@@ -1,26 +1,21 @@
 import type { Page } from "@playwright/test";
 
-import { requireFor } from "../src/test-utils/require-for";
 import {
   currentProject,
   expect,
   home,
   LONG,
+  newProjectDialog,
   newProjectPage,
-  openGallery,
+  openNewProjectDialog,
+  openNewProjectPage,
   PROGRAM,
   seedWorkspace,
   stubPrograms,
   test,
 } from "./fixtures";
 import { lineOf, linesOn, linesRead } from "./telemetry";
-import {
-  DESK,
-  DOCK_DESK,
-  openPhoneMenu,
-  PHONE,
-  waitForPhonePage,
-} from "./viewports";
+import { DOCK_DESK, PHONE } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
@@ -31,38 +26,130 @@ test.use({ viewport: DOCK_DESK });
 const list = (page: Page, name: "Tutorials" | "Programs") =>
   newProjectPage(page).getByRole("radio", { name: new RegExp(`^${name}`) });
 
-test("client-v2-layout: New project from the navigation", async ({
+/** A radio of the dialog's "Start" list, by its exact name */
+const start = (page: Page, name: string) =>
+  newProjectDialog(page).getByRole("radio", { name, exact: true });
+
+test("client-v2-layout: Opening from the navigation", async ({
   seededPage: page,
 }) => {
   const lines = linesOn(page);
-  await openGallery(page);
-  await expect(newProjectPage(page)).toBeVisible();
-  // A page in the content area, under its own bar, and the item marked
-  // current: no dialog
-  await expect(
-    page.getByRole("dialog", { name: "What do you want to build?" })
-  ).toHaveCount(0);
-  await expect(
-    page
-      .locator('[data-slot="sidebar"]')
-      .getByRole("button", { name: "New project" })
-  ).toHaveAttribute("data-active", "true");
+  await openNewProjectDialog(page);
+
+  await expect(newProjectDialog(page)).toBeVisible();
+  // A dialog over the work: no page opens behind it
+  await expect(newProjectPage(page)).toHaveCount(0);
   await expect
-    .poll(() => lineOf(lines, "catalog_shown"))
-    .toContain("new-project");
+    .poll(() => lineOf(lines, "new_project_dialog_opened"))
+    .toContain("nav");
+});
+
+test("client-v2-layout: The three starts", async ({ seededPage: page }) => {
+  await openNewProjectDialog(page);
+
+  const group = newProjectDialog(page).getByRole("radiogroup", {
+    name: "Start",
+  });
+  await expect(group.getByRole("radio")).toHaveCount(3);
+  for (const [i, name] of ["Anchor", "Native", "TypeScript client"].entries()) {
+    await expect(group.getByRole("radio").nth(i)).toHaveAccessibleName(name);
+  }
+  await expect(start(page, "Anchor")).toHaveAttribute("aria-checked", "true");
+  await expect(
+    newProjectDialog(page).getByRole("button", {
+      name: "Create Anchor project",
+    })
+  ).toBeVisible();
+});
+
+test("client-v2-layout: Anchor's one version", async ({ seededPage: page }) => {
+  await openNewProjectDialog(page);
+
+  await expect(newProjectDialog(page).getByText("Anchor 1.1.2")).toBeVisible();
+  await expect(
+    newProjectDialog(page).getByRole("combobox", { name: "Version" })
+  ).toHaveCount(0);
+});
+
+test("client-v2-layout: Creating a Native project", async ({
+  seededPage: page,
+}) => {
+  await openNewProjectDialog(page);
+  await start(page, "Native").click();
+  await newProjectDialog(page)
+    .getByRole("button", { name: "Create Native project" })
+    .click();
+
+  await expect(newProjectDialog(page)).toBeHidden(LONG);
+  await expect(currentProject(page)).toHaveText("native-project", LONG);
+});
+
+test("client-v2-layout: Creating a TypeScript client", async ({
+  seededPage: page,
+}) => {
+  await openNewProjectDialog(page);
+  await start(page, "TypeScript client").click();
+  await newProjectDialog(page)
+    .getByRole("button", { name: "Create TypeScript client project" })
+    .click();
+
+  await expect(newProjectDialog(page)).toBeHidden(LONG);
+  await expect(currentProject(page)).toHaveText(
+    "typescript-client-project",
+    LONG
+  );
+  await expect(
+    page.getByText("Client project", { exact: true }).first()
+  ).toBeVisible(LONG);
+});
+
+test("client-v2-layout: Following a tutorial", async ({ seededPage: page }) => {
+  await openNewProjectDialog(page);
+  await newProjectDialog(page)
+    .getByRole("button", { name: /^Follow a tutorial/ })
+    .click();
+
+  await expect(newProjectDialog(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/tutorials\/?$/);
+  await expect(
+    page.getByRole("searchbox", { name: "Search tutorials" })
+  ).toBeVisible();
+});
+
+test("client-v2-layout: Closing without a project", async ({
+  seededPage: page,
+}) => {
+  await openNewProjectDialog(page);
+  await page.keyboard.press("Escape");
+
+  await expect(newProjectDialog(page)).toBeHidden();
+  await expect(currentProject(page)).toHaveText("e2e-project");
+});
+
+test("client-v2-layout: The /new page", async ({ seededPage: page }) => {
+  await openNewProjectPage(page);
+
+  const shown = newProjectPage(page);
+  await expect(
+    shown.getByRole("button", { name: "New project", exact: true })
+  ).toBeVisible();
+  await expect(shown.getByLabel("Import from GitHub")).toBeVisible();
+  await expect(list(page, "Tutorials")).toBeVisible();
+  await expect(list(page, "Programs")).toBeVisible();
+  await expect(
+    shown.getByRole("radiogroup", { name: "Framework" })
+  ).toHaveCount(0);
+
+  await shown.getByRole("button", { name: "New project", exact: true }).click();
+  await expect(newProjectDialog(page)).toBeVisible();
 });
 
 test("client-v2-layout: New project lists only the ready tutorials", async ({
   seededPage: page,
 }) => {
-  await openGallery(page);
-  await expect(newProjectPage(page)).toBeVisible();
+  await openNewProjectPage(page);
 
   await expect(list(page, "Tutorials")).toHaveText("Tutorials3");
-  const cards = newProjectPage(page).getByRole("button", {
-    name: /^(Open|Continue) /,
-  });
-  await expect(cards).toHaveText(["", "", ""]);
   for (const name of ["Hello Anchor", "Lumberjack", "Zero Copy"]) {
     await expect(
       newProjectPage(page).getByRole("button", { name: `Open ${name}` })
@@ -73,55 +160,12 @@ test("client-v2-layout: New project lists only the ready tutorials", async ({
   ).toHaveCount(0);
 });
 
-test("client-v2-layout: Starting an Anchor project from New project", async ({
-  seededPage: page,
-}) => {
-  await openGallery(page);
-  await expect(newProjectPage(page)).toBeVisible();
-  await expect(
-    newProjectPage(page).getByRole("radio", { name: /Anchor/ })
-  ).toHaveAttribute("aria-checked", "true");
-
-  await newProjectPage(page).getByLabel("Project name").fill("from-scratch");
-  await newProjectPage(page)
-    .getByRole("button", { name: /^Start/ })
-    .click();
-
-  await expect(newProjectPage(page)).toBeHidden(LONG);
-  await expect(currentProject(page)).toHaveText("from-scratch", LONG);
-});
-
-test("client-v2-layout: New project's controls line up", async ({
-  seededPage: page,
-}) => {
-  await page.setViewportSize(DESK);
-  await openGallery(page);
-  await expect(newProjectPage(page)).toBeVisible();
-
-  const boxes = await Promise.all(
-    [
-      newProjectPage(page).getByRole("radio", { name: /Anchor/ }),
-      newProjectPage(page).getByLabel("Project name"),
-      newProjectPage(page).getByRole("button", { name: /^Start/ }),
-    ].map(async (l) =>
-      requireFor("a control's bounding box")(await l.boundingBox())
-    )
-  );
-  const heights = boxes.map((b) => Math.round(b.height));
-  const middles = boxes.map((b) => Math.round(b.y + b.height / 2));
-  expect(new Set(heights).size).toBe(1);
-  // Framework is its own row; the name and Start share the one under it
-  const [framework, name, start] = middles;
-  expect(name).toBe(start);
-  expect(framework).toBeLessThan(name);
-});
-
 test("client-v2-layout: Opening a program from New project", async ({
   page,
 }) => {
   await stubPrograms(page);
   await seedWorkspace(page);
-  await openGallery(page);
+  await openNewProjectPage(page);
 
   await list(page, "Programs").click();
   await expect(list(page, "Programs")).toHaveText("Programs1");
@@ -133,22 +177,14 @@ test("client-v2-layout: Opening a program from New project", async ({
   await expect(page.locator("#root-dir")).toContainText("lib.rs", LONG);
 });
 
-test("client-v2-layout: Starting a project is measured", async ({
+test("client-v2-layout: Switching lists is measured", async ({
   seededPage: page,
 }) => {
   const lines = linesOn(page);
-  await openGallery(page);
+  await openNewProjectPage(page);
 
   await list(page, "Programs").click();
   await list(page, "Tutorials").click();
-  await newProjectPage(page)
-    .getByRole("radio", { name: /Native/ })
-    .click();
-  await newProjectPage(page).getByLabel("Project name").fill("measured");
-  await newProjectPage(page)
-    .getByRole("button", { name: /^Start/ })
-    .click();
-  await expect(newProjectPage(page)).toBeHidden(LONG);
 
   await linesRead(lines);
   const switched = lines.filter((l) =>
@@ -157,9 +193,6 @@ test("client-v2-layout: Starting a project is measured", async ({
   expect(switched).toHaveLength(2);
   expect(switched[0]).toContain("programs");
   expect(switched[1]).toContain("tutorials");
-  await expect
-    .poll(() => lineOf(lines, "new_project_started"))
-    .toContain("Native");
 });
 
 test.describe("on a phone", () => {
@@ -167,29 +200,28 @@ test.describe("on a phone", () => {
 
   // `seededPage` makes its project through the desktop Home's tile, which a
   // phone does not draw; New project needs no project open
-  test("client-v2-layout: New project on a phone is a page", async ({
-    page,
-    browserName,
-  }) => {
-    test.fixme(
-      browserName === "firefox",
-      "On Firefox the Seahorse framework button's label is 3 px wider than the button (scrollWidth 106 > clientWidth 103), until HOO-2717 removes Seahorse from New project"
-    );
+  test("the New project dialog fills a phone's screen", async ({ page }) => {
     await page.goto("/");
     await expect(home(page)).toBeVisible(LONG);
-    await openPhoneMenu(page);
-    await page
-      .getByRole("region", { name: "Navigation" })
-      .getByRole("button", { name: "New project" })
+    await openNewProjectPage(page);
+    await newProjectPage(page)
+      .getByRole("button", { name: "New project", exact: true })
       .click();
-    await waitForPhonePage(page, "Work");
 
-    await expect(newProjectPage(page)).toBeVisible();
-    await expect(
-      page.getByRole("region", { name: "Work" }).getByText("New project", {
-        exact: true,
-      })
-    ).toBeVisible();
+    // Polled: the dialog grows into place as it opens
+    await expect
+      .poll(() => newProjectDialog(page).boundingBox())
+      .toMatchObject({ x: 0, y: 0, width: PHONE.width, height: PHONE.height });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(PHONE.width);
+  });
+
+  test("client-v2-layout: New project on a phone is a page", async ({
+    page,
+  }) => {
+    await openNewProjectPage(page);
+
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
     ).toBeLessThanOrEqual(PHONE.width);
@@ -208,9 +240,6 @@ test.describe("on a phone", () => {
     await expect(cards.first()).toBeVisible();
     // A tutorial's card keeps its one button, drawn as the corner square
     await expect(cards.first().locator("[data-card-corner]")).toBeVisible();
-    await expect(
-      cards.first().getByRole("button", { name: /^Open / })
-    ).toBeVisible();
 
     await list(page, "Programs").click();
     await expect(cards.first()).toBeVisible();

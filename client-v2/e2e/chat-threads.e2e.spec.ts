@@ -2,7 +2,12 @@ import type { Page } from "@playwright/test";
 
 import { requireFor } from "../src/test-utils/require-for";
 import { expect, test } from "./fixtures";
-import { currentProject, openGallery, seedWorkspace } from "./fixtures";
+import {
+  createInDialog,
+  currentProject,
+  openNewProjectDialog,
+  seedWorkspace,
+} from "./fixtures";
 import { DOCK_DESK } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
@@ -240,12 +245,8 @@ test("each project keeps its own conversation", async ({ page }) => {
   await addMessage(page, "about alpha");
   const alpha = await threadId(page);
 
-  await openGallery(page);
-  const gallery = page.locator("[data-new-project]");
-  await expect(gallery).toBeVisible();
-  await gallery.getByLabel("Project name").fill("beta");
-  await gallery.getByRole("button", { name: /^Start/ }).click();
-  await expect(gallery).toBeHidden();
+  await openNewProjectDialog(page);
+  await createInDialog(page, "beta");
   await expect(currentProject(page)).toHaveText("beta");
 
   await addMessage(page, "about beta", { notThread: alpha });

@@ -1,4 +1,5 @@
 export { newProjectTelemetry } from "./model/telemetry";
+export { openNewProject } from "./model/dialog";
 export { IMPORT_FALLBACK } from "./model/link-import";
 export type {
   LinkImport,
@@ -7,11 +8,4 @@ export type {
 } from "./model/link-import";
 export { default as ImportFromUrl } from "./ui/ImportFromUrl";
 export type { ImportFromUrlProps } from "./ui/ImportFromUrl";
-export { default as StartFromScratch } from "./ui/StartFromScratch";
-export type { StartFromScratchProps } from "./ui/StartFromScratch";
-export { default as BaseStartFromScratch } from "./ui/BaseStartFromScratch";
-export type {
-  BaseStartFromScratchProps,
-  ScratchFramework,
-  Start,
-} from "./ui/BaseStartFromScratch";
+export { default as NewProjectDialog } from "./ui/NewProjectDialog";

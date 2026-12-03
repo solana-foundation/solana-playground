@@ -29,7 +29,7 @@ source outside its declaration, where a `track` call names it.
 | Arrive | `page_view` | none: GA4 counts a page that loaded | none: GA4 Enhanced Measurement (HOO-2409) | GA4 |
 | Arrive on Home | `home_shown` | none: a view | `useStartView` in `widgets/home/model/start-view.ts` | widgets/home |
 | Arrive on the catalog | `catalog_shown` | none: a view | `catalogPage` in `widgets/catalog/model/catalog-page.ts` | widgets/catalog |
-| Get a project: new | `new_project_started` | `new_project_start_failed` | `StartFromScratch` in `features/new-project/ui/StartFromScratch.tsx` | features/new-project |
+| Get a project: new | `new_project_started` | `new_project_start_failed` | `NewProjectDialog` in `features/new-project/ui/NewProjectDialog.tsx` | features/new-project |
 | Get a project: from the catalog | `catalog_item_opened` | `catalog_open_failed` | `useCardOpen` in `widgets/catalog/model/use-card-open.ts` | widgets/catalog |
 | Get a project: import | `project_imported` | `project_import_failed` | `ImportGithub` and its `Example` in `views/sidebar/explorer/Component/Modals/ImportGithub.tsx`; `ImportFs` in `Modals/ImportFs.tsx`; `ImportTemporary` in `Modals/ImportTemporary.tsx` | features/project-files |
 | Get a project: view a GitHub link | `project_viewed` | `project_view_failed` | `trackView` in `features/project-files/model/view.ts`, around `PgGithub.getFiles` in `github` (`/github/<owner>/<repo>…`, `routes/github/github.tsx`) | features/project-files |

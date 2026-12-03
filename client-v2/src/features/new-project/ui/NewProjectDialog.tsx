@@ -1,0 +1,133 @@
+import { FileCode } from "lucide-react";
+import { useState } from "react";
+import rcompare from "semver/functions/rcompare";
+
+import { PgFramework } from "@/utils";
+
+import { closeNewProject, useNewProjectOpen } from "../model/dialog";
+import type { OfferedFramework, ProjectStart } from "../model/telemetry";
+import { newProjectTelemetry } from "../model/telemetry";
+import {
+  defaultName,
+  isFramework,
+  useProjectCreation,
+} from "../model/use-project-creation";
+import type { StartChoice } from "./BaseNewProjectDialog";
+import BaseNewProjectDialog from "./BaseNewProjectDialog";
+import SolanaMark from "./SolanaMark";
+
+const CLIENT = "TypeScript client";
+
+/** One line under each start's name */
+const DESCRIPTIONS: Record<ProjectStart, string> = {
+  Anchor: "A Rust program with the Anchor framework.",
+  Native: "A Rust program with no framework.",
+  [CLIENT]: "A script that talks to the cluster, with no program.",
+};
+
+/** A framework's icon in the dialog, monochrome like the client's */
+const iconOf = (framework: typeof PgFramework.all[number]) =>
+  framework.name === "Native" ? (
+    <SolanaMark />
+  ) : (
+    <img src={framework.icon} alt="" className="size-5 rounded-[4px]" />
+  );
+
+const isOffered = (name: FrameworkName): name is OfferedFramework =>
+  name !== "Seahorse";
+
+/** The offered frameworks, then the client, as the spec orders them */
+const startsOf = (): StartChoice[] => [
+  ...PgFramework.all.flatMap((f) =>
+    isOffered(f.name)
+      ? [{ name: f.name, description: DESCRIPTIONS[f.name], icon: iconOf(f) }]
+      : []
+  ),
+  { name: CLIENT, description: DESCRIPTIONS[CLIENT], icon: <FileCode /> },
+];
+
+/** A start's versions, newest first, as upstream's `CreateWorkspace` sorts them */
+const versionsOf = (start: ProjectStart) =>
+  isFramework(start) ? [...PgFramework.get(start).versions].sort(rcompare) : [];
+
+export interface NewProjectDialogProps {
+  /** A project was made and opened: a page the dialog was opened over closes */
+  onCreated: () => void;
+  /** "Follow a tutorial" was pressed: the Tutorials page opens */
+  onFollowTutorial: () => void;
+}
+
+/**
+ * The New project dialog, connected: `openNewProject` opens it, and
+ * `useProjectCreation` makes the chosen start's project.
+ */
+const NewProjectDialog = ({
+  onCreated,
+  onFollowTutorial,
+}: NewProjectDialogProps) => {
+  const isOpen = useNewProjectOpen();
+  const starts = startsOf();
+  const first = starts[0].name;
+  const [start, setStart] = useState<ProjectStart>(first);
+  const versions = versionsOf(start);
+  const [version, setVersion] = useState<string | undefined>(versions[0]);
+  const [name, setName] = useState("");
+  const { creation, create, reset, checkName } = useProjectCreation(() => {
+    close();
+    onCreated();
+  });
+  const isCreating = creation.state === "creating";
+
+  const handleStart = (next: ProjectStart) => {
+    setStart(next);
+    setVersion(versionsOf(next)[0]);
+    if (!isCreating) checkName(name);
+  };
+
+  // Each open starts again from the first start and an empty name
+  const close = () => {
+    closeNewProject();
+    handleStart(first);
+    setName("");
+    reset();
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    // A project being made finishes in the dialog, which says how it went
+    if (!next && !isCreating) close();
+  };
+
+  const handleName = (next: string) => {
+    setName(next);
+    if (!isCreating) checkName(next);
+  };
+
+  const handleFollowTutorial = () => {
+    // A late Create would close the Tutorials page this opens
+    if (isCreating) return;
+    newProjectTelemetry.track("new_project_tutorial_chosen", {});
+    close();
+    onFollowTutorial();
+  };
+
+  return (
+    <BaseNewProjectDialog
+      open={isOpen}
+      onOpenChange={handleOpenChange}
+      starts={starts}
+      start={start}
+      onStart={handleStart}
+      versions={versions}
+      version={version}
+      onVersion={setVersion}
+      name={name}
+      onName={handleName}
+      placeholder={defaultName(start)}
+      creation={creation}
+      onCreate={() => create({ start, version, name })}
+      onFollowTutorial={handleFollowTutorial}
+    />
+  );
+};
+
+export default NewProjectDialog;

@@ -135,12 +135,7 @@ architecture/narrow-exports: unused-export: features/idl-build-guide#Download
 architecture/narrow-exports: unused-export: features/idl-build-guide#GuideSurface
 architecture/narrow-exports: unused-export: features/idl-build-guide#IdlBuildGuideProps
 architecture/narrow-exports: unused-export: features/idl-build-guide#idlBuildGuideTelemetry
-architecture/narrow-exports: unused-export: features/new-project#BaseStartFromScratch
-architecture/narrow-exports: unused-export: features/new-project#BaseStartFromScratchProps
 architecture/narrow-exports: unused-export: features/new-project#ImportFromUrlProps
-architecture/narrow-exports: unused-export: features/new-project#ScratchFramework
-architecture/narrow-exports: unused-export: features/new-project#Start
-architecture/narrow-exports: unused-export: features/new-project#StartFromScratchProps
 architecture/narrow-exports: unused-export: features/new-project#newProjectTelemetry
 architecture/narrow-exports: unused-export: features/program-build#BuildFailedReason
 architecture/narrow-exports: unused-export: features/program-build#BuildFramework

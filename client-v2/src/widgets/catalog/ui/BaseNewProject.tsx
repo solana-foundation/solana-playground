@@ -15,8 +15,8 @@ import BaseTutorialGrid from "./BaseTutorialGrid";
 import CatalogSearch from "./CatalogSearch";
 
 export interface BaseNewProjectProps {
-  /** Start from scratch, drawn above the lists */
-  scratch: ReactNode;
+  /** The New project button and Import from GitHub, drawn above the lists */
+  actions: ReactNode;
   tab: CatalogPage;
   onTab: (tab: CatalogPage) => void;
   counts: Record<CatalogPage, ListCount>;
@@ -42,13 +42,13 @@ const TABS: { value: CatalogPage; label: string }[] = [
 ];
 
 /**
- * The prototype's "What do you want to build?": start from scratch, then
+ * The prototype's "What do you want to build?": a new project or an import, then
  * Tutorials and Programs as one choice with a count each beside the search
  * field, then the chosen list's cards, as a page beside Tutorials and
  * Programs, at their width.
  */
 const BaseNewProject = ({
-  scratch,
+  actions,
   tab,
   onTab,
   counts,
@@ -67,7 +67,7 @@ const BaseNewProject = ({
       stays in this browser until you deploy.
     </p>
 
-    {scratch}
+    {actions}
 
     <div className="flex flex-wrap items-center gap-3">
       <Segmented

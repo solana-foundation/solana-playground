@@ -59,6 +59,18 @@ export type FrameworkParam<N extends string> = {
     files: TupleFiles;
   }>;
 
+  /** Versions a new project can start from, in any order; none by default */
+  versions?: string[];
+
+  /**
+   * Get the files of a new project at `version`, in the playground layout.
+   *
+   * @param version one of `versions`
+   * @throws for a version outside `versions`
+   * @returns the template files
+   */
+  getTemplateFiles?: (version: string) => Promise<TupleFiles>;
+
   /** Lazy load the **to** playground conversion module, defaults to `./import` */
   import?: () => Promise<{
     /**
@@ -93,7 +105,12 @@ export type FrameworkParam<N extends string> = {
 /** Created framework */
 export type Framework<N extends string = string> = RequiredKey<
   FrameworkParam<N>,
-  "getIsCurrent" | "getDefaultFiles" | "import" | "export"
+  | "getIsCurrent"
+  | "getDefaultFiles"
+  | "versions"
+  | "getTemplateFiles"
+  | "import"
+  | "export"
 >;
 
 /** What `exportWorkspace` throws when it cannot tell a project's framework */

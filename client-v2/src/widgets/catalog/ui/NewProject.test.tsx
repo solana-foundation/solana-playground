@@ -55,33 +55,9 @@ vi.mock("@/entities/tutorial", async () => ({
   useTutorialProgress: () => (name: string) =>
     progress.get(name) ?? { state: "new" },
 }));
-// What New project gave Start from scratch for a failure, kept past unmount
-const scratch = vi.hoisted(() => ({
-  onFailed: undefined as ((message: string) => void) | undefined,
-}));
+const mockOpenNewProject = vi.hoisted(() => vi.fn());
 vi.mock("@/features/new-project", () => ({
-  // Stands in for Start from scratch: it waits on `held`, says when it runs
-  StartFromScratch: ({
-    held,
-    onRunning,
-    onFailed,
-  }: {
-    held: boolean;
-    onRunning: (running: boolean) => void;
-    onFailed: (message: string) => void;
-  }) => {
-    scratch.onFailed = onFailed;
-    return (
-      <button
-        type="button"
-        data-testid="scratch"
-        disabled={held}
-        onClick={() => onRunning(true)}
-      >
-        Start
-      </button>
-    );
-  },
+  openNewProject: mockOpenNewProject,
   // Stands in for Import from GitHub, which has tests of its own: it waits on
   // `held`, says when it runs, and keeps what New project gave it
   ImportFromUrl: (props: ImportFromUrlProps) => {
@@ -141,6 +117,7 @@ beforeEach(() => {
   utils.PgGithub.import.mockReset().mockResolvedValue(undefined);
   utils.PgTutorial.open.mockReset().mockResolvedValue(undefined);
   close.mockReset();
+  mockOpenNewProject.mockReset();
   progress.clear();
   utils.PgView.setToast.mockReset();
   sent = memoryProvider();
@@ -156,11 +133,12 @@ afterEach(() => {
 
 const named = (name: string) => sent.events.filter((e) => e.name === name);
 const choice = (name: RegExp) => screen.getByRole("radio", { name });
+const newProject = () => screen.getByRole("button", { name: "New project" });
 
-it("holds Start from scratch, the two lists with their counts, and the tutorials", async () => {
+it("holds the New project button, the two lists with their counts, and the tutorials", async () => {
   render(<NewProject />);
 
-  expect(screen.getByTestId("scratch")).toBeTruthy();
+  expect(newProject()).toBeTruthy();
   expect(choice(/Tutorials/).textContent).toBe("Tutorials1");
   expect(choice(/Programs/).textContent).toBe("Programs…");
   await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
@@ -344,7 +322,15 @@ const held = () => {
   return { promise, release, fail };
 };
 
-it("holds the other list's Opens and Start while one Open runs", async () => {
+it("opens the New project dialog from the page", () => {
+  render(<NewProject />);
+
+  fireEvent.click(newProject());
+
+  expect(mockOpenNewProject.mock.calls).toEqual([["new_page"]]);
+});
+
+it("holds the other list's Opens and New project while one Open runs", async () => {
   const open = held();
   utils.PgTutorial.open.mockReturnValueOnce(open.promise);
   render(<NewProject />);
@@ -354,25 +340,12 @@ it("holds the other list's Opens and Start while one Open runs", async () => {
   const drift = await screen.findByRole("button", { name: "Open drift" });
   expect(drift).toHaveProperty("disabled", true);
   fireEvent.click(screen.getByRole("button", { name: "drift" }));
-  expect(screen.getByTestId("scratch")).toHaveProperty("disabled", true);
+  expect(newProject()).toHaveProperty("disabled", true);
   expect(screen.getByTestId("import")).toHaveProperty("disabled", true);
   expect(utils.PgGithub.import).not.toHaveBeenCalled();
 
   await act(async () => open.release());
   expect(close).toHaveBeenCalledTimes(1);
-});
-
-it("holds every card while Start makes a project", async () => {
-  render(<NewProject />);
-
-  fireEvent.click(screen.getByTestId("scratch"));
-
-  expect(
-    screen.getByRole("button", { name: "Open Hello Anchor" })
-  ).toHaveProperty("disabled", true);
-  expect(screen.getByTestId("import")).toHaveProperty("disabled", true);
-  // The program count lands after the listing's fetch, past the last assertion
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
 });
 
 it("keeps the page for a cancelled import, and says nothing", async () => {
@@ -472,36 +445,24 @@ it("toasts an Open that fails while its list is not the one shown", async () => 
   expect(close).not.toHaveBeenCalled();
 });
 
-it("toasts a Start that fails after the page was left, and only then", async () => {
-  const { unmount } = render(<NewProject />);
-  await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
-
-  act(() => scratch.onFailed?.("Workspace already exists"));
-  expect(utils.PgView.setToast).not.toHaveBeenCalled();
-
-  unmount();
-  scratch.onFailed?.("Workspace already exists");
-  expect(utils.PgView.setToast).toHaveBeenCalledTimes(1);
-});
-
 it("hands Import from GitHub the link import", () => {
   render(<NewProject />);
   expect(linkCard.props?.importLink).toBe(mockImportLink);
 });
 
-it("holds Start and every card while an import runs", async () => {
+it("holds New project and every card while an import runs", async () => {
   render(<NewProject />);
 
   fireEvent.click(screen.getByTestId("import"));
 
-  expect(screen.getByTestId("scratch")).toHaveProperty("disabled", true);
+  expect(newProject()).toHaveProperty("disabled", true);
   const open = screen.getByRole("button", { name: "Open Hello Anchor" });
   expect(open).toHaveProperty("disabled", true);
   fireEvent.click(open);
   expect(utils.PgTutorial.open).not.toHaveBeenCalled();
 
   act(() => linkCard.props?.onRunning?.(false));
-  expect(screen.getByTestId("scratch")).toHaveProperty("disabled", false);
+  expect(newProject()).toHaveProperty("disabled", false);
   await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs1"));
 });
 
