@@ -1,9 +1,4 @@
-/**
- * The import-graph check of `yarn gates:check`: cohesion, coupling, unused entry exports, and new UI under a legacy
- * root of `client-v2/src`; the rules are the `architecture-checks` spec (openspec/specs/architecture-checks/spec.md).
- *
- *   node .claude/skills/quality-gates/checks/import-graph.mjs --report   # print Ca and Ce per slice; gates nothing
- */
+/** The import-graph check of `yarn gates:check`, by the `architecture-checks` spec; run directly, it prints Ca and Ce. */
 import { execFile } from "child_process";
 import fs from "fs/promises";
 import { createRequire } from "module";

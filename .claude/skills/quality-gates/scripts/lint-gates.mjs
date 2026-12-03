@@ -57,7 +57,18 @@ const lintGate = (file, text) => {
   return errors;
 };
 
-export const renderIndex = (files) =>
+// The index carries it, so gates-review skips a gate a script settles
+export const settledBy = (entry) => {
+  if (entry === undefined) return "not in settled-by.json";
+  if (entry.eslint) return `settled by yarn lint (${entry.eslint})`;
+  if (entry.check) return `settled by the ${entry.check} check`;
+  const partly = entry.partly
+    ? `, partly settled by yarn lint (${entry.partly})`
+    : "";
+  return `left to gates-review${partly}`;
+};
+
+export const renderIndex = (map, files) =>
   [
     INDEX_HEADER,
     ...Object.entries(files)
@@ -68,15 +79,15 @@ export const renderIndex = (files) =>
         const { fields, body } = splitGate(text);
         return `## ${id}\n\nweight: ${fields.weight} · test: ${
           fields.test
-        }\n\n${body.trim()}`;
+        } · ${settledBy(map[id])}\n\n${body.trim()}`;
       }),
   ].join("\n\n") + "\n";
 
-export const lintGates = (files) => {
+export const lintGates = (map, files) => {
   const errors = Object.entries(files)
     .filter(([file]) => isGate(file))
     .flatMap(([file, text]) => lintGate(file, text));
-  if (files[INDEX] !== renderIndex(files)) {
+  if (files[INDEX] !== renderIndex(map, files)) {
     errors.push(
       `${INDEX} is stale or missing: run node lint-gates.mjs --write-index <gates dir>`
     );
@@ -109,10 +120,13 @@ if (
     process.exit(2);
   }
   const files = await readGates(dir);
+  const map = JSON.parse(
+    await readFile(new URL("../settled-by.json", import.meta.url), "utf8")
+  );
   if (write) {
-    await writeFile(path.join(dir, INDEX), renderIndex(files));
+    await writeFile(path.join(dir, INDEX), renderIndex(map, files));
   } else {
-    const errors = lintGates(files);
+    const errors = lintGates(map, files);
     if (errors.length > 0) {
       console.error(errors.join("\n"));
       process.exit(1);

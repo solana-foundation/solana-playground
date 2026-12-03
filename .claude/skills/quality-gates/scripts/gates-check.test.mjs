@@ -37,7 +37,7 @@ const fixture = async (name, gates, map) => {
       ])
     ),
     ".agents/gates/README.md": "# Gates\n",
-    ".agents/gates/INDEX.md": renderIndex(files),
+    ".agents/gates/INDEX.md": renderIndex(map, files),
     [MAP_PATH]: JSON.stringify(map),
   });
   return root;
@@ -471,10 +471,10 @@ describe("quality-gates: The pull request that adds a scripted gate", () => {
       await git(root)("tag", "base");
       await writeAll(root, {
         ".agents/gates/writing/heavy.md": gateFile(0.6),
-        ".agents/gates/INDEX.md": renderIndex({
-          "writing/a.md": gateFile(0.6),
-          "writing/heavy.md": gateFile(0.6),
-        }),
+        ".agents/gates/INDEX.md": renderIndex(
+          { "writing/a": { judgement: true }, "writing/heavy": FAKE },
+          { "writing/a.md": gateFile(0.6), "writing/heavy.md": gateFile(0.6) }
+        ),
         [MAP_PATH]: JSON.stringify({
           "writing/a": { judgement: true },
           "writing/heavy": FAKE,

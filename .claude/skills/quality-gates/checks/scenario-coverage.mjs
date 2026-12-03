@@ -1,7 +1,4 @@
-/**
- * The scenario check of `yarn gates:check`: a scenario of `openspec/specs/` with neither a test nor a reasoned
- * `(manual)` mark; the rules are the `scenario-tests` spec (openspec/changes/scenario-tests/specs/scenario-tests/spec.md).
- */
+/** The scenario check of `yarn gates:check`, by the `scenario-tests` spec. */
 import path from "path";
 
 import {

@@ -57,18 +57,16 @@ A PR must not weaken the gates that judge it, so the gates come from the merge b
 git -C <root> ls-tree -r --name-only <merge-base> .agents/gates
 ```
 
-For each listed `.md` file other than `.agents/gates/README.md` and the generated `.agents/gates/INDEX.md`, append to `<dir>/gates.md` a line
-`<!-- gate <id> -->`, where the id is the path under `.agents/gates/` without `.md`, then the output of
-`git -C <root> show <merge-base>:<path>`.
+Write the index at the merge base to `<dir>/gates.md`: `git -C <root> show <merge-base>:.agents/gates/INDEX.md`. Its
+line under each gate says how the gate is settled, and `gates-review` judges only the gates left to it.
 
 Warn, naming each file, for every gate file the range or the working tree changes:
 `git -C <root> diff --name-only <merge-base> -- .agents/gates` and
 `git -C <root> ls-files --others --exclude-standard -- .agents/gates`. Such an edit takes effect only after it
 merges.
 
-**No gate at the merge base** (the PR that adds the gates): build `<dir>/gates.md` the same way from the working
-tree files under `<root>/.agents/gates/`, print `gates read from the working tree: none on <base> yet`, and skip
-the warnings.
+**No index at the merge base** (the PR that adds it): copy `<root>/.agents/gates/INDEX.md` from the working tree,
+print `gates read from the working tree: none on <base> yet`, and skip the warnings.
 
 Then run `node <skill>/scripts/lint-gates.mjs <root>/.agents/gates`. Print each error it reports as a warning: a
 malformed gate in the working tree fails the PR that adds it through `yarn gates:check`, not through this run.
@@ -93,7 +91,7 @@ bash <skill>/scripts/changed-lines.sh files <root> <path>... > <dir>/changed-lin
 ```
 
 **`draft`**: the text under discussion in the conversation, written as rows `draft\t<line number>\t<line>`.
-Keep only the blocks of `<dir>/gates.md` whose id starts `writing/`.
+Keep only the blocks of `<dir>/gates.md` whose `## ` heading starts `writing/`.
 
 No rows → print `quality-gates: no changed lines in scope` and stop.
 

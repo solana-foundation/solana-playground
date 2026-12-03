@@ -131,6 +131,11 @@ const GATE_FILES = Object.fromEntries(
   ])
 );
 const GRAPH = { check: "import-graph" };
+const MAP = {
+  "architecture/cohesive-module": GRAPH,
+  "architecture/narrow-coupling": GRAPH,
+  "architecture/ui-in-current-structure": GRAPH,
+};
 const SETUP = {
   ...Object.fromEntries(
     Object.entries(GATE_FILES).map(([file, text]) => [
@@ -138,12 +143,8 @@ const SETUP = {
       text,
     ])
   ),
-  ".agents/gates/INDEX.md": renderIndex(GATE_FILES),
-  [MAP_PATH]: JSON.stringify({
-    "architecture/cohesive-module": GRAPH,
-    "architecture/narrow-coupling": GRAPH,
-    "architecture/ui-in-current-structure": GRAPH,
-  }),
+  ".agents/gates/INDEX.md": renderIndex(MAP, GATE_FILES),
+  [MAP_PATH]: JSON.stringify(MAP),
   ".claude/skills/quality-gates/checks/import-graph.mjs": `export * from ${JSON.stringify(
     CHECK_MODULE
   )};\n`,

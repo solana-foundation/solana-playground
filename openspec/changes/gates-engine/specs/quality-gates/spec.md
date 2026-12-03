@@ -154,3 +154,73 @@ gate and the lines on the list.
 
 - **WHEN** a check returns an unlisted finding for a gate of weight 0.8
 - **THEN** prints the gate id with `(weight 0.8)` above the finding's place and message
+
+## MODIFIED Requirements
+
+### Requirement: The gate index is generated from the gate files
+
+`.agents/gates/INDEX.md` SHALL hold every gate's id, weight, test, how the map of the `quality-gates` skill settles
+it, and rule, sorted by id, and no other file of the folder, so a reviewer that takes one file per rule source reads
+every gate. The gates linter SHALL write it on request and SHALL exit with an error while the committed file differs
+from what it would write.
+
+#### Scenario: Writing the index
+
+- **WHEN** the gates linter writes the index over a folder that holds `README.md` and one gate
+- **THEN** writes the gate's id, weight, test, how the map settles it, and rule, and leaves out the text of
+  `README.md`
+
+#### Scenario: A gate the index misses
+
+- **WHEN** the gates linter runs over a folder with a gate that `INDEX.md` does not hold
+- **THEN** exits with an error, naming `INDEX.md` and the command that regenerates it
+
+### Requirement: The gates reviewer judges only changed lines
+
+The `gates-review` agent SHALL read the gates and the added lines, either from a copy of `.agents/gates/INDEX.md` and
+a changed-lines file or from a review context and a rules bundle whose `.agents/gates/INDEX.md` block holds the gates.
+It SHALL report one line per violation,
+`<path>: <symbol> | breaks <gate id> (weight <w>): <what is wrong> | <consequence> | <severity> | <fix direction>`,
+sorted by weight, highest first, with no line number. The severity SHALL follow the weight: 0.2 and 0.4 a suggestion,
+0.6 and 0.8 important, 1.0 important with a sixth field
+`blocks: "A violation of a gate of weight 1.0 blocks the merge." (AGENTS.md)`, and critical at any weight for a
+concrete production failure. It SHALL judge only added lines and only the gates the index leaves to `gates-review`,
+and edit nothing.
+
+#### Scenario: A changed line that breaks a gate (manual)
+
+- **WHEN** `gates-review` reads an added line that breaks a 0.8 gate
+- **THEN** prints one line naming the path, the symbol or a quoted fragment, the gate id, `(weight 0.8)`, what is
+  wrong, the consequence, `important`, and a fix, and no line number
+
+#### Scenario: A gate a script settles (manual)
+
+- **WHEN** `gates-review` reads an added line that breaks a gate the index marks as settled by a check or `yarn lint`
+- **THEN** reports no finding for it
+
+#### Scenario: A violation of a 1.0 gate (manual)
+
+- **WHEN** `gates-review` reads an added line that breaks a 1.0 gate with no production failure
+- **THEN** prints the finding as `important`, with the sixth field
+  `blocks: "A violation of a gate of weight 1.0 blocks the merge." (AGENTS.md)`
+
+#### Scenario: A violation in unchanged text (manual)
+
+- **WHEN** a line next to an added line breaks a gate and did not change
+- **THEN** reports no finding for it
+
+#### Scenario: A removed line (manual)
+
+- **WHEN** a review context's `changed-lines.tsv` holds a removed line that breaks a gate
+- **THEN** reports no finding for it
+
+#### Scenario: A review context (manual)
+
+- **WHEN** a review tool launches `gates-review` with a review context and a rules bundle
+- **THEN** judges the `+` lines of `diff.patch` and the files under `new/` by the gates of the
+  `.agents/gates/INDEX.md` block
+
+#### Scenario: No violation (manual)
+
+- **WHEN** no added line breaks a gate
+- **THEN** prints exactly `no violations`

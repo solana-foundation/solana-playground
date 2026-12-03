@@ -1,13 +1,4 @@
-/**
- * Gates every scenario of `openspec/specs/` on a test titled `<capability>: <scenario>`, a `(manual)` mark, or a line
- * in `excluded.txt`; the rules are the `scenario-tests` spec (openspec/changes/scenario-tests/specs/scenario-tests/spec.md).
- *
- *   yarn spec:coverage                     # exit 1 on a gap outside excluded.txt, or a stale or bad line in either list
- *   yarn spec:coverage --base <ref>        # also exit 1 on a line <ref>'s excluded.txt lacks, or a (manual) mark <ref>
- *                                          # lacks that manual.txt does not link
- *   yarn spec:coverage --strict            # ignore excluded.txt: exit 1 on any uncovered scenario
- *   yarn spec:coverage --update-excluded   # rewrite excluded.txt from the unmet scenarios
- */
+/** `yarn spec:coverage` and the scenario parsing `checks/scenario-coverage.mjs` reuses, by the `scenario-tests` spec. */
 import { execFile } from "child_process";
 import fs from "fs/promises";
 import path from "path";

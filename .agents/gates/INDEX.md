@@ -2,7 +2,7 @@
 
 ## architecture/cohesive-module
 
-weight: 0.6 · test: components of the module's internal import graph
+weight: 0.6 · test: components of the module's internal import graph · settled by the import-graph check
 
 A module's parts serve one purpose; parts that never use each other are two modules.
 
@@ -12,7 +12,7 @@ Passes: the avatar upload moves to a module of its own, and every billing file r
 
 ## architecture/narrow-coupling
 
-weight: 0.6 · test: dependencies over the limit, entry exports no caller imports
+weight: 0.6 · test: dependencies over the limit, entry exports no caller imports · settled by the import-graph check
 
 A module depends on few other modules and exposes only what its callers use.
 
@@ -21,7 +21,7 @@ Passes: the checkout module imports the three modules it needs and exports the o
 
 ## architecture/one-owner-per-concept
 
-weight: 0.8 · test: a count of a domain value outside its owner
+weight: 0.8 · test: a count of a domain value outside its owner · settled by yarn lint (layers/owned-literal)
 
 A domain concept has one module that owns its values and predicates; other code calls those predicates instead of
 comparing literals or keeping a copy.
@@ -29,9 +29,18 @@ comparing literals or keeping a copy.
 Fails: `` if (plan === "trial") showUpgrade() `` in a settings form, while the plan module keeps its own list of plans.
 Passes: `` if (plan.isTrial(current)) showUpgrade() ``, where the plan module alone holds the plan names.
 
+## architecture/record-with-operations
+
+weight: 0.6 · test: judgement · left to gates-review
+
+A domain record and the operations that create it, change it, and compute values from its fields form one abstraction (a set of functions, a factory, or a class that holds the record), because a rule written at a call site is missing at the next one. The code that uses the abstraction is functions that take an instance as an argument and return a result, so one function serves every instance.
+
+Fails: a checkout handler that pushes a line into `order.lines`, adds the line's price to `order.total`, and keeps the order in a module variable that the submit handler reads.
+Passes: `submit(addLine(line, order))`, where the order module defines `addLine`, which returns an order whose total matches its lines.
+
 ## architecture/shared-has-no-domain
 
-weight: 0.6 · test: a count of domain values in the lowest layer
+weight: 0.6 · test: a count of domain values in the lowest layer · left to gates-review, partly settled by yarn lint (layers/owned-literal)
 
 The lowest layer, which every other layer may import, holds no value or rule of the product's domain.
 
@@ -40,7 +49,7 @@ Passes: the date helper takes the length as an argument, and the plan module pas
 
 ## architecture/ui-in-current-structure
 
-weight: 0.6 · test: a count of new UI files in folders being retired
+weight: 0.6 · test: a count of new UI files in folders being retired · settled by the import-graph check
 
 New UI goes into the current module structure, never into a folder the code is moving out of, because each such file is one more to move later.
 
@@ -49,7 +58,7 @@ Passes: the component added to the feature module that owns its data.
 
 ## specs/scenario-has-test
 
-weight: 0.8 · test: a count of scenarios no test cites and no checked-by-hand mark covers
+weight: 0.8 · test: a count of scenarios no test cites and no checked-by-hand mark covers · settled by the scenario-coverage check
 
 Every scenario of a specification is checked by an automated test that names it, or is marked as checked by hand with a linked reason, because a scenario nothing checks is a claim nobody verifies.
 
@@ -58,7 +67,7 @@ Passes: a test titled with the scenario's capability and name, whose steps are t
 
 ## specs/testable-scenario
 
-weight: 0.8 · test: judgement
+weight: 0.8 · test: judgement · left to gates-review
 
 A spec scenario states a result an automated test can observe. A `(manual)` scenario has an entry in the repository's register of manual reasons, linking an issue or pull request that says why no automated test can check it; "hard to test" is no reason.
 
@@ -67,7 +76,7 @@ Passes: `` #### Scenario: A hosted reviewer comments on a pull request (manual) 
 
 ## tests/mock-what-cannot-load
 
-weight: 0.6 · test: judgement
+weight: 0.6 · test: judgement · left to gates-review
 
 A test imports the real module and replaces only what cannot load in the test runner or what the test controls. It never rebuilds a module from a selection of its parts, because an export the code under test starts using is then undefined in the test.
 
@@ -76,7 +85,7 @@ Passes: the test imports the real `lib`, stubs only the build-time global that `
 
 ## writing/restates-code
 
-weight: 0.8 · test: judgement
+weight: 0.8 · test: judgement · left to gates-review
 
 A text never describes what the code it names already states; it gives only the non-obvious why.
 

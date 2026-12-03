@@ -37,8 +37,8 @@ The prompt gives one of two inputs.
 
 **From `/quality-gates`**, two absolute paths:
 
-- the gate text: every gate, each block headed by its id (`writing/restates-code`), then its `weight`, its `test`,
-  and the rule;
+- the gate text: a copy of `.agents/gates/INDEX.md`, each block headed by its id (`writing/restates-code`), then a
+  line with its weight, its test, and how it is settled, then the rule;
 - the changed lines: one `<path>\t<line number>\t<line>` row each, every row an added line.
 
 **From a review tool** such as `/sx:review-pr`, a review context folder and a rules bundle `rules.md`:
@@ -55,8 +55,9 @@ around it, such as a comment whose code sits on the next line.
 ## Judging
 
 - Judge only added lines. A removed line, a context line, and text around an added line are never a finding.
-- A gate whose `test` is `judgement` is applied by reading the line against the rule. A gate whose `test` is
-  anything else is applied by that test alone, never by opinion.
+- Judge only a gate whose line in the index says `left to gates-review`, by reading the added line against the rule.
+  A gate the index marks `settled by` a check or `yarn lint` is CI's: report nothing for it, even on a line that
+  breaks it.
 - One finding per site per gate. A paragraph that breaks one gate on three lines is one finding.
 - No gate names the case → no finding. Do not invent a rule the gates do not hold.
 

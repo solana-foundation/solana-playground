@@ -1,11 +1,4 @@
-/**
- * Runs the deterministic test of every gate under `.agents/gates/`, as `settled-by.json` maps it; the rules are the
- * `quality-gates` spec (openspec/specs/quality-gates/spec.md and the `gates-engine` change).
- *
- *   yarn gates:check                     # exit 1 on a failing gate, a map error, or a stale or duplicate line
- *   yarn gates:check --base <ref>        # also exit 1 on a line <ref>'s list lacks, for a gate <ref> compares
- *   yarn gates:check --update-excluded   # rewrite excluded.txt from the current findings
- */
+/** `yarn gates:check`: runs each gate's test as `settled-by.json` maps it, by the `quality-gates` spec. */
 import { execFile } from "child_process";
 import fs from "fs/promises";
 import { createRequire } from "module";
@@ -20,7 +13,11 @@ import {
   parseExcluded,
   readExcludedAt,
 } from "../../quality-shared/scripts/exclude-list.mjs";
-import { lintGates, readGates as readGateFiles } from "./lint-gates.mjs";
+import {
+  lintGates,
+  readGates as readGateFiles,
+  settledBy,
+} from "./lint-gates.mjs";
 
 export const MAP_PATH = ".claude/skills/quality-gates/settled-by.json";
 export const LIST_PATH = ".claude/skills/quality-gates/excluded.txt";
@@ -109,15 +106,6 @@ export const eslintRuleIsOn = async (root, ruleId) => {
 
 const KINDS = ["check", "eslint", "judgement"];
 const kindOf = (entry) => KINDS.filter((k) => entry?.[k] !== undefined);
-
-const settledBy = (entry) => {
-  if (entry.eslint) return `settled by yarn lint (${entry.eslint})`;
-  if (entry.check) return `settled by the ${entry.check} check`;
-  const partly = entry.partly
-    ? `, partly settled by yarn lint (${entry.partly})`
-    : "";
-  return `left to gates-review${partly}`;
-};
 
 const section = (heading, lines) =>
   lines.length ? [heading, ...lines.map((l) => `  ${l}`), ""] : [];
@@ -239,6 +227,7 @@ export const runWith = (ruleIsOn) => async (root, args) => {
 
   // A weight the scale lacks reads as NaN, which would turn a failing gate's findings into warnings
   const malformedFiles = lintGates(
+    map,
     await readGateFiles(path.join(root, GATES_DIR))
   );
   const unmapped = [...gates.keys()].filter((id) => !(id in map)).sort();
