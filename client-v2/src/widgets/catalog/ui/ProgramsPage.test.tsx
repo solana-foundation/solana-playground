@@ -22,11 +22,25 @@ const utils = vi.hoisted(() => {
   class ImportCancelledError extends Error {}
   return {
     ImportCancelledError,
-    PgCommon: { fetchJSON: vi.fn() },
     PgGithub: { import: vi.fn() },
   };
 });
 vi.mock("@/utils", () => utils);
+/** The program registry's body, by URL: `fetch` answers `/programs/programs.json` with it */
+const listing = vi.hoisted(() => vi.fn());
+const realFetch = globalThis.fetch;
+// Each test, since the config resets every mock before one
+beforeEach(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    input === "/programs/programs.json"
+      ? ({
+          ok: true,
+          status: 200,
+          json: async () => listing(input),
+        } as Response)
+      : realFetch(input, init)
+  );
+});
 
 import { PROGRAMS_URL } from "@/entities/program";
 
@@ -49,7 +63,7 @@ const LISTING = [
 let sent: ReturnType<typeof memoryProvider>;
 let logged: ReturnType<typeof memoryLogs>;
 beforeEach(() => {
-  utils.PgCommon.fetchJSON.mockReset().mockResolvedValue(LISTING);
+  listing.mockReset().mockResolvedValue(LISTING);
   utils.PgGithub.import.mockReset().mockResolvedValue(undefined);
   sent = memoryProvider();
   initTelemetry({ providers: [sent] });
@@ -70,7 +84,7 @@ it("lists the programs the registry returns", async () => {
   expect(
     await screen.findByRole("button", { name: "Open drift-v2" })
   ).toBeTruthy();
-  expect(utils.PgCommon.fetchJSON).toHaveBeenCalledWith(PROGRAMS_URL);
+  expect(listing).toHaveBeenCalledWith(PROGRAMS_URL);
   expect(screen.getByText("Anchor · NFT")).toBeTruthy();
 });
 
@@ -88,7 +102,7 @@ it("finds a program by its category", async () => {
 });
 
 it("reports a list it cannot read and recovers on Try again", async () => {
-  utils.PgCommon.fetchJSON
+  listing
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce(LISTING);
   render(<ProgramsPage />);
@@ -103,7 +117,7 @@ it("reports a list it cannot read and recovers on Try again", async () => {
 });
 
 it("shows Try again for a listing it cannot read, and reports it", async () => {
-  utils.PgCommon.fetchJSON.mockResolvedValue({ error: "upstream" });
+  listing.mockResolvedValue({ error: "upstream" });
   render(<ProgramsPage />);
 
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();

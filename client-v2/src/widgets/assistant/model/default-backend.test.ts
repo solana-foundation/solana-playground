@@ -219,6 +219,28 @@ describe("probeDefaultBackend", () => {
     expectFailure("status");
   });
 
+  it.each([403, 429])(
+    "is unreachable, warned of and counted, not reported, when the edge refuses this client (%i)",
+    async (status) => {
+      // The edge answers with its own HTML page, which is not JSON
+      vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: false,
+        status,
+        json: async () => {
+          throw new SyntaxError("Unexpected token '<'");
+        },
+      } as unknown as Response);
+      expect(await probeDefaultBackend()).toEqual({ state: "unreachable" });
+      expect(logs.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+        ["assistant:connect", "warn", false],
+      ]);
+      expect(events.events.map((e) => [e.name, e.params])).toEqual([
+        ["assistant_default_probe_failed", { reason: "status" }],
+      ]);
+      expect(PgAssistant.defaultProbe).toBe("unreachable");
+    }
+  );
+
   it("is absent, warned of and not reported on a deployment without the route", async () => {
     answer({}, 404);
     expect(await probeDefaultBackend()).toEqual({ state: "absent" });
