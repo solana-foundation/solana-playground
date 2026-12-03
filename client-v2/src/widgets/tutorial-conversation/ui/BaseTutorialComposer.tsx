@@ -179,9 +179,12 @@ const BaseTutorialComposer = ({
       >
         <ComposerInput
           // A 22 px line, not 15 × 1.5: 22.5 made the box half a pixel off.
-          // A coarse pointer keeps its 16 px text, which stops iOS zooming in
+          // A coarse pointer keeps its 16 px text, which stops iOS zooming in.
+          // Written as a value: the design-system scope's copy of the base
+          // `text-[0.9375rem]` comes later in the sheet than the composer's
+          // `max-md:text-body` and would beat it
           className={cn(
-            "leading-[22px] text-strong placeholder:text-subtle! max-md:max-h-[calc(4lh+1.25rem)] pointer-fine:max-md:text-[0.9375rem] pointer-fine:max-md:font-[350]",
+            "leading-[22px] text-strong max-md:text-[1rem] placeholder:text-subtle! max-md:max-h-[calc(4lh+1.25rem)] pointer-fine:max-md:text-[0.9375rem] pointer-fine:max-md:font-[350]",
             !open && "min-h-10 pt-2.5 pb-2.5 max-md:min-h-11"
           )}
           value={value}

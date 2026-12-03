@@ -1,6 +1,7 @@
 import { FC, useCallback, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 
+import { ValidatedInput } from "@/shared/ds/validated-input";
 import { createLogger } from "@/shared/lib/logger";
 
 import LangIcon from "../../../../../components/LangIcon";
@@ -17,7 +18,6 @@ import {
   PgView,
 } from "../../../../../utils";
 import { LimitError } from "./LimitError";
-import { ValidatedInput } from "./validated-input";
 
 const log = createLogger("explorer:create-item");
 

@@ -547,10 +547,13 @@ test("the trimmed logo heads the folded navigation and expands it", async ({
       .locator(selector)
       .first()
       .evaluate((e) => getComputedStyle(e).opacity);
-  await expect.poll(() => opacity("span")).toBe("1");
+  // The mark is the button's first svg, the fold glyph its second
+  const mark = ":scope > svg:first-child";
+  const glyph = ":scope > svg:not(:first-child)";
+  await expect.poll(() => opacity(mark)).toBe("1");
   await expand.hover();
-  await expect.poll(() => opacity("span")).toBe("0");
-  await expect.poll(() => opacity(":scope > svg")).toBe("1");
+  await expect.poll(() => opacity(mark)).toBe("0");
+  await expect.poll(() => opacity(glyph)).toBe("1");
   await expand.click();
   await expect(
     nav(page).getByRole("button", { name: "Collapse navigation" })
@@ -643,12 +646,20 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: /^Files, .* open$/ }).click();
     const files = page.getByRole("dialog", { name: "Files" });
     await expect(files).toBeVisible();
-    const sheet = await files.evaluate(
-      (el) => getComputedStyle(el).animationName
-    );
+    // The design system's sheet moves by a transition, not an animation; one
+    // the reduced-motion rule shortens to 0.01 ms is none in effect
+    const motion = (el: Element) => {
+      const style = getComputedStyle(el);
+      if (style.animationName !== "none") return style.animationName;
+      const longest = Math.max(
+        ...style.transitionDuration.split(",").map((d) => parseFloat(d) * 1000)
+      );
+      return longest > 0.01 ? style.transitionProperty : "none";
+    };
+    const sheet = await files.evaluate(motion);
     const overlay = await page
       .locator('[data-slot="sheet-overlay"]')
-      .evaluate((el) => getComputedStyle(el).animationName);
+      .evaluate(motion);
     return { scroll, sheet, overlay };
   };
 
@@ -664,13 +675,14 @@ test.describe("on a phone", () => {
       overlay: "none",
     });
     // and leave the same way. A 200 ms exit animation would keep them mounted
-    // two frames after the key, so the check is made in the page, not by a
-    // retrying assertion that would wait the animation out
+    // a few frames after the key, so the check is made in the page, not by a
+    // retrying assertion that would wait the animation out. Base UI unmounts
+    // on the frame after its 0.01 ms transition ends, hence three frames
     const goneAtOnce = await page.evaluate(async () => {
       document.activeElement?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
       );
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < 3; i++) {
         await new Promise((done) => requestAnimationFrame(done));
       }
       return !document.querySelector(
@@ -1618,14 +1630,15 @@ test("client-v2-layout: The frame at 1440", async ({ seededPage: page }) => {
   ).toHaveCount(0);
   await expect.poll(() => barOf(head)).toEqual({ y: 4, height: 44 });
   await expect.poll(() => stageTabsRowOf(page)).toEqual({ y: 4, height: 44 });
-  // The stage tabs span the files column and the stage together
+  // The stage tabs span the files column and the stage together, less the
+  // actions (Files, Terminal, Share, More) that share their row
   const tabs = requireFor("the stepper list's box")(
     await page.locator('[data-slot="stepper-list"]').boundingBox()
   );
   const work = requireFor("the work panel's box")(
     await page.locator("#work[data-panel]").boundingBox()
   );
-  expect(tabs.width).toBeGreaterThan(work.width - 20);
+  expect(tabs.width).toBeGreaterThan(work.width * 0.75);
   // The widths: nav 280, assistant 368 (the files column's
   // 240 needs a wider code area to dock: "Folding the project panel")
   expect(
@@ -1636,15 +1649,16 @@ test("client-v2-layout: The frame at 1440", async ({ seededPage: page }) => {
     )
   ).toBe(280);
   expect(Math.round(await widthOf(page))).toBe(368);
-  // One background, separated by 1 px lines: no gutter between the columns
+  // The assistant's handle draws no line (the cards' gap is the cards' own
+  // inset): it takes no width and the columns meet
   const assistant = requireFor("the bounding box of assistantPanel")(
     await assistantPanel(page).boundingBox()
   );
   const handle = requireFor("the bounding box of assistantHandle")(
     await assistantHandle(page).boundingBox()
   );
-  expect(Math.round(handle.width)).toBe(1);
-  expect(Math.round(work.x - (assistant.x + assistant.width))).toBe(1);
+  expect(Math.round(handle.width)).toBe(0);
+  expect(Math.round(work.x - (assistant.x + assistant.width))).toBe(0);
 });
 
 test("client-v2-layout: The lines meet", async ({ seededPage: page }) => {

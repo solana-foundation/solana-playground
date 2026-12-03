@@ -225,6 +225,9 @@ const Example: FC<ExampleProps> = ({
           variant="tertiary"
           endIcon={<GithubIcon aria-hidden />}
           nativeButton={false}
+          // It goes to GitHub: a link that looks like a button, so it reads,
+          // opens in a new tab and is listed as a link
+          role="link"
           render={
             // eslint-disable-next-line jsx-a11y/anchor-has-content -- the button fills it
             <a href={example.url} target="_blank" rel="noopener noreferrer" />

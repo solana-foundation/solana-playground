@@ -196,9 +196,11 @@ test.describe("tutorial-workspace", () => {
     // The page never opens by itself; the link opens it, beside lib.rs
     await expect(link).toBeVisible(LONG);
     await expect(head(page).getByRole("tab", { name: "IDL" })).toHaveCount(0);
-    // One underline on hover: the link's own border, which runs under its icon
+    // One underline on hover: the design system's link draws it as a text
+    // decoration, with no border of its own beside it
     await link.hover();
-    await expect(link).toHaveCSS("text-decoration-line", "none");
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+    await expect(link).toHaveCSS("border-bottom-width", "0px");
     await link.click();
     const tab = head(page).getByRole("tab", { name: "IDL" });
     await expect(tab).toHaveAttribute("aria-selected", "true");

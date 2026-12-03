@@ -2,11 +2,11 @@ import { Collapsible } from "@solana/ui/collapsible";
 import { useEffect, useRef, useState } from "react";
 
 import { AsyncButton } from "@/shared/ds/async-button";
+import { ValidatedField } from "@/shared/ds/validated-input";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import { useBalance, useKeybind } from "../../hooks";
 import { PgCommon, PgTerminal, PgTx, PgWallet, PgWeb3 } from "../../utils";
-import { ValidatedInput } from "./ValidatedInput";
 
 const Send = () => (
   // A card: its header reads as something to press, with the chevron at the
@@ -92,14 +92,14 @@ const SendExpanded = () => {
     <div className="flex flex-col gap-md px-lg pt-xs pb-lg">
       {/* The two fields sit closer to each other than to the button */}
       <div className="flex flex-col gap-xs">
-        <ValidatedInput
+        <ValidatedField
           ref={recipientInputRef}
           value={recipient}
           onChange={(ev) => setRecipient(ev.target.value)}
           validator={PgCommon.isPk}
           placeholder="Recipient address"
         />
-        <ValidatedInput
+        <ValidatedField
           ref={amountInputRef}
           value={amount}
           onChange={(ev) => setAmount(ev.target.value)}

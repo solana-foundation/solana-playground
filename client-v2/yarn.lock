@@ -5488,19 +5488,19 @@
     "@react-native-async-storage/async-storage" "^1.17.7"
 
 "@solana-playground/rust-analyzer@../wasm/rust-analyzer/pkg":
-  version "0.0.0-stub"
+  version "0.0.100"
 
 "@solana-playground/rustfmt@../wasm/pkgs/rustfmt":
   version "0.99.4"
 
 "@solana-playground/seahorse-compile@../wasm/seahorse-compile/pkg":
-  version "0.0.0-stub"
+  version "0.2.0"
 
 "@solana-playground/solana-cli@../wasm/solana-cli/pkg":
-  version "0.0.0-stub"
+  version "1.11.0"
 
 "@solana-playground/spl-token-cli@../wasm/spl-token-cli/pkg":
-  version "0.0.0-stub"
+  version "2.0.15"
 
 "@solana-program/program-metadata@0.11.0":
   version "0.11.0"

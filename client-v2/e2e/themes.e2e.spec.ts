@@ -170,9 +170,9 @@ test.describe("client-v2-themes", () => {
     const expectOnTokens = async () => {
       const expected: [string, string][] = [
         [".bracket-highlighting-0", "--text-secondary"],
-        [".bracket-highlighting-1", "--syntax-number"],
-        [".bracket-highlighting-2", "--syntax-type"],
-        [".active-line-number", "--text-secondary"],
+        [".bracket-highlighting-1", "--code-syntax-number"],
+        [".bracket-highlighting-2", "--code-syntax-type"],
+        [".active-line-number", "--code-gutter-active"],
       ];
       for (const [selector, name] of expected) {
         await expect

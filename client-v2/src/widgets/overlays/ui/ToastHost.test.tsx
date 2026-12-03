@@ -133,6 +133,37 @@ it("should remove the toast after 5000 ms by default", () => {
   expect(screen.queryByText("message d")).toBeNull();
 });
 
+it("should replace a toast shown again by its id, and restart its timer", () => {
+  render(<ToastHost />);
+  const Old = () => <span>old text</span>;
+  const New = () => <span>new text</span>;
+  act(() => {
+    PgView.setToast(Old, { options: { name: "demo", id: "r" } });
+  });
+  act(() => {
+    vi.advanceTimersByTime(4000);
+  });
+  act(() => {
+    PgView.setToast(New, { options: { name: "demo", id: "r" } });
+  });
+  act(() => {
+    vi.advanceTimersByTime(50);
+  });
+  expect(screen.queryByText("old text")).toBeNull();
+  expect(screen.getByText("new text")).toBeTruthy();
+
+  // 4 s after the second show, past the first one's 5 s, it still shows
+  act(() => {
+    vi.advanceTimersByTime(4000);
+  });
+  expect(screen.getByText("new text")).toBeTruthy();
+
+  act(() => {
+    vi.advanceTimersByTime(2000);
+  });
+  expect(screen.queryByText("new text")).toBeNull();
+});
+
 it("should remove the toast when it is closed by id", () => {
   render(<ToastHost />);
   show({ name: "demo", id: "c", duration: "persistent" });

@@ -20,6 +20,8 @@ import {
 import { Rnd } from "react-rnd";
 import styled, { css } from "styled-components";
 
+import { ValidatedField } from "@/shared/ds/validated-input";
+
 import {
   useKeybind,
   useOnClickOutside,
@@ -42,7 +44,6 @@ import { useDarken } from "./hooks";
 import Send from "./Send";
 import Settings from "./Settings";
 import Transactions from "./Transactions";
-import { ValidatedInput } from "./ValidatedInput";
 
 const QuestionIcon = icon(RiQuestionLine, RiQuestionFill);
 
@@ -350,7 +351,7 @@ const WalletRename: FC<React.PropsWithChildren<WalletRenameProps>> = ({
   ]);
 
   return (
-    <ValidatedInput
+    <ValidatedField
       ref={inputRef}
       id={PgView.ids.WALLET_RENAME_INPUT}
       size="sm"

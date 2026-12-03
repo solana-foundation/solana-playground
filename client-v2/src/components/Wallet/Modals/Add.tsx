@@ -3,12 +3,12 @@ import { Alert } from "@solana/ui/alert";
 import { type ReactNode, useState } from "react";
 
 import { AsyncButton } from "@/shared/ds/async-button";
+import { ValidatedField } from "@/shared/ds/validated-input";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgWallet, PgWeb3 } from "../../../utils";
 import { useBusyPanels, useDraftKey } from "../hooks";
-import { ValidatedInput } from "../ValidatedInput";
 import { SaveKeyPanel } from "./SaveKeyPanel";
 
 /** The Add dialog for the wallet's provider: keys in the page, or on the key origin */
@@ -105,7 +105,7 @@ const AddBody = ({
         </p>
         <Desc>This will create a brand new keypair.</Desc>
 
-        <ValidatedInput
+        <ValidatedField
           label="Account name"
           className="mt-md"
           value={name}

@@ -483,6 +483,12 @@ test.describe("client-v2-stages: Interact", () => {
     seededPage: page,
   }) => {
     await page.getByRole("button", { name: "Widen the assistant" }).click();
+    // The navigation is 280 px now, which leaves the code area short of what
+    // the docked tree needs; folded, it docks
+    await page.keyboard.press("ControlOrMeta+b");
+    await expect(
+      page.locator('[data-slot="sidebar-container"]')
+    ).toHaveJSProperty("offsetWidth", 52);
     const handle = page.locator(
       '[data-slot="resizable-handle"][aria-controls="files"]'
     );
@@ -653,12 +659,25 @@ test.describe("client-v2-stages on a phone", () => {
         under = under.parentElement;
       }
       const fade = getComputedStyle(el).backgroundImage;
+      // A computed colour can be `oklch()`: the canvas reads any CSS colour
+      // back as bytes
+      const toRgb = (color: string | undefined) => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        if (!ctx || !color) throw new Error("no colour or 2d canvas");
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      };
       return [
-        /rgb\([^)]*\)/.exec(fade)?.[0],
-        under && getComputedStyle(under).backgroundColor,
+        // The row is a solid fill now; a fade would start from its first colour
+        toRgb(
+          /(?:rgb|oklch|oklab|color)\([^)]*\)/.exec(fade)?.[0] ??
+            getComputedStyle(el).backgroundColor
+        ),
+        under && toRgb(getComputedStyle(under).backgroundColor),
       ];
     });
-    expect(fadeFrom).toBe(behind);
+    expect(fadeFrom).toEqual(behind);
     // A long program id or meta line scrolls inside the stage, never the page
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)

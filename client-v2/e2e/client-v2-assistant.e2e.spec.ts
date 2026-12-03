@@ -401,7 +401,8 @@ test.describe("Connect a model", () => {
 
       // The form scrolls under the footer, which stays where it is: pinned
       // to the bottom of the screen, not carried up with the form
-      const body = dialog.locator('[data-slot="modal-body"]');
+      // The frame's first child holds the header and the form, and scrolls
+      const body = dialog.locator(":scope > div").first();
       const before = requireFor("the connect button's bounding box")(
         await connect.boundingBox()
       );

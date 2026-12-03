@@ -1,8 +1,8 @@
 import { Field } from "@solana/ui/field";
 import type { ComponentProps, ReactNode } from "react";
 
-import type { InputError } from "./validated-input";
-import { ValidatedInput } from "./validated-input";
+import type { InputError } from "@/shared/ds/validated-input";
+import { ValidatedInput } from "@/shared/ds/validated-input";
 
 type NameFieldProps = ComponentProps<typeof ValidatedInput> & {
   /** The label above the input; none leaves the input to its `aria-label` */
