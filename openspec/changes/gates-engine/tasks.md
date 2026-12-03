@@ -1,7 +1,8 @@
 # Tasks
 
-Tasks 1.1 to 3.2 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
-Task 4.1 is a pull request of its own after that one reaches `master`, and the change stays open until 4.1 lands.
+Tasks 1.1 to 3.3 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
+Tasks 4.1, 5.1, and 5.2 are pull requests of their own after that one reaches `master`, and the change stays open
+until they land.
 
 ## 1. The engine
 
@@ -41,9 +42,28 @@ Task 4.1 is a pull request of its own after that one reaches `master`, and the c
   `AGENTS.md`, and the `fidelity` mode of `/quality-spec-coverage`, by the `scenario-tests` requirement "A reviewer
   judges whether each test follows its scenario". Depends on 3.1. Verify with `node --test` covering "The pairs of a
   branch" and "Every pair", and `yarn gates:check --base foundation/master` exiting 0 (ticket to file)
+- [x] 3.3 Add the gate `specs/test-names-one-scenario` (0.8), mapped to the `scenario-coverage` check, by the
+  `scenario-tests` requirement "A test title names exactly one scenario"; list the existing findings in the shared
+  list. Depends on 3.1. Verify with `node --test` covering "Two scenarios with one key", "A delta that modifies a
+  scenario", and "A test that names no scenario", and `yarn gates:check --base foundation/master` exiting 0 (ticket
+  to file)
 
 ## 4. Cleanup
 
-- [ ] 4.1 After the pull request of 1.1 to 3.2 reaches `master`, remove the reader of the old scenario list and the
+- [ ] 4.1 After the pull request of 1.1 to 3.3 reaches `master`, remove the reader of the old scenario list and the
   `yarn spec:coverage` alias, and point `/quality-spec-tests` at `yarn gates:check`; depends on 3.1; verify with
   `yarn run check` and `git grep` finding neither old list path (ticket to file)
+
+## 5. Binding checked at run time
+
+- [ ] 5.1 Count a scenario as tested only when the CI run selected its test and the test passed; a test the run did not
+  select falls back to the title check (design.md, decision 9). Take the selection from the flags the run used: vitest
+  `--changed <base>` or `vitest related`, Playwright `--only-changed=<base>`; `node --test` files always run. Write a
+  vitest JSON report in CI, and join it, the Playwright report, and the `node --test` results to the scenario keys.
+  Depends on 3.3. Verify with `node --test` covering a selected test that is skipped (a finding) and a test the change
+  did not affect (no finding), and `yarn gates:check --base foundation/master` exiting 0 (ticket filed)
+- [ ] 5.2 Check two parts of each assertion step without an agent (design.md, decision 9): every `THEN` and `AND` step
+  executes at least one assertion, through `expect.requireAssertions` or `jest/expect-expect`; each backticked span,
+  quoted string, and number of a `THEN` or `AND` clause occurs in that step's body. Hand the findings to
+  `spec-tests-review` as input. Depends on 3.2. Verify with `node --test` covering an empty `THEN` step and a step that
+  asserts a value its clause does not state, and `yarn gates:check --base foundation/master` exiting 0 (ticket filed)

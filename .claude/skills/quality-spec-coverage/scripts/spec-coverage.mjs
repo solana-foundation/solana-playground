@@ -116,6 +116,30 @@ export const firstPerKey = (copies) => {
   return Array.from(seen.values());
 };
 
+// A delta repeats a key of `specs/` to modify it, so a key counts twice only within `specs/` or within one delta file
+export const duplicateScenarios = (copies) => {
+  const byScope = new Map();
+  for (const s of copies) {
+    const scope = `${s.gated ? "specs" : s.file}\n${keyOf(s)}`;
+    byScope.set(scope, [...(byScope.get(scope) ?? []), s]);
+  }
+  return [...byScope.values()]
+    .filter((group) => group.length > 1)
+    .map((group) => ({ key: keyOf(group[0]), copies: group }));
+};
+
+// A title whose prefix is no capability, such as a module name, claims no scenario
+export const orphanSites = (copies, sites) => {
+  const capabilities = new Set(copies.map((s) => s.capability));
+  const keys = new Set(copies.map(keyOf));
+  return sites.filter((t) => {
+    const at = t.title.indexOf(": ");
+    return (
+      at !== -1 && capabilities.has(t.title.slice(0, at)) && !keys.has(t.title)
+    );
+  });
+};
+
 // Every copy, so a delta that marks a scenario of `specs/` (manual) is seen by the register checks
 export const readScenarioCopies = async (openspecDir) => {
   const isSpec = (f) => f.endsWith("spec.md");

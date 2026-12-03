@@ -373,3 +373,31 @@ specs/scenario-has-test: wallet-storage: The store refuses the record without ke
 specs/scenario-has-test: wallet-storage: The store refuses the set-aside write
 specs/scenario-has-test: wallet-storage: The stored record is not a wallet
 specs/scenario-has-test: wallet-storage: The stored record is not a wallet, and localStorage holds one
+specs/test-names-one-scenario: assistant-ai-status: No key configured, a key without sign-in
+specs/test-names-one-scenario: assistant-ai-status: No key configured, sign-in without a key
+specs/test-names-one-scenario: client-run: Test on a link's test file asks first too
+specs/test-names-one-scenario: client-run: The explorer's Run after adding a program
+specs/test-names-one-scenario: client-v2-buttons: A first build stops from the stage
+specs/test-names-one-scenario: client-v2-buttons: The ring brand button's label reads in the dark theme
+specs/test-names-one-scenario: client-v2-buttons: The ring brand button's label reads in the light theme
+specs/test-names-one-scenario: client-v2-editor-head: A file picked in the docked tree takes the tab
+specs/test-names-one-scenario: client-v2-editor-head: A file picked in the tree takes the tab
+specs/test-names-one-scenario: client-v2-editor-head: A first visit too narrow to dock
+specs/test-names-one-scenario: client-v2-editor-head: File actions from the docked tree
+specs/test-names-one-scenario: client-v2-files: Show files with the tree undocked
+specs/test-names-one-scenario: client-v2-layout: A page over Home goes back to Home
+specs/test-names-one-scenario: client-v2-layout: A page over a lesson goes back to it
+specs/test-names-one-scenario: client-v2-stages: Interact
+specs/test-names-one-scenario: client-v2-status: A stage whose code is gone after the reload points to a reload
+specs/test-names-one-scenario: client-v2-status: A stage whose code is gone reloads the page once
+specs/test-names-one-scenario: client-v2-status: Offline, a stage not loaded yet keeps the app up
+specs/test-names-one-scenario: client-v2-themes: Switching from a saved light to dark
+specs/test-names-one-scenario: client-v2-wallet-funding: No wallet installed
+specs/test-names-one-scenario: project-code-sandbox: A message to sign that is not bytes fails the call, not the run
+specs/test-names-one-scenario: project-code-sandbox: A run whose frame reloads ends
+specs/test-names-one-scenario: project-code-sandbox: The runtime is served sandboxed, for the app's frames only
+specs/test-names-one-scenario: project-code-sandbox: The runtime refuses to start on the app's origin
+specs/test-names-one-scenario: tutorial-runs: A refusal for another reason
+specs/test-names-one-scenario: wallet-storage: An unavailable wallet saves nothing over the stored one
+specs/test-names-one-scenario: wallet-storage: The wallet survives a reload
+specs/test-names-one-scenario: wallet-storage: Two tabs load at once

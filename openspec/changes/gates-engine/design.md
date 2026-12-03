@@ -69,6 +69,9 @@ when it holds that gate's old list (Migration Plan).
 
 - `specs/scenario-has-test` (weight 0.8, test: a scenario count): a spec scenario is checked by a test titled with it,
   or is marked as checked by hand with a linked reason. `specs/testable-scenario` stays judgement.
+- `specs/test-names-one-scenario` (weight 0.8, test: a count of shared keys and of titles that name no scenario):
+  Cucumber fails an ambiguous step and jest-cucumber fails a test that names no scenario. Without the gate, one test
+  covers two scenarios, and a test of a renamed scenario passes unnoticed.
 - `architecture/shared-has-no-domain` is mapped to judgement with `"partly": "layers/owned-literal"`: the rule covers
   the cluster names, not every domain value in the lowest layer.
 - `architecture/ui-in-current-structure` (weight 0.6, test: a count of new UI files): new UI goes into the current
@@ -102,6 +105,23 @@ its change is active; the task that moves the scenario check edits that delta. A
 One block per gate id, sorted by weight then id: `<gate id> (weight <w>) settled by <check | yarn lint (<rule>) |
 gates-review>`, then each unlisted finding's `where` and `message`, then the list's own errors. The last line counts
 findings per gate and lines on the list.
+
+### 9. What Cucumber binds and what it leaves to review
+
+Cucumber binds each step text to one piece of code when the suite runs, and it fails a step with no binding or with
+two. It never checks that a `Then` step asserts what its text says: a step passes when its code throws nothing.
+Tasks 3.3, 5.1, and 5.2 take the parts of that model a script can check, and leave the rest to `spec-tests-review`.
+
+- The scenario check reads test titles from the source, so a test that never runs still covers its scenario: a
+  conditional skip that holds in every CI job, a file outside the runner's globs, or a title inside a comment. Task
+  5.1 counts a scenario only when the run selected its test and the test passed. A test that a run of the affected
+  tests did not select falls back to the title check, because nothing it depends on changed.
+- A step that asserts nothing passes in every runner, and a step can assert a value other than the one its clause
+  states. Task 5.2 fails both without an agent, so `spec-tests-review` judges only whether the assertion checks the
+  outcome its clause names.
+- Alternative rejected: running Cucumber on the specs. Its Markdown parser reads `- Given` list items, not the
+  `- **WHEN**` clauses of the specs, and its single registry of step definitions lets one definition serve many
+  scenarios, whose meaning drifts when one of them changes.
 
 ## Risks / Trade-offs
 

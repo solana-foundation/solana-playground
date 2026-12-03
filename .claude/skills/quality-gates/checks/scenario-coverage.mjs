@@ -5,16 +5,20 @@ import {
   MANUAL_PATH,
   SCENARIO_GATE,
   checkReasons,
+  duplicateScenarios,
   firstPerKey,
   gate,
   keyOf,
   newManual,
+  orphanSites,
   parseReasons,
   readBaseManualKeys,
   readList,
   readScenarioCopies,
-  readTestTitles,
+  readTestSites,
 } from "../../quality-spec-coverage/scripts/spec-coverage.mjs";
+
+const BINDING_GATE = "specs/test-names-one-scenario";
 
 const at = (s) => `openspec/${s.file}:${s.line}`;
 
@@ -28,6 +32,10 @@ const UNLINKED_REASON =
   "This line of manual.txt has no accepted URL as its last field: link a Linear issue or a pull request of the fork.";
 const DUPLICATE_REASON =
   "This key appears more than once in manual.txt: keep one line.";
+const DUPLICATE_SCENARIO =
+  "Two scenarios share this `<capability>: <scenario>` key, so one test titled with it counts for both and the second is never checked: rename one scenario, through an OpenSpec change for a scenario of openspec/specs/.";
+const ORPHAN_TITLE =
+  "This test is titled `<capability>: <scenario>` for a known capability, but no scenario has that name, so it claims a scenario that was removed or renamed: retitle it with the scenario it checks, or drop the capability prefix.";
 
 const registerFinding = (message) => (where) => ({
   gate: SCENARIO_GATE,
@@ -40,7 +48,8 @@ const registerFinding = (message) => (where) => ({
 export const run = async ({ root, base }) => {
   const copies = await readScenarioCopies(path.join(root, "openspec"));
   const scenarios = firstPerKey(copies);
-  const titles = await readTestTitles(path.join(root, "client-v2"));
+  const sites = await readTestSites(path.join(root, "client-v2"));
+  const titles = sites.map((s) => s.title);
   const reasons = await readList(path.join(root, MANUAL_PATH), parseReasons);
   const register = checkReasons(copies, reasons);
   // Active changes count on the base side too, so an archive that moves a mark into openspec/specs/ adds none
@@ -70,6 +79,18 @@ export const run = async ({ root, base }) => {
     ...register.stale.map(registerFinding(STALE_REASON)),
     ...register.unlinked.map(registerFinding(UNLINKED_REASON)),
     ...register.duplicate.map(registerFinding(DUPLICATE_REASON)),
+    ...duplicateScenarios(copies).map((d) => ({
+      gate: BINDING_GATE,
+      key: d.key,
+      where: d.copies.map(at).join(", "),
+      message: DUPLICATE_SCENARIO,
+    })),
+    ...orphanSites(copies, sites).map((t) => ({
+      gate: BINDING_GATE,
+      key: t.title,
+      where: `${path.relative(root, t.file)}:${t.line}`,
+      message: ORPHAN_TITLE,
+    })),
   ];
 };
 

@@ -35,3 +35,28 @@ nothing.
 - **WHEN** `spec-tests-review` judges a pair whose expected value is a snapshot or the return value of the code
   under test
 - **THEN** reports the pair
+
+### Requirement: A test title names exactly one scenario
+
+The scenario check SHALL report a finding of the gate `specs/test-names-one-scenario` for each key
+`<capability>: <scenario>` that two scenarios hold within `openspec/specs/`, or within one delta file of an active
+change. The finding SHALL name every copy's spec file and line. A delta's scenario whose key a scenario of
+`openspec/specs/` holds SHALL NOT count as a second copy. The check SHALL report a finding for each literal test
+title whose text before the first `:` and space names a capability that holds a scenario, and that equals no scenario's key.
+That finding SHALL name the test file and line. A title whose prefix names no capability SHALL be ignored. A
+finding's key SHALL be the scenario key or the test title, so the exclude list can hold it.
+
+#### Scenario: Two scenarios with one key
+
+- **WHEN** two scenarios of `openspec/specs/` share one capability and name
+- **THEN** reports a finding, naming the key and both spec files and lines
+
+#### Scenario: A delta that modifies a scenario
+
+- **WHEN** an active change's delta repeats the key of a scenario of `openspec/specs/`
+- **THEN** reports no finding
+
+#### Scenario: A test that names no scenario
+
+- **WHEN** a test is titled with a known capability and a name no scenario has
+- **THEN** reports a finding, naming the title and its test file and line

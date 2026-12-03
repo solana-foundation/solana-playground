@@ -7,6 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { run as runCheck } from "../../quality-gates/checks/scenario-coverage.mjs";
 import { gitEnv, run } from "./spec-coverage.mjs";
 
 const root = fs.mkdtemp(path.join(os.tmpdir(), "spec-coverage-"));
@@ -711,6 +712,75 @@ describe("scenario-tests: A manual scenario the archive moves", () => {
       it("THEN passes the comparison", () => {
         assert.equal(result.code, 0);
       });
+    });
+  });
+});
+
+const BINDING_GATE = "specs/test-names-one-scenario";
+
+const checkIn = async (name, options) => {
+  const dir = path.join(await root, name);
+  await layout(dir, options);
+  const findings = await runCheck({ root: dir });
+  return findings.filter((f) => f.gate === BINDING_GATE);
+};
+
+describe("scenario-tests: Two scenarios with one key", () => {
+  describe("WHEN two scenarios of `openspec/specs/` share one capability and name", () => {
+    let findings;
+    before(async () => {
+      findings = await checkIn("binding-duplicate", {
+        spec: `${GATED_SPEC}#### Scenario: Tested (manual)\n`,
+        titles: ["Open", "Tested"],
+      });
+    });
+    it("THEN reports a finding, naming the key and both spec files and lines", () => {
+      assert.deepEqual(
+        findings.map((f) => [f.key, f.where]),
+        [
+          [
+            "fixture-capability: Tested",
+            "openspec/specs/fixture-capability/spec.md:2, openspec/specs/fixture-capability/spec.md:4",
+          ],
+        ]
+      );
+    });
+  });
+});
+
+describe("scenario-tests: A delta that modifies a scenario", () => {
+  describe("WHEN an active change's delta repeats the key of a scenario of `openspec/specs/`", () => {
+    let findings;
+    before(async () => {
+      findings = await checkIn("binding-modified", {
+        titles: ["Open", "Tested"],
+        change: "## MODIFIED Requirements\n#### Scenario: Tested\n",
+      });
+    });
+    it("THEN reports no finding", () => {
+      assert.deepEqual(findings, []);
+    });
+  });
+});
+
+describe("scenario-tests: A test that names no scenario", () => {
+  describe("WHEN a test is titled with a known capability and a name no scenario has", () => {
+    let findings;
+    before(async () => {
+      findings = await checkIn("binding-orphan", {
+        titles: ["Open", "Tested", "Renamed"],
+      });
+    });
+    it("THEN reports a finding, naming the title and its test file and line", () => {
+      assert.deepEqual(
+        findings.map((f) => [f.key, f.where]),
+        [
+          [
+            "fixture-capability: Renamed",
+            "client-v2/scripts/fixture.test.mjs:3",
+          ],
+        ]
+      );
     });
   });
 });
