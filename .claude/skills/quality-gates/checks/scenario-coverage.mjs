@@ -16,7 +16,7 @@ import {
   readList,
   readScenarioCopies,
   readTestSites,
-} from "../../quality-spec-coverage/scripts/spec-coverage.mjs";
+} from "../../quality-spec-tests/scripts/spec-tests.mjs";
 
 const BINDING_GATE = "specs/test-names-one-scenario";
 

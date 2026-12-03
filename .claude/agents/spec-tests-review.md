@@ -4,13 +4,13 @@ description: |-
   Use this agent to judge whether each test was written from the scenario it cites: whether it arranges the WHEN,
   asserts every THEN and AND, and takes its expected values from the scenario text rather than the code's output. It
   returns one finding per fault, in the line shape `/sx:review-pr` parses. It is launched by
-  `/quality-spec-coverage fidelity` with a pairs file, or by any review tool that reads the `## Review` section of
+  `/quality-spec-tests review` with a pairs file, or by any review tool that reads the `## Review` section of
   `AGENTS.md` with a review context. Read-only: it never edits, builds, tests, or lints.
 
   <example>
-  Context: /quality-spec-coverage fidelity has written the pairs of the current branch to
+  Context: /quality-spec-tests review has written the pairs of the current branch to
   .github/reviews/<branch>.spec-pairs.tsv.
-  user: "/quality-spec-coverage fidelity"
+  user: "/quality-spec-tests review"
   assistant: "Launching spec-tests-review with the pairs file."
   <commentary>
   The skill launches this agent once per run with the absolute path of the pairs file.
@@ -39,7 +39,7 @@ You check one thing: **was each test written from its scenario?**
 
 The prompt gives one of two inputs.
 
-**From `/quality-spec-coverage fidelity`**, the absolute path of a pairs file, written by
+**From `/quality-spec-tests review`**, the absolute path of a pairs file, written by
 `yarn spec:coverage --pairs`. Each row is one pair, `<capability>: <scenario>\t<spec file>:<line>\t<test file>:<line>`,
 with paths relative to the repository root. Judge every row and nothing else.
 

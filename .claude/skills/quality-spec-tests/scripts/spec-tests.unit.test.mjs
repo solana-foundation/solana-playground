@@ -13,7 +13,7 @@ import {
   readScenarios,
   readTestTitles,
   run,
-} from "./spec-coverage.mjs";
+} from "./spec-tests.mjs";
 
 const SPEC = `## ADDED Requirements
 
@@ -29,7 +29,7 @@ const SPEC = `## ADDED Requirements
 #### Scenario: Gone with the old picker
 `;
 
-const root = fs.mkdtemp(path.join(os.tmpdir(), "spec-coverage-unit-"));
+const root = fs.mkdtemp(path.join(os.tmpdir(), "spec-tests-unit-"));
 after(async () => fs.rm(await root, { recursive: true, force: true }));
 
 const writeUnder = (dir) => async (rel, text) => {

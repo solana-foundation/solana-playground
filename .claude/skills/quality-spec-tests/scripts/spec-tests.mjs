@@ -203,7 +203,7 @@ const EXCLUDED_PATH = ".claude/skills/quality-gates/excluded.txt";
 const OLD_EXCLUDED_PATH = ".claude/skills/quality-spec-coverage/excluded.txt";
 export const SCENARIO_GATE = "specs/scenario-has-test";
 const PREFIX = `${SCENARIO_GATE}: `;
-export const MANUAL_PATH = ".claude/skills/quality-spec-coverage/manual.txt";
+export const MANUAL_PATH = ".claude/skills/quality-spec-tests/manual.txt";
 
 const scenarioLines = (lines) =>
   lines.filter((l) => l.startsWith(PREFIX)).map((l) => l.slice(PREFIX.length));
@@ -525,7 +525,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  // <root>/.claude/skills/quality-spec-coverage/scripts
+  // <root>/.claude/skills/quality-spec-tests/scripts
   const root = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "../../../.."

@@ -408,7 +408,7 @@ it. A base branch without the file SHALL skip the comparison. Without `--base` i
 
 ### Requirement: A manual scenario names its reason
 
-A committed register, `.claude/skills/quality-spec-coverage/manual.txt`, SHALL name the reason of each `(manual)`
+A committed register, `.claude/skills/quality-spec-tests/manual.txt`, SHALL name the reason of each `(manual)`
 scenario a PR adds, one `<capability>: <scenario> <url>` per line, where the key omits the ` (manual)` suffix, the URL
 is the last whitespace-separated field, and `#` starts a comment line. The URL SHALL link a Linear issue or a pull
 request on GitHub of `solana-foundation/solana-playground` or `hoodieshq/solana-playground` that says why no automated

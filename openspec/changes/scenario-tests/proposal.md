@@ -40,8 +40,8 @@ plan", lives only in `client-v2/CLAUDE.md`, so no spec states it and no requirem
   or no longer exists; and on a PR that adds a line its base branch lacks, so the list only shrinks. A new scenario
   needs a test or the `(manual)` mark from the PR that adds it.
 - The quality tools share the `quality-` prefix and live in skill folders under `.claude/skills/`: the checker moves
-  to `quality-spec-coverage`, and a `quality-spec-tests` skill writes the test of a listed scenario from its clauses
-  and removes its line. A root `Makefile.quality` lists them in `make help`; only the gate stays a yarn script.
+  to `quality-spec-tests`, and the same skill writes the test of a listed scenario from its clauses and removes its
+  line. A root `Makefile.quality` lists them in `make help`; only the gate stays a yarn script.
 - `client-v2/CLAUDE.md` points at the spec instead of restating the rule, and so do the two places that cite the
   rule by title. `openspec/config.yaml` gains a `rules.specs` line on the clause format and the verb-first assertion
   clause, so every `/opsx:*` command writes new scenarios in it, and its archive guidance runs `yarn spec:tests`.
@@ -78,7 +78,7 @@ would leave the old clauses in `openspec/specs/`, which the gate reads, until ar
 
 ## Impact
 
-- Code: `.claude/skills/quality-spec-coverage/` (the checker `scripts/spec-coverage.mjs`, its tests, the exclude list
+- Code: `.claude/skills/quality-spec-tests/` (the checker `scripts/spec-tests.mjs`, its tests, the exclude list
   `excluded.txt`, and `SKILL.md`), `.claude/skills/quality-spec-tests/SKILL.md`, the root `Makefile` and
   `Makefile.quality`, a `tests.md` generator under `client-v2/scripts/`, `client-v2/package.json` scripts, the
   `jest/valid-title` rule in `client-v2/eslint.config.mjs`, the `checks` job of

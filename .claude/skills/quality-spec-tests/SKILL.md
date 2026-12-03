@@ -3,9 +3,13 @@ name: quality-spec-tests
 description: >
   Writes the missing test of each scenario the exclude list names, from the scenario's clauses, removes the
   scenario's line from the list, runs the test and the coverage gate, and reports the result. Never edits product
-  code and never commits. Use for /quality-spec-tests, "write the tests for the listed scenarios", "cover
-  <capability>", and shrinking `excluded.txt` by writing tests.
-argument-hint: "<capability> | <capability>: <scenario> [--opus]"
+  code and never commits. Also runs the coverage gate alone, which fails on a spec scenario with no test, no
+  `(manual)` mark, and no line in the exclude list, and in the `review` mode judges whether each test follows its
+  scenario. Use for /quality-spec-tests, "write the tests for the listed scenarios", "cover <capability>", shrinking
+  `excluded.txt` by writing tests, a red scenario coverage check in CI, "which scenarios lack tests", "why does
+  spec:coverage fail", /quality-spec-tests review, "do the tests follow their scenarios", and "was this test written
+  from the spec".
+argument-hint: "<capability> | <capability>: <scenario> [--opus] | [--base <ref> | --strict] | review [--all]"
 ---
 
 # quality-spec-tests
@@ -15,6 +19,12 @@ argument-hint: "<capability> | <capability>: <scenario> [--opus]"
 prefix; removing a key removes its whole line. Run commands with absolute paths, `git -C <root>`, or
 `yarn --cwd <root>/client-v2`, never `cd`. The rules a test follows are the `scenario-tests` spec
 ([delta](../../../openspec/changes/scenario-tests/specs/scenario-tests/spec.md)) and `client-v2/AGENTS.md`.
+
+| Argument | Section |
+| --- | --- |
+| `<capability>` or `<capability>: <scenario>`, with `--opus` or without | 1 to 4 |
+| none, `--base <ref>`, or `--strict` | [Coverage](#coverage) |
+| `review` or `review --all` | [Review](#review) |
 
 ## 1. Resolve the targets
 
@@ -77,3 +87,34 @@ One block per scenario:
 
 Then the summary line of `spec:coverage` and its exit code. A failing test is handed to the developer, who decides
 whether the test or the product is wrong. Commit nothing.
+
+## Coverage
+
+Run `make -C <root> quality-spec-tests ARGS="<arguments>"` and print its report; each group's
+heading names its fix. `--base <ref>` compares with the fetched base; `--strict` ignores the exclude list.
+
+The scenario lines of `<list>` only shrink: on a pull request, a line the base branch's list lacks fails
+`yarn gates:check`. `make quality-spec-tests-update` rewrites only those lines from the scenarios that have no test;
+run it on a branch whose tests caught up, since a line it adds fails the base comparison.
+
+[`manual.txt`](manual.txt) holds the reason link of each `(manual)` mark a pull request adds; the gate
+`specs/testable-scenario` judges whether the reason holds.
+
+## Review
+
+`/quality-spec-tests review [--all]` runs the `spec-tests-review` agent over scenario-test pairs. The rules are the
+`scenario-tests` requirement "A reviewer judges whether each test follows its scenario" in the
+[`gates-engine` change](../../../openspec/changes/gates-engine/specs/scenario-tests/spec.md).
+
+1. `<file>` is `<root>/.github/reviews/<branch>.spec-pairs.tsv`, with `/` in the branch name replaced by `-`.
+2. Without `--all`, resolve `<merge-base>` as step 1 of the `quality-gates` skill does, and write the pairs that
+   changed since it:
+
+   ```sh
+   node <root>/.claude/skills/quality-spec-tests/scripts/spec-tests.mjs --pairs --base <merge-base> > <file>
+   ```
+
+   With `--all`, run the same command without `--base <merge-base>`, which writes every pair.
+3. No row in `<file>` → print `quality-spec-tests: no pairs in scope` and stop.
+4. Launch the `spec-tests-review` agent with the absolute path of `<file>`. Print its lines as they come. Every
+   finding is `important`, and none blocks the merge.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -91,6 +92,36 @@ describe("quality-gates: A pull request across modules", () => {
       assert.ok(4 > over, `four modules exceed the Spread: threshold ${over}`);
       assert.ok(TIERS.indexOf(tier) >= TIERS.indexOf("M"), `tier ${tier}`);
     });
+  });
+});
+
+const FOLDED_SKILL = "quality-spec-coverage";
+// Base branches still hold the scenario list at this path, so its readers and their tests keep naming it
+const OLD_LIST_PATH = `.claude/skills/${FOLDED_SKILL}/excluded.txt`;
+
+describe("The folded skill name", () => {
+  it(`names ${FOLDED_SKILL} in no tracked file outside openspec/changes/archive/, except as the old list path`, () => {
+    const self = path.relative(root, fileURLToPath(import.meta.url));
+    const files = execFileSync("git", ["ls-files", "-z"], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 << 20,
+    })
+      .split("\0")
+      .filter(
+        (f) =>
+          f &&
+          f !== self &&
+          !f.startsWith("openspec/changes/archive/") &&
+          fs.statSync(path.join(root, f), { throwIfNoEntry: false })?.isFile()
+      );
+    const naming = files.filter((f) =>
+      fs
+        .readFileSync(path.join(root, f), "utf8")
+        .replaceAll(OLD_LIST_PATH, "")
+        .includes(FOLDED_SKILL)
+    );
+    assert.deepEqual(naming, []);
   });
 });
 

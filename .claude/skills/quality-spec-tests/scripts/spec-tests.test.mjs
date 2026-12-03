@@ -8,9 +8,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { run as runCheck } from "../../quality-gates/checks/scenario-coverage.mjs";
-import { gitEnv, run } from "./spec-coverage.mjs";
+import { gitEnv, run } from "./spec-tests.mjs";
 
-const root = fs.mkdtemp(path.join(os.tmpdir(), "spec-coverage-"));
+const root = fs.mkdtemp(path.join(os.tmpdir(), "spec-tests-"));
 after(async () => fs.rm(await root, { recursive: true, force: true }));
 
 const writeUnder = (dir) => async (rel, text) => {
@@ -55,7 +55,7 @@ const layout = async (
   }
   if (reasons) {
     await write(
-      ".claude/skills/quality-spec-coverage/manual.txt",
+      ".claude/skills/quality-spec-tests/manual.txt",
       reasons.map((r) => `${r}\n`).join("")
     );
   }

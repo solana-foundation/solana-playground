@@ -8,7 +8,7 @@ CI step, and skill:
 - `.claude/skills/quality-architecture/scripts/architecture.mjs` (`yarn arch:check`): cohesion, coupling, unused
   entry export, and, with `--base`, a new `.tsx` file under a legacy root. Its exclude list keys are
   `<kind>: <slice>`; the legacy-root files are never listable.
-- `.claude/skills/quality-spec-coverage/scripts/spec-coverage.mjs` (`yarn spec:coverage`): a scenario with no test,
+- `.claude/skills/quality-spec-tests/scripts/spec-tests.mjs` (`yarn spec:coverage`): a scenario with no test,
   the manual register (`manual.txt`), and, with `--base`, new `(manual)` marks. Its list keys are
   `<capability>: <scenario>`, and its base comparison allows a line whose scenario is `(manual)` on the base branch.
 - `.claude/skills/quality-shared/scripts/exclude-list.mjs` already holds the parsing, duplicate, and base comparison

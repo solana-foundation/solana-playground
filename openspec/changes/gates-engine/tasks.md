@@ -31,15 +31,15 @@ until they land.
 
 ## 3. The scenario check
 
-- [x] 3.1 Move `spec-coverage.mjs` behind the check contract as `checks/scenario-coverage.mjs`, with its
+- [x] 3.1 Move `spec-tests.mjs` behind the check contract as `checks/scenario-coverage.mjs`, with its
   `(manual)`-on-base rule as the check's accepted additions; add the gate `specs/scenario-has-test` (0.8) and its map
   entry; move the lines of `.claude/skills/quality-spec-coverage/excluded.txt` into the shared list; add the reader
   of the base branch's old scenario list (design.md, Risks); fold the "Scenario coverage" CI step into "Gates"; keep
   `yarn spec:coverage` as an alias for `/quality-spec-tests`; depends on 2.1; verify with the `scenario-tests`
   checker tests passing through the engine, `node --test` covering "A base branch with only the old scenario list",
   and `yarn gates:check --base foundation/master` exiting 0 (ticket to file)
-- [x] 3.2 Add `--pairs` to `spec-coverage.mjs`, the `spec-tests-review` agent, its row in the `## Review` table of
-  `AGENTS.md`, and the `fidelity` mode of `/quality-spec-coverage`, by the `scenario-tests` requirement "A reviewer
+- [x] 3.2 Add `--pairs` to `spec-tests.mjs`, the `spec-tests-review` agent, its row in the `## Review` table of
+  `AGENTS.md`, and the `review` mode of `/quality-spec-tests`, by the `scenario-tests` requirement "A reviewer
   judges whether each test follows its scenario". Depends on 3.1. Verify with `node --test` covering "The pairs of a
   branch" and "Every pair", and `yarn gates:check --base foundation/master` exiting 0 (ticket to file)
 - [x] 3.3 Add the gate `specs/test-names-one-scenario` (0.8), mapped to the `scenario-coverage` check, by the

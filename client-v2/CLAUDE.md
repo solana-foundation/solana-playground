@@ -270,10 +270,10 @@ request, a line the base branch's list lacks fails the run, so a new
 scenario needs a test or the mark. A pull request that drops a scenario's
 `(manual)` mark may add the scenario's line. A `(manual)` mark a pull request
 adds needs a line in
-[`manual.txt`](../.claude/skills/quality-spec-coverage/manual.txt) linking
+[`manual.txt`](../.claude/skills/quality-spec-tests/manual.txt) linking
 the Linear issue or pull request that says why no automated test can check
 the scenario (the requirement "A manual scenario names its reason" of the
-spec). `make quality-spec-coverage-update`
+spec). `make quality-spec-tests-update`
 rewrites the list once tests catch up, and `/quality-spec-tests` writes the
 test of a listed scenario. The rules are the
 [`scenario-tests` spec](../openspec/changes/scenario-tests/specs/scenario-tests/spec.md).

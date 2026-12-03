@@ -59,7 +59,7 @@ None.
 ## Impact
 
 - Code: `.claude/skills/quality-gates/` (map, engine, `checks/`, shared list), `.claude/skills/quality-architecture/`
-  (removed), `.claude/skills/quality-spec-coverage/` (its script becomes a check), `.claude/skills/quality-shared/`,
+  (removed), `.claude/skills/quality-spec-tests/` (its script becomes a check), `.claude/skills/quality-shared/`,
   `.agents/gates/` (three new gates and `INDEX.md`), `.claude/agents/spec-tests-review.md`, `client-v2/package.json`, `Makefile.quality`,
   `.github/workflows/reusable-client-v2.yml`, `AGENTS.md`, and `client-v2/CLAUDE.md`.
 - CI: one "Gates" step replaces "Architecture"; "Scenario coverage" folds into it in the task that moves the check.
