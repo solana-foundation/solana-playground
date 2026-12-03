@@ -319,6 +319,38 @@ export class PgFlow {
   }
 
   /**
+   * Open a file the person asked for from outside the editor: a click in
+   * the project tree, a file they created there, a build error's "Open in
+   * editor". Its tab becomes current and the stage goes to Write, the only
+   * stage that shows the tabs and the editor; the stage changes even when
+   * the file is already current. A folder, or a path with no file behind
+   * it (a file renamed since the build), changes nothing. A folder is told
+   * by its missing content, not by its name: the explorer keeps folders in
+   * `files` too, as `{}`, and a dot in a name is not a file's mark.
+   *
+   * No OpenSpec requirement states this yet: no change governs the Flow
+   * stages. The designers' file spec names these actions as ways in to a
+   * file, and the file can show only on Write.
+   */
+  static openFile(path: string) {
+    if (PgExplorer.getFile(path)?.content === undefined) return;
+    PgExplorer.openFile(path);
+    PgFlow.setStage("write");
+    for (const cb of PgFlow._fileListeners) cb(path);
+  }
+
+  /**
+   * A file the person opened through `openFile`. Not every open: sync, a
+   * restore or a workspace switch opens files too, and none of them may
+   * pull the person off what they look at. The phone shows the code for it
+   * when its conversation is in front.
+   */
+  static onDidOpenFile(cb: (path: string) => void): Disposable {
+    PgFlow._fileListeners.add(cb);
+    return { dispose: () => PgFlow._fileListeners.delete(cb) };
+  }
+
+  /**
    * A deploy that does not go through `PgCommand.deploy` started: a
    * tutorial's deploy act (`tutorial-runs`). The terminal bar and the
    * drawer's first-deploy opening read the same state for both. The stage
@@ -711,6 +743,7 @@ export class PgFlow {
    * with both still on screen. */
   private static _built?: BuiltSource;
   private static readonly _listeners = new Set<(s: FlowState) => void>();
+  private static readonly _fileListeners = new Set<(path: string) => void>();
 }
 
 /** A build or deploy is running, which a reload of the page would cut off */

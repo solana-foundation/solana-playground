@@ -95,7 +95,7 @@ const Build = () => {
       hasIdl={!!idl}
       sourceChanged={flow.sourceChanged}
       onAsk={(prompt) => PgAssistant.requestPrompt(prompt)}
-      onOpenFile={(path) => PgExplorer.openFile(path)}
+      onOpenFile={(path) => PgFlow.openFile(path)}
       onShowLog={requestConsole}
       // The console's own Stop. When nothing stoppable runs, the terminal
       // says why, so the console opens to show it
