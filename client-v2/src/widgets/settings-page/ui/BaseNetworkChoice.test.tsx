@@ -257,6 +257,13 @@ describe("BaseNetworkChoice", () => {
     ).toBeTruthy();
   });
 
+  it("says testnet SOL, not devnet SOL, in the foot on Testnet", () => {
+    render(<BaseNetworkChoice endpoint={Endpoint.TESTNET} onPick={() => {}} />);
+    const foot = screen.getByText("Deploys with free testnet SOL");
+    expect(foot.querySelector(".bg-success")).toBeTruthy();
+    expect(screen.queryByText(/devnet SOL/)).toBeNull();
+  });
+
   it("has no foot for a saved custom RPC", () => {
     render(
       <BaseNetworkChoice
