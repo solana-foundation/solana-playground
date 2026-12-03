@@ -12,26 +12,33 @@ import {
   BASE,
   commit,
   commitBase,
+  fixtureConfig,
+  gitIn,
   tempRoots,
   writeAll,
 } from "../../quality-shared/scripts/fixture.mjs";
 import { engineFiles } from "./fixture.mjs";
-import {
-  OLD_LISTS,
-  OLD_MAP_PATH,
-  REPORT,
-  run,
-  runWith,
-} from "./gates-check.mjs";
+import { REPORT, run, runWith } from "./gates-check.mjs";
 import { INDEX, LEFT_TO_REVIEW } from "./lint-gates.mjs";
 
 const SHRINK_LIST = "client-v2/baseline.json";
+const LEGACY = {
+  map: ".claude/skills/quality-gates/settled-by.json",
+  lists: [
+    {
+      check: "scenario-coverage",
+      kind: "untested-scenario",
+      path: ".claude/skills/quality-spec-coverage/excluded.txt",
+    },
+  ],
+};
 const LAYOUT = {
   client: "client-v2",
   gates: ".agents/gates",
   checks: ".claude/skills/quality-gates/checks",
   excludeList: ".claude/skills/quality-gates/excluded.txt",
   shrinkOnly: [SHRINK_LIST],
+  legacy: LEGACY,
 };
 const LIST_PATH = LAYOUT.excludeList;
 const { sections } = REPORT;
@@ -247,12 +254,15 @@ describe("quality-gates: A rule nothing turns on", () => {
   });
 });
 
-// A check that returns the findings of `findings.json` beside the fixture and appends a line to `runs.log` per run
+// A check that exports `kinds`, returns the findings of `findings.json` beside the fixture, and appends a line to `runs.log` per run
 const FINDINGS_FILE = "findings.json";
 const RUNS_LOG = "runs.log";
 const ONE_RUN = "run\n";
-const FAKE_CHECK = `import fs from "node:fs";
+const fakeCheck = (kinds) => `import fs from "node:fs";
 import path from "node:path";
+export const KINDS = ${JSON.stringify(
+  Object.fromEntries(kinds.map((k) => [k, k]))
+)};
 export const run = async ({ root }) => {
   fs.appendFileSync(path.join(root, ${JSON.stringify(
     RUNS_LOG
@@ -283,16 +293,22 @@ const listOf = (...lines) => ({
 });
 const line = (gate, key) => `${gate}: ${key}`;
 
-/** A repository whose `fake` check returns `findings`, with the exclude list `lines` */
+/** The kinds the bindings name for the fake check */
+const fakeKinds = (bindings) => [
+  ...new Set(bindings.filter((b) => b.check === FAKE).flatMap((b) => b.kinds)),
+];
+
+/** A repository whose `fake` check exports `kinds` and returns `findings`, with the exclude list `lines` */
 const checkFixture = async ({
   gates,
   bindings = Object.keys(gates).map(fake),
+  kinds = fakeKinds(bindings),
   findings,
   lines = [],
 }) => {
   const root = await fixture(gates, bindings);
   await writeAll(root, {
-    [FAKE_CHECK_PATH]: FAKE_CHECK,
+    [FAKE_CHECK_PATH]: fakeCheck(kinds),
     ...findingsOf(...findings),
     ...listOf(...lines),
   });
@@ -637,7 +653,7 @@ describe("quality-gates: A line the base list lacks", () => {
 });
 
 describe("quality-gates: The pull request that adds a scripted gate", () => {
-  describe("GIVEN a base branch whose configuration binds no check to a gate and that holds no old list of it", () => {
+  describe("GIVEN a base branch whose configuration binds none of the kinds of a gate and that holds no old list of it", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over lines for that gate", () => {
       it("THEN passes the comparison", async () => {
         const root = await checkFixture({
@@ -650,6 +666,7 @@ describe("quality-gates: The pull request that adds a scripted gate", () => {
           {},
           {
             ...gatesAndConfig({ [GATE.a]: 0.6, ...HEAVY }, [fake(GATE.heavy)]),
+            [FAKE_CHECK_PATH]: fakeCheck([kindOf(GATE.heavy)]),
             ...findingsOf(finding(GATE.heavy, KEY.x)),
             ...listOf(HEAVY_LINE.x),
           }
@@ -667,12 +684,12 @@ describe("quality-gates: A base branch with only the map", () => {
         const result = await againstBase(
           await nextRoot(),
           {
-            [OLD_MAP_PATH]: JSON.stringify({ [GATE.heavy]: { check: FAKE } }),
+            [LEGACY.map]: JSON.stringify({ [GATE.heavy]: { check: FAKE } }),
             ...listOf(HEAVY_LINE.x),
           },
           {
             ...gatesAndConfig(HEAVY, [fake(GATE.heavy)]),
-            [FAKE_CHECK_PATH]: FAKE_CHECK,
+            [FAKE_CHECK_PATH]: fakeCheck([kindOf(GATE.heavy)]),
             ...findingsOf(
               finding(GATE.heavy, KEY.x),
               finding(GATE.heavy, KEY.y)
@@ -693,7 +710,7 @@ describe("quality-gates: A base branch with only the map", () => {
 
 describe("quality-gates: A base branch with only the old scenario list", () => {
   // The old list's check and kind, bound to a gate of the fixture
-  const [OLD] = OLD_LISTS;
+  const [OLD] = LEGACY.lists;
   const SCENARIO_GATE = "specs/scenario-has-test";
   const SCENARIO = { a: "cap: A", b: "cap: B" };
   const scenarioFinding = (key, where) => ({ kind: OLD.kind, key, where });
@@ -712,7 +729,9 @@ describe("quality-gates: A base branch with only the old scenario list", () => {
             ...gatesAndConfig({ [SCENARIO_GATE]: 0.8 }, [
               { gate: SCENARIO_GATE, check: OLD.check, kinds: [OLD.kind] },
             ]),
-            [path.posix.join(LAYOUT.checks, `${OLD.check}.mjs`)]: FAKE_CHECK,
+            [path.posix.join(LAYOUT.checks, `${OLD.check}.mjs`)]: fakeCheck([
+              OLD.kind,
+            ]),
             ...findingsOf(
               scenarioFinding(SCENARIO.a, "s:1"),
               scenarioFinding(SCENARIO.b, "s:2")
@@ -757,7 +776,7 @@ describe("quality-gates: An entry the base copy lacks", () => {
 });
 
 describe("quality-gates: A list the head no longer declares", () => {
-  const { shrinkOnly, ...UNDECLARED } = LAYOUT;
+  const UNDECLARED = fixtureConfig({ layout: { ...LAYOUT, shrinkOnly: [] } });
 
   describe("GIVEN a base branch whose configuration declares a shrink-only list that the head's configuration drops", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over an entry the base's copy lacks", () => {
@@ -766,7 +785,7 @@ describe("quality-gates: A list the head no longer declares", () => {
           await fixture({ [GATE.a]: 0.8 }, []),
           shrinkListOf(ENTRY.kept),
           {
-            [CONFIG_FILE]: JSON.stringify({ layout: UNDECLARED, bindings: [] }),
+            [CONFIG_FILE]: JSON.stringify(UNDECLARED),
             ...shrinkListOf(ENTRY.kept, ENTRY.added),
           }
         );
@@ -790,4 +809,130 @@ describe("quality-gates: A base without the list", () => {
       });
     });
   });
+});
+
+describe("quality-gates: A line the base branch removed after the head branched", () => {
+  const TIP = "tip";
+  const BRANCH = ["checkout", "--quiet", "-b", HEAD, `${BASE}~1`];
+  const MOVE_TAG = ["tag", "--force", BASE];
+
+  describe("GIVEN a base branch that removed a line of the list after the head branched from it", () => {
+    describe("WHEN `yarn gates:check --base <ref>` runs over a head that still lists the line", () => {
+      it("THEN passes the comparison", async () => {
+        const root = await checkFixture({
+          gates: HEAVY,
+          findings: [finding(GATE.heavy, KEY.x), finding(GATE.heavy, KEY.y)],
+          lines: [HEAVY_LINE.x, HEAVY_LINE.y],
+        });
+        await commitBase(root);
+        await writeAll(root, {
+          ...findingsOf(finding(GATE.heavy, KEY.x)),
+          ...listOf(HEAVY_LINE.x),
+        });
+        await commit(root, TIP);
+        await gitIn(root)(...MOVE_TAG);
+        await gitIn(root)(...BRANCH);
+        const result = await runIn(root, AGAINST_BASE);
+        assert.equal(result.code, 0, result.output);
+      });
+    });
+  });
+});
+
+describe("quality-gates: A kind re-bound to a gate the base does not compare", () => {
+  const KIND = kindOf(GATE.a);
+  const bound = (gate) => [{ gate, check: FAKE, kinds: [KIND] }];
+  const GATES = { [GATE.a]: 0.6, [GATE.b]: 0.6 };
+  const ADDED = line(GATE.b, KEY.x);
+
+  describe("GIVEN a base branch whose configuration binds a check's kind to one gate", () => {
+    describe("WHEN `yarn gates:check --base <ref>` runs over a new line for that kind, bound to another gate", () => {
+      it("THEN exits with an error, naming the line", async () => {
+        const root = await checkFixture({
+          gates: GATES,
+          bindings: bound(GATE.a),
+          findings: [],
+        });
+        const result = await againstBase(
+          root,
+          {},
+          {
+            ...gatesAndConfig(GATES, bound(GATE.b)),
+            ...findingsOf({ kind: KIND, key: KEY.x, where: KEY.x }),
+            ...listOf(ADDED),
+          }
+        );
+        assert.equal(result.code, 1, result.output);
+        sectionHas(result.output, sections.added(LIST_PATH, BASE), ADDED);
+      });
+    });
+  });
+});
+
+describe("quality-gates: A bound kind the check does not export", () => {
+  describe("WHEN a binding names a kind its check does not export", () => {
+    it("THEN exits with an error, naming the check and the kind", async () => {
+      const root = await checkFixture({
+        gates: HEAVY,
+        kinds: [],
+        findings: [],
+      });
+      const result = await runIn(root, []);
+      assert.equal(result.code, 1, result.output);
+      sectionHas(
+        result.output,
+        sections.unexported,
+        line(FAKE, kindOf(GATE.heavy))
+      );
+    });
+  });
+});
+
+describe("quality-gates: An exported kind nothing binds", () => {
+  const STRAY = kindOf(GATE.stray);
+
+  describe("WHEN a check exports a kind no binding names", () => {
+    it("THEN exits with an error, naming the check and the kind", async () => {
+      const root = await checkFixture({
+        gates: HEAVY,
+        kinds: [kindOf(GATE.heavy), STRAY],
+        findings: [],
+      });
+      const result = await runIn(root, []);
+      assert.equal(result.code, 1, result.output);
+      sectionHas(result.output, sections.unbound, line(FAKE, STRAY));
+    });
+  });
+});
+
+describe("gates-check", () => {
+  it("rejects an ESLint binding whose rule id is empty", async () => {
+    const binding = { gate: GATE.a, eslint: "" };
+    const root = await fixture({ [GATE.a]: 0.8 }, [binding]);
+    const result = await runIn(root, []);
+    assert.equal(result.code, 1, result.output);
+    sectionHas(result.output, sections.malformed, JSON.stringify(binding));
+  });
+
+  it("reports a list line without a separator in its own section", async () => {
+    const BARE = "writing/heavy";
+    const root = await checkFixture({
+      gates: HEAVY,
+      findings: [],
+      lines: [BARE],
+    });
+    const result = await runIn(root, []);
+    assert.equal(result.code, 1, result.output);
+    sectionHas(result.output, sections.malformedLines(LIST_PATH), BARE);
+  });
+
+  for (const [label, args] of [
+    ["--base without a ref", ["--base"]],
+    ["an unknown flag", ["--bsae", BASE]],
+  ]) {
+    it(`exits 2 on ${label}`, async () => {
+      const root = await fixture({ [GATE.a]: 0.8 }, []);
+      assert.equal((await runIn(root, args)).code, 2);
+    });
+  }
 });

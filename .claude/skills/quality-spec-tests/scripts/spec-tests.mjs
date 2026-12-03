@@ -4,8 +4,9 @@ import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
 import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
-import { git, GIT_ARGS } from "../../quality-shared/scripts/git.mjs";
+import { git, GIT_ARGS, mergeBase } from "../../quality-shared/scripts/git.mjs";
 import { parseExcluded } from "../../quality-shared/scripts/line-list.mjs";
+import { walk } from "../../quality-shared/scripts/walk.mjs";
 
 const ENCODING = "utf8";
 const SPEC_FILE = "spec.md";
@@ -24,6 +25,8 @@ const FORMAT = {
   pairRow: (r) => `${r.key}\t${r.spec}\t${r.test}:${r.testLine}`,
   pairsOnly: `spec:coverage: only ${FLAGS.pairs} is left; \`yarn gates:check\` runs the scenario check`,
   baseNeedsRef: `spec:coverage: ${FLAGS.base} needs a ref`,
+  unknownArgument: (arg) =>
+    `spec:coverage: unknown argument ${arg}; usage: ${FLAGS.pairs} [${FLAGS.base} <ref>], which compares with the merge base of <ref> and HEAD`,
 };
 const SCENARIO = /^#### Scenario: (.+)$/;
 const MANUAL = / \(manual\)$/i;
@@ -33,7 +36,8 @@ const HEADING = /^#{1,6} /;
 // `.skip`, `.fixme`, and `.todo` never match: a quarantined scenario is still uncovered
 const TEST_TITLE =
   /(?<![\w.$])(?:test\.describe|test|it|describe)(?:\.only)?\(\s*"([^"]*)"/g;
-const SKIPPED_DIRS = new Set(["node_modules", "build"]);
+
+const isSpecFile = (file) => path.basename(file) === SPEC_FILE;
 
 const blockAt = (lines, at) => {
   const end = lines.findIndex((l, i) => i > at && HEADING.test(l));
@@ -71,28 +75,6 @@ export const extractTestSites = (source) =>
     line: source.slice(0, m.index).split("\n").length,
   }));
 
-const walk = async (dir, pick, skip = () => false) => {
-  const found = [];
-  let entries;
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch (e) {
-    if (e.code === "ENOENT") return found;
-    throw e;
-  }
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (!SKIPPED_DIRS.has(entry.name) && !skip(full)) {
-        found.push(...(await walk(full, pick, skip)));
-      }
-    } else if (pick(full)) {
-      found.push(full);
-    }
-  }
-  return found;
-};
-
 export const keyOf = (s) => `${s.capability}${KEY_SEPARATOR}${s.name}`;
 
 /** The `{ capability, name }` of a scenario key or test title, or `undefined` when it holds no separator */
@@ -117,12 +99,11 @@ export const firstPerKey = (copies) => {
 
 // Every copy, so a delta that marks a scenario of `specs/` (manual) is seen by the register checks
 export const readScenarioCopies = async (root, { main, changes, archive }) => {
-  const isSpec = (f) => f.endsWith(SPEC_FILE);
   const archiveDir = path.join(root, archive);
   const sources = [
-    [await walk(path.join(root, main), isSpec), true],
+    [await walk(path.join(root, main), isSpecFile), true],
     [
-      await walk(path.join(root, changes), isSpec, (d) => d === archiveDir),
+      await walk(path.join(root, changes), isSpecFile, (d) => d === archiveDir),
       false,
     ],
   ];
@@ -185,9 +166,7 @@ const readBaseScenarios = async (repoDir, ref, roots, archive) => {
   const archived = path.posix.join(archive, "/");
   const specs = stdout
     .split("\n")
-    .filter(
-      (f) => path.posix.basename(f) === SPEC_FILE && !f.startsWith(archived)
-    );
+    .filter((f) => isSpecFile(f) && !f.startsWith(archived));
   const scenarios = [];
   for (const file of specs) {
     const { stdout: markdown } = await git(
@@ -312,14 +291,21 @@ export const pairs = async (root, specs, copies, sites, base) => {
 
 // Code 2 is a usage error, and its `output` belongs on stderr
 export const run = async (root, args) => {
-  if (!args.includes(FLAGS.pairs)) {
-    return { code: 2, output: FORMAT.pairsOnly };
+  let pairsAsked = false;
+  let ref;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === FLAGS.pairs) {
+      pairsAsked = true;
+    } else if (args[i] === FLAGS.base) {
+      ref = args[++i];
+      if (!ref) return { code: 2, output: FORMAT.baseNeedsRef };
+    } else {
+      return { code: 2, output: FORMAT.unknownArgument(args[i]) };
+    }
   }
-  const baseAt = args.indexOf(FLAGS.base);
-  const base = baseAt === -1 ? undefined : args[baseAt + 1];
-  if (baseAt !== -1 && !base) {
-    return { code: 2, output: FORMAT.baseNeedsRef };
-  }
+  if (!pairsAsked) return { code: 2, output: FORMAT.pairsOnly };
+  // A base branch that moved on after HEAD branched would otherwise count its own edits as this branch's
+  const base = ref === undefined ? undefined : await mergeBase(root, ref);
   const { layout } = await readConfig(root);
   const copies = await readScenarioCopies(root, layout.specs);
   const sites = await readTestSites(root, layout.tests);

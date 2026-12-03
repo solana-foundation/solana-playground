@@ -6,7 +6,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
-import { OLD_LISTS } from "./gates-check.mjs";
 
 const AGENTS_MD = "AGENTS.md";
 const ENCODING = "utf8";
@@ -150,7 +149,7 @@ describe("quality-gates: A pull request across modules", () => {
 });
 
 // Base branches still hold an old list at its path, so the readers and their tests keep naming it
-const FOLDED = OLD_LISTS.map((old) => ({
+const FOLDED = (layout.legacy?.lists ?? []).map((old) => ({
   path: old.path,
   skill: path.posix.basename(path.posix.dirname(old.path)),
 }));

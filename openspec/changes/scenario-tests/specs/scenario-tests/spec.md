@@ -368,7 +368,9 @@ one, and on a line that appears twice. A listed scenario that is not up to stand
 
 Given a base branch with `--base <ref>`, `yarn gates:check` SHALL exit with an error on each line of the exclude
 list that the base branch's list lacks, unless the line's scenario is marked `(manual)` in `openspec/specs/` on the
-base branch. A base branch without the file SHALL skip the comparison. Without `--base`, it SHALL compare nothing.
+base branch. The base branch SHALL be read at the merge base of `<ref>` and `HEAD`, in this and every other
+comparison of the scenario check. A base branch without the file SHALL skip the comparison. Without `--base`, it
+SHALL compare nothing.
 
 #### Scenario: A line added to the list
 

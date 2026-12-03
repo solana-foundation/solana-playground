@@ -9,6 +9,38 @@ import { promisify } from "node:util";
 import { gitEnv } from "./git.mjs";
 
 export const BASE = "base";
+
+// Every key readConfig requires, so a fixture names only the keys its case reads
+const FIXTURE_CONFIG = {
+  layout: {
+    client: "client-v2",
+    gates: ".agents/gates",
+    checks: ".claude/skills/quality-gates/checks",
+    excludeList: ".claude/skills/quality-gates/excluded.txt",
+    reviewer: ".claude/agents/gates-review.md",
+    shrinkOnly: [],
+    manualRegister: {
+      path: ".claude/skills/quality-spec-tests/manual.txt",
+      urlPatterns: [],
+    },
+    specs: {
+      main: "openspec/specs",
+      changes: "openspec/changes",
+      archive: "openspec/changes/archive",
+    },
+    tests: [],
+    importGraph: { roots: ["src"], layered: "src" },
+  },
+  limits: { coupling: 4 },
+  bindings: [],
+};
+
+/** A complete configuration: {@link FIXTURE_CONFIG} with `layout` merged key by key and the other keys replaced */
+export const fixtureConfig = ({ layout = {}, ...rest } = {}) => ({
+  ...FIXTURE_CONFIG,
+  ...rest,
+  layout: { ...FIXTURE_CONFIG.layout, ...layout },
+});
 const GIT = "git";
 // A commit in a fresh repository needs an identity and no signing key
 const IDENTITY = [

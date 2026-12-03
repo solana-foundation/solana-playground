@@ -91,10 +91,26 @@ so a line splits at its first one. A line whose gate no check settles is stale.
 
 A line for a gate the base branch does not compare is an allowed addition. The pull request that adds a scripted gate
 lists the violations the code already has, and the base comparison would otherwise fail it. From the next pull request
-on, the gate's lines only shrink. The base branch compares a gate when its `quality.config.json`, read with
-`git show`, binds the gate to a check. Until task 4.1, a base branch without the configuration compares a gate its
-`settled-by.json` maps to a check. Until then, a base branch that holds a gate's old list also compares that gate
-(Migration Plan). The base's configuration is JSON, so no code of the base branch runs.
+on, the gate's lines only shrink. The base branch compares a finding kind when its `quality.config.json`, read with
+`git show`, binds the kind to a check. Until task 4.1, a base branch without the configuration compares the kinds of a
+gate its `settled-by.json` maps to a check. Until then, a base branch that holds a gate's old list also compares that
+gate's kind (Migration Plan). The base's configuration is JSON, so no code of the base branch runs.
+
+The comparison is keyed on the kind, not the gate. A gate key let a pull request re-bind a kind to a gate the base
+did not compare and list any number of its findings. Every comparison reads the merge base of `<ref>` and `HEAD`. The
+tip of `<ref>` holds removals the branch has not merged, so a branch behind it saw each removed line as added.
+
+- Keying on the gate id: rejected, because re-binding a kind escapes the comparison.
+- Comparing with the tip of `<ref>`: rejected, because a branch behind the base fails on lines the base removed.
+
+A check exports `KINDS`, and the engine compares them with the bindings. Without the export, a mistyped kind in a
+binding marked its gate settled while no check reported it, and review skipped the gate.
+
+The coupling key carries the count over the limit, so a listed slice that imports one more slice yields a new line.
+The import-graph check accepts a line with a lower count than the base's, so a slice that sheds an import can update
+its line.
+
+- The count in the place only: rejected, because the base comparison reads keys, and the slice could grow unseen.
 
 ### 4. Gate files for the two checks
 

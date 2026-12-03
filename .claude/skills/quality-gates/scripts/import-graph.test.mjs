@@ -6,7 +6,7 @@ import { before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { analyse, KIND } from "../checks/import-graph.mjs";
+import { analyse, KINDS } from "../checks/import-graph.mjs";
 import {
   CONFIG_FILE,
   readConfig,
@@ -16,23 +16,18 @@ import {
   BASE,
   commit,
   commitBase,
+  fixtureConfig,
   gitIn,
   tempRoots,
   writeAll,
 } from "../../quality-shared/scripts/fixture.mjs";
 import { engineFiles } from "./fixture.mjs";
-import { runWith } from "./gates-check.mjs";
+import { REPORT, runWith } from "./gates-check.mjs";
 
-const CONFIG = {
-  layout: {
-    client: "client-v2",
-    gates: ".agents/gates",
-    checks: ".claude/skills/quality-gates/checks",
-    excludeList: ".claude/skills/quality-gates/excluded.txt",
-    importGraph: { roots: ["src", "api"], layered: "src" },
-  },
+const CONFIG = fixtureConfig({
+  layout: { importGraph: { roots: ["src"], layered: "src" } },
   limits: { coupling: 4 },
-};
+});
 const { layout } = CONFIG;
 const LIST_PATH = layout.excludeList;
 const COUPLING_LIMIT = CONFIG.limits.coupling;
@@ -42,12 +37,14 @@ const CHECK = "import-graph";
 const CHECK_MODULE = fileURLToPath(
   new URL("../checks/import-graph.mjs", import.meta.url)
 );
-const CONFIG_MODULE = fileURLToPath(
-  new URL("../../quality-shared/scripts/config.mjs", import.meta.url)
-);
-const GIT_MODULE = fileURLToPath(
-  new URL("../../quality-shared/scripts/git.mjs", import.meta.url)
-);
+// The modules the check imports, which its CLI needs beside it
+const IMPORTED_MODULES = [
+  "../../quality-shared/scripts/config.mjs",
+  "../../quality-shared/scripts/git.mjs",
+  "../../quality-shared/scripts/walk.mjs",
+  "../../quality-shared/scripts/line-list.mjs",
+  "./exclude-list.mjs",
+].map((rel) => fileURLToPath(new URL(rel, import.meta.url)));
 const REAL_ROOT = await rootAbove(path.dirname(CHECK_MODULE));
 const NODE_MODULES = "node_modules";
 const TSCONFIG = "tsconfig.json";
@@ -93,6 +90,9 @@ const others = Array.from({ length: COUPLING_LIMIT + 1 }, (_, i) => `e${i}`);
 const importsOf = (names) =>
   names.map((n) => `import "@/entities/${n}";\n`).join("");
 const finding = (kind, subject) => `${kind}: ${subject}`;
+// The key of a slice one import over the limit
+const overByOne = (slice) =>
+  finding(KINDS.coupling, `${slice}, 1 over the limit`);
 
 const splitSlice = (slice) => ({
   [`${slice}/model/a.ts`]: `export const a = 1;\n`,
@@ -144,7 +144,7 @@ let findings;
 before(async () => {
   const root = await fixtureRoot();
   await writeAll(root, SLICES);
-  ({ findings } = await analyse(root, CONFIG));
+  findings = (await analyse(root, CONFIG)).findings.map((f) => f.key);
 });
 
 it("A root without client-v2/node_modules fails with a message naming yarn install", async () => {
@@ -170,44 +170,44 @@ const EXPORT = {
 
 describe("architecture-checks: A slice whose files import each other", () => {
   it("THEN reports no cohesion line for the slice", () =>
-    lacks(finding(KIND.cohesion, SLICE.joined)));
+    lacks(finding(KINDS.cohesion, SLICE.joined)));
 });
 
 describe("architecture-checks: Two groups joined only through the entry", () => {
   it("THEN reports cohesion: <layer>/<slice>", () =>
-    has(finding(KIND.cohesion, SLICE.split)));
+    has(finding(KINDS.cohesion, SLICE.split)));
 });
 
 describe("architecture-checks: A slice at the limit", () => {
   it("THEN reports no coupling line for the slice", () =>
-    lacks(finding(KIND.coupling, SLICE.atLimit)));
+    lacks(finding(KINDS.coupling, SLICE.atLimit)));
 });
 
 describe("architecture-checks: A slice over the limit", () => {
-  it("THEN reports coupling: <layer>/<slice>", () =>
-    has(finding(KIND.coupling, SLICE.overLimit)));
+  it("THEN reports coupling: <layer>/<slice>, 1 over the limit", () =>
+    has(overByOne(SLICE.overLimit)));
 });
 
 describe("architecture-checks: An export only a test imports", () => {
   it("THEN reports unused-export: <layer>/<slice>#unused and no line for used", () => {
-    has(finding(KIND.unusedExport, exportOf(SLICE.gamma, EXPORT.unused)));
-    lacks(finding(KIND.unusedExport, exportOf(SLICE.gamma, EXPORT.used)));
+    has(finding(KINDS.unusedExport, exportOf(SLICE.gamma, EXPORT.unused)));
+    lacks(finding(KINDS.unusedExport, exportOf(SLICE.gamma, EXPORT.used)));
   });
 });
 
 describe("architecture-checks: An entry imported as a namespace", () => {
   it("THEN reports no unused-export line for the slice", () =>
-    lacks(finding(KIND.unusedExport, exportOf(SLICE.whole))));
+    lacks(finding(KINDS.unusedExport, exportOf(SLICE.whole))));
 });
 
 describe("architecture-checks: An export only an in-source test block imports", () => {
   it("THEN reports unused-export: <layer>/<slice>#inSource", () =>
-    has(finding(KIND.unusedExport, exportOf(SLICE.delta, EXPORT.inSource))));
+    has(finding(KINDS.unusedExport, exportOf(SLICE.delta, EXPORT.inSource))));
 });
 
 describe("architecture-checks: An export the else branch of an in-source test block imports", () => {
   it("THEN reports no unused-export line for the slice", () =>
-    lacks(finding(KIND.unusedExport, exportOf(SLICE.epsilon))));
+    lacks(finding(KINDS.unusedExport, exportOf(SLICE.epsilon))));
 });
 
 // The fixture's gates, one per finding kind of the check
@@ -220,10 +220,10 @@ const GATE = {
 const fixOf = (id) => `the fix of ${id}.`;
 const fixLine = (id) => `  Fix: ${fixOf(id)}`;
 const BINDINGS = [
-  [GATE.cohesion, KIND.cohesion],
-  [GATE.coupling, KIND.coupling],
-  [GATE.exports, KIND.unusedExport],
-  [GATE.legacy, KIND.legacyUi],
+  [GATE.cohesion, KINDS.cohesion],
+  [GATE.coupling, KINDS.coupling],
+  [GATE.exports, KINDS.unusedExport],
+  [GATE.legacy, KINDS.legacyUi],
 ].map(([gate, kind]) => ({ gate, check: CHECK, kinds: [kind] }));
 const SETUP = engineFiles(
   { ...CONFIG, bindings: BINDINGS },
@@ -236,20 +236,20 @@ const SETUP = engineFiles(
   { [CHECK]: CHECK_MODULE }
 );
 
-const FINDING = finding(KIND.cohesion, SLICE.split);
+const FINDING = finding(KINDS.cohesion, SLICE.split);
 const line = (gate, found) => `${gate}: ${found}`;
 const FINDING_LINE = line(GATE.cohesion, FINDING);
 const ONE_FINDING = { ...SETUP, ...src(splitSlice(SLICE.split)) };
 const LONE_EXPORT = finding(
-  KIND.unusedExport,
+  KINDS.unusedExport,
   exportOf(SLICE.lone, EXPORT.lone)
 );
-const OVER_LIMIT = finding(KIND.coupling, SLICE.overLimit);
+const OVER_LIMIT = overByOne(SLICE.overLimit);
 const GONE = {
-  cohesion: line(GATE.cohesion, finding(KIND.cohesion, SLICE.gone)),
-  coupling: line(GATE.coupling, finding(KIND.coupling, SLICE.gone)),
+  cohesion: line(GATE.cohesion, finding(KINDS.cohesion, SLICE.gone)),
+  coupling: line(GATE.coupling, finding(KINDS.coupling, SLICE.gone)),
 };
-const TWIN = line(GATE.cohesion, finding(KIND.cohesion, SLICE.twin));
+const TWIN = line(GATE.cohesion, finding(KINDS.cohesion, SLICE.twin));
 
 const listOf = (lines) => ({
   [LIST_PATH]: `# header\n${lines.map((l) => `${l}\n`).join("")}`,
@@ -357,7 +357,7 @@ describe("architecture-checks: Rewriting the list", () => {
 });
 
 // The module's CLI reads the repository it sits in, so a copy in the fixture reports on the fixture
-const CLI_MODULES = [CHECK_MODULE, CONFIG_MODULE, GIT_MODULE];
+const CLI_MODULES = [CHECK_MODULE, ...IMPORTED_MODULES];
 const cliIn = async (root, files) => {
   await writeAll(root, files);
   for (const from of CLI_MODULES) {
@@ -517,5 +517,60 @@ describe("architecture-checks: A new test file under a legacy root", () => {
   it("THEN reports no line for the file", async () => {
     const { output } = await legacyResult();
     assert.ok(!output.includes(path.basename(LEGACY.freshTest)));
+  });
+});
+
+// A listed slice over the limit by `over`, its list written by the engine, committed as the base
+const COUPLED = Array.from({ length: COUPLING_LIMIT + 2 }, (_, i) => `c${i}`);
+const coupledFiles = (over) =>
+  src({
+    ...Object.fromEntries(
+      COUPLED.map((n) => [`entities/${n}/index.ts`, EMPTY_MODULE])
+    ),
+    "features/over-limit/model/deps.ts": importsOf(
+      COUPLED.slice(0, COUPLING_LIMIT + over)
+    ),
+  });
+
+/** The result of `--base` over a head whose slice is over the limit by `headOver`, the base's by `baseOver` */
+const couplingAgainstBase = async (baseOver, headOver) => {
+  const root = await fixtureRoot();
+  await writeAll(root, { ...SETUP, ...coupledFiles(baseOver) });
+  await gatesCheck(root, UPDATE);
+  await commitBase(root);
+  await writeAll(root, coupledFiles(headOver));
+  await gatesCheck(root, UPDATE);
+  await commit(root, HEAD);
+  return gatesCheck(root, AGAINST_BASE);
+};
+
+describe("architecture-checks: A listed slice that gains an import", () => {
+  const ADDED = REPORT.sections.added(LIST_PATH, BASE);
+  const COUPLING_LINE = reported(
+    line(GATE.coupling, finding(KINDS.coupling, SLICE.overLimit))
+  );
+
+  describe("GIVEN a base branch whose exclude list holds the coupling line of a slice over the limit", () => {
+    describe("WHEN `yarn gates:check --base <ref>` runs over the slice importing one slice more, its line rewritten", () => {
+      it("THEN exits with an error, naming the slice's new line", async () => {
+        const { code, output } = await couplingAgainstBase(1, 2);
+        assert.equal(code, 1, output);
+        const lines = output.split("\n");
+        const at = lines.indexOf(ADDED);
+        assert.notEqual(at, -1, output);
+        assert.ok(lines[at + 1].startsWith(COUPLING_LINE), output);
+      });
+    });
+  });
+});
+
+describe("architecture-checks: A listed slice that drops an import", () => {
+  describe("GIVEN a base branch whose exclude list holds the coupling line of a slice over the limit", () => {
+    describe("WHEN `yarn gates:check --base <ref>` runs over the slice importing one slice fewer, still over the limit, its line rewritten", () => {
+      it("THEN passes the comparison", async () => {
+        const { code, output } = await couplingAgainstBase(2, 1);
+        assert.equal(code, 0, output);
+      });
+    });
   });
 });

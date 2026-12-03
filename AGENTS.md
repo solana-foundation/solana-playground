@@ -15,6 +15,7 @@ A violation of a gate of weight 1.0 blocks the merge.
 | Paths | Tier | Reason |
 | --- | --- | --- |
 | `.agents/gates/**` | L | merge policy |
+| `quality.config.json` | L | merge policy |
 
 Modules: `client-v2/src/{app,widgets,features,entities,shared}/*`, `client-v2/api`, `server`, `wasm`.
 Spread: more than 3 modules is at least M.

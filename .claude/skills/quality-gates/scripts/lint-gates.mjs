@@ -3,8 +3,11 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
+import { SEPARATOR } from "./exclude-list.mjs";
 
 const WEIGHTS = ["0.2", "0.4", "0.6", "0.8", "1.0"];
+// The README's scale: a 0.2 or 0.4 break is worth fixing, here or in a follow-up pull request, and never blocks the merge
+export const FAILING_WEIGHT = 0.6;
 const HEAVIEST = WEIGHTS.at(-1);
 const JUDGEMENT = "judgement";
 
@@ -43,6 +46,8 @@ const FORMAT = {
       LIST_SEPARATOR
     )}`,
   noTest: (id) => `${id}: test is missing`,
+  separatorInId: (id) =>
+    `${id}: a gate id holds no "${SEPARATOR}", which splits an exclude list line`,
   heavyJudgement: (id) =>
     `${id}: a ${HEAVIEST} gate needs a test that settles it, not ${JUDGEMENT}`,
   staleIndex: `${INDEX} is stale or missing: run node ${SELF} ${FLAGS.writeIndex} <gates dir>`,
@@ -104,6 +109,7 @@ const lintGate = (file, text) => {
   if (!file.includes("/")) return [FORMAT.notInTopic(file)];
   const { weight, test } = splitGate(text).fields;
   const errors = [];
+  if (id.includes(SEPARATOR)) errors.push(FORMAT.separatorInId(id));
   if (!WEIGHTS.includes(weight)) {
     errors.push(FORMAT.badWeight(id, weight ?? FORMAT.missing));
   }
@@ -185,7 +191,7 @@ if (
     process.exit(2);
   }
   const files = await readGates(dir);
-  const { bindings = [] } = await readConfig(await rootAbove(dir));
+  const { bindings } = await readConfig(await rootAbove(dir));
   if (write) {
     await writeFile(path.join(dir, INDEX), renderIndex(bindings, files));
   } else {

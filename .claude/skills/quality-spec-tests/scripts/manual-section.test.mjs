@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { CONFIG_FILE } from "../../quality-shared/scripts/config.mjs";
-import { tempRoots, writeAll } from "../../quality-shared/scripts/fixture.mjs";
+import {
+  fixtureConfig,
+  tempRoots,
+  writeAll,
+} from "../../quality-shared/scripts/fixture.mjs";
 import { run } from "./manual-section.mjs";
 
 const REGISTER = "register/manual.txt";
@@ -31,9 +35,11 @@ describe("scenario-tests: The manual section of a pull request", () => {
     it("THEN prints `## Manual scenarios`, one line naming the capabilities, and one bullet per line that links the pull request, with the scenario's name and reason", async () => {
       const root = await nextRoot();
       await writeAll(root, {
-        [CONFIG_FILE]: JSON.stringify({
-          layout: { manualRegister: { path: REGISTER } },
-        }),
+        [CONFIG_FILE]: JSON.stringify(
+          fixtureConfig({
+            layout: { manualRegister: { path: REGISTER, urlPatterns: [] } },
+          })
+        ),
         [REGISTER]: REGISTER_LINES.join("\n"),
       });
       const result = await run(root, [PR]);

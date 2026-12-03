@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { addedLines } from "./exclude-list.mjs";
+import { parseLine } from "./exclude-list.mjs";
 
 describe("exclude list", () => {
-  it("adds nothing for a line the head removed", () => {
-    assert.deepEqual(addedLines(["x", "y"], ["x"], new Set()), []);
-  });
+  for (const [line, parsed] of [
+    ["topic/gate: kind: subject", { gate: "topic/gate", key: "kind: subject" }],
+    ["topic/gate without a separator", undefined],
+  ]) {
+    it(`parses ${JSON.stringify(line)}`, () => {
+      assert.deepEqual(parseLine(line), parsed);
+    });
+  }
 });

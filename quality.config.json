@@ -51,6 +51,16 @@
     "importGraph": {
       "roots": ["src", "api"],
       "layered": "src"
+    },
+    "legacy": {
+      "map": ".claude/skills/quality-gates/settled-by.json",
+      "lists": [
+        {
+          "check": "scenario-coverage",
+          "kind": "untested-scenario",
+          "path": ".claude/skills/quality-spec-coverage/excluded.txt"
+        }
+      ]
     }
   },
   "limits": {

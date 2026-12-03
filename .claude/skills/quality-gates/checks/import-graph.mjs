@@ -5,7 +5,9 @@ import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
 import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
-import { git, GIT_ARGS } from "../../quality-shared/scripts/git.mjs";
+import { git, GIT_ARGS, readAt } from "../../quality-shared/scripts/git.mjs";
+import { walk } from "../../quality-shared/scripts/walk.mjs";
+import { parseExcluded, parseLine } from "../scripts/exclude-list.mjs";
 
 const ENCODING = "utf8";
 const PACKAGE_JSON = "package.json";
@@ -18,17 +20,14 @@ const REQUIRE = "require";
 const DEFAULT_IMPORT = "default";
 const UI_FILE = ".tsx";
 const FLAGS = { report: "--report" };
-const GIT_ADDED = {
-  mergeBase: (base) => ["merge-base", base, "HEAD"],
-  since: (ref) => [
-    "diff",
-    "--name-only",
-    "--no-renames", // A rename is a delete and an add, so a file moved into a legacy root counts as added
-    "--diff-filter=A",
-    ref,
-  ],
-};
-export const KIND = {
+const GIT_ADDED = (ref) => [
+  "diff",
+  "--name-only",
+  "--no-renames", // A rename is a delete and an add, so a file moved into a legacy root counts as added
+  "--diff-filter=A",
+  ref,
+];
+export const KINDS = {
   cohesion: "cohesion",
   coupling: "coupling",
   unusedExport: "unused-export",
@@ -37,9 +36,12 @@ export const KIND = {
 const SELF = path.basename(fileURLToPath(import.meta.url));
 const FINDING_SEPARATOR = ": ";
 const SLICE_COLUMN = "slice";
+const COUPLING_SUBJECT = /^(.+), (\d+) over the limit$/;
 const FORMAT = {
   finding: (kind, subject) => `${kind}${FINDING_SEPARATOR}${subject}`,
   export: (slice, name) => `${slice}#${name}`,
+  // Matched by COUPLING_SUBJECT: the count in the key turns a listed slice's growth into a new line
+  couplingSubject: (slice, over) => `${slice}, ${over} over the limit`,
   coupling: (slice, ce, limit) => `${slice}, Ce ${ce}, limit ${limit}`,
   reportHeader: (width) => `${SLICE_COLUMN.padEnd(width)}  Ca  Ce`,
   reportRow: (m, width) =>
@@ -72,29 +74,9 @@ const ENTRY_FILES = new Set([INDEX_ENTRY, "server.mjs"]);
 const CODE_FILE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/;
 const TEST_FILE =
   /\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:__tests__|__fixtures__)\//;
-const SKIPPED_DIRS = new Set([NODE_MODULES, "build"]);
 
 const isTest = (rel) => TEST_FILE.test(rel);
-
-const walk = async (dir) => {
-  let entries;
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch (e) {
-    if (e.code === "ENOENT") return [];
-    throw e;
-  }
-  const found = [];
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (!SKIPPED_DIRS.has(entry.name)) found.push(...(await walk(full)));
-    } else if (CODE_FILE.test(entry.name)) {
-      found.push(full);
-    }
-  }
-  return found;
-};
+const isCode = (file) => CODE_FILE.test(file);
 
 // A root other than the layered one is a module of its own
 const moduleOf = (layered) => (clientRel) => {
@@ -107,6 +89,13 @@ const moduleOf = (layered) => (clientRel) => {
 };
 
 const isSlice = (module) => module.includes("/");
+
+/** A finding as the gates-check engine reads it; its place is the subject unless the gate's fix lacks a detail */
+const finding = (kind, subject, where = subject) => ({
+  kind,
+  key: FORMAT.finding(kind, subject),
+  where,
+});
 
 const firstName = (ts, entity) =>
   ts.isQualifiedName(entity) ? firstName(ts, entity.left) : entity.text;
@@ -258,7 +247,7 @@ export const analyse = async (root, config) => {
   const ts = typescriptIn(clientDir);
   const walked = [];
   for (const dir of importGraph.roots) {
-    walked.push(...(await walk(path.join(clientDir, dir))));
+    walked.push(...(await walk(path.join(clientDir, dir), isCode)));
   }
   const moduleOfFile = moduleOf(importGraph.layered);
   const files = walked.filter(
@@ -324,7 +313,7 @@ export const analyse = async (root, config) => {
           .map((x) => [f, x.target])
       );
     if (connectedComponents(inner, edges) > 1) {
-      findings.push(FORMAT.finding(KIND.cohesion, slice));
+      findings.push(finding(KINDS.cohesion, slice));
     }
 
     const efferent = new Set(
@@ -334,8 +323,16 @@ export const analyse = async (root, config) => {
           .filter((m) => m && m !== slice && isSlice(m))
       )
     );
-    if (efferent.size > config.limits.coupling) {
-      findings.push(FORMAT.finding(KIND.coupling, slice));
+    const limit = config.limits.coupling;
+    if (efferent.size > limit) {
+      // The gate's fix names no number, so the place carries the count and the limit
+      findings.push(
+        finding(
+          KINDS.coupling,
+          FORMAT.couplingSubject(slice, efferent.size - limit),
+          FORMAT.coupling(slice, efferent.size, limit)
+        )
+      );
     }
 
     const callers = [...info.values()].filter((i) => i.module !== slice);
@@ -362,24 +359,23 @@ export const analyse = async (root, config) => {
     if (usesAll) continue;
     for (const name of exportsOf.get(entry)) {
       if (!used.has(name)) {
-        findings.push(
-          FORMAT.finding(KIND.unusedExport, FORMAT.export(slice, name))
-        );
+        findings.push(finding(KINDS.unusedExport, FORMAT.export(slice, name)));
       }
     }
   }
-  return { findings: findings.sort(), metrics };
+  return {
+    findings: findings.sort((a, b) =>
+      a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+    ),
+    metrics,
+  };
 };
 
 // Against the working tree, so a local run sees a file before it is committed
 const addedLegacyTsx = async (root, config, base) => {
   const { client, importGraph } = config.layout;
   const layeredPrefix = `${client}/${importGraph.layered}/`;
-  const { stdout: mergeBase } = await git(root, ...GIT_ADDED.mergeBase(base));
-  const { stdout: added } = await git(
-    root,
-    ...GIT_ADDED.since(mergeBase.trim())
-  );
+  const { stdout: added } = await git(root, ...GIT_ADDED(base));
   const { stdout: untracked } = await git(root, ...GIT_ARGS.untracked);
   return [added, untracked]
     .join("")
@@ -396,27 +392,34 @@ const addedLegacyTsx = async (root, config, base) => {
     });
 };
 
-const kindOf = (finding) =>
-  finding.slice(0, finding.indexOf(FINDING_SEPARATOR));
-const subjectOf = (finding) =>
-  finding.slice(finding.indexOf(FINDING_SEPARATOR) + FINDING_SEPARATOR.length);
-
-/** The check's findings, as the gates-check engine reads them */
+/** The check's findings, as the gates-check engine reads them; `base` is a commit */
 export const run = async ({ root, base, config }) => {
-  const { findings, metrics } = await analyse(root, config);
+  const { findings } = await analyse(root, config);
   const legacy = base ? await addedLegacyTsx(root, config, base) : [];
-  const ce = new Map(metrics.map((m) => [m.slice, m.ce]));
-  // The gate's fix names no number, so a coupling finding carries its count and the limit
-  const whereOf = (key) => {
-    const slice = subjectOf(key);
-    return kindOf(key) === KIND.coupling
-      ? FORMAT.coupling(slice, ce.get(slice), config.limits.coupling)
-      : slice;
-  };
   return [
-    ...findings.map((key) => ({ kind: kindOf(key), key, where: whereOf(key) })),
-    ...legacy.map((where) => ({ kind: KIND.legacyUi, key: undefined, where })),
+    ...findings,
+    ...legacy.map((where) => ({ kind: KINDS.legacyUi, key: undefined, where })),
   ];
+};
+
+// A slice whose coupling drops keeps a line with a lower count, which the base list lacks
+export const allowAdded = async ({ root, base, config }) => {
+  const text = await readAt(root, base, config.layout.excludeList);
+  const prefix = FORMAT.finding(KINDS.coupling, "");
+  return parseExcluded(text ?? "")
+    .map((line) => parseLine(line)?.key ?? "")
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => COUPLING_SUBJECT.exec(key.slice(prefix.length)))
+    .filter(Boolean)
+    .flatMap(([, slice, over]) =>
+      Array.from({ length: Number(over) - 1 }, (_, i) => ({
+        kind: KINDS.coupling,
+        key: FORMAT.finding(
+          KINDS.coupling,
+          FORMAT.couplingSubject(slice, i + 1)
+        ),
+      }))
+    );
 };
 
 /** Ca and Ce per slice, one row each */

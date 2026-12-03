@@ -24,9 +24,11 @@ const REPO_VARS = new Set([
 ]);
 
 const GIT = "git";
+const MAX_OUTPUT_BYTES = 16 << 20;
 
 /** The argument lists the quality scripts pass to {@link git} */
 export const GIT_ARGS = {
+  mergeBase: (ref) => ["merge-base", ref, "HEAD"],
   listAt: (ref, paths) => [
     "ls-tree",
     "--full-tree",
@@ -58,8 +60,12 @@ export const git = (repoDir, ...args) =>
   promisify(execFile)(GIT, args, {
     cwd: repoDir,
     env: gitEnv(),
-    maxBuffer: 16 << 20,
+    maxBuffer: MAX_OUTPUT_BYTES,
   });
+
+/** The merge base of `ref` and `HEAD`; rejects on a ref git cannot read */
+export const mergeBase = async (repoDir, ref) =>
+  (await git(repoDir, ...GIT_ARGS.mergeBase(ref))).stdout.trim();
 
 /** The text of `relPath` at `ref`, or `undefined` when `ref` has no such path; rejects on a ref git cannot read */
 export const readAt = async (repoDir, ref, relPath) => {

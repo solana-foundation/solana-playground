@@ -15,7 +15,7 @@ import {
 } from "../../quality-spec-tests/scripts/spec-tests.mjs";
 
 const LIST_SEPARATOR = ", ";
-export const KIND = {
+export const KINDS = {
   untested: "untested-scenario",
   unreasoned: "unreasoned-manual",
   stale: "stale-reason",
@@ -120,26 +120,26 @@ export const run = async ({ root, base, config }) => {
       firstPerKey(copies),
       sites.map((s) => s.title)
     ).map((s) => ({
-      kind: KIND.untested,
+      kind: KINDS.untested,
       key: keyOf(s),
       where: placeOf(s),
     })),
     ...unreasoned.map((s) => ({
-      kind: KIND.unreasoned,
+      kind: KINDS.unreasoned,
       key: undefined,
       where: FORMAT.unreasoned(keyOf(s), placeOf(s)),
     })),
-    ...register.stale.map(registerFinding(KIND.stale)),
-    ...register.unlinked.map(registerFinding(KIND.unlinked)),
-    ...register.missing.map(registerFinding(KIND.missing)),
-    ...register.duplicate.map(registerFinding(KIND.duplicate)),
+    ...register.stale.map(registerFinding(KINDS.stale)),
+    ...register.unlinked.map(registerFinding(KINDS.unlinked)),
+    ...register.missing.map(registerFinding(KINDS.missing)),
+    ...register.duplicate.map(registerFinding(KINDS.duplicate)),
     ...duplicateScenarios(copies, specs.main).map((d) => ({
-      kind: KIND.sharedKey,
+      kind: KINDS.sharedKey,
       key: d.key,
       where: FORMAT.places(d.copies),
     })),
     ...orphanSites(copies, sites).map((t) => ({
-      kind: KIND.orphan,
+      kind: KINDS.orphan,
       key: t.title,
       where: FORMAT.testPlace(path.relative(root, t.file), t.line),
     })),
@@ -155,4 +155,4 @@ export const allowAdded = async ({ root, base, config }) =>
       [config.layout.specs.main],
       config.layout.specs.archive
     )),
-  ].map((key) => ({ kind: KIND.untested, key }));
+  ].map((key) => ({ kind: KINDS.untested, key }));

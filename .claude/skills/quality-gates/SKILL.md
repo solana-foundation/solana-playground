@@ -24,7 +24,7 @@ The rules are the `quality-gates` spec and the `gates-engine` change.
 
 ```sh
 make quality-gates-check
-make quality-gates-check ARGS="--base <ref>" # compare excluded.txt and the (manual) marks with the fetched base
+make quality-gates-check ARGS="--base <ref>" # compare excluded.txt and the (manual) marks at the merge base with <ref>
 make quality-gates-update                    # rewrite excluded.txt; only on a branch that fixed findings
 make quality-gates-graph-report              # Ca and Ce per slice; gates nothing
 ```

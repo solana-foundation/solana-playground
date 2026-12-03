@@ -137,3 +137,12 @@ describe("quality-gates: A gate the index misses", () => {
     });
   });
 });
+
+describe("the gates linter", () => {
+  const SPLIT_ID = "writing/a: b";
+
+  it("rejects a gate id that holds the separator of an exclude list line", () => {
+    const files = withIndex(`${SPLIT_ID}.md`, gate(FRONTMATTER.judged));
+    assertOneError(lintGates([], files), [SPLIT_ID]);
+  });
+});

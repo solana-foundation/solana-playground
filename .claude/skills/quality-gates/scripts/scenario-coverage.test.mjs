@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { keyOf } from "../../quality-spec-tests/scripts/spec-tests.mjs";
-import { KIND } from "../checks/scenario-coverage.mjs";
+import { KINDS } from "../checks/scenario-coverage.mjs";
 import {
   BASE,
   commitBase,
@@ -22,15 +22,19 @@ const CONFIG = {
       gate: SCENARIO_GATE,
       check: CHECK,
       kinds: [
-        KIND.untested,
-        KIND.unreasoned,
-        KIND.stale,
-        KIND.unlinked,
-        KIND.missing,
-        KIND.duplicate,
+        KINDS.untested,
+        KINDS.unreasoned,
+        KINDS.stale,
+        KINDS.unlinked,
+        KINDS.missing,
+        KINDS.duplicate,
       ],
     },
-    { gate: BINDING_GATE, check: CHECK, kinds: [KIND.sharedKey, KIND.orphan] },
+    {
+      gate: BINDING_GATE,
+      check: CHECK,
+      kinds: [KINDS.sharedKey, KINDS.orphan],
+    },
   ],
   layout: {
     client: "client-v2",
@@ -39,7 +43,7 @@ const CONFIG = {
     excludeList: ".claude/skills/quality-gates/excluded.txt",
     manualRegister: {
       path: ".claude/skills/quality-spec-tests/manual.txt",
-      urlPatterns: ["^https://linear\\.app/acme/issue/"],
+      urlPatterns: ["^https://linear\\.app/acme/issue/\\S+$"],
     },
     specs: {
       main: "openspec/specs",
@@ -110,7 +114,8 @@ const repository = ({
 }) => ({
   ...ENGINE,
   [SPEC_FILE]: spec,
-  ...(change === undefined ? {} : { [CHANGE_FILE]: change }),
+  // The changes folder is a configured root, which the scenario walk requires
+  [CHANGE_FILE]: change ?? "",
   [REGISTER]: reasons.map((r) => `${r}\n`).join(""),
   [TEST_FILE]: titles.map((t) => `it("${key(t)}", () => {});\n`).join(""),
   [layout.excludeList]: excluded

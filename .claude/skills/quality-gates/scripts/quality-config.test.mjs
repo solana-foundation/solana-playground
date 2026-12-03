@@ -10,6 +10,11 @@ import {
   readConfig,
   rootAbove,
 } from "../../quality-shared/scripts/config.mjs";
+import {
+  fixtureConfig,
+  tempRoots,
+  writeAll,
+} from "../../quality-shared/scripts/fixture.mjs";
 
 const ENCODING = "utf8";
 // vitest's own configuration file, in the folder of the config's vitest test group
@@ -57,5 +62,22 @@ describe("quality.config.json", () => {
       await fs.access(path.join(ROOT, p)).catch(() => missing.push(p));
     }
     assert.deepEqual(missing, [], FORMAT.missing);
+  });
+});
+
+describe("reading quality.config.json", () => {
+  const nextRoot = tempRoots("quality-config-");
+  const KEY = "limits.coupling";
+
+  it("rejects a configuration without limits.coupling, naming the file and the key", async () => {
+    const root = await nextRoot();
+    await writeAll(root, {
+      [CONFIG_FILE]: JSON.stringify(fixtureConfig({ limits: {} })),
+    });
+    await assert.rejects(readConfig(root), (e) => {
+      assert.ok(e.message.includes(CONFIG_FILE), e.message);
+      assert.ok(e.message.includes(KEY), e.message);
+      return true;
+    });
   });
 });

@@ -10,6 +10,7 @@ import {
 } from "../../quality-shared/scripts/config.mjs";
 import {
   commitBase,
+  fixtureConfig,
   gitIn,
   tempRoots,
   writeAll,
@@ -27,23 +28,24 @@ import {
 } from "./spec-tests.mjs";
 
 const CAPABILITY = "fixture-capability";
-const CONFIG = {
+const CONFIG = fixtureConfig({
   layout: {
-    specs: {
-      main: "openspec/specs",
-      changes: "openspec/changes",
-      archive: "openspec/changes/archive",
-    },
     tests: [{ dir: "client-v2", include: ["scripts/**/*.test.mjs"] }],
   },
+});
+// The changes folder is a configured root, which the scenario walk requires
+const CHANGES_KEEP = `${CONFIG.layout.specs.changes}/.keep`;
+const CONFIG_TEXT = {
+  [CONFIG_FILE]: JSON.stringify(CONFIG),
+  [CHANGES_KEEP]: "",
 };
-const CONFIG_TEXT = { [CONFIG_FILE]: JSON.stringify(CONFIG) };
 const SPEC_FILE = `${CONFIG.layout.specs.main}/${CAPABILITY}/spec.md`;
 const TEST_DIR = "client-v2/scripts";
 const TEST_FILE = `${TEST_DIR}/fixture.test.mjs`;
 const ARGS = {
   pairs: ["--pairs"],
   pairsAgainstBase: ["--pairs", "--base", "base"],
+  misspelledBase: ["--pairs", "--bsae", "base"],
 };
 const testLine = (name, body = "") =>
   `it("${CAPABILITY}: ${name}", () => {${body}});\n`;
@@ -345,6 +347,12 @@ describe("spec:coverage", () => {
     await layout(dir, { spec: "#### Scenario: A\n", titles: [] });
     await gitIn(dir)("init", "--quiet");
     await assert.rejects(run(dir, ["--pairs", "--base", "no-such-ref"]));
+  });
+
+  it("exits 2 on an unknown argument", async () => {
+    const dir = await nextRoot();
+    await layout(dir, { spec: "#### Scenario: A\n", titles: [] });
+    assert.equal((await run(dir, ARGS.misspelledBase)).code, 2);
   });
 });
 

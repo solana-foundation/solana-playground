@@ -24,10 +24,11 @@ imports between them. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, `__fixtu
 
 ### Requirement: A slice imports few other slices
 
-The import-graph check of `yarn gates:check` SHALL report `coupling: <layer>/<slice>` under the gate
-`architecture/narrow-coupling` for a slice whose production files import more distinct other slices than the coupling
-limit, `limits.coupling` in `quality.config.json`, with the slice's count and the limit in the finding's place. The
-check's module, `.claude/skills/quality-gates/checks/import-graph.mjs`, run with `--report`, SHALL print one row per
+The import-graph check of `yarn gates:check` SHALL report `coupling: <layer>/<slice>, <n> over the limit` under the
+gate `architecture/narrow-coupling` for a slice whose production files import `<n>` more distinct other slices than
+the coupling limit, `limits.coupling` in `quality.config.json`, with the slice's count and the limit in the finding's
+place. With `--base <ref>`, the check SHALL accept as new a slice's line whose `<n>` is below the `<n>` of the
+slice's line on the list at the merge base. The check's module, `.claude/skills/quality-gates/checks/import-graph.mjs`, run with `--report`, SHALL print one row per
 slice with Ca, the other modules that import it, and Ce, the other slices it imports. That run SHALL fail nothing.
 
 #### Scenario: A slice at the limit
@@ -38,7 +39,20 @@ slice with Ca, the other modules that import it, and Ce, the other slices it imp
 #### Scenario: A slice over the limit
 
 - **WHEN** a slice imports one slice more than the limit
-- **THEN** reports `coupling: <layer>/<slice>`
+- **THEN** reports `coupling: <layer>/<slice>, 1 over the limit`
+
+#### Scenario: A listed slice that gains an import
+
+- **GIVEN** a base branch whose exclude list holds the coupling line of a slice over the limit
+- **WHEN** `yarn gates:check --base <ref>` runs over the slice importing one slice more, its line rewritten
+- **THEN** exits with an error, naming the slice's new line
+
+#### Scenario: A listed slice that drops an import
+
+- **GIVEN** a base branch whose exclude list holds the coupling line of a slice over the limit
+- **WHEN** `yarn gates:check --base <ref>` runs over the slice importing one slice fewer, still over the limit, its
+  line rewritten
+- **THEN** passes the comparison
 
 #### Scenario: The coupling report
 

@@ -6,8 +6,8 @@
 
 `yarn spec:coverage --pairs` SHALL print one row per test titled with a scenario that has no `(manual)` mark,
 `<capability>: <scenario>\topenspec/<spec file>:<line>\t<test file>:<line>`, sorted by key, with paths relative to
-the repository root. A scenario's block is its heading through the line before the next heading. With `--base <ref>`,
-it SHALL keep a row only when the scenario's block differs from the block of the same key at `<ref>` or is absent
+the repository root. A scenario's block is its heading through the line before the next heading. `<ref>` SHALL be read
+at the merge base of `<ref>` and `HEAD`. With `--base <ref>`, it SHALL keep a row only when the scenario's block differs from the block of the same key at `<ref>` or is absent
 there, or when the test file differs from `<ref>` or is untracked. A row of a key that `openspec/specs/` and an active
 change both hold SHALL point at a copy whose block differs from every block of the key at `<ref>`. Without such a
 copy, or without `--base`, the row SHALL point at the active change's copy. The `spec-tests-review` agent SHALL read

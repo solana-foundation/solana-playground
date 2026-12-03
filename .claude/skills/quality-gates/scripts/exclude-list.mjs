@@ -6,17 +6,14 @@ import {
 
 export { duplicateLines, parseExcluded };
 
-const SEPARATOR = ": ";
+/** The separator of a line; a gate id never holds it */
+export const SEPARATOR = ": ";
 
 export const formatLine = ({ gate, key }) => `${gate}${SEPARATOR}${key}`;
 
-// A gate id holds no separator, and a key may, so the line splits at its first one
+/** The `{ gate, key }` of a line, split at its first separator since a key may hold one; `undefined` without one */
 export const parseLine = (line) => {
   const at = line.indexOf(SEPARATOR);
+  if (at <= 0) return undefined;
   return { gate: line.slice(0, at), key: line.slice(at + SEPARATOR.length) };
-};
-
-export const addedLines = (base, head, allowed) => {
-  const had = new Set(base);
-  return head.filter((k) => !had.has(k) && !allowed.has(k));
 };

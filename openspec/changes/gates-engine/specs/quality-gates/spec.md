@@ -5,11 +5,14 @@
 ### Requirement: Bindings in the configuration name how a gate is settled
 
 The `bindings` of `quality.config.json` SHALL tie a gate to the finding kinds of one check, or to one ESLint rule.
-A binding marked `partly` SHALL settle part of its gate. A gate no binding settles in full SHALL be left to judgement.
-`yarn gates:check` SHALL exit with an error on a binding that names no gate file. It SHALL exit with an error on a
-gate two bindings settle in full. It SHALL exit with an error on a gate of weight 1.0 that no binding settles in full.
-It SHALL exit with an error on a finding kind that no binding names, and on a kind of one check that two bindings
-name.
+A binding SHALL hold a non-empty gate id and exactly one of a check name with distinct kinds and a non-empty rule id.
+Its `partly`, when present, SHALL be a boolean. A binding marked `partly` SHALL settle part of its gate. A gate no
+binding settles in full SHALL be left to judgement. Each check SHALL export `KINDS`, the finding kinds it reports.
+`yarn gates:check` SHALL exit with an error on a binding of any other shape. It SHALL exit with an error on a binding
+that names no gate file. It SHALL exit with an error on a gate two bindings settle in full. It SHALL exit with an
+error on a gate of weight 1.0 that no binding settles in full. It SHALL exit with an error on a finding kind that a
+check exports or returns and no binding names, and on a kind of one check that two bindings name. It SHALL exit with
+an error on a kind a binding names that its check does not export.
 
 #### Scenario: A binding that names no gate
 
@@ -36,6 +39,16 @@ name.
 - **WHEN** two bindings name one kind of one check
 - **THEN** exits with an error, naming the kind and both gates
 
+#### Scenario: A bound kind the check does not export
+
+- **WHEN** a binding names a kind its check does not export
+- **THEN** exits with an error, naming the check and the kind
+
+#### Scenario: An exported kind nothing binds
+
+- **WHEN** a check exports a kind no binding names
+- **THEN** exits with an error, naming the check and the kind
+
 ### Requirement: Every gate file passes the gates linter
 
 `yarn gates:check` SHALL run the gates linter over `.agents/gates/`. It SHALL exit with an error on each file the
@@ -48,8 +61,8 @@ linter rejects, a stale `INDEX.md` included, naming the file and the error.
 
 ### Requirement: A run executes each check once
 
-`yarn gates:check` SHALL run each check a binding names once, however many gates it settles. It SHALL pass
-`--base <ref>` to the check when given. Each finding SHALL name its kind, a stable key, and where it is. Where it is
+`yarn gates:check` SHALL run each check a binding names once, however many gates it settles. With `--base <ref>`, it
+SHALL pass the merge base of `<ref>` and `HEAD` to the check. Each finding SHALL name its kind, a stable key, and where it is. Where it is
 SHALL carry any detail the gate's fix lacks, such as a count and its limit. The run SHALL report a finding under the
 gate its kind is bound to. The run SHALL exit with an error on a finding the exclude list does not name when the
 finding's gate weighs 0.6 or more. The run SHALL read a gate's weight as the gates linter reads it, quoted or bare.
@@ -126,7 +139,7 @@ run nothing for either.
 
 A committed list, `.claude/skills/quality-gates/excluded.txt`, SHALL name listed findings as `<gate id>: <key>`, one
 per line, `#` starting a comment line. `yarn gates:check` SHALL exit with an error on a line that names no current
-finding, on a line written twice, and on a finding without a key. `--update-excluded` SHALL
+finding, on a line written twice, on a line without `: `, and on a finding without a key. `--update-excluded` SHALL
 rewrite the list from the current findings, sorted, under a header comment. While a finding kind has no binding or a
 binding has an error, `--update-excluded` SHALL leave the list unchanged, print the errors, and exit with an error.
 
@@ -158,12 +171,26 @@ binding has an error, `--update-excluded` SHALL leave the list unchanged, print 
 
 ### Requirement: The exclude list only shrinks
 
-With `--base <ref>`, `yarn gates:check` SHALL exit with an error on a line the list at `<ref>` lacks, unless `<ref>`
-does not compare the line's gate, or the gate's check accepts the line as new. `<ref>` compares a gate that its
-`quality.config.json`, read with `git show`, binds to a check. Until `master` holds the configuration, a `<ref>`
-without it compares a gate that its map, `.claude/skills/quality-gates/settled-by.json`, settles by a check. Until
-the reader of the old lists is removed, `<ref>` also compares the gate whose old list it holds, read as
-`<gate id>: <key>` lines.
+With `--base <ref>`, `yarn gates:check` SHALL compare the list with its copy at the merge base of `<ref>` and `HEAD`.
+It SHALL exit with an error on a line whose finding's kind and key that copy lacks. A line is exempt when the merge
+base does not compare its finding's kind, or when the kind's check accepts the line as new. The merge base compares a
+kind that its `quality.config.json`, read with `git show`, binds to a check. A line of its copy holds each kind its
+bindings give the line's gate there. Until `master` holds the configuration, a merge base without it compares the
+kinds the head binds to a gate that its map, `.claude/skills/quality-gates/settled-by.json`, settles by a check. Until
+the reader of the old lists is removed, the merge base also compares the kind whose old list it holds, one key per
+line.
+
+#### Scenario: A line the base branch removed after the head branched
+
+- **GIVEN** a base branch that removed a line of the list after the head branched from it
+- **WHEN** `yarn gates:check --base <ref>` runs over a head that still lists the line
+- **THEN** passes the comparison
+
+#### Scenario: A kind re-bound to a gate the base does not compare
+
+- **GIVEN** a base branch whose configuration binds a check's kind to one gate
+- **WHEN** `yarn gates:check --base <ref>` runs over a new line for that kind, bound to another gate
+- **THEN** exits with an error, naming the line
 
 #### Scenario: A line the base list lacks
 
@@ -173,7 +200,7 @@ the reader of the old lists is removed, `<ref>` also compares the gate whose old
 
 #### Scenario: The pull request that adds a scripted gate
 
-- **GIVEN** a base branch whose configuration binds no check to a gate and that holds no old list of it
+- **GIVEN** a base branch whose configuration binds none of the kinds of a gate and that holds no old list of it
 - **WHEN** `yarn gates:check --base <ref>` runs over lines for that gate
 - **THEN** passes the comparison
 
@@ -195,9 +222,9 @@ the reader of the old lists is removed, `<ref>` also compares the gate whose old
 ### Requirement: A shrink-only list only shrinks
 
 `layout.shrinkOnly` of `quality.config.json` SHALL name JSON files that each hold an array of strings. With
-`--base <ref>`, `yarn gates:check` SHALL exit with an error on each entry of such a file that the file at `<ref>`
-lacks, naming the file and the entry. A file that the configuration at `<ref>` or at the head declares SHALL count.
-A file that `<ref>` does not hold SHALL be compared with nothing.
+`--base <ref>`, `yarn gates:check` SHALL exit with an error on each entry of such a file that the file at the merge
+base of `<ref>` and `HEAD` lacks, naming the file and the entry. A file that the configuration at the merge base or
+at the head declares SHALL count. A file that the merge base does not hold SHALL be compared with nothing.
 
 #### Scenario: An entry the base copy lacks
 

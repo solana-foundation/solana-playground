@@ -5,7 +5,7 @@
 quality-lint-gates: ## Lint the weighted gates under .agents/gates
 	node .claude/skills/quality-gates/scripts/lint-gates.mjs .agents/gates
 
-quality-gates-check: ## Run the deterministic test of every gate; pass ARGS="--base <ref>"
+quality-gates-check: ## Run the deterministic test of every gate; ARGS="--base <ref>" compares with the merge base of <ref> and HEAD
 	yarn --cwd client-v2 gates:check $(ARGS)
 
 quality-gates-update: ## Rewrite the gates' exclude list from the current findings
