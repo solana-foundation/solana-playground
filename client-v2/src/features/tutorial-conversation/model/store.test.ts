@@ -38,7 +38,7 @@ import {
 import hello from "../../../tutorials/hello-anchor/tutorial.json";
 import { PgExplorer } from "../../../utils/explorer/explorer";
 import { writeWorkspaceFile } from "../../../utils/explorer/workspace-file";
-import { WorkspaceGoneError } from "../../../utils/explorer/workspace-gone";
+import { WorkspaceFolderlessError } from "../../../utils/explorer/workspace-folderless";
 import { PgTutorial } from "../../../utils/tutorial/tutorial";
 import type { Disposable } from "../../../utils/types";
 import { PgView } from "../../../utils/view";
@@ -1363,9 +1363,9 @@ describe("PgConversation", () => {
       logged.entries.filter((e) => e.level === "error").length
     ).toBeGreaterThanOrEqual(1);
   });
-  it("neither reports nor tells the learner when the workspace's folder is gone", async () => {
+  it("neither reports nor tells the learner when the workspace has no folder on purpose", async () => {
     vi.mocked(writeWorkspaceFile).mockImplementation(async (path) => {
-      throw new WorkspaceGoneError(path, new Error("ENOENT"));
+      throw new WorkspaceFolderlessError(path, new Error("ENOENT"));
     });
     open(NAME);
     await settle();

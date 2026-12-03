@@ -16,7 +16,7 @@ import {
 } from "./decorators";
 import { PgExplorer } from "./explorer";
 import { writeWorkspaceFile } from "./explorer/workspace-file";
-import { logSaveFailure } from "./explorer/workspace-gone";
+import { logSaveFailure } from "./explorer/workspace-folderless";
 import type { Nullable } from "./types";
 import { PgWeb3 } from "./web3";
 

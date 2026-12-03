@@ -11,7 +11,7 @@ import type { Log } from "../../shared/lib/logger";
  * Keeps the filesystem's `ENOENT` code, so a caller that reads it as a missing
  * file still does.
  */
-export class WorkspaceGoneError extends Error {
+export class WorkspaceFolderlessError extends Error {
   readonly code = "ENOENT";
 
   /**
@@ -20,13 +20,13 @@ export class WorkspaceGoneError extends Error {
    */
   constructor(readonly path: string, cause: unknown) {
     super(`ENOENT: no workspace folder for ${path}`, { cause });
-    this.name = "WorkspaceGoneError";
+    this.name = "WorkspaceFolderlessError";
   }
 }
 
-/** Whether `e` is a write refused because its workspace's folder is gone */
-export const isWorkspaceGone = (e: unknown): e is WorkspaceGoneError =>
-  e instanceof WorkspaceGoneError;
+/** Whether `e` is a write refused because its workspace has no folder on purpose */
+export const isFolderlessWrite = (e: unknown): e is WorkspaceFolderlessError =>
+  e instanceof WorkspaceFolderlessError;
 
 /**
  * Log a failed save of a file the workspace keeps beside its code: a warning
@@ -37,6 +37,6 @@ export const isWorkspaceGone = (e: unknown): e is WorkspaceGoneError =>
  * @param e what the save threw
  */
 export const logSaveFailure = (log: Log, e: unknown) => {
-  if (isWorkspaceGone(e)) log.warn(`not saved: ${e.message}`);
+  if (isFolderlessWrite(e)) log.warn(`not saved: ${e.message}`);
   else log.error(e, { report: true });
 };

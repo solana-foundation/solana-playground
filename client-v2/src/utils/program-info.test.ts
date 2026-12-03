@@ -1,7 +1,7 @@
 import { initLogger, memoryProvider, resetLogger } from "../shared/lib/logger";
 import { PgExplorer } from "./explorer";
 import { writeWorkspaceFile } from "./explorer/workspace-file";
-import { WorkspaceGoneError } from "./explorer/workspace-gone";
+import { WorkspaceFolderlessError } from "./explorer/workspace-folderless";
 import { PgProgramInfo } from "./program-info";
 import { PgWeb3 } from "./web3";
 
@@ -89,7 +89,7 @@ describe("PgProgramInfo storage", () => {
 
   // A write that lands while a tutorial's workspace is current but its folder
   // is not yet on disk, or after the workspace was deleted (HOO-2985)
-  it("warns without a report when the workspace's folder is gone", async () => {
+  it("warns without a report when the workspace has no folder on purpose", async () => {
     const logged = memoryProvider();
     initLogger({ providers: [logged] });
     vi.spyOn(PgExplorer, "isInitialized", "get").mockReturnValue(true);
@@ -102,7 +102,7 @@ describe("PgProgramInfo storage", () => {
       await PgProgramInfo.refresh();
       write.mockClear();
       write.mockRejectedValueOnce(
-        new WorkspaceGoneError(
+        new WorkspaceFolderlessError(
           "/Zero Copy/.workspace/program-info.json",
           new Error("ENOENT: /Zero Copy")
         )

@@ -5,10 +5,10 @@ import {
   resetLogger,
 } from "../../shared/lib/logger";
 import {
-  isWorkspaceGone,
+  isFolderlessWrite,
   logSaveFailure,
-  WorkspaceGoneError,
-} from "./workspace-gone";
+  WorkspaceFolderlessError,
+} from "./workspace-folderless";
 
 /** What `logSaveFailure` logs for `e` */
 const logged = (e: unknown) => {
@@ -26,7 +26,10 @@ describe("logSaveFailure", () => {
   // A tutorial deleted while open, or one still being created (HOO-2985)
   it("warns without a report when the workspace has no folder", () => {
     const entries = logged(
-      new WorkspaceGoneError("/Zero Copy/.tutorial.json", new Error("ENOENT"))
+      new WorkspaceFolderlessError(
+        "/Zero Copy/.tutorial.json",
+        new Error("ENOENT")
+      )
     );
     expect(entries).toHaveLength(1);
     expect(entries[0].level).toBe("warn");
@@ -41,11 +44,14 @@ describe("logSaveFailure", () => {
   });
 });
 
-describe("WorkspaceGoneError", () => {
+describe("WorkspaceFolderlessError", () => {
   it("still reads as a missing file by its code", () => {
-    const e = new WorkspaceGoneError("/x/.tutorial.json", new Error("ENOENT"));
+    const e = new WorkspaceFolderlessError(
+      "/x/.tutorial.json",
+      new Error("ENOENT")
+    );
     expect(e.code).toBe("ENOENT");
-    expect(isWorkspaceGone(e)).toBe(true);
-    expect(isWorkspaceGone(new Error("ENOENT"))).toBe(false);
+    expect(isFolderlessWrite(e)).toBe(true);
+    expect(isFolderlessWrite(new Error("ENOENT"))).toBe(false);
   });
 });

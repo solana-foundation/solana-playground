@@ -14,7 +14,7 @@ import { requireFor } from "../../test-utils/require-for";
 import { PgExplorer } from "./explorer";
 import { PgWorkspace } from "./workspace";
 import { writeWorkspaceFile } from "./workspace-file";
-import { isWorkspaceGone } from "./workspace-gone";
+import { isFolderlessWrite } from "./workspace-folderless";
 
 /**
  * The two states the explorer could not hold: no current workspace, and a
@@ -1861,7 +1861,7 @@ describe("PgExplorer.writeGeneratedFileWith", () => {
  * A save of a workspace file (program info, tutorial progress) that lands
  * while a workspace is current but has no folder on purpose: one being
  * created, before its first file; one being deleted, before its name goes.
- * Refused as gone, so it is not reported as a fault (HOO-2985).
+ * Refused as folderless, so it is not reported as a fault (HOO-2985).
  */
 describe("a save into a workspace with no folder yet or any more", () => {
   beforeEach(reset);
@@ -1883,7 +1883,7 @@ describe("a save into a workspace with no folder yet or any more", () => {
     return error;
   };
 
-  it("is refused as gone while the workspace is being created", async () => {
+  it("is refused as folderless while the workspace is being created", async () => {
     await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
     let during: unknown;
     const write = PgExplorer.fs.writeFile.bind(PgExplorer.fs);
@@ -1898,10 +1898,10 @@ describe("a save into a workspace with no folder yet or any more", () => {
 
     await PgExplorer.createWorkspace("beta", { files: files("beta") });
 
-    expect(isWorkspaceGone(during)).toBe(true);
+    expect(isFolderlessWrite(during)).toBe(true);
     // Once created, a listed workspace with no folder is a fault again
     const after = await saveMissing("/beta/.workspace/program-info.json");
-    expect(isWorkspaceGone(after)).toBe(false);
+    expect(isFolderlessWrite(after)).toBe(false);
   });
 
   // A mark left behind would turn every later lost save under that name,
@@ -1914,7 +1914,7 @@ describe("a save into a workspace with no folder yet or any more", () => {
     ).rejects.toThrow(PgWorkspace.errors.ALREADY_EXISTS);
 
     const after = await saveMissing("/alpha/.workspace/program-info.json");
-    expect(isWorkspaceGone(after)).toBe(false);
+    expect(isFolderlessWrite(after)).toBe(false);
   });
 
   it("releases the create's mark when the create fails", async () => {
@@ -1933,7 +1933,7 @@ describe("a save into a workspace with no folder yet or any more", () => {
     vi.restoreAllMocks();
 
     const after = await saveMissing("/beta/.workspace/program-info.json");
-    expect(isWorkspaceGone(after)).toBe(false);
+    expect(isFolderlessWrite(after)).toBe(false);
   });
 
   it("releases the delete's mark once the delete is done", async () => {
@@ -1945,7 +1945,7 @@ describe("a save into a workspace with no folder yet or any more", () => {
     await PgExplorer.createWorkspace("beta", { files: files("beta") });
 
     const after = await saveMissing("/beta/.tutorial.json");
-    expect(isWorkspaceGone(after)).toBe(false);
+    expect(isFolderlessWrite(after)).toBe(false);
   });
 
   it("releases the delete's mark when the delete fails", async () => {
@@ -1957,10 +1957,10 @@ describe("a save into a workspace with no folder yet or any more", () => {
     vi.restoreAllMocks();
 
     const after = await saveMissing("/beta/.tutorial.json");
-    expect(isWorkspaceGone(after)).toBe(false);
+    expect(isFolderlessWrite(after)).toBe(false);
   });
 
-  it("is refused as gone while the workspace is being deleted", async () => {
+  it("is refused as folderless while the workspace is being deleted", async () => {
     await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
     await PgExplorer.createWorkspace("beta", { files: files("beta") });
     let during: unknown;
@@ -1972,6 +1972,6 @@ describe("a save into a workspace with no folder yet or any more", () => {
 
     await PgExplorer.deleteWorkspace("beta");
 
-    expect(isWorkspaceGone(during)).toBe(true);
+    expect(isFolderlessWrite(during)).toBe(true);
   });
 });

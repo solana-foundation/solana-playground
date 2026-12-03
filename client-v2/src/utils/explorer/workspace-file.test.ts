@@ -10,7 +10,7 @@ import {
   markFolderless,
   writeWorkspaceFile,
 } from "./workspace-file";
-import { isWorkspaceGone } from "./workspace-gone";
+import { isFolderlessWrite } from "./workspace-folderless";
 
 /** An error shaped like lightning-fs's, with its code */
 const fsError = (code: string) => Object.assign(new Error(code), { code });
@@ -119,8 +119,8 @@ describe("writeWorkspaceFile", () => {
     const error = await writeWorkspaceFile("/deleted/.workspace/a.json", "1")
       .then(() => undefined)
       .catch((e: unknown) => e);
-    // Named as a gone workspace, so callers can tell it from a real failure
-    expect(isWorkspaceGone(error)).toBe(true);
+    // Named as a folderless write, so callers can tell it from a real failure
+    expect(isFolderlessWrite(error)).toBe(true);
     expect(error).toMatchObject({ code: "ENOENT" });
     expect(write).toHaveBeenCalledTimes(1);
     expect(calls).not.toContain("flush");
@@ -137,7 +137,7 @@ describe("writeWorkspaceFile", () => {
     const error = await writeWorkspaceFile("/rootless/.tutorial.json", "1")
       .then(() => undefined)
       .catch((e: unknown) => e);
-    expect(isWorkspaceGone(error)).toBe(true);
+    expect(isFolderlessWrite(error)).toBe(true);
     expect(error).toMatchObject({ code: "ENOENT" });
     expect(createDir).not.toHaveBeenCalled();
     expect(calls).not.toContain("flush");
@@ -145,7 +145,7 @@ describe("writeWorkspaceFile", () => {
 
   // `createWorkspace` makes a workspace current, and listed, before its first
   // file lands (HOO-2985)
-  it("names a workspace marked folderless as gone while it is listed", async () => {
+  it("names a write to a workspace marked folderless as folderless while it is listed", async () => {
     const { write, createDir } = recordFs();
     listed(["creating"], ["creating"]);
     write.mockRejectedValue(enoent());
@@ -163,8 +163,8 @@ describe("writeWorkspaceFile", () => {
       .then(() => undefined)
       .catch((e: unknown) => e);
 
-    expect(isWorkspaceGone(whileMarked)).toBe(true);
-    expect(isWorkspaceGone(afterwards)).toBe(false);
+    expect(isFolderlessWrite(whileMarked)).toBe(true);
+    expect(isFolderlessWrite(afterwards)).toBe(false);
   });
 
   // `replaceWorkspaceFiles` clears a listed workspace's folder, then writes
@@ -180,7 +180,7 @@ describe("writeWorkspaceFile", () => {
       .catch((e: unknown) => e);
 
     expect(error).toBe(missing);
-    expect(isWorkspaceGone(error)).toBe(false);
+    expect(isFolderlessWrite(error)).toBe(false);
   });
 
   // The workspace still exists under its new name: the save its move made
@@ -199,7 +199,7 @@ describe("writeWorkspaceFile", () => {
       .catch((e: unknown) => e);
 
     expect(error).toBe(missing);
-    expect(isWorkspaceGone(error)).toBe(false);
+    expect(isFolderlessWrite(error)).toBe(false);
   });
 
   it("keeps a folder marked while any of its marks is held", async () => {
@@ -219,8 +219,8 @@ describe("writeWorkspaceFile", () => {
     second.dispose();
     const withNoneHeld = await attempt();
 
-    expect(isWorkspaceGone(withOneHeld)).toBe(true);
-    expect(isWorkspaceGone(withNoneHeld)).toBe(false);
+    expect(isFolderlessWrite(withOneHeld)).toBe(true);
+    expect(isFolderlessWrite(withNoneHeld)).toBe(false);
   });
 
   // A repository or gist link's view holds no list, so no id has a name
@@ -247,7 +247,7 @@ describe("writeWorkspaceFile", () => {
       .then(() => undefined)
       .catch((e: unknown) => e);
     expect(error).toMatchObject({ message: "quota exceeded" });
-    expect(isWorkspaceGone(error)).toBe(false);
+    expect(isFolderlessWrite(error)).toBe(false);
     expect(createDir).not.toHaveBeenCalled();
   });
 

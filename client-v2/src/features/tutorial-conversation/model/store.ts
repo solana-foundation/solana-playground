@@ -7,7 +7,7 @@ import { createLogger } from "@/shared/lib/logger";
 
 import { PgExplorer } from "../../../utils/explorer/explorer";
 import { writeWorkspaceFile } from "../../../utils/explorer/workspace-file";
-import { isWorkspaceGone } from "../../../utils/explorer/workspace-gone";
+import { isFolderlessWrite } from "../../../utils/explorer/workspace-folderless";
 import { PgTutorial, storageDataPath } from "../../../utils/tutorial/tutorial";
 import type { Disposable } from "../../../utils/types";
 import { PgView } from "../../../utils/view";
@@ -1381,7 +1381,7 @@ export class PgConversation {
       // way (a rename, a sync rewriting it), or a save that only reached the
       // write after its delete finished, is not named so and stays reported
       // below (HOO-2985)
-      if (isWorkspaceGone(e)) {
+      if (isFolderlessWrite(e)) {
         log.warn(`not saved: ${e.message}`);
         return;
       }

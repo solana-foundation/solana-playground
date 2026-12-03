@@ -11,7 +11,7 @@ import {
 import { PgExplorer, TupleFiles } from "../explorer";
 import { PgWorkspace } from "../explorer/workspace";
 import { writeWorkspaceFile } from "../explorer/workspace-file";
-import { logSaveFailure } from "../explorer/workspace-gone";
+import { logSaveFailure } from "../explorer/workspace-folderless";
 import { PgRouter } from "../router";
 import type {
   TutorialData,

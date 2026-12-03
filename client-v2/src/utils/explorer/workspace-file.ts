@@ -1,6 +1,6 @@
 import { createLogger } from "../../shared/lib/logger";
 import { PgExplorer } from "./explorer";
-import { WorkspaceGoneError } from "./workspace-gone";
+import { WorkspaceFolderlessError } from "./workspace-folderless";
 
 const log = createLogger("explorer:workspace-file");
 
@@ -79,7 +79,7 @@ const workspaceOf = (fullPath: string) => {
  * deleted. Decided by id, not by name: a rename keeps the id, and a save its
  * move made fail is a lost save of a workspace that still exists.
  */
-const isWorkspaceFolderGone = (fullPath: string, id: string | undefined) => {
+const isFolderlessOnPurpose = (fullPath: string, id: string | undefined) => {
   if (folderless.has(workspaceOf(fullPath).root)) return true;
   // With no list loaded (a repository or gist link's view) no id has a name,
   // which says nothing about this one
@@ -108,7 +108,7 @@ const hasCode = (e: unknown, code: string) =>
  * it is the workspace's root. A workspace that was deleted or renamed while
  * the write waited has no root, nor has one `createWorkspace` has made current
  * but not yet written, so the write fails instead of bringing its folder back
- * with stale files in it: with a `WorkspaceGoneError` when the workspace has
+ * with stale files in it: with a `WorkspaceFolderlessError` when the workspace has
  * no folder on purpose (being created or deleted, or deleted), else with the
  * filesystem's error, as for a rename, where the save is lost.
  *
@@ -137,10 +137,10 @@ export const writeWorkspaceFile = async (path: string, data: string) => {
   } catch (e) {
     // `writeMakingFolder` makes the file's own folder only, so a missing
     // folder left over is the workspace's root or, for a deeper path, a parent
-    // of that folder. Named as gone only when the workspace is known to have
+    // of that folder. Named folderless only when the workspace is known to have
     // no folder; anything else is a fault and keeps the filesystem's error
-    if (hasCode(e, "ENOENT") && isWorkspaceFolderGone(fullPath, id)) {
-      throw new WorkspaceGoneError(fullPath, e);
+    if (hasCode(e, "ENOENT") && isFolderlessOnPurpose(fullPath, id)) {
+      throw new WorkspaceFolderlessError(fullPath, e);
     }
     throw e;
   }
