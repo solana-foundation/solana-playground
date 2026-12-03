@@ -78,10 +78,10 @@ const LISTING = Array.from({ length: 34 }, (_, i) => ({
 beforeEach(() => {
   utils.PgTutorial.all = [
     {
-      name: "Hello Seahorse",
+      name: "Hello Solana",
       description: "d",
       level: "Beginner",
-      framework: "Seahorse",
+      framework: "Native",
       thumbnail: "/s.png",
     },
     {
@@ -169,9 +169,7 @@ it("offers only the start's tutorials, leaving the others out", async () => {
   const { home } = draw();
   await home.findByText("34 real programs");
   expect(home.getByRole("button", { name: "Open Hello Anchor" })).toBeTruthy();
-  expect(
-    home.queryByRole("button", { name: "Open Hello Seahorse" })
-  ).toBeNull();
+  expect(home.queryByRole("button", { name: "Open Hello Solana" })).toBeNull();
   expect(home.getByText("1 guided paths")).toBeTruthy();
 });
 

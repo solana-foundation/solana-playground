@@ -128,7 +128,7 @@ test("Back from a page's link returns to the lesson under it", async ({
 }) => {
   // A tutorial with no definition, so it stays on its About page: one with a
   // definition creates its workspace and moves on to its first page
-  await page.goto("/tutorials/hello-seahorse");
+  await page.goto("/tutorials/hello-solana");
   await expect(
     page.getByRole("button", { name: "Start", exact: true })
   ).toBeVisible(LONG);
@@ -137,7 +137,7 @@ test("Back from a page's link returns to the lesson under it", async ({
   await expect(page).toHaveURL(/\/tutorials\/?$/);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/tutorials\/hello-seahorse/);
+  await expect(page).toHaveURL(/\/tutorials\/hello-solana/);
   await expect(search(page, "tutorials")).toBeHidden();
 });
 

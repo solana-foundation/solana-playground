@@ -5457,9 +5457,6 @@
 "@solana-playground/rustfmt@../wasm/pkgs/rustfmt":
   version "0.99.4"
 
-"@solana-playground/seahorse-compile@../wasm/seahorse-compile/pkg":
-  version "0.2.0"
-
 "@solana-playground/solana-cli@../wasm/solana-cli/pkg":
   version "1.11.0"
 

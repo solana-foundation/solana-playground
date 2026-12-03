@@ -13,38 +13,38 @@ const startButton = (page: Page) =>
 const askAbout = (page: Page, name: string) =>
   page.getByRole("heading", { name: `Ask about ${name}`, exact: true });
 
-// These open Hello Seahorse, which has no definition: a tutorial with one,
+// These open Hello Solana, which has no definition: a tutorial with one,
 // such as Hello Anchor, opens on its intro card and has no About page
 
-test("client-v2-tutorials: The assistant beside Hello Seahorse", async ({
+test("client-v2-tutorials: The assistant beside Hello Solana", async ({
   page,
 }) => {
-  await page.goto("/tutorials/hello-seahorse");
+  await page.goto("/tutorials/hello-solana");
   await expect(startButton(page)).toBeVisible(LONG);
 
   // Before Start there is no project: the conversation names the tutorial
   // and the files column offers nothing to create
-  await expect(askAbout(page, "Hello Seahorse")).toBeVisible();
+  await expect(askAbout(page, "Hello Solana")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Create a new project" })
   ).toHaveCount(0);
 });
 
 test("client-v2-tutorials: Starting from the About page", async ({ page }) => {
-  await page.goto("/tutorials/hello-seahorse");
+  await page.goto("/tutorials/hello-solana");
   await expect(startButton(page)).toBeVisible(LONG);
   await startButton(page).click();
 
-  await expect(page).toHaveURL(/\/tutorials\/hello-seahorse\/1$/, LONG);
+  await expect(page).toHaveURL(/\/tutorials\/hello-solana\/1$/, LONG);
   // The tutorial's project now exists, and the files column shows it once
   // opened, whatever the layout left it at
   await openFiles(page);
   await expect(page.locator("#root-dir")).toBeVisible(LONG);
-  await expect(askAbout(page, "Hello Seahorse")).toBeVisible();
+  await expect(askAbout(page, "Hello Solana")).toBeVisible();
 });
 
 test("client-v2-tutorials: The details read as text", async ({ page }) => {
-  await page.goto("/tutorials/hello-seahorse");
+  await page.goto("/tutorials/hello-solana");
   await expect(startButton(page)).toBeVisible(LONG);
 
   // Found by the data's text; `useInnerText` reads it as drawn, so a case
@@ -54,7 +54,7 @@ test("client-v2-tutorials: The details read as text", async ({ page }) => {
       useInnerText: true,
     });
   await drawn("Beginner", "BEGINNER");
-  for (const name of ["Seahorse", "Python", "TypeScript"]) {
+  for (const name of ["Native", "Rust", "TypeScript"]) {
     await drawn(name, name);
   }
 });
@@ -62,7 +62,7 @@ test("client-v2-tutorials: The details read as text", async ({ page }) => {
 test("client-v2-tutorials: Beside another project", async ({
   seededPage: page,
 }) => {
-  await page.goto("/tutorials/hello-seahorse");
+  await page.goto("/tutorials/hello-solana");
   await expect(startButton(page)).toBeVisible(LONG);
 
   // The open project keeps the conversation, whose thread and tools are its;
@@ -72,4 +72,12 @@ test("client-v2-tutorials: Beside another project", async ({
   await expect(
     page.getByRole("button", { name: "Create a new project" })
   ).toHaveCount(0);
+});
+
+// Spec client-v2-tutorials: the Playground has no Seahorse tutorial
+test("client-v2-tutorials: The old tutorial link", async ({ page }) => {
+  await page.goto("/tutorials/hello-seahorse");
+  await expect(
+    page.getByText("Tutorial not found: Hello Seahorse", { exact: true })
+  ).toBeVisible(LONG);
 });

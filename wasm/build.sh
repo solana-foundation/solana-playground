@@ -49,7 +49,6 @@ fi
 # All package names
 all_packages=(
     "rust-analyzer"
-    "seahorse-compile"
     "solana-cli"
     "spl-token-cli"
 )

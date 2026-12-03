@@ -595,7 +595,7 @@ reload, and repeat steps 2 and 3. Expect only plain word suggestions from the op
 
 ### S-4. framework templates
 
-Steps: create a new project for each framework: Anchor, Native, and Seahorse.
+Steps: create a new project for each framework: Anchor and Native.
 
 Expect: each project opens with the files from `client/src/frameworks/<framework>/files`; D-2 builds each one when the
 server is running.
@@ -771,7 +771,7 @@ base=<deployment URL>
 curl -s "$base/asset-manifest.json" | jq -r '.files[] | select(endswith(".js"))' > <run folder>/chunks.txt
 while read -r f; do curl -s -o "<run folder>/$(basename "$f")" "$base$f"; done < <run folder>/chunks.txt
 grep -l 'local dev stub' <run folder>/*.js
-grep -o -h -e rust_analyzer_wasm_bg -e seahorse_compile_wasm_bg -e solana_cli_wasm_bg -e spl_token_cli_wasm_bg <run folder>/*.js | sort -u
+grep -o -h -e rust_analyzer_wasm_bg -e solana_cli_wasm_bg -e spl_token_cli_wasm_bg <run folder>/*.js | sort -u
 grep -l 'solana_cli_wasm_bg' <run folder>/*.js
 grep -o '"[0-9a-f]\{20\}"' <run folder>/<the chunk the previous grep listed>
 curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}\n' "$base/<that hash>.module.wasm"

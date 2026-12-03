@@ -60,14 +60,14 @@ afterEach(() => resetLogger());
 it("drops a failed route's error when the next route brings its view", async () => {
   render(<Primary />);
   void PgView.setMainPrimary(async () => {
-    throw new Error("Seahorse example is gone");
+    throw new Error("Tutorial example is gone");
   });
-  expect(await screen.findByText("Seahorse example is gone")).toBeTruthy();
+  expect(await screen.findByText("Tutorial example is gone")).toBeTruthy();
 
   void PgView.setMainPrimary(async () => <p>Hello Solana</p>);
 
   expect(await screen.findByText("Hello Solana")).toBeTruthy();
-  expect(screen.queryByText("Seahorse example is gone")).toBeNull();
+  expect(screen.queryByText("Tutorial example is gone")).toBeNull();
 });
 
 it.each([
@@ -103,10 +103,10 @@ it("reports a view whose route broke", async () => {
   render(<Primary />);
 
   void PgView.setMainPrimary(async () => {
-    throw new Error("Seahorse example is gone");
+    throw new Error("Tutorial example is gone");
   });
 
-  expect(await screen.findByText("Seahorse example is gone")).toBeTruthy();
+  expect(await screen.findByText("Tutorial example is gone")).toBeTruthy();
   expect(logs.entries.some((e) => e.report)).toBe(true);
 });
 
@@ -158,12 +158,12 @@ it("keeps a newer view over an older one that fails after it", async () => {
   void PgView.setMainPrimary(async () => <p>Overtaking program</p>);
   expect(await screen.findByText("Overtaking program")).toBeTruthy();
 
-  fail?.(new Error("Seahorse example is gone"));
+  fail?.(new Error("Tutorial example is gone"));
   // The failure lands once `PgCommon.transition`'s 300 ms floor is past
   await new Promise((resolve) => setTimeout(resolve, 500));
 
   expect(screen.getByText("Overtaking program")).toBeTruthy();
-  expect(screen.queryByText("Seahorse example is gone")).toBeNull();
+  expect(screen.queryByText("Tutorial example is gone")).toBeNull();
 });
 
 it("leaves the page alone when an older view's chunk fails after a newer view", async () => {
@@ -194,14 +194,14 @@ it("leaves the page alone when an older view's chunk fails after a newer view", 
 it("drops a failed route's error when the next route brings a plain view", async () => {
   render(<Primary />);
   void PgView.setMainPrimary(async () => {
-    throw new Error("Seahorse example is gone");
+    throw new Error("Tutorial example is gone");
   });
-  expect(await screen.findByText("Seahorse example is gone")).toBeTruthy();
+  expect(await screen.findByText("Tutorial example is gone")).toBeTruthy();
 
   void PgView.setMainPrimary(() => <p>Home</p>);
 
   expect(await screen.findByText("Home")).toBeTruthy();
-  expect(screen.queryByText("Seahorse example is gone")).toBeNull();
+  expect(screen.queryByText("Tutorial example is gone")).toBeNull();
 });
 
 it("keeps a newer view over an older one that loads after it", async () => {

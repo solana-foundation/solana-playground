@@ -22,12 +22,7 @@ export type ExportVia = "dialog" | "settings";
  * change together, and a profile added there without one here fails to
  * compile where the dialog hands the export's result to this slice
  */
-export type ExportProfile =
-  | "anchor"
-  | "native"
-  | "seahorse"
-  | "typescript"
-  | "as-is";
+export type ExportProfile = "anchor" | "native" | "typescript" | "as-is";
 
 /**
  * Why an import or a GitHub link view failed (spec `client-v2-project-files`,

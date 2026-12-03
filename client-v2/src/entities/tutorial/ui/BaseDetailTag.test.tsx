@@ -39,10 +39,10 @@ it("takes a round icon's class from the caller", () => {
   render(
     <BaseDetailTag
       kind="framework"
-      label="Seahorse"
+      label="Native"
       icon={<img alt="" />}
       className="[&>img]:rounded-full"
     />
   );
-  expect(tagOf("Seahorse")?.className).toContain("[&>img]:rounded-full");
+  expect(tagOf("Native")?.className).toContain("[&>img]:rounded-full");
 });

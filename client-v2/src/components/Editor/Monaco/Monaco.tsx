@@ -36,7 +36,7 @@ import { editorBuffersOf } from "./editor-buffers";
 import { initLanguages } from "./languages";
 import { createMountOpen } from "./mount-open";
 import { leavesFocusElsewhere } from "./open-focus";
-import { rewritePythonProgramId, rewriteRustProgramId } from "./program-id";
+import { rewriteRustProgramId } from "./program-id";
 import { revealAtThird } from "./reveal-line";
 
 const log = createLogger("editor:monaco");
@@ -953,9 +953,7 @@ const Monaco = () => {
 
       // Update in editor
       const currentLang = PgExplorer.getCurrentFileLanguage();
-      const isRust = currentLang?.name === "Rust";
-      const isPython = currentLang?.name === "Python";
-      if (!isRust && !isPython) return;
+      if (currentLang?.name !== "Rust") return;
 
       const model = editor.getModel();
       if (!model) return;
@@ -963,9 +961,7 @@ const Monaco = () => {
       // Reported: a program id left unwritten builds the old id, and the
       // deploy that then fails has no other clue
       try {
-        (isPython ? rewritePythonProgramId : rewriteRustProgramId)(
-          programPkStr
-        )(model);
+        rewriteRustProgramId(programPkStr)(model);
       } catch (error) {
         log.error(error, { report: true, context: { edit: "program id" } });
       }

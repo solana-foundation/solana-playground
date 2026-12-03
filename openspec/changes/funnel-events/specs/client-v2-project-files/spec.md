@@ -132,7 +132,7 @@ neither event, as for an import.
 is handed to the browser, and `project_export_failed {via: "dialog",
 profile}` when nothing was saved. `converted` is `true` only when the
 conversion succeeded; a fallback to the project as it is sends `false`.
-`profile` is how the zip was made (`anchor`, `native`, `seahorse`,
+`profile` is how the zip was made (`anchor`, `native`,
 `typescript`, or `as-is` for the files as they are, a fallback included),
 and `files` counts the files in it. These two events replace
 `project-export`'s `export_downloaded` and `export_failed`, which carried

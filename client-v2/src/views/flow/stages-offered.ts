@@ -55,16 +55,16 @@ if (import.meta.vitest) {
 
     it("offers them in an upstream tutorial once its workspace exists", () => {
       const open = (workspaces: readonly string[] | undefined) =>
-        offersStages({ kind: "upstream", name: "Hello Seahorse", workspaces });
+        offersStages({ kind: "upstream", name: "Hello Solana", workspaces });
       expect(open(["Counter"])).toBe(false);
-      expect(open(["Counter", "Hello Seahorse"])).toBe(true);
+      expect(open(["Counter", "Hello Solana"])).toBe(true);
     });
 
     it("offers none before the explorer knows its workspaces", () => {
       expect(
         offersStages({
           kind: "upstream",
-          name: "Hello Seahorse",
+          name: "Hello Solana",
           workspaces: undefined,
         })
       ).toBe(false);

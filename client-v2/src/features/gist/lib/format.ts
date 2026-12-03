@@ -617,7 +617,7 @@ if (import.meta.vitest) {
 
       const back = fromGistFilesWith(supported)({
         "lib.rs": { content: "a" },
-        "seahorse.py": { content: "b" },
+        "main.py": { content: "b" },
         "app.test.ts": { content: "c" },
         "app.spec.js": { content: "d" },
         "client.ts": { content: "e" },
@@ -630,7 +630,7 @@ if (import.meta.vitest) {
         layout: "loose",
         files: {
           "src/lib.rs": "a",
-          "src/seahorse.py": "b",
+          "src/main.py": "b",
           "tests/app.test.ts": "c",
           "tests/app.spec.js": "d",
           "client/client.ts": "e",

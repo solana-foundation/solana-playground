@@ -18,9 +18,8 @@ export const fetchIdl = () => {
     }
 
     // TODO: Remove once `PgProgramInfo.fetchIdl` is framework-agnostic
-    // (Seahorse programs are Anchor-compatible and also have Anchor IDLs)
     const framework = await PgFramework.getFromFiles();
-    if (framework?.name !== "Anchor" && framework?.name !== "Seahorse") return;
+    if (framework?.name !== "Anchor") return;
 
     try {
       const result = await PgProgramInfo.fetchIdl(programId);

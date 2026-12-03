@@ -7,7 +7,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PgCommon, PgLanguage, TupleFiles } from "../../utils";
-import { convertFromPlayground as convertSeahorse } from "../seahorse/export";
 import { convertFromPlayground } from "./export";
 
 vi.hoisted(() => {
@@ -98,20 +97,6 @@ describe("convertFromPlayground", () => {
     const files = await exported(LIB, ["tests/README.md", "# Tests\n"]);
 
     expect(files.get("tests/hello-anchor.ts")).toBe(PLACEHOLDER);
-  });
-
-  it("adds the placeholder test to a Seahorse project that has none", async () => {
-    vi.spyOn(PgCommon, "fetchText").mockImplementation(async (path) =>
-      path.endsWith("features.json") ? "{}" : ""
-    );
-    const result = await convertSeahorse(
-      [["src/foo.py", "from seahorse.prelude import *\n"]],
-      undefined
-    );
-
-    const test = new Map(result as TupleFiles).get("tests/foo.ts");
-    expect(test).toContain('describe("foo", () => {');
-    expect(test).toContain('import type { Foo } from "../target/types/foo";');
   });
 
   it("keeps the tests a project has", async () => {

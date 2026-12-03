@@ -32,8 +32,8 @@ const failureReason = (error: unknown): ExportFailureReason => {
   return "other";
 };
 
-/** Frameworks whose export `anchor idl build` cannot read: Native has no Anchor program, Seahorse ships Python and a placeholder `lib.rs` */
-const COMING_SOON_FRAMEWORKS = ["Native", "Seahorse"];
+/** Frameworks whose export `anchor idl build` cannot read: Native has no Anchor program */
+const COMING_SOON_FRAMEWORKS = ["Native"];
 
 /** An undetected framework keeps the guide available, so a detection miss never hides it */
 const readAvailability = async (): Promise<Availability> => {

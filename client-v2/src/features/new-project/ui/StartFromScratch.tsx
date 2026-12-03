@@ -27,14 +27,6 @@ const isTaken = (name: string) =>
   (PgExplorer.storedWorkspaceNames ?? []).includes(name);
 
 /**
- * The frameworks a new project can start from: all but Seahorse, which is
- * deprecated upstream and no longer offered for new projects. It stays a
- * framework: Seahorse projects, tutorials, import and export still work
- */
-const isOfferedForNew = (framework: { name: FrameworkName }) =>
-  framework.name !== "Seahorse";
-
-/**
  * The name an unnamed project gets: the framework's, numbered past the ones
  * already taken (`anchor-project`, `anchor-project-2`, ...), so leaving the
  * field empty never names a project that exists
@@ -74,7 +66,7 @@ const StartFromScratch = ({
   onRunning,
   onFailed,
 }: StartFromScratchProps) => {
-  const offered = PgFramework.all.filter(isOfferedForNew);
+  const offered = PgFramework.all;
   const [framework, setFramework] = useState<FrameworkName | undefined>(
     offered[0]?.name
   );

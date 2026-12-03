@@ -30,9 +30,7 @@ const utils = vi.hoisted(() => ({
     storedWorkspaceNames: [] as string[] | undefined,
   },
   PgFramework: {
-    // Seahorse first, as a framework that is not offered for a new project
     all: [
-      { name: "Seahorse", icon: "/seahorse.png", circleImage: false },
       { name: "Anchor", icon: "/anchor.png", circleImage: false },
       { name: "Native", icon: "/native.png", circleImage: true },
     ],
@@ -95,7 +93,7 @@ it("makes the project from the framework's starter and says so", async () => {
   ]);
 });
 
-it("offers every framework but Seahorse and starts on the first of them", () => {
+it("offers every framework and starts on the first of them", () => {
   render(<StartFromScratch />);
 
   const group = screen.getByRole("radiogroup", { name: "Framework" });

@@ -1,7 +1,7 @@
 import { createTracker } from "@/shared/lib/telemetry";
 
 /** A conversion that made a zip: a framework's, or the TypeScript profile */
-export type ConvertedProfile = "anchor" | "native" | "seahorse" | "typescript";
+export type ConvertedProfile = "anchor" | "native" | "typescript";
 
 /**
  * How a zip was made: converted, or the project's files as they are. The

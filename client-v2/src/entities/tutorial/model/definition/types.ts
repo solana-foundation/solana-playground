@@ -261,7 +261,7 @@ export interface TutorialDefinition {
   description: string;
   authors: { name: string; link?: string }[];
   level: "Beginner" | "Intermediate" | "Advanced";
-  framework: "Anchor" | "Native" | "Seahorse";
+  framework: "Anchor" | "Native";
   languages: ("JavaScript" | "Python" | "Rust" | "TypeScript")[];
   categories?: string[];
   thumbnail: string;

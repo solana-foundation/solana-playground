@@ -83,7 +83,7 @@ let sent: ReturnType<typeof memoryProvider>;
 let logged: ReturnType<typeof memoryLogs>;
 beforeEach(() => {
   utils.PgTutorial.all = [
-    tutorial("Hello Seahorse", "Beginner", "Seahorse", "Hello with Seahorse"),
+    tutorial("Hello Solana", "Beginner", "Native", "Hello with Rust"),
     tutorial("Zero Copy", "Advanced", "Anchor", "Big accounts"),
     tutorial("Lumberjack", "Intermediate", "Anchor", "An energy system"),
     helloAnchor(),
@@ -196,7 +196,7 @@ it("lists only the start's three, by level, with no framework filter", () => {
     screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
   ).toEqual(["Hello Anchor", "Beginner", "Intermediate", "Advanced"]);
   expect(
-    screen.queryByRole("button", { name: "Open Hello Seahorse" })
+    screen.queryByRole("button", { name: "Open Hello Solana" })
   ).toBeNull();
   expect(
     screen.getByRole("searchbox", { name: "Search tutorials" })
@@ -308,22 +308,20 @@ it("shows a failed banner open on the banner", async () => {
 it("filters by framework once the list holds two, and reports it", async () => {
   utils.PgTutorial.all = [
     helloAnchor(),
-    tutorial("Lumberjack", "Intermediate", "Seahorse", "An energy system"),
+    tutorial("Lumberjack", "Intermediate", "Native", "An energy system"),
   ];
   render(<TutorialsPage />);
   fireEvent.keyDown(
     screen.getByRole("button", { name: "Filter by framework" }),
     { key: "Enter" }
   );
-  fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: "Seahorse" })
-  );
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Native" }));
 
   expect(named("catalog_filtered").map((e) => e.params)).toEqual([
-    { page: "tutorials", framework: "Seahorse" },
+    { page: "tutorials", framework: "Native" },
   ]);
   expect(
-    screen.getByRole("button", { name: "Framework: Seahorse" })
+    screen.getByRole("button", { name: "Framework: Native" })
   ).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Open Hello Anchor" })
@@ -333,5 +331,5 @@ it("filters by framework once the list holds two, and reports it", async () => {
   expect(screen.queryByRole("region", { name: "Hello Anchor" })).toBeNull();
   expect(
     screen.getByRole("searchbox", { name: "Search tutorials" })
-  ).toHaveProperty("placeholder", "Search Seahorse tutorials");
+  ).toHaveProperty("placeholder", "Search Native tutorials");
 });

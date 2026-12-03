@@ -4,6 +4,7 @@ import { PgCommon } from "./common";
 import { PgExplorer, TupleFiles } from "./explorer";
 import { PgWorkspace } from "./explorer/workspace";
 import { ConversionError, ConversionFailedError } from "./import-error";
+import { isSeahorse, SEAHORSE_REFUSED } from "./seahorse";
 import type { RequiredKey, SyncOrAsync } from "./types";
 
 /** Framework creation parameter */
@@ -104,7 +105,7 @@ const UNKNOWN_FRAMEWORK = "Could not identify framework";
  * TypeScript project)
  */
 const NOT_A_PROGRAM =
-  "This doesn't look like a Solana program. Playground opens Anchor, native Rust and Seahorse programs.";
+  "This doesn't look like a Solana program. Playground opens Anchor and native Rust programs.";
 
 /**
  * An import with nothing to open: no program and no TypeScript or JavaScript
@@ -261,8 +262,8 @@ const ROOT_MANIFEST_REGEX = /^(Cargo\.toml|Xargo\.toml)$/;
 
 /**
  * Whether every program source file is Rust under `src/` and no crate manifest
- * sits at the root, as in a Rust project Export writes. Python is left to
- * Seahorse: a `.py` no framework claims is refused.
+ * sits at the root, as in a Rust project Export writes. No framework claims
+ * Python, so a `.py` program is refused.
  */
 const isPlaygroundProgramLayout = (paths: string[]) =>
   paths
@@ -426,6 +427,9 @@ export class PgFramework {
    */
   static convertToPlaygroundLayoutWith(root: string) {
     return (source: string | undefined) => async (files: TupleFiles) => {
+      if (isSeahorse(files)) {
+        throw new ConversionError(SEAHORSE_REFUSED, "unsupported");
+      }
       const framework = await PgFramework.getFromFiles(files);
       if (!framework) {
         // The root comes off first because `hasProgram` reads paths from the
@@ -809,6 +813,20 @@ if (import.meta.vitest) {
         });
       });
 
+      it("refuses a Seahorse repository, saying Seahorse is gone", async () => {
+        await expect(
+          pathsOf([
+            ["Anchor.toml", "[programs.localnet]"],
+            ["programs/hello/src/lib.rs", "use anchor_lang::prelude::*;"],
+            ["programs_py/hello.py", "from seahorse.prelude import *"],
+            ["tests/hello.ts", "a"],
+          ])
+        ).rejects.toMatchObject({
+          message: SEAHORSE_REFUSED,
+          reason: "unsupported",
+        });
+      });
+
       it("refuses files a framework claims but converts to nothing", async () => {
         const getFromFiles = vi
           .spyOn(PgFramework, "getFromFiles")
@@ -895,7 +913,7 @@ if (import.meta.vitest) {
           expect(await imported(files)).toEqual(files);
         });
 
-        it("refuses an unmarked Python program, which only Seahorse may claim", async () => {
+        it("refuses a Python program, which no framework claims", async () => {
           await expect(
             imported([
               ["src/main.py", "x"],
