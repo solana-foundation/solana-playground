@@ -2,7 +2,7 @@
 
 ## Why
 
-A spec scenario is checked only by its title: `spec:coverage` finds a Playwright test named
+A spec scenario is checked only by its title: the scenario check of `yarn gates:check` finds a test named
 `<capability>: <scenario>` and never reads what the test does, so a test can keep the title after the scenario's
 WHEN or THEN is reworded and nothing reports the drift. A vitest test that checks a scenario is invisible to the
 checker (`BaseBuild.test.tsx`, `server.test.ts`, `IdlBuildGuide.test.tsx` and `agent.integration.spec.ts` cite
@@ -26,7 +26,7 @@ plan", lives only in `client-v2/CLAUDE.md`, so no spec states it and no requirem
   does") accepts "should" or a verb and sets nothing for a clause. GIVEN, WHEN, and an AND after them keep a subject.
   The rule applies to new scenarios, through the `config.yaml` line, and to every scenario not on the exclude list:
   a scenario's assertion clauses are rewritten when its line leaves the list. Other existing specs stay as they are.
-- `spec:coverage` reads the vitest files `vitest.config.ts` collects and the `node --test` files `yarn test-api`
+- The scenario check of `yarn gates:check` reads the vitest files `vitest.config.ts` collects and the `node --test` files `yarn test-api`
   runs, as well as `e2e/`, and reports per scenario: its tests, their level, missing clauses, and scenarios more than
   one test cites. A flat `it` or `test` titled with a scenario cites it with every clause missing, and a `(manual)`
   scenario a test cites is a conflict. A test skipped under a condition the checker cannot evaluate counts as

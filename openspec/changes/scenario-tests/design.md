@@ -3,13 +3,17 @@
 ## Context
 
 See [proposal.md](proposal.md), "Why". The facts below were read at `de036c4a6`, and checked again at the head of the
-pull request that adds this change.
+pull request that adds this change. The first two were read again at `ff96996b2`.
 
-- `client-v2/scripts/spec-coverage.mjs` reads scenarios from `openspec/specs/` and from active changes, reads test
-  titles from `e2e/` with a regular expression (`TEST_TITLE`, the first double-quoted argument of `test(` or
-  `test.only(`), and reports. `--strict` exits with an error on any uncovered scenario; the `checks` job of
-  `.github/workflows/reusable-client-v2.yml` runs it without `--strict`.
-- The `checks` job checks out with `fetch-depth: 0`, so a pull request's base branch is available to `git show`.
+- `.claude/skills/quality-spec-tests/scripts/spec-tests.mjs` reads scenarios from `openspec/specs/` and from active
+  changes. It reads test titles from the `tests` groups of `quality.config.json` with a regular expression
+  (`TEST_TITLE`, the first double-quoted argument of `test(`, `test.describe(`, `it(`, or `describe(`, with or without
+  `.only`). `yarn spec:coverage --pairs` prints its scenario-test pairs. The scenario check of `yarn gates:check`,
+  `.claude/skills/quality-gates/checks/scenario-coverage.mjs`, imports these readers and gates every scenario on the
+  exclude list (decision 8).
+- The `checks` job of `.github/workflows/reusable-client-v2.yml` checks out with `fetch-depth: 2`. On `pull_request`
+  runs its "Gates" step fetches the base branch (`git fetch origin "$GITHUB_BASE_REF"`) and runs
+  `yarn gates:check --base FETCH_HEAD`.
 - Only `e2e/client-v2-layout.e2e.spec.ts` uses `test.step`.
 - `openspec validate --all --strict` (pinned CLI 1.14.0) passes with a `tests.md` beside a `spec.md` under
   `openspec/specs/`, and ignores a `#### Scenario:` heading inside it. `/opsx:archive` writes only `spec.md`;
@@ -38,8 +42,8 @@ pull request that adds this change.
 
 **Goals:**
 
-- One parser of test sources, shared by the coverage report, the `tests.md` generator, and the strict gate, so the
-  three never disagree on which test checks which clause.
+- One parser of test sources, shared by the coverage report, the `tests.md` generator, and the scenario check of
+  `yarn gates:check`, so the three never disagree on which test checks which clause.
 - A test file's shape that a reader of the spec and a reader of the test failure both recognise: the failure's full
   name reads as the scenario's clauses.
 
@@ -49,7 +53,8 @@ pull request that adds this change.
 - Checking that a scenario's body follows the clause format, beyond the first word of an assertion clause
   (decision 12). `openspec/config.yaml` asks for it when a spec is written, and review checks it; a scenario with no
   clause keyword has no clause to miss.
-- Rewriting the assertion clauses of every existing spec. A capability is rewritten when it joins the strict list.
+- Rewriting the assertion clauses of every existing spec. A scenario's assertion clauses are rewritten when its line
+  leaves the exclude list.
 
 ## Decisions
 
@@ -82,8 +87,8 @@ The same shape applies to `node --test` files, whose `describe`, `it`, `before`,
 `node:test`.
 
 A flat `it` or `test` titled `<capability>: <scenario>`, with no clause `describe`, cites its scenario but holds no
-clause step, so every clause is missing for it: the report names them off the strict list, and a listed capability
-fails (decision 8). Counting such a test as covered would hide the drift this change exists to report, and not
+clause step, so every clause is missing for it. A scenario not on the exclude list fails, and a scenario on the list
+reports the missing clauses (decision 8). Counting such a test as covered would hide the drift this change exists to report, and not
 counting it would show a scenario with a passing test as uncovered. Context names the files that hold such tests.
 
 ### 2. Playwright: one `test.step` per clause; a GIVEN may be an enclosing `test.describe`
@@ -172,9 +177,9 @@ Keeping backticks avoids a second rule for what counts as formatting.
 missing clauses; then the candidate duplicates (a scenario more than one test cites, at any level); then the totals
 line, extended with the integration and end-to-end counts. Duplicates never change the exit code.
 
-A scenario marked `(manual)` that a test cites is reported as a conflict, and fails in a strict capability: the mark
-says the scenario needs no test, the test says it has one, and only the author knows which is right. The exclude
-list never names a `(manual)` scenario, so no line can hold the conflict.
+A scenario marked `(manual)` that a test cites is reported as a conflict, and `yarn gates:check` fails on it for
+every scenario. The mark says the scenario needs no test, the test says it has one, and only the author knows which
+is right. The exclude list never names a `(manual)` scenario, so no line can hold the conflict.
 
 ### 7. `tests.md`: one per capability, generated, checked in the `checks` job
 
@@ -201,44 +206,52 @@ file shows the same gap the coverage report names. A manual scenario has one row
 other cells are empty; an uncovered one, one row whose Level reads `none`. A `|` in a cell is escaped. Scenarios are `##` headings, never `#### Scenario:`, so no
 reader of spec headings mistakes the file for a spec. File paths are relative to the repository root.
 
-Why every capability, not only strict ones: the file answers "which tests check this capability" for any reader, and
+Why every capability, not only those with no line in the exclude list: the file answers "which tests check this capability" for any reader, and
 generating it for some capabilities would add a second list to keep. Why the `checks` job: the check reads only
 source text, so it needs no build, unlike `scripts/bundle-info.build-test.mjs`.
 
-### 8. The strict list is a plain text file beside the checker
+### 8. The exclude list is a plain text file beside the gates
 
-`client-v2/scripts/spec-coverage-strict.txt` names one capability per line; `#` starts a comment, as in
-`client-v2/e2e/known-skips.txt`. `yarn spec:coverage` enforces it on every run, with no flag, so a local run fails
-where CI fails. `--strict` keeps its meaning: any uncovered scenario in any capability fails.
+`.claude/skills/quality-gates/excluded.txt`, the gates' shared exclude list, names the scenarios of `openspec/specs/`
+that are not yet up to standard. Each such line is `specs/scenario-has-test: <capability>: <scenario>`, and `#`
+starts a comment line. Until task 2.2 lands, the standard is a test titled with the key. From task 2.2 on, it is
+also every clause a step and every assertion clause starting with a verb, and the scenarios that fall short return to
+the list in that task's PR.
+
+`yarn gates:check` enforces the list on every run, with no flag, so a local run fails where CI fails. It fails on a
+scenario that is neither listed, `(manual)`, nor up to standard. It fails on a listed scenario that is up to
+standard, so the list never keeps a line that exempts nothing. It fails on a listed name that is no scenario of
+`openspec/specs/` or is `(manual)`, so a renamed scenario or a manual mark cannot hide behind a line. It fails on a
+duplicate line.
+
+Why a list of scenarios: a list of gaps gates every scenario from the start and records each gap by name.
 
 Why outside `openspec/`: the OpenSpec CLI and `/opsx:archive` never read or write the file, and the list governs
 the checker, not a spec.
 
-### 9. The base-branch comparison reads the list with `git show`
+Rejected alternative:
 
-`yarn spec:coverage --base <ref>` reads `<ref>:client-v2/scripts/spec-coverage-strict.txt` with `git show`. A
-missing file on the base is an empty list, so the PR that adds the file passes. CI passes
-`--base origin/${{ github.base_ref }}` on `pull_request` runs and nothing on `push` runs. A capability may leave the
-list in the PR that deletes its `spec.md`, because a retired capability has no scenarios to gate and a listed name
-with no spec fails the run.
+- A strict list, `client-v2/scripts/spec-coverage-strict.txt`, of capabilities whose scenarios were gated. It left
+  every other capability ungated, so a new uncovered scenario anywhere outside the list passed.
+
+### 9. The list only shrinks; the base-branch comparison reads it with `git show`
+
+`yarn gates:check --base <ref>` reads the base branch's exclude list with `git show`. It fails on every line the base
+branch's list lacks: a new gap needs a test or the `(manual)` mark, not a line. A base branch without the file skips
+the comparison, so the PR that adds the file passes. On `pull_request` runs CI fetches the base branch and passes
+`--base FETCH_HEAD`; `push` runs pass nothing. A retired capability's lines leave the list in the PR that deletes its
+`spec.md`, because a listed name that is no scenario fails the run, and removing a line always passes the comparison.
 
 A line whose scenario is `(manual)` in the base branch's `openspec/specs/` may be added. The PR that drops a wrong
 `(manual)` mark turns the scenario into a gap, and it must be able to list that gap. The manual register compares
 marks only with `--base`, so the marks that predate the register pass.
 
-### 10. Active changes: added scenarios are reported, modified ones are matched by name, removed ones are not gated
+### 10. Active changes: only `openspec/specs/` is gated
 
-The gate reads `openspec/specs/` only. A scenario that exists only in an active change's delta is reported. A
-scenario of a requirement listed under `## MODIFIED Requirements` in any active change's delta for that capability is
-gated by its name only: its test must exist, its clauses are not compared. A scenario of `openspec/specs/` that an
-active change's delta removes, under `## REMOVED Requirements`, is reported and not gated, so the task that removes
-the behaviour can remove its test while other tasks keep the change open. When the change is archived, the
-clauses of `openspec/specs/` are compared again, and archiving needs every task ticked, so the test is updated by
-then.
-
-These exemptions belong to the strict list only. `--strict` keeps the meaning decision 8 gives it, so it fails on an
-uncovered scenario that only an active change adds, as on any other, and on a scenario a delta removes whose test is
-already gone. `--strict` is a whole-tree check for a developer who asks for it; CI does not pass it.
+The gate reads `openspec/specs/` only. A scenario that exists only in an active change's delta does not fail the
+run. A scenario of `openspec/specs/` that an active change modifies or removes is gated by its text in
+`openspec/specs/` until the change is archived. The task that removes a behaviour therefore keeps the behaviour's test
+until the archive PR, which removes the scenario and the test together.
 
 ### 11. Order of pull requests
 
@@ -260,22 +273,24 @@ scenario's title and its WHEN already name, so a subject-first THEN repeats it i
 `client-v2/CLAUDE.md` sets it: "A test title says what the code does" accepts "should" or a verb, and the scenario
 format, and sets nothing for a clause's first word (Context).
 
-In a strict capability the checker fails an assertion clause whose first word after the keyword is on the closed
-list the spec requirement "An assertion clause starts with a verb" names. Outside the strict list the report counts
-such clauses per capability. Review catches a non-verb the list misses.
+For a scenario not on the exclude list, `yarn gates:check` fails an assertion clause whose first word after the
+keyword is on the closed list the spec requirement "An assertion clause starts with a verb" names. It also fails one
+whose first character is a backtick. For a scenario on the exclude list, the report counts such clauses per
+capability. Review catches a non-verb the list misses.
 
 Why a closed list: a verb cannot be detected without a language parser, and a parser would add a dependency and
 still misread words that are both a noun and a verb ("reports", "lists"). The listed words are the subjects specs
 start THEN clauses with (Context), and none of them is a verb, so the list never rejects a correct clause.
 
 Scope: new scenarios follow the rule through the `rules.specs` line of `openspec/config.yaml` (task 1.1). An existing
-capability is rewritten when it joins the strict list (tasks 5.1 and 5.3 for the pilots), and its tests' step
-titles follow the rewritten clauses. Other existing specs keep their wording; the checker reports their clauses only.
+scenario's assertion clauses are rewritten when its line leaves the exclude list (tasks 5.1 and 5.3 for the pilots),
+and its test's step titles follow the rewritten clauses. Other existing specs keep their wording; the checker reports their clauses only.
 
 The pilots edit `openspec/specs/client-v2-custom-rpcs/spec.md` and
 `openspec/specs/client-v2-build-server-endpoint/spec.md` directly, for clause wording and `(manual)` marks only,
-with no change of behaviour. A `## MODIFIED Requirements` delta would put every rewritten scenario under decision
-10's name-only exemption until archive, so the pilot would not prove the clause-by-clause gate it exists to prove.
+with no change of behaviour. A `## MODIFIED Requirements` delta would leave the old clauses in
+`openspec/specs/` until archive, and the gate reads only those (decision 10). The pilot would then not prove the
+clause-by-clause gate on the rewritten clauses it exists to prove.
 
 There are two pilots, and no active change edits either, so the gate is proven without touching other changes.
 `client-v2-custom-rpcs` (task 5.1) proves the Playwright steps; `client-v2-build-server-endpoint` (task 5.3) proves
@@ -287,19 +302,20 @@ in-source unit block cites no scenario.
 
 ## Risks / Trade-offs
 
-- [Many existing assertion clauses start with a listed word, so reporting each one off the strict list buries
-  the other findings] → Off the strict list the report prints one count of such clauses per capability; a strict
-  capability's clauses are named one by one.
-- [A capability that joins the strict list while an active change edits it gets subject-first clauses back when
-  that change is archived] → The gate reads `openspec/specs/` only, so that archive PR fails until it rewrites those
-  clauses; the failure names each clause.
+- [Many existing assertion clauses start with a listed word, so reporting each one for the scenarios on the exclude
+  list buries the other findings] → For those scenarios the report prints one count of such clauses per capability.
+  A scenario not on the list has its clauses named one by one.
+- [A scenario whose line leaves the exclude list while an active change edits it gets subject-first clauses back
+  when that change is archived] → The gate reads `openspec/specs/` only, so that archive PR fails until it rewrites
+  those clauses; the failure names each clause.
 - [A GIVEN, WHEN, or AND clause containing "unit", "integration", or "e2e", or a scenario `describe` such as
   `client-v2-unit-tests: <scenario>`, becomes a `describe` title that `jest/valid-title` warns on, and the warning
   raises the total `--max-warnings` caps] → Task 2.3 narrows the rule's disallowed words to `describe` titles that
   start with neither a clause keyword nor the capability prefix (`<capability>:` and a space).
-- [A strict capability's test quarantined with an unconditional `.fixme` or `test.fixme()` is uncovered, so every
-  PR fails until it is fixed] → Intended: the gate makes the quarantine visible. The PR that quarantines it either
-  fixes the test or marks the scenario `(manual)` in the spec, and review sees both. The checker does not read
+- [The test of a scenario not on the exclude list, quarantined with an unconditional `.fixme` or `test.fixme()`, is
+  uncovered, so every PR fails until it is fixed] → Intended: the gate makes the quarantine visible. The PR that
+  quarantines it either fixes the test or marks the scenario `(manual)` in the spec with its reason in
+  `.claude/skills/quality-spec-tests/manual.txt`, and review sees both. The checker does not read
   `e2e/known-skips.txt`; a quarantine reaches the gate only through a skip in the source.
 - [A test whose skip condition holds in CI counts as covered, though CI never runs it] → Accepted, because the
   checker cannot evaluate a condition (decision 3). The case Context names is `e2e/two-tabs.e2e.spec.ts`
@@ -314,5 +330,8 @@ in-source unit block cites no scenario.
   failure name then reads as the spec.
 - [A test title built in a loop (`it.each`, `it(label, ...)`) cannot cite a scenario] → Such a test checks one
   module's table of cases, which is the unit level; a scenario needs literal titles.
-- [Reverting the strict list in an emergency fails the base comparison] → Removing a capability needs a PR that a
-  maintainer merges past the failed check; the check names the capability, so the reason is on record.
+- [Task 2.2 raises the standard, so its PR adds lines to the exclude list and fails the base comparison] → A
+  maintainer merges that PR past the failed check; the check names each added line, so the reason is on record. The
+  same holds for any later PR that raises the standard.
+- [Adding a line in an emergency fails the base comparison] → The PR that adds it is merged past the failed check by
+  a maintainer; the check names the line, so the reason is on record.
