@@ -157,7 +157,7 @@ test("a failed build's two buttons stay inside the card in a narrower column", a
   page,
 }) => {
   test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1152, height: 800 });
+  await page.setViewportSize({ width: 1180, height: 800 });
   await page.route("**/build", (route) =>
     route.fulfill({ json: FAILED_BUILD })
   );

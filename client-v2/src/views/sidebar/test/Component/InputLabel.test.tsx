@@ -15,7 +15,7 @@ it("labels name the type, then mut and signer as tags", () => {
   const { container } = render(
     <InputLabel name="authority" type="publicKey" isMut isSigner />
   );
-  expect(screen.getByText("authority").className).toContain("font-mono");
+  expect(screen.getByText("authority").className).toContain("type-mono");
   expect(type(container)?.textContent).toBe("publicKey");
   expect(tags(container)).toEqual(["mut", "signer"]);
 });
@@ -25,10 +25,11 @@ it("mut and signer take the neutral tag", () => {
   const { container } = render(
     <InputLabel name="authority" type="publicKey" isMut isSigner />
   );
-  const variants = Array.from(
+  // The DS Badge's neutral tone draws its neutral fill
+  const neutral = Array.from(
     container.querySelectorAll('[data-slot="tag"]')
-  ).map((t) => t.getAttribute("data-variant"));
-  expect(variants).toEqual(["neutral", "neutral"]);
+  ).map((t) => t.className.includes("bg-neutral-subtle"));
+  expect(neutral).toEqual([true, true]);
 });
 
 it("a plain input carries its type alone", () => {

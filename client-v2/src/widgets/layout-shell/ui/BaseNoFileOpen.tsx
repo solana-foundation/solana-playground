@@ -1,13 +1,16 @@
-import { FileCode } from "lucide-react";
+import { RiFileCodeFill, RiFileCodeLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
 
-import { Button } from "@/shared/ui/button";
 import {
   Empty,
   EmptyContent,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@/shared/ui/empty";
+} from "@/shared/ds/empty";
+
+const FileCodeIcon = icon(RiFileCodeLine, RiFileCodeFill);
 
 export interface BaseNoFileOpenProps {
   /** Opens the Files column, or the Files page on a phone */
@@ -19,24 +22,17 @@ export interface BaseNoFileOpenProps {
  * project stays open, and the one way on is to pick a file from Files.
  */
 const BaseNoFileOpen = ({ onShowFiles }: BaseNoFileOpenProps) => (
-  <Empty className="h-full">
+  <Empty data-ds className="h-full">
     <EmptyHeader>
       <EmptyMedia variant="icon">
-        <FileCode aria-hidden />
+        <FileCodeIcon aria-hidden />
       </EmptyMedia>
       <EmptyTitle role="heading" aria-level={2}>
         No file open
       </EmptyTitle>
     </EmptyHeader>
     <EmptyContent>
-      {/* A finger's 44 on a phone, as the stages' actions are: the kit's
-          default size was 32 there */}
-      <Button
-        type="button"
-        variant="outline"
-        className="pointer-coarse:h-11 pointer-coarse:px-5"
-        onClick={onShowFiles}
-      >
+      <Button type="button" variant="tertiary" onClick={onShowFiles}>
         Show files
       </Button>
     </EmptyContent>

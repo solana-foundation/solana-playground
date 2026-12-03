@@ -1,10 +1,10 @@
 import { FC, useEffect, useRef, useState } from "react";
 
-import { FieldError } from "@/shared/ui/field";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
-import Input from "../../../../../components/Input";
 import { PgCommon, PgExplorer } from "../../../../../utils";
+import { LimitError } from "./LimitError";
+import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 interface RenameItemProps {
@@ -34,7 +34,7 @@ export const RenameItem: FC<React.PropsWithChildren<RenameItemProps>> = ({
   }, []);
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="rename-item"
       title={`Rename '${itemName}'`}
       buttonProps={{
@@ -43,18 +43,19 @@ export const RenameItem: FC<React.PropsWithChildren<RenameItemProps>> = ({
         disabled: !!error,
       }}
     >
-      <FieldError data-testid="explorer-limit-error" className="mb-2">
-        {limitError}
-      </FieldError>
-      <Input
-        ref={inputRef}
-        autoFocus
-        value={newName}
-        onChange={(ev) => setNewName(ev.target.value)}
-        validator={PgExplorer.isItemNameValid}
-        error={error}
-        setError={setError}
-      />
-    </ModalFrame>
+      <div className="flex flex-col gap-md">
+        <LimitError>{limitError}</LimitError>
+        <NameField
+          ref={inputRef}
+          autoFocus
+          aria-label="Name"
+          value={newName}
+          onChange={(ev) => setNewName(ev.target.value)}
+          validator={PgExplorer.isItemNameValid}
+          error={error}
+          setError={setError}
+        />
+      </div>
+    </DsModalFrame>
   );
 };

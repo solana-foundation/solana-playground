@@ -1,21 +1,43 @@
+import {
+  RiDeleteBinFill,
+  RiDeleteBinLine,
+  RiFileAddFill,
+  RiFileAddLine,
+  RiFlaskFill,
+  RiFlaskLine,
+  RiFolderAddFill,
+  RiFolderAddLine,
+  RiHammerFill,
+  RiHammerLine,
+  RiPencilFill,
+  RiPencilLine,
+  RiPlayFill,
+  RiPlayLine,
+  RiRocketFill,
+  RiRocketLine,
+} from "@remixicon/react";
+import { ContextMenu } from "@solana/ui/context-menu";
+import { icon } from "@solana/ui/icon";
+import type { ReactElement } from "react";
 import { FC, useRef } from "react";
 
+import { Kbd } from "@/shared/ds/kbd";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuShortcut,
-  ContextMenuTrigger,
-} from "@/shared/ui/context-menu";
-import { Icon } from "@/shared/ui/icon";
-import { MenuItemText } from "@/shared/ui/menu-extras";
 
 import { PgExplorer, PgView } from "../../../../utils";
 import type { useExplorerContextMenu } from "./useExplorerContextMenu";
 
+const NewFileIcon = icon(RiFileAddLine, RiFileAddFill);
+const NewFolderIcon = icon(RiFolderAddLine, RiFolderAddFill);
+const RenameIcon = icon(RiPencilLine, RiPencilFill);
+const DeleteIcon = icon(RiDeleteBinLine, RiDeleteBinFill);
+const BuildIcon = icon(RiHammerLine, RiHammerFill);
+const DeployIcon = icon(RiRocketLine, RiRocketFill);
+const RunIcon = icon(RiPlayLine, RiPlayFill);
+const TestIcon = icon(RiFlaskLine, RiFlaskFill);
+
 /**
- * Radix drops the promise an `onSelect` returns, so a run that fails would
+ * The menu drops the promise an `onClick` returns, so a run that fails would
  * be an unhandled rejection with nothing on screen; catch it into the same
  * handler the explorer's run buttons use.
  */
@@ -39,7 +61,10 @@ type ExplorerContextMenuProps = Pick<
 >;
 
 export const ExplorerContextMenu: FC<
-  React.PropsWithChildren<ExplorerContextMenuProps>
+  ExplorerContextMenuProps & {
+    /** The area that opens the menu: it takes the trigger's place */
+    children: ReactElement;
+  }
 > = ({
   itemData,
   ctxNewItem,
@@ -54,11 +79,10 @@ export const ExplorerContextMenu: FC<
   handleMenu,
   children,
 }) => {
-  // Choosing New File or New Folder opens the inline input. Radix's focus trap
-  // keeps the input from taking focus while the menu is open, and Radix would
-  // then return focus to the trigger on close, so the input is focused once
-  // the menu has let go. Every other item keeps Radix's return to the trigger
-  // (a dialog moves the focus itself).
+  // Choosing New File or New Folder opens the inline input. The menu holds
+  // focus while it is open and then returns it to the trigger on close, so
+  // the input is focused once the menu has let go. Every other item keeps
+  // the return to the trigger (a dialog moves the focus itself).
   const openedInput = useRef(false);
   const newItem = () => {
     openedInput.current = true;
@@ -66,96 +90,102 @@ export const ExplorerContextMenu: FC<
   };
 
   return (
-    <ContextMenu
+    <ContextMenu.Root
       onOpenChange={(open) => {
         if (open) openedInput.current = false;
         else PgExplorer.removeCtxSelectedEl();
       }}
     >
-      <ContextMenuTrigger
-        asChild
+      <ContextMenu.Trigger
+        render={children}
         onContextMenu={(ev) => {
-          // Radix skips its own handler once the default is prevented, and the
-          // browser's menu stays shut too: no menu at all on the root folder.
-          if (!handleMenu(ev)) ev.preventDefault();
+          // The menu opens on its own handler unless it is told not to, and
+          // the browser's menu stays shut too: no menu at all on the root
+          // folder.
+          if (!handleMenu(ev)) {
+            ev.preventDefault();
+            ev.preventBaseUIHandler();
+          }
         }}
-      >
-        {children}
-      </ContextMenuTrigger>
-      <ContextMenuContent
-        onCloseAutoFocus={(ev) => {
-          if (!openedInput.current) return;
-          const input = document.querySelector<HTMLInputElement>(
-            `#${PgView.ids.ROOT_DIR} input`
-          );
-          if (!input) return;
-          ev.preventDefault();
-          input.focus();
-        }}
-      >
-        {itemData.isFolder && (
-          <>
-            <ContextMenuItem onSelect={newItem}>
-              <Icon name="new-file" />
-              <MenuItemText>New File</MenuItemText>
-              <ContextMenuShortcut>ALT+N</ContextMenuShortcut>
-            </ContextMenuItem>
-            <ContextMenuItem onSelect={newItem}>
-              <Icon name="new-folder" />
-              <MenuItemText>New Folder</MenuItemText>
-              <ContextMenuShortcut>ALT+N</ContextMenuShortcut>
-            </ContextMenuItem>
-          </>
-        )}
-        <ContextMenuItem onSelect={renameItem}>
-          <Icon name="edit" />
-          <MenuItemText>Rename</MenuItemText>
-          <ContextMenuShortcut>F2</ContextMenuShortcut>
-        </ContextMenuItem>
-        <ContextMenuItem variant="destructive" onSelect={deleteItem}>
-          <Icon name="delete" />
-          <MenuItemText>Delete</MenuItemText>
-          <ContextMenuShortcut>Del</ContextMenuShortcut>
-        </ContextMenuItem>
-        {itemData.isProgramFolder && (
-          <>
-            <ContextMenuItem onSelect={telling(runBuild, "build")}>
-              <Icon name="build" />
-              <MenuItemText>Build</MenuItemText>
-            </ContextMenuItem>
-            <ContextMenuItem onSelect={telling(runDeploy, "deploy")}>
-              <Icon name="deploy" />
-              <MenuItemText>Deploy</MenuItemText>
-            </ContextMenuItem>
-          </>
-        )}
-        {itemData.isClient && (
-          <ContextMenuItem onSelect={telling(runClient, "run the client")}>
-            <Icon name="run" />
-            <MenuItemText>Run</MenuItemText>
-          </ContextMenuItem>
-        )}
-        {itemData.isClientFolder && (
-          <ContextMenuItem
-            onSelect={telling(runClientFolder, "run the client")}
+      />
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner>
+          <ContextMenu.Popup
+            finalFocus={() => {
+              if (!openedInput.current) return true;
+              const input = document.querySelector<HTMLInputElement>(
+                `#${PgView.ids.ROOT_DIR} input`
+              );
+              return input ?? true;
+            }}
           >
-            <Icon name="run" />
-            <MenuItemText>Run All</MenuItemText>
-          </ContextMenuItem>
-        )}
-        {itemData.isTest && (
-          <ContextMenuItem onSelect={telling(runTest, "run the test")}>
-            <Icon name="test" />
-            <MenuItemText>Test</MenuItemText>
-          </ContextMenuItem>
-        )}
-        {itemData.isTestFolder && (
-          <ContextMenuItem onSelect={telling(runTestFolder, "run the tests")}>
-            <Icon name="test" />
-            <MenuItemText>Test All</MenuItemText>
-          </ContextMenuItem>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
+            {itemData.isFolder && (
+              <>
+                <ContextMenu.Item onClick={newItem}>
+                  <NewFileIcon aria-hidden />
+                  New File
+                  <Kbd className="ms-auto">ALT+N</Kbd>
+                </ContextMenu.Item>
+                <ContextMenu.Item onClick={newItem}>
+                  <NewFolderIcon aria-hidden />
+                  New Folder
+                  <Kbd className="ms-auto">ALT+N</Kbd>
+                </ContextMenu.Item>
+              </>
+            )}
+            <ContextMenu.Item onClick={renameItem}>
+              <RenameIcon aria-hidden />
+              Rename
+              <Kbd className="ms-auto">F2</Kbd>
+            </ContextMenu.Item>
+            <ContextMenu.Item className="text-danger" onClick={deleteItem}>
+              <DeleteIcon aria-hidden />
+              Delete
+              <Kbd className="ms-auto">Del</Kbd>
+            </ContextMenu.Item>
+            {itemData.isProgramFolder && (
+              <>
+                <ContextMenu.Item onClick={telling(runBuild, "build")}>
+                  <BuildIcon aria-hidden />
+                  Build
+                </ContextMenu.Item>
+                <ContextMenu.Item onClick={telling(runDeploy, "deploy")}>
+                  <DeployIcon aria-hidden />
+                  Deploy
+                </ContextMenu.Item>
+              </>
+            )}
+            {itemData.isClient && (
+              <ContextMenu.Item onClick={telling(runClient, "run the client")}>
+                <RunIcon aria-hidden />
+                Run
+              </ContextMenu.Item>
+            )}
+            {itemData.isClientFolder && (
+              <ContextMenu.Item
+                onClick={telling(runClientFolder, "run the client")}
+              >
+                <RunIcon aria-hidden />
+                Run All
+              </ContextMenu.Item>
+            )}
+            {itemData.isTest && (
+              <ContextMenu.Item onClick={telling(runTest, "run the test")}>
+                <TestIcon aria-hidden />
+                Test
+              </ContextMenu.Item>
+            )}
+            {itemData.isTestFolder && (
+              <ContextMenu.Item
+                onClick={telling(runTestFolder, "run the tests")}
+              >
+                <TestIcon aria-hidden />
+                Test All
+              </ContextMenu.Item>
+            )}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   );
 };

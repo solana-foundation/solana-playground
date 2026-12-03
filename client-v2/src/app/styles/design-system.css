@@ -1,0 +1,270 @@
+/*
+ * The Solana design system (`@solana/ui`), for the areas moved onto it.
+ *
+ * A Tailwind compilation of its own: `index.tsx` imports this file after
+ * `index.css`, so the two never share a theme. The DS clears Tailwind's
+ * defaults and gives shared names other meanings (`bg-primary`, `rounded-sm`,
+ * `--radius-md`), so `scripts/postcss-ds-scope.cjs` narrows every rule here to
+ * `[data-ds]`, Base UI's portals and what is inside them. Everywhere else the
+ * app keeps the look `index.css` gives it. How an area opts in:
+ * `docs/design-system.md`.
+ *
+ * No preflight: `index.css` already resets the page. The layer names are the
+ * same as `index.css`'s, so this file's utilities come after the legacy ones
+ * in the one `utilities` layer, and win inside a DS area.
+ *
+ * `generated/` is written by `yarn ds-theme` from `theme.config.ts`. Its
+ * `fonts.css` is left out: it only declares trial fonts Playground does not
+ * use; the theme's two fonts are declared below.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "../../../generated/tailwind.css";
+@import "../../../generated/tokens.css";
+@import "@solana/ui/styles.css";
+/*
+ * The moved areas, one line each: their class names get the DS's utilities.
+ * Scanning all of `src/` instead built a DS utility for every legacy class
+ * name too, 25 kB gzipped that no DS area uses. `@solana/ui/styles.css`
+ * adds the components' own sources.
+ */
+@source "../../app/ConnectDialog";
+@source "../../app/CrashFallback.tsx";
+@source "../../app/ShareGistDialog";
+@source "../../components/ErrorBoundary";
+@source "../../components/Loading";
+@source "../../components/Tabs";
+@source "../../components/Tutorial";
+@source "../../components/UploadArea";
+@source "../../components/Wallet";
+@source "../../effects/connection/Local";
+@source "../../effects/tx";
+@source "../../features/cli-deploy";
+@source "../../features/deploy";
+@source "../../features/docs-link";
+@source "../../features/feedback/ui";
+@source "../../features/fund-wallet";
+@source "../../features/fund-wallet/ui/BaseWalletChip.tsx";
+@source "../../features/gist/ui";
+@source "../../features/idl-build-guide";
+@source "../../features/new-project";
+@source "../../features/persistence/Component";
+@source "../../features/persistence/ui";
+@source "../../features/program-keypair";
+@source "../../frameworks/SelectProgram.tsx";
+@source "../../shared/ds";
+@source "../../views/flow/console";
+@source "../../views/flow/header";
+@source "../../views/flow/left";
+@source "../../views/flow/settings/CustomSetting.tsx";
+@source "../../views/flow/stages";
+@source "../../views/main/primary/NotFound";
+@source "../../views/sidebar/assistant/Component";
+@source "../../views/sidebar/assistant/Component/Connect.tsx";
+@source "../../views/sidebar/explorer";
+@source "../../views/sidebar/test";
+@source "../../widgets/app-nav";
+@source "../../widgets/assistant/ui";
+@source "../../widgets/catalog";
+@source "../../widgets/client-project-bar";
+@source "../../widgets/home";
+@source "../../entities/tutorial/ui/TutorialRow.tsx";
+@source "../../widgets/layout-shell/ui/BaseEditorHead.tsx";
+@source "../../widgets/layout-shell/ui/BaseNoFileOpen.tsx";
+@source "../../widgets/layout-shell/ui/BaseNoFiles.tsx";
+@source "../../widgets/layout-shell/ui/BaseStageBar.tsx";
+@source "../../widgets/observability/ui";
+@source "../../widgets/overlays/ui/ToastHost.tsx";
+@source "../../widgets/session-footer";
+@source "../../widgets/settings-page";
+@source "../../widgets/setup-list";
+@source "../../widgets/status";
+@source "../../widgets/tutorial-conversation";
+@source "../../widgets/tutorial-frame";
+@source "../../widgets/tutorial-frame/ui/BaseNavPin.tsx";
+@source "../../widgets/tutorial-frame/ui/NavHint.tsx";
+@source "../../widgets/tutorial-workspace";
+
+/*
+ * Suisse Intl, the theme's text font, under the Foundation's license (from
+ * the design system's repository). Book (450) is its medium weight. The WOFF2
+ * files carry taller vertical metrics than the desktop OTFs the designs use;
+ * the overrides give the browser the OTF metrics, so text centres in a line as
+ * it does in the designs.
+ */
+@font-face {
+  font-family: "Suisse Intl";
+  src: url("../fonts/suisse-intl/SuisseIntl-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  ascent-override: 101.1%;
+  descent-override: 28.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Suisse Intl";
+  src: url("../fonts/suisse-intl/SuisseIntl-RegularItalic.woff2")
+    format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+  ascent-override: 101.1%;
+  descent-override: 28.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Suisse Intl";
+  src: url("../fonts/suisse-intl/SuisseIntl-Book.woff2") format("woff2");
+  font-weight: 450;
+  font-style: normal;
+  font-display: swap;
+  ascent-override: 101.1%;
+  descent-override: 28.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Suisse Intl";
+  src: url("../fonts/suisse-intl/SuisseIntl-BookItalic.woff2") format("woff2");
+  font-weight: 450;
+  font-style: italic;
+  font-display: swap;
+  ascent-override: 101.1%;
+  descent-override: 28.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Suisse Intl";
+  src: url("../fonts/suisse-intl/SuisseIntl-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  ascent-override: 101.1%;
+  descent-override: 28.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Suisse Intl";
+  src: url("../fonts/suisse-intl/SuisseIntl-MediumItalic.woff2") format("woff2");
+  font-weight: 500;
+  font-style: italic;
+  font-display: swap;
+  ascent-override: 101.1%;
+  descent-override: 28.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Suisse Intl";
+  src: url("../fonts/suisse-intl/SuisseIntl-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  ascent-override: 101.1%;
+  descent-override: 28.6%;
+  line-gap-override: 0%;
+}
+
+/*
+ * The variables the theme's font stacks start with (`--font-family-text`,
+ * `--font-family-mono` in `generated/tokens.css`), as a Next app's
+ * `next/font` would set them. Geist Mono comes from
+ * `@fontsource-variable/geist-mono`, which `index.tsx` imports.
+ */
+:root {
+  --font-suisse-intl: "Suisse Intl";
+  --font-geist-mono: "Geist Mono Variable";
+}
+
+/*
+ * A DS area takes the text the DS gives `body` (its font, size and colour),
+ * but not the page's fill: it sits on whatever surface the frame around it
+ * draws. An area that is a page of its own says so (`bg-page`).
+ */
+@layer base {
+  [data-ds] {
+    background: none;
+  }
+}
+
+/*
+ * The navigation's logo across a fold (`BaseAppNav`'s `LOGO_FOLD`): one mark
+ * that shrinks into the rail and grows back into the lockup. The numbers are
+ * the head's geometry: the open lockup is 24px tall at (18, 12), so its mark
+ * is 36.4 × 21.6 with its centre at (36.2, 22.8); the rail's mark is 28 ×
+ * 16.6 with its centre at (26, 24). 36.4 / 28 is 1.3. The rail's mark scales
+ * from its centre (its hover swap does too), the lockup from its top-left.
+ * The mark is 306 / 911 of the lockup's width, so the words start clipped to
+ * the mark's 33.6%.
+ */
+@keyframes ds-nav-mark-shrink {
+  from {
+    transform: translate(10.2px, -1.2px) scale(1.3);
+  }
+}
+@keyframes ds-nav-lockup-grow {
+  from {
+    transform: translate(-6px, 3.7px) scale(0.77);
+    clip-path: inset(0 66.4% 0 0);
+  }
+}
+
+/*
+ * Phone type. The theme steps controls, labels and body text up by 2 to 3px
+ * below 768px (13 and 14px controls become 16 and 17), which read as far too
+ * large in the frame (the designer, 3 Dec). Phone text keeps the desktop's
+ * sizes, with small controls at 14px for a thumb. The display steps down stay
+ * the theme's. These are the theme's own values for the sizes, line heights
+ * and tracking it steps: regenerate the list when `generated/tokens.css`
+ * changes its type scale. Touch sizes (`--size-control-*`) are not touched.
+ */
+@media (width < 768px) {
+  :root {
+    --type-heading-lg-size: 18px;
+    --type-heading-lg-line-height: 22px;
+    --type-heading-lg-tracking: -0.025em;
+    --type-heading-md-size: 16px;
+    --type-heading-xs-size: 12px;
+    --type-heading-xs-line-height: 16px;
+    --type-body-md-size: 16px;
+    --type-body-md-strong-size: 16px;
+    --type-body-sm-size: 14px;
+    --type-body-sm-strong-size: 14px;
+    --type-label-lg-size: 16px;
+    --type-label-lg-strong-size: 16px;
+    --type-label-md-size: 14px;
+    --type-label-md-line-height: 20px;
+    --type-label-md-tracking: -0.015em;
+    --type-label-md-strong-size: 14px;
+    --type-label-md-strong-line-height: 20px;
+    --type-label-md-strong-tracking: -0.015em;
+    --type-control-sm-size: 14px;
+    --type-control-sm-line-height: 20px;
+    --type-control-sm-tracking: -0.01em;
+    --type-control-sm-strong-size: 14px;
+    --type-control-sm-strong-line-height: 20px;
+    --type-control-sm-strong-tracking: -0.01em;
+    --type-control-md-size: 14px;
+    --type-control-md-line-height: 20px;
+    --type-control-md-tracking: -0.015em;
+    --type-control-md-strong-size: 14px;
+    --type-control-md-strong-line-height: 20px;
+    --type-control-md-strong-tracking: -0.015em;
+    --type-control-lg-size: 14px;
+    --type-control-lg-line-height: 20px;
+    --type-control-lg-tracking: -0.015em;
+    --type-control-lg-strong-size: 14px;
+    --type-control-lg-strong-line-height: 20px;
+    --type-control-lg-strong-tracking: -0.015em;
+    --type-control-xl-size: 16px;
+    --type-control-xl-strong-size: 16px;
+    --type-caption-size: 12px;
+    --type-caption-line-height: 16px;
+    --type-mono-xs-line-height: 18px;
+    --type-mono-xs-strong-line-height: 18px;
+    --type-mono-sm-size: 14px;
+    --type-mono-sm-strong-size: 14px;
+    --type-mono-md-size: 16px;
+    --type-mono-md-strong-size: 16px;
+  }
+}

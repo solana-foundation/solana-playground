@@ -24,8 +24,10 @@ const TOAST_RENDER_MS = 1000;
 const BUILT = JSON.stringify({ stderr: "", uuid: "e2e-build", idl: null });
 
 /**
- * A ring brand button at rest, on the page itself rather than in a dialog:
- * the Build stage's Continue to Deploy, after a build the stub answers.
+ * The brand button at rest, on the page itself rather than in a dialog: the
+ * Build stage's Continue to Deploy, after a build the stub answers. The stage
+ * is on the design system, where the old ring pill is the DS primary `Button`
+ * (still `data-slot="brand-button"`), filled with the brand colour.
  */
 const ringAction = async (page: Page) => {
   await page.route("**/build", (route) =>
@@ -37,7 +39,7 @@ const ringAction = async (page: Page) => {
   await page.locator("#flow-stage-tab-build").click();
   await page.getByRole("button", { name: "Build", exact: true }).click();
   return page.locator(
-    '[data-slot="brand-button"][data-variant="ring"]:visible',
+    '[data-slot="brand-button"][data-variant="primary"]:visible',
     {
       hasText: /Deploy/,
     }
@@ -47,21 +49,24 @@ const ringAction = async (page: Page) => {
 /**
  * The WCAG contrast ratio of a button's label against its resting fill.
  *
- * The fill is the ring's `--stroke-fill`, read through a probe element so the
- * browser resolves it to `rgb()`; the gradient under it is transparent until
- * hover, so the fill is what the label sits on.
+ * The fill is the button's own background colour, which the label sits on.
  */
 const restingContrast = (button: Locator) =>
   button.evaluate((el) => {
-    const probe = document.createElement("span");
-    probe.style.backgroundColor = "var(--stroke-fill)";
-    el.appendChild(probe);
-    const fill = getComputedStyle(probe).backgroundColor;
-    probe.remove();
+    const fill = getComputedStyle(el).backgroundColor;
     const label = getComputedStyle(el).color;
 
-    const luminance = (rgb: string) => {
-      const [r, g, b] = (rgb.match(/[\d.]+/g) ?? []).map(Number);
+    // A computed colour can be `oklch()`: the canvas reads any CSS colour
+    // back as bytes
+    const toRgb = (color: string) => {
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (!ctx) throw new Error("no 2d canvas");
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    };
+    const luminance = (color: string) => {
+      const [r, g, b] = toRgb(color);
       const [lr, lg, lb] = [r, g, b].map((c) => {
         const s = c / 255;
         return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -104,7 +109,10 @@ test.describe("client-v2-buttons", () => {
     await block.hover();
     await copy.click();
 
-    await expect(copy).toHaveAccessibleName("Copied");
+    // The button keeps its name; a live region says it, and the tooltip shows it
+    await expect(
+      page.locator('[aria-live="polite"]').filter({ hasText: "Copied" })
+    ).toHaveCount(1);
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     // Markdown hands the block its code with the fence's closing newline
     expect(copied.trimEnd()).toBe(CODE);
@@ -182,7 +190,7 @@ test.describe("client-v2-buttons", () => {
       .poll(() => logged.some((l) => l.includes("[ui:button]")))
       .toBe(true);
     await page.waitForTimeout(TOAST_RENDER_MS);
-    expect(await page.locator("[data-sonner-toast]").count()).toBe(0);
+    expect(await page.locator("[data-pg-toast]").count()).toBe(0);
   });
 
   test("client-v2-buttons: A failed build is told once, by the Build stage", async ({
@@ -205,7 +213,7 @@ test.describe("client-v2-buttons", () => {
       page.getByRole("heading", { name: "Build did not start" })
     ).toBeVisible();
     await page.waitForTimeout(TOAST_RENDER_MS);
-    expect(await page.locator("[data-sonner-toast]").count()).toBe(0);
+    expect(await page.locator("[data-pg-toast]").count()).toBe(0);
   });
 
   test("build-server-access: Signed out", async ({ seededPage: page }) => {
@@ -247,7 +255,7 @@ test.describe("client-v2-buttons", () => {
     ).toBeVisible();
     await expect(page.getByText("Build failed")).toHaveCount(0);
     await page.waitForTimeout(TOAST_RENDER_MS);
-    expect(await page.locator("[data-sonner-toast]").count()).toBe(0);
+    expect(await page.locator("[data-pg-toast]").count()).toBe(0);
   });
 
   test("client-v2-buttons: Build cannot be started twice", async ({
@@ -393,12 +401,11 @@ test.describe("client-v2-buttons", () => {
       )
       .toBe(false);
 
-    // At rest the ring's fill is the light surface; a white label vanishes
+    // At rest the label must read on the brand fill
     const action = await ringAction(page);
     await expect(action).toBeVisible();
     await page.mouse.move(0, 0);
-    const { label, ratio } = await restingContrast(action);
-    expect(label).not.toBe("rgb(255, 255, 255)");
+    const { ratio } = await restingContrast(action);
     expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 

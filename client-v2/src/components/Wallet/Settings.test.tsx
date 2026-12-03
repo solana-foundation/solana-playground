@@ -166,7 +166,7 @@ const Host = () => {
 const openMenu = async () => {
   const trigger = screen.getByTitle("More");
   trigger.focus();
-  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  fireEvent.click(trigger);
   return await screen.findByRole("menu");
 };
 
@@ -224,7 +224,7 @@ describe("wallet Settings menu", () => {
     await waitFor(() => expect(document.activeElement).toBe(input));
   });
 
-  it("leaves focus to Radix's return to the trigger after Copy address, even with the rename input mounted", async () => {
+  it("leaves focus to the menu's return to the trigger after Copy address, even with the rename input mounted", async () => {
     // The input is there from the start, so only the `choseRename` guard
     // keeps focus off it
     render(
@@ -430,7 +430,7 @@ describe("wallet Settings menu", () => {
     const icons = screen.getAllByTestId("wallet-icon");
     expect(icons).toHaveLength(3);
     for (const icon of icons) {
-      expect(icon.classList).toContain("size-4");
+      expect(icon.classList).toContain("size-icon-sm");
       expect(icon.classList).toContain("shrink-0");
     }
   });

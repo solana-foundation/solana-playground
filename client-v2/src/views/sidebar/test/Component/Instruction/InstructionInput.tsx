@@ -1,8 +1,8 @@
 import { FC, useEffect, useMemo, useRef, useState } from "react";
 
+import { CopyButton } from "@/shared/ds/copy-button";
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { CopyButton } from "@/shared/ui/copy-button";
 
 import SearchBar, {
   SearchBarItem,

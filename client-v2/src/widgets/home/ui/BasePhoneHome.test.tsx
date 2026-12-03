@@ -1,13 +1,21 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { BasePhoneHomeProps } from "./BasePhoneHome";
 import BasePhoneHome from "./BasePhoneHome";
 
-// The entity's entry reaches the store; these tests need only its cover
+// The entity's entry reaches the store; these tests need only its row
+// The DS composer measures its text with a `ResizeObserver`, which jsdom lacks
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+beforeEach(() => vi.stubGlobal("ResizeObserver", NoopResizeObserver));
+afterEach(() => vi.unstubAllGlobals());
+
 vi.mock("@/entities/tutorial", async () => ({
-  TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-    .default,
+  TutorialRow: (await import("@/entities/tutorial/ui/TutorialRow")).default,
 }));
 
 const props = (): BasePhoneHomeProps => ({
@@ -43,44 +51,33 @@ const draw = (p: BasePhoneHomeProps) => {
   return within(screen.getByRole("region", { name: "Home" }));
 };
 
-it("asks the question, counts the library and offers the assistant", () => {
+it("asks the question and offers the assistant", () => {
   const home = draw(props());
   expect(
     home.getByRole("heading", { level: 1, name: "Where should we begin?" })
   ).toBeTruthy();
-  expect(home.getByText("16 tutorials, 34 programs")).toBeTruthy();
-  expect(home.getByRole("button", { name: "Browse" })).toBeTruthy();
   expect(home.getByRole("textbox", { name: "Ask the assistant" })).toBeTruthy();
 });
 
-it("shows the quick starts in order, each with its title and description", () => {
+it("shows the quick starts in order, one strong line each, then Browse", () => {
   const home = draw(props());
   const nav = within(home.getByRole("navigation", { name: "Quick start" }));
   const buttons = nav.getAllByRole("button");
   expect(buttons.map((b) => b.textContent)).toEqual([
-    "Continue counterYour last project",
-    "New Anchor projectA working starter",
-    "Hello AnchorBeginner tutorial",
+    "Continue counter",
+    "New Anchor project",
+    "Follow the Hello Anchor tutorial",
+    "Browse tutorials",
   ]);
 });
 
-it("leads the tutorial's quick start with its cover, the rest with a tile", () => {
+it("draws each row with a small icon and no description", () => {
   const home = draw(props());
   const nav = within(home.getByRole("navigation", { name: "Quick start" }));
-  const [project, , tutorial] = nav.getAllByRole("button");
-  const cover = tutorial.firstElementChild as HTMLElement;
-  expect(cover.getAttribute("aria-hidden")).toBe("true");
-  expect(cover.querySelector("svg")?.classList).toContain("lucide-anchor");
-  expect((project.firstElementChild as HTMLElement).style.backgroundColor).toBe(
-    ""
-  );
-});
-
-it("keeps an ellipsis while the program count loads", () => {
-  const p = props();
-  p.programCount = null;
-  const home = draw(p);
-  expect(home.getByText("16 tutorials, … programs")).toBeTruthy();
+  for (const row of nav.getAllByRole("button")) {
+    expect(row.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+  }
+  expect(nav.queryByText("Your last project")).toBeNull();
 });
 
 it("reports a pressed quick start by its id", async () => {
@@ -106,6 +103,7 @@ it("disables a quick start while its promise runs", async () => {
   const button = home.getByRole("button", { name: /Hello Anchor/ });
   fireEvent.click(button);
   expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(button.getAttribute("aria-busy")).toBe("true");
   fireEvent.click(button);
   expect(p.onQuickstart).toHaveBeenCalledTimes(1);
   await act(async () => settle());
@@ -117,7 +115,7 @@ it("disables a quick start while its promise runs", async () => {
 it("opens Browse and the assistant", () => {
   const p = props();
   const home = draw(p);
-  fireEvent.click(home.getByRole("button", { name: "Browse" }));
+  fireEvent.click(home.getByRole("button", { name: "Browse tutorials" }));
   expect(p.onBrowse).toHaveBeenCalledTimes(1);
   fireEvent.change(home.getByRole("textbox", { name: "Ask the assistant" }), {
     target: { value: "What is a PDA?" },

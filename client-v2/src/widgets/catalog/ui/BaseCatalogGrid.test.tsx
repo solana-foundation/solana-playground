@@ -28,7 +28,7 @@ it("ends every card in a chevron for a phone, hidden from readers", () => {
     />
   );
 
-  const cards = document.querySelectorAll("[data-slot=action-card]");
+  const cards = document.querySelectorAll("[data-orientation=horizontal]");
   expect(cards).toHaveLength(2);
   cards.forEach((c) => {
     const chevron = c.querySelector("[data-card-chevron]");
@@ -52,7 +52,7 @@ it("reports an Open from the card's title that rejects, as its button would", as
     />
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Hello Anchor" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open Hello Anchor" }));
 
   await waitFor(() =>
     expect(logged.entries.map((e) => e.ns)).toEqual(["ui:button"])
@@ -103,12 +103,10 @@ it("draws a program's image in a square tile, as a tutorial's cover, so it is no
   );
 
   // jsdom lays nothing out, so the tile's size is read from its classes
-  const tiles = document.querySelectorAll("[data-slot=action-card-media]");
+  const tiles = document.querySelectorAll("[data-slot=catalog-card-media]");
   expect(tiles).toHaveLength(2);
   tiles.forEach((tile) => {
     const classes = tile.className.split(" ");
-    expect(classes).toContain("w-14");
-    expect(classes).toContain("h-14");
-    expect(classes).not.toContain("h-[2.625rem]");
+    expect(classes).toContain("size-14");
   });
 });

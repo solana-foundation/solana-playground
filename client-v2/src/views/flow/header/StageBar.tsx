@@ -1,10 +1,10 @@
+import { Badge } from "@solana/ui/badge";
+import { mergeClass } from "@solana/ui/class-name";
 import type { FC } from "react";
 import { useEffect, useState } from "react";
 
 import { PgClientRun, RunButton } from "@/features/docs-link";
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
-import { cn } from "@/shared/lib/utils";
-import { Badge } from "@/shared/ui/badge";
 import { ClientProjectBar } from "@/widgets/client-project-bar";
 
 import { useKeybind } from "../../../hooks";
@@ -53,16 +53,17 @@ const StageBar: FC = () => {
 
   return (
     <div
-      className={cn(
-        // The stepper's thumb and items stack with z-index; `isolate` keeps
+      data-ds
+      className={mergeClass(
+        // The stepper's pill and tabs stack with z-index; `isolate` keeps
         // them inside the row, so they never rise over a window opened above
         // the work area (the wallet, z-index 30), which the full-width row
         // reaches
-        "isolate flex min-w-0 shrink-0 items-center justify-center gap-2 bg-transparent font-sans",
+        "isolate flex min-w-0 shrink-0 items-center justify-center gap-xs",
         // In the frame, the work's top row: 44 px like the assistant's head,
         // so their lines meet, the 34 px stepper centred in it. On a phone,
         // across the preview page's bar
-        row ? "h-11 border-b border-border px-2" : "flex-1"
+        row ? "h-11 border-b border-separator px-xs" : "flex-1"
       )}
     >
       <Stepper
@@ -73,7 +74,7 @@ const StageBar: FC = () => {
       />
       {!state.hasProgram && (
         <>
-          <Badge variant="outline" id="flow-client-project">
+          <Badge tone="neutral" id="flow-client-project">
             Client project
           </Badge>
           <RunButton />

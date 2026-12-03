@@ -1,12 +1,7 @@
-import {
-  Callout,
-  CalloutAction,
-  CalloutActions,
-  CalloutDescription,
-  CalloutTitle,
-} from "@/shared/ui/callout";
+import { Button } from "@solana/ui/button";
 
 import type { AiOffReason } from "../model/ai-off";
+import { Notice } from "./Notice";
 
 /**
  * What each reason says, and the action it leads with: the designers' Spec 08
@@ -85,31 +80,53 @@ export function BaseAiOffRow({
   onRetry,
 }: BaseAiOffRowProps) {
   const { title, text, action } = REASONS[reason];
-  const retryButton = (
-    <CalloutAction onClick={onRetry} disabled={retrying}>
+  // The first action is the one the row leads with (`raised`), the rest
+  // follow it (`ghost`)
+  const retryButton = (lead: boolean) => (
+    <Button
+      variant={lead ? "raised" : "ghost"}
+      size="sm"
+      onClick={onRetry}
+      disabled={retrying}
+    >
       Try again
-    </CalloutAction>
+    </Button>
   );
   return (
-    <Callout id="assistant-ai-off" variant="info" role="status">
-      <CalloutTitle>{title}</CalloutTitle>
-      <CalloutDescription>
-        {text}
-        {promptWaiting && " Your prompt is waiting in the composer."}
-        {action === "sign-in" && signInError && (
-          <span className="block">{signInError}</span>
-        )}
-      </CalloutDescription>
-      <CalloutActions>
-        {action === "sign-in" && (
-          <CalloutAction onClick={onSignIn} disabled={signingIn}>
-            Sign in with GitHub
-          </CalloutAction>
-        )}
-        {action === "retry" && retryButton}
-        <CalloutAction onClick={onAddKey}>Add an API key</CalloutAction>
-        {action === undefined && retryButton}
-      </CalloutActions>
-    </Callout>
+    <Notice
+      id="assistant-ai-off"
+      tone="info"
+      role="status"
+      title={title}
+      actions={
+        <>
+          {action === "sign-in" && (
+            <Button
+              variant="raised"
+              size="sm"
+              onClick={onSignIn}
+              disabled={signingIn}
+            >
+              Sign in with GitHub
+            </Button>
+          )}
+          {action === "retry" && retryButton(true)}
+          <Button
+            variant={action === undefined ? "raised" : "ghost"}
+            size="sm"
+            onClick={onAddKey}
+          >
+            Add an API key
+          </Button>
+          {action === undefined && retryButton(false)}
+        </>
+      }
+    >
+      {text}
+      {promptWaiting && " Your prompt is waiting in the composer."}
+      {action === "sign-in" && signInError && (
+        <span className="block">{signInError}</span>
+      )}
+    </Notice>
   );
 }

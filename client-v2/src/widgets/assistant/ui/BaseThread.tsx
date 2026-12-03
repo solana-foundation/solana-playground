@@ -1,16 +1,8 @@
-import { CirclePlayIcon } from "lucide-react";
+import { Button } from "@solana/ui/button";
+import { Message } from "@solana/ui/message";
 import { useEffect, useRef, useState } from "react";
 
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import {
-  Callout,
-  CalloutAction,
-  CalloutActions,
-  CalloutDescription,
-  CalloutTitle,
-} from "@/shared/ui/callout";
+import { AsyncButton } from "@/shared/ds/async-button";
 import {
   Empty,
   EmptyContent,
@@ -18,8 +10,12 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@/shared/ui/empty";
-import { Marker, MarkerContent, MarkerIcon } from "@/shared/ui/marker";
+} from "@/shared/ds/empty";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+import { LogoLockupMark } from "@/shared/ui/logo";
+// TODO(design-system): the DS's Chat Thread follows a sent prompt to the
+// top and names its button "Jump to latest"; moving to it changes how the
+// thread scrolls, so the scroller stays on the old kit for now
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -29,7 +25,6 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@/shared/ui/message-scroller";
-import { Spinner } from "@/shared/ui/spinner";
 
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
 import { THREAD_NOT_SAVED } from "../../../views/sidebar/assistant/store";
@@ -37,6 +32,7 @@ import type { SignInOffer } from "../model/sign-in-offer";
 import type { ApprovalAnswer } from "./BaseApprovalCard";
 import type { ReplyActions } from "./BaseThreadItem";
 import { BaseThreadItem } from "./BaseThreadItem";
+import { Notice } from "./Notice";
 
 /** A message the model turned away for load, counting down to its next send */
 export interface BusyRetryView {
@@ -103,13 +99,9 @@ export const BaseThread = ({
       <MessageScrollerViewport>
         <MessageScrollerContent
           aria-label="Conversation"
-          className="gap-4 px-3 py-4"
+          className="gap-lg px-md py-lg"
         >
-          {unsaved && (
-            <Callout role="status">
-              <CalloutDescription>{THREAD_NOT_SAVED}</CalloutDescription>
-            </Callout>
-          )}
+          {unsaved && <Notice role="status">{THREAD_NOT_SAVED}</Notice>}
           {items.length === 0 ? (
             <EmptyThread
               project={project}
@@ -133,19 +125,21 @@ export const BaseThread = ({
           )}
           {retry && <BusyRetry retry={retry} />}
           {signIn && (
-            <Callout role="status">
-              <CalloutDescription>
-                Sign in to keep this conversation on your other devices.
-              </CalloutDescription>
-              <CalloutActions>
-                <CalloutAction
+            <Notice
+              role="status"
+              actions={
+                <Button
+                  variant="raised"
+                  size="sm"
                   disabled={signIn.pending}
                   onClick={signIn.onSignIn}
                 >
                   Sign in with GitHub
-                </CalloutAction>
-              </CalloutActions>
-            </Callout>
+                </Button>
+              }
+            >
+              Sign in to keep this conversation on your other devices.
+            </Notice>
           )}
           {working && <Thinking />}
         </MessageScrollerContent>
@@ -156,14 +150,14 @@ export const BaseThread = ({
 );
 
 const BusyRetry = ({ retry }: { retry: BusyRetryView }) => (
-  <Callout variant="warning">
-    <CalloutTitle>The model is busy</CalloutTitle>
-    <CalloutDescription>
-      Trying again in {retry.secondsLeft} s.
-    </CalloutDescription>
-    <CalloutActions>
-      <CalloutAction asChild>
+  <Notice
+    tone="warning"
+    role="alert"
+    title="The model is busy"
+    actions={
+      <>
         <AsyncButton
+          variant="raised"
           size="sm"
           disabled={!retry.canTryNow}
           onClick={retry.onTryNow}
@@ -171,10 +165,14 @@ const BusyRetry = ({ retry }: { retry: BusyRetryView }) => (
         >
           Try now
         </AsyncButton>
-      </CalloutAction>
-      <CalloutAction onClick={retry.onStop}>Stop</CalloutAction>
-    </CalloutActions>
-  </Callout>
+        <Button variant="ghost" size="sm" onClick={retry.onStop}>
+          Stop
+        </Button>
+      </>
+    }
+  >
+    Trying again in {retry.secondsLeft} s.
+  </Notice>
 );
 
 /**
@@ -182,7 +180,7 @@ const BusyRetry = ({ retry }: { retry: BusyRetryView }) => (
  * before the first text, and while a tool runs after one): "Thinking", then
  * the seconds since the marker appeared. Announced once, by its name: the
  * count is hidden from screen readers, which would otherwise read it every
- * second, and the spinner stands still under reduced motion.
+ * second. The DS's thinking mark holds still under reduced motion.
  */
 const Thinking = () => {
   const [seconds, setSeconds] = useState(0);
@@ -196,23 +194,14 @@ const Thinking = () => {
   }, []);
 
   return (
-    <Marker role="status" aria-label="Assistant is working">
-      <MarkerIcon>
-        <Spinner
-          role="presentation"
-          aria-hidden="true"
-          className="motion-reduce:animate-none"
-        />
-      </MarkerIcon>
-      <MarkerContent>
-        Thinking
-        {seconds > 0 && (
-          <span aria-hidden="true" className="ml-1.5 tabular-nums">
-            {seconds}s
-          </span>
-        )}
-      </MarkerContent>
-    </Marker>
+    <Message.Thinking role="status" aria-label="Assistant is working">
+      Thinking
+      {seconds > 0 && (
+        <span aria-hidden="true" className="ms-2xs">
+          {seconds}s
+        </span>
+      )}
+    </Message.Thinking>
   );
 };
 
@@ -252,40 +241,35 @@ const EmptyThread = ({
   suggestions: readonly string[];
   onSuggestion: (text: string) => void;
 }) => (
-  /* The kit's padding, gap and balanced wrapping are for a card; the panel
-     keeps the prototype's tighter column and lets the copy wrap normally */
-  <Empty className="gap-3 p-0 px-4 text-wrap">
-    {/* The header's 24rem cap would wrap the display heading early */}
-    <EmptyHeader className="max-w-none gap-3">
+  <Empty className="gap-md p-0 px-lg text-wrap">
+    <EmptyHeader className="max-w-none gap-md">
       <EmptyMedia>
-        <CirclePlayIcon
-          className="size-10 text-primary drop-shadow-[0_0_18px_color-mix(in_oklch,var(--primary)_40%,transparent)]"
-          aria-hidden
-        />
+        <LogoLockupMark aria-hidden className="w-14 text-strong" />
       </EmptyMedia>
-      {/* Under the panel head, which is the h2; the prototype's display type.
-          EmptyTitle is a div, so the h3 inside keeps the heading level */}
-      <EmptyTitle className="max-w-[16em] text-[clamp(1.375rem,1.9vw,1.75rem)] leading-[1.12] tracking-[-0.015em] text-foreground">
+      {/* Under the panel head, which is the h2. EmptyTitle is a div, so the
+          h3 inside keeps the heading level */}
+      <EmptyTitle className="max-w-[16em] type-heading-xl">
         <h3>{project ? `Ask about ${project}` : "Ask the assistant"}</h3>
       </EmptyTitle>
-      <EmptyDescription className="max-w-[21rem] text-sm leading-normal">
+      <EmptyDescription className="max-w-[21rem]">
         It reads the open file and the last build error. It proposes changes you
         apply yourself.
       </EmptyDescription>
     </EmptyHeader>
     {/* A row that wraps, as the prototype lays the questions out */}
-    <EmptyContent className="max-w-none flex-row flex-wrap justify-center gap-1.5 pt-3.5">
-      {suggestions.map((suggestion) => (
-        <Button
-          key={suggestion}
-          variant="outline"
-          size="sm"
-          className="h-auto rounded-full border-border bg-card px-3 py-1.5 text-[0.8125rem] font-act text-muted-foreground dark:border-border dark:bg-card"
-          onClick={() => onSuggestion(suggestion)}
-        >
-          {suggestion}
-        </Button>
-      ))}
+    <EmptyContent className="max-w-none pt-sm">
+      <div className="flex flex-wrap justify-center gap-xs">
+        {suggestions.map((suggestion) => (
+          <Button
+            key={suggestion}
+            variant="secondary"
+            size="sm"
+            onClick={() => onSuggestion(suggestion)}
+          >
+            {suggestion}
+          </Button>
+        ))}
+      </div>
     </EmptyContent>
   </Empty>
 );

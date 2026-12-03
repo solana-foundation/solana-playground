@@ -109,6 +109,12 @@ boundary check ignores them, both what they import and what imports them.
 
 ## Components
 
+**The Solana design system (`@solana/ui`) is replacing the kit below, one
+area at a time.** An area on it opts in with `data-ds`, and inside it the
+design system's components, tokens and Remix icons apply as its docs say;
+[`docs/design-system.md`](docs/design-system.md) says how. The rest of this
+section is about the old kit, which the areas not moved yet keep.
+
 **Install before you build.** When the design system has a component, install
 it into `shared/ui`. Do not rewrite it.
 

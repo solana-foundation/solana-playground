@@ -34,7 +34,7 @@ const openLesson = async (page: Page) => {
   await page.goto("/");
   await expect(home(page)).toBeVisible(LONG);
   await homeRegion(page)
-    .getByRole("button", { name: "Open Hello Anchor" })
+    .getByRole("button", { name: "Hello Anchor", exact: true })
     .click();
   await expect(page).toHaveURL(LESSON, LONG);
   await expect(page.locator(".monaco-editor .view-lines")).toBeVisible(LONG);

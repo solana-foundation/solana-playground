@@ -1,12 +1,12 @@
+import { mergeClass } from "@solana/ui/class-name";
 import { ComponentPropsWithoutRef, forwardRef, ReactNode } from "react";
 
-import { cn } from "@/shared/lib/utils";
 import {
   EditorTab,
   EditorTabClose,
   EditorTabLabel,
   EditorTabTrigger,
-} from "@/shared/ui/editor-tabs";
+} from "@/shared/ds/editor-tabs";
 
 /** How a tab takes part in a drag: `source` is the tab left in its place,
  * `overlay` the copy that follows the pointer */
@@ -63,12 +63,12 @@ export const BaseEditorTab = forwardRef<HTMLDivElement, BaseEditorTabProps>(
         active={current}
         menuOpen={menuOpen}
         data-drag={drag}
-        // The trigger takes the tab's left padding and the gap before close,
-        // so a click anywhere up to the close button selects the tab. The
-        // current tab draws no line of its own: its own ground marks it
-        // (DES-130). TODO(design-system): the kit's EditorTab, then drop it
-        className={cn(
-          "gap-0 pl-0 data-[drag=source]:opacity-60 data-[drag=overlay]:bg-surface data-[drag=overlay]:text-foreground data-[drag=overlay]:shadow-lg data-[drag=overlay]:ring-1 data-[drag=overlay]:ring-border",
+        // The trigger takes the tab's left padding and the gap before close
+        // (`EditorTabTrigger`), so a click anywhere up to the close button
+        // selects the tab. The current tab draws no line of its own: its own
+        // ground marks it (DES-130).
+        className={mergeClass(
+          "data-[drag=source]:opacity-60 data-[drag=overlay]:bg-floating data-[drag=overlay]:text-strong data-[drag=overlay]:shadow-elevation-3",
           className
         )}
         {...props}
@@ -79,7 +79,7 @@ export const BaseEditorTab = forwardRef<HTMLDivElement, BaseEditorTabProps>(
         data-slot="editor-tab"
         role="presentation"
       >
-        <EditorTabTrigger onClick={onSelect} className="pr-1 pl-3">
+        <EditorTabTrigger onClick={onSelect}>
           {icon}
           <EditorTabLabel>{name}</EditorTabLabel>
         </EditorTabTrigger>

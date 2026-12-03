@@ -1,16 +1,18 @@
 import type { ComponentType } from "react";
 
+import { StatusDot } from "@/shared/ds/status-dot";
 import { SETTINGS_TRIGGER_ATTR } from "@/shared/lib/settings-request";
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/shared/ui/sidebar";
-import { StatusDot } from "@/shared/ui/status-dot";
 
 import type { IndicatorId } from "../model/indicators";
-import type { BaseStatusRowProps } from "./BaseStatusRow";
-import { DOT, indicatorMark, StatusPanel, useFocusAfterPanel } from "./parts";
+import type { BaseStatusRowProps, ButtonProps } from "./BaseStatusRow";
+import {
+  DOT,
+  indicatorMark,
+  RAIL_ITEM,
+  RailTip,
+  StatusPanel,
+  useFocusAfterPanel,
+} from "./parts";
 import type { GlyphProps } from "./rail-glyphs";
 import { RailBrace, RailGlobe, RailStar } from "./rail-glyphs";
 
@@ -38,52 +40,53 @@ const BaseStatusRail = ({
 }: BaseStatusRowProps) => {
   const { ref, handleGone } = useFocusAfterPanel<HTMLUListElement>();
   return (
-    <SidebarMenu ref={ref} data-testid="status-rail">
+    <ul
+      ref={ref}
+      data-ds
+      data-testid="status-rail"
+      className="flex w-full min-w-0 flex-col"
+    >
       {indicators.map((indicator) => {
         const Icon = ICONS[indicator.id];
-        // The ring in the rail's colour cuts the dot out of the glyph's stroke.
-        // The menu button truncates its last span, this one: `overflow-visible!`
-        // keeps the dot whole past the glyph's corner
+        // The ring in the rail's colour cuts the dot out of the glyph's stroke:
+        // the frame's own fill (`--sidebar`), which the column round this
+        // draws until it moves onto the DS
         const glyph = (
-          <span className="relative grid size-4 shrink-0 place-items-center overflow-visible!">
+          <span className="relative grid size-icon-sm shrink-0 place-items-center">
             {/* 2.5 in the 24 box, about 1.7 px at 16 px: a touch lighter than
                 the navigation's glyphs above, which are filled */}
-            <Icon strokeWidth={2.5} className="size-4" />
+            <Icon strokeWidth={2.5} className="size-icon-sm" />
             <StatusDot
               variant={DOT[indicator.state]}
               size="lg"
-              className="absolute -right-0.5 -bottom-0.5 ring-2 ring-sidebar"
+              className="absolute -end-0.5 -bottom-0.5 ring-2 ring-(--sidebar)"
             />
           </span>
         );
-        const common = {
-          "aria-label": indicator.railLabel,
-          ...indicatorMark(indicator.id),
-          "data-state-kind": indicator.state,
-          // A fingertip wide and tall on a touch screen (Spec 06,
-          // "Accessibility"). The stock rail fixes its buttons at 32 px with an
-          // important size under the same group selector, so the override
-          // repeats it; the margin keeps the icon on the rail icons' centre line.
-          className:
-            "justify-center pointer-coarse:group-data-[collapsible=icon]:-ml-1.5 pointer-coarse:group-data-[collapsible=icon]:size-11!",
-          tooltip: indicator.tip,
-        };
+        const button = (props: ButtonProps) => (
+          <button
+            type="button"
+            aria-label={indicator.railLabel}
+            {...indicatorMark(indicator.id)}
+            data-state-kind={indicator.state}
+            className={RAIL_ITEM}
+            {...props}
+          >
+            {glyph}
+          </button>
+        );
 
         if (indicator.panel) {
           return (
-            <SidebarMenuItem key={indicator.id}>
+            <li key={indicator.id}>
               <StatusPanel
                 indicator={indicator}
-                trigger={
-                  <SidebarMenuButton
-                    {...common}
-                    {...(indicator.id === "network" && {
-                      [SETTINGS_TRIGGER_ATTR]: "",
-                    })}
-                  >
-                    {glyph}
-                  </SidebarMenuButton>
-                }
+                tip={indicator.tip}
+                trigger={button(
+                  indicator.id === "network"
+                    ? { [SETTINGS_TRIGGER_ATTR]: "" }
+                    : {}
+                )}
                 side="right"
                 align="end"
                 onPick={onPick}
@@ -91,26 +94,26 @@ const BaseStatusRail = ({
                 onRetry={onRetry}
                 onGone={handleGone}
               />
-            </SidebarMenuItem>
+            </li>
           );
         }
         return (
-          <SidebarMenuItem key={indicator.id}>
-            <SidebarMenuButton
-              {...common}
-              {...(indicator.id === "network" && {
-                "aria-expanded": settingsOpen,
-                // Tests and the settings' focus return find it by this
-                [SETTINGS_TRIGGER_ATTR]: "",
+          <li key={indicator.id}>
+            <RailTip
+              tip={indicator.tip}
+              trigger={button({
+                ...(indicator.id === "network" && {
+                  "aria-expanded": settingsOpen,
+                  // Tests and the settings' focus return find it by this
+                  [SETTINGS_TRIGGER_ATTR]: "",
+                }),
+                onClick: () => onPick(indicator),
               })}
-              onClick={() => onPick(indicator)}
-            >
-              {glyph}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+            />
+          </li>
         );
       })}
-    </SidebarMenu>
+    </ul>
   );
 };
 

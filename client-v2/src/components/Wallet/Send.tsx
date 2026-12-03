@@ -1,51 +1,25 @@
+import { Collapsible } from "@solana/ui/collapsible";
 import { useEffect, useRef, useState } from "react";
-import styled, { css } from "styled-components";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
 
 import { useBalance, useKeybind } from "../../hooks";
-import {
-  PgCommon,
-  PgTerminal,
-  PgTheme,
-  PgTx,
-  PgWallet,
-  PgWeb3,
-} from "../../utils";
-import Input from "../Input";
+import { PgCommon, PgTerminal, PgTx, PgWallet, PgWeb3 } from "../../utils";
+import { ValidatedInput } from "./ValidatedInput";
 
 const Send = () => (
-  <Wrapper>
-    <Collapsible>
-      <CollapsibleHeading>
-        <CollapsibleChevron />
-        <Title>Send</Title>
-      </CollapsibleHeading>
-      <CollapsibleContent className="mt-2">
-        <SendExpanded />
-      </CollapsibleContent>
-    </Collapsible>
-  </Wrapper>
+  // A card: its header reads as something to press, with the chevron at the
+  // end of the row, and the form opens inside it
+  <Collapsible.Root className="mb-lg overflow-hidden rounded-card bg-emphasized">
+    <Collapsible.Trigger className="w-full justify-between rounded-none px-lg py-md text-strong not-data-disabled:not-data-panel-open:hover:bg-emphasized-hover">
+      Send
+    </Collapsible.Trigger>
+    <Collapsible.Panel>
+      <SendExpanded />
+    </Collapsible.Panel>
+  </Collapsible.Root>
 );
-
-const Wrapper = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.main.send.default)};
-  `}
-`;
-
-const Title = styled.span`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.main.send.title)};
-  `}
-`;
 
 const SendExpanded = () => {
   const [recipient, setRecipient] = useState("");
@@ -115,52 +89,43 @@ const SendExpanded = () => {
   });
 
   return (
-    <ExpandedWrapper>
-      <ExpandedInput
-        ref={recipientInputRef}
-        value={recipient}
-        onChange={(ev) => setRecipient(ev.target.value)}
-        validator={PgCommon.isPk}
-        placeholder="Recipient address"
-      />
-      <ExpandedInput
-        ref={amountInputRef}
-        value={amount}
-        onChange={(ev) => setAmount(ev.target.value)}
-        validator={(input) => {
-          if (
-            !PgCommon.isFloat(input) ||
-            (balance && parseFloat(input) > balance)
-          ) {
-            throw new Error("Invalid amount");
-          }
-        }}
-        placeholder="SOL amount"
-      />
+    <div className="flex flex-col gap-md px-lg pt-xs pb-lg">
+      {/* The two fields sit closer to each other than to the button */}
+      <div className="flex flex-col gap-xs">
+        <ValidatedInput
+          ref={recipientInputRef}
+          value={recipient}
+          onChange={(ev) => setRecipient(ev.target.value)}
+          validator={PgCommon.isPk}
+          placeholder="Recipient address"
+        />
+        <ValidatedInput
+          ref={amountInputRef}
+          value={amount}
+          onChange={(ev) => setAmount(ev.target.value)}
+          validator={(input) => {
+            if (
+              !PgCommon.isFloat(input) ||
+              (balance && parseFloat(input) > balance)
+            ) {
+              throw new Error("Invalid amount");
+            }
+          }}
+          placeholder="SOL amount"
+        />
+      </div>
       <AsyncButton
         onClick={send}
         onError={reportButtonFailure("send SOL")}
         disabled={disabled}
         loadingText="Sending..."
-        variant="ghost"
-        className="mb-1 w-full"
+        variant="secondary"
+        className="w-full"
       >
         Send
       </AsyncButton>
-    </ExpandedWrapper>
+    </div>
   );
 };
-
-const ExpandedWrapper = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.main.send.expanded.default)};
-  `}
-`;
-
-const ExpandedInput = styled(Input)`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.main.send.expanded.input)};
-  `}
-`;
 
 export default Send;

@@ -9,7 +9,12 @@ import type { IdlBuildMethod } from "../model/steps";
 import { STEPS } from "../model/steps";
 import type { ExportFailureReason, GuideSurface } from "../model/telemetry";
 import { idlBuildGuideTelemetry } from "../model/telemetry";
-import type { Availability, Download, Landing } from "./BaseIdlBuildGuide";
+import type {
+  Availability,
+  Download,
+  Landing,
+  TriggerSize,
+} from "./BaseIdlBuildGuide";
 import BaseIdlBuildGuide from "./BaseIdlBuildGuide";
 
 const log = createLogger("idl-build-guide:ui");
@@ -80,6 +85,11 @@ export interface IdlBuildGuideProps {
   onLoadIdl: (file: File) => Promise<boolean>;
   /** Takes the user to Interact once the IDL is loaded */
   onInteract: () => void;
+  /**
+   * The trigger's size: a stage's action row sets `lg`, as its other
+   * buttons; Deploy's outlines are that row by default
+   */
+  size?: TriggerSize;
 }
 
 /** The guide, connected: the workspace export, telemetry, and the logger. */
@@ -87,6 +97,7 @@ const IdlBuildGuide = ({
   surface,
   onLoadIdl,
   onInteract,
+  size = surface === "deploy" ? "lg" : "md",
 }: IdlBuildGuideProps) => {
   const availability = useAvailability();
   const [open, setOpen] = useState(false);
@@ -157,6 +168,7 @@ const IdlBuildGuide = ({
       landing={landing}
       onIdlFile={handleIdlFile}
       onInteract={onInteract}
+      size={size}
     />
   );
 };

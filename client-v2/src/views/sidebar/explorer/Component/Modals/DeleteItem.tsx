@@ -1,6 +1,6 @@
 import { FC } from "react";
 
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgCommon, PgExplorer } from "../../../../../utils";
 
@@ -52,19 +52,16 @@ export const DeleteItem: FC<React.PropsWithChildren<DeleteItemProps>> = ({
   };
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="delete-item"
       title={titleOf(path)}
+      description="You can't undo this."
       openFocus="cancel"
       buttonProps={{
         text: "Delete",
         variant: "destructive",
         onSubmit: deleteItem,
       }}
-    >
-      <p className="text-control font-read text-muted-foreground">
-        You can't undo this.
-      </p>
-    </ModalFrame>
+    />
   );
 };

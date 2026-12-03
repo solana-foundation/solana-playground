@@ -103,37 +103,43 @@ it.each([
 it("marks New project as the current item while its page shows", () => {
   draw("new-project", true);
   expect(
-    screen.getByRole("button", { name: "New project" }).dataset.active
-  ).toBe("true");
-  expect(screen.getByRole("button", { name: "Home" }).dataset.active).toBe(
-    "false"
-  );
+    screen
+      .getByRole("button", { name: "New project" })
+      .getAttribute("aria-current")
+  ).toBe("page");
+  expect(
+    screen.getByRole("button", { name: "Home" }).getAttribute("aria-current")
+  ).toBeNull();
 });
 
 it("marks the page shown as the current item", () => {
   draw("tutorials");
   const item = screen.getByRole("button", { name: "Tutorials" });
-  expect(item.dataset.active).toBe("true");
-  expect(screen.getByRole("button", { name: "Programs" }).dataset.active).toBe(
-    "false"
-  );
+  expect(item.getAttribute("aria-current")).toBe("page");
+  expect(
+    screen
+      .getByRole("button", { name: "Programs" })
+      .getAttribute("aria-current")
+  ).toBeNull();
 });
 
 it("marks Home as the current item while Home shows", () => {
   draw(undefined, true);
-  expect(screen.getByRole("button", { name: "Home" }).dataset.active).toBe(
-    "true"
-  );
+  expect(
+    screen.getByRole("button", { name: "Home" }).getAttribute("aria-current")
+  ).toBe("page");
 });
 
 it("marks the page, not Home, when a page covers Home", () => {
   draw("programs", true);
-  expect(screen.getByRole("button", { name: "Home" }).dataset.active).toBe(
-    "false"
-  );
-  expect(screen.getByRole("button", { name: "Programs" }).dataset.active).toBe(
-    "true"
-  );
+  expect(
+    screen.getByRole("button", { name: "Home" }).getAttribute("aria-current")
+  ).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: "Programs" })
+      .getAttribute("aria-current")
+  ).toBe("page");
 });
 
 it("opens Home from the work", () => {

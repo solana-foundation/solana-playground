@@ -1,8 +1,11 @@
+import { Button } from "@solana/ui/button";
+import { Field } from "@solana/ui/field";
+import { Input } from "@solana/ui/input";
 import { useId } from "react";
 
-import { BrandButton } from "@/shared/ui/brand-button";
-import { FieldError } from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
+import { SEGMENTED_ITEM, SEGMENTED_TRACK } from "@/shared/ds/segmented-look";
+import { useIsMobile } from "@/shared/lib/hooks/use-mobile";
+import { cn } from "@/shared/lib/utils";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
 
 export interface ScratchFramework {
@@ -11,6 +14,27 @@ export interface ScratchFramework {
   /** The icon is drawn in a circle */
   circle?: boolean;
 }
+
+/** The control across the form's width, its choices side by side in the settings look */
+const FRAMEWORK_TRACK = cn(SEGMENTED_TRACK, "w-full flex-nowrap gap-xs");
+
+/** A segment is a logo, a name and what it is: left-aligned and as tall as the two lines */
+const FRAMEWORK_ITEM = cn(
+  SEGMENTED_ITEM,
+  "h-auto min-w-0 flex-1 justify-start gap-md px-md py-md text-start max-md:py-sm data-[slot=segmented-item]:rounded-control-sm!"
+);
+
+/**
+ * The name field at the Start button's height: the input's scale ends at
+ * `lg`, so the last step is set inline from the control scale's `xl`
+ */
+const XL_FIELD = { height: "var(--size-control-xl)" } as const;
+
+/** What each framework is, under its name */
+const FRAMEWORK_LINE: Partial<Record<FrameworkName, string>> = {
+  Anchor: "Rust with the Anchor framework",
+  Native: "Rust with no framework",
+};
 
 /**
  * Where Start stands. `creating` and `invalid` hold Start; `failed` keeps
@@ -62,103 +86,105 @@ const BaseStartFromScratch = ({
 }: BaseStartFromScratchProps) => {
   const creating = start.state === "creating";
   const usable = canStart(start) && !held;
+  // A phone takes the next size down for the field and the button
+  const isPhone = useIsMobile();
   const error =
     start.state === "invalid" || start.state === "failed"
       ? start.error
       : undefined;
-  const errorId = useId();
   const nameId = useId();
+  const titleId = useId();
 
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface-panel p-4 md:p-5">
-      <div className="min-w-0">
-        <div className="text-control font-act text-foreground max-md:text-body">
-          Start from scratch
-        </div>
-        <div className="text-caption font-read text-muted-foreground max-md:text-control">
-          A working starter you shape with the assistant.
-        </div>
-      </div>
+    <section aria-labelledby={titleId} className="flex flex-col gap-xl">
+      <h2 id={titleId} className="type-heading-lg text-strong">
+        Start from scratch
+      </h2>
 
-      {/* Two rows, a label and its control each. The labels are what the
-          eye reads down; the controls carry the same names for a screen
-          reader, so the visible label of the group is not read twice. Each
-          label is one control tall and the row aligns to its top, so a
-          message under the field leaves "Name" on the field's line */}
-      <div className="grid gap-x-4 gap-y-3 md:grid-cols-[5.5rem_minmax(0,1fr)] md:items-start">
-        <span
-          aria-hidden="true"
-          className="text-caption font-label text-muted-foreground max-md:text-control max-md:-mb-1.5 md:leading-8"
-        >
-          Framework
-        </span>
-        <Segmented
-          variant="gradient"
-          aria-label="Framework"
-          className="max-md:w-full max-md:gap-1 md:justify-self-start"
-          value={framework}
-          onValueChange={(f) => {
-            // A press on the chosen item clears the group; keep the choice
-            if (f) onFramework(f as FrameworkName);
-          }}
-        >
-          {frameworks.map((f) => (
-            <SegmentedItem
-              key={f.name}
-              value={f.name}
-              className="max-md:h-12 max-md:flex-1 max-md:px-2 max-md:text-control"
-            >
-              <img
-                src={f.icon}
-                alt=""
-                className={
-                  f.circle ? "size-4 rounded-full" : "size-4 rounded-[4px]"
-                }
-              />
-              {f.name}
-            </SegmentedItem>
-          ))}
-        </Segmented>
+      {/* Two controls with no visible labels: the title above says what the
+          form is, and each control carries its name for a screen reader
+          ("Framework", "Project name") */}
+      <div className="flex flex-col gap-lg">
+        <div className="flex flex-col gap-xs">
+          {/* The old kit's radio group, drawn as the settings page draws its
+              segmented controls: it picks on the arrow keys, as a radio group
+              does, where the design system's toggle group moves focus only */}
+          <Segmented
+            variant="boxed"
+            className={FRAMEWORK_TRACK}
+            aria-label="Framework"
+            value={framework}
+            onValueChange={(f) => {
+              // A press on the chosen item clears the group; keep the choice
+              if (f) onFramework(f as FrameworkName);
+            }}
+          >
+            {frameworks.map((f) => (
+              <SegmentedItem
+                key={f.name}
+                value={f.name}
+                className={FRAMEWORK_ITEM}
+              >
+                <img
+                  src={f.icon}
+                  alt=""
+                  className={
+                    f.circle
+                      ? "size-6 shrink-0 rounded-full max-md:size-5"
+                      : "size-6 shrink-0 rounded-[4px] max-md:size-5 max-md:rounded-[3px]"
+                  }
+                />
+                <span className="flex min-w-0 flex-col">
+                  <span className="type-control-md">{f.name}</span>
+                  {FRAMEWORK_LINE[f.name] && (
+                    <span className="type-body-xs font-normal text-subtle max-md:hidden">
+                      {FRAMEWORK_LINE[f.name]}
+                    </span>
+                  )}
+                </span>
+              </SegmentedItem>
+            ))}
+          </Segmented>
+        </div>
 
-        <label
-          htmlFor={nameId}
-          className="text-caption font-label text-muted-foreground max-md:text-control max-md:-mb-1.5 md:leading-8"
-        >
-          Name
-        </label>
-        {/* The message goes under the field: the form grows at its foot and
+        <div className="flex flex-col gap-xs">
+          {/* The message goes under the field: the form grows at its foot and
             nothing above or beside it moves (DES-194) */}
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex gap-2">
+          <Field.Root invalid={error !== undefined} className="min-w-0">
             <Input
               id={nameId}
               aria-label="Project name"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
-              className="min-w-0 flex-1 md:max-w-80 max-md:h-12 max-md:px-3.5 max-md:text-body"
+              size={isPhone ? "md" : "lg"}
+              style={isPhone ? undefined : XL_FIELD}
+              className="min-w-0"
               value={name}
-              placeholder={placeholder}
+              placeholder="Name your project"
+              // Left empty, the project takes the framework's default name:
+              // said to a screen reader, no longer drawn in the field
+              aria-description={`Left empty, the project is named ${placeholder}`}
               onChange={(e) => onName(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && usable) onStart();
               }}
             />
-            <BrandButton
-              type="button"
-              variant="accent"
-              // One height with the framework chips and the name field
-              className="h-8 max-md:h-12 max-md:px-4.5 max-md:text-control"
-              disabled={!usable}
-              aria-busy={creating || undefined}
-              onClick={onStart}
-            >
-              Start &rarr;
-            </BrandButton>
-          </div>
-          <FieldError id={errorId}>{error}</FieldError>
+            <Field.Error match={error !== undefined} role="alert">
+              {error}
+            </Field.Error>
+          </Field.Root>
+          <Button
+            type="button"
+            variant="primary"
+            size={isPhone ? "md" : "xl"}
+            className="mt-xs w-full"
+            disabled={!usable}
+            aria-busy={creating || undefined}
+            onClick={onStart}
+          >
+            Start
+          </Button>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 

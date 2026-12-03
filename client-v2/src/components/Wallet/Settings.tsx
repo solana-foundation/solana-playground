@@ -1,5 +1,24 @@
-import { FC, useRef } from "react";
-import styled from "styled-components";
+import type { RemixiconComponentType } from "@remixicon/react";
+import {
+  RiAddLine,
+  RiDeleteBinFill,
+  RiDeleteBinLine,
+  RiDropFill,
+  RiDropLine,
+  RiFileCopyLine,
+  RiFolderDownloadFill,
+  RiFolderDownloadLine,
+  RiFolderUploadFill,
+  RiFolderUploadLine,
+  RiMoreFill,
+  RiMoreLine,
+  RiPencilFill,
+  RiPencilLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Menu } from "@solana/ui/menu";
+import { FC, type ReactNode, useRef } from "react";
 
 import { faucetLink } from "@/shared/lib/faucet";
 import { createLogger } from "@/shared/lib/logger";
@@ -7,15 +26,6 @@ import {
   markFailureShown,
   reportButtonFailure,
 } from "@/shared/lib/report-button-failure";
-import { Button } from "@/shared/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
-import { Icon } from "@/shared/ui/icon";
-import { MenuItemText } from "@/shared/ui/menu-extras";
 
 import { NO_FAUCET } from "../../commands/airdrop/no-faucet";
 import {
@@ -38,7 +48,41 @@ import { importedText } from "./imported-text";
 
 const log = createLogger("wallet:settings");
 
-// Radix ignores the promise an `onSelect` returns, so a rejection (a dialog
+const MoreIcon = icon(RiMoreLine, RiMoreFill);
+const AirdropIcon = icon(RiDropLine, RiDropFill);
+const EditIcon = icon(RiPencilLine, RiPencilFill);
+const DeleteIcon = icon(RiDeleteBinLine, RiDeleteBinFill);
+const ImportIcon = icon(RiFolderDownloadLine, RiFolderDownloadFill);
+const ExportIcon = icon(RiFolderUploadLine, RiFolderUploadFill);
+
+/** A row of the menu: its icon, or a wallet's image, then its words */
+const Item = ({
+  icon: ItemIcon,
+  image,
+  destructive = false,
+  disabled,
+  onClick,
+  children,
+}: {
+  icon?: RemixiconComponentType | ReturnType<typeof icon>;
+  /** A wallet's image, in the icon's place */
+  image?: ReactNode;
+  destructive?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+  children: ReactNode;
+}) => (
+  <Menu.Item
+    disabled={disabled}
+    className={destructive ? "text-danger" : undefined}
+    onClick={onClick}
+  >
+    {ItemIcon ? <ItemIcon aria-hidden /> : image}
+    {children}
+  </Menu.Item>
+);
+
+// The menu ignores the promise an `onClick` returns, so a rejection (a dialog
 // chunk that failed to load) would be unhandled and the click would seem to do
 // nothing. Log it for the team and tell the user.
 const openModal = async (action: string, load: () => Promise<unknown>) => {
@@ -105,9 +149,10 @@ const Settings: FC<React.PropsWithChildren<SettingsProps>> = ({
   const isPg = wallet.isPg;
   const [, copyAddress] = useCopy(wallet.publicKey.toBase58());
 
-  // Choosing Rename mounts the rename input. Radix would return focus to the
-  // trigger on close, so typing would go nowhere, and the input is focused
-  // here once the menu has let go. Every other item keeps Radix's return.
+  // Choosing Rename mounts the rename input. The menu would return focus to
+  // the trigger on close, so typing would go nowhere, and the input is
+  // focused instead once the menu has let go. Every other item keeps the
+  // menu's return.
   const choseRename = useRef(false);
   const rename = () => {
     choseRename.current = true;
@@ -115,8 +160,8 @@ const Settings: FC<React.PropsWithChildren<SettingsProps>> = ({
   };
 
   return (
-    <Wrapper>
-      <DropdownMenu
+    <div className="absolute start-3 flex">
+      <Menu.Root
         onOpenChange={(open) => {
           if (open) {
             choseRename.current = false;
@@ -126,196 +171,203 @@ const Settings: FC<React.PropsWithChildren<SettingsProps>> = ({
           }
         }}
       >
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" title="More">
-            <Icon name="more" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          // Wide enough for "Disconnect <wallet> Wallet" on one line
-          className="min-w-56"
-          onCloseAutoFocus={(ev) => {
-            if (!choseRename.current) return;
-            const input = document.getElementById(
-              PgView.ids.WALLET_RENAME_INPUT
-            );
-            if (!input) return;
-            ev.preventDefault();
-            input.focus();
-          }}
-        >
-          <DropdownMenuItem onSelect={copyAddress}>
-            <Icon name="copy" />
-            <MenuItemText>Copy address</MenuItemText>
-          </DropdownMenuItem>
-          {faucet === "available" && (
-            <DropdownMenuItem
-              onSelect={() => {
-                // What the request is for, taken now: a network switched while
-                // it waits must not move the refusal's faucet link there
-                const asked = {
-                  walletAddress: wallet.publicKey.toBase58(),
-                  amount: PgConnection.getAirdropAmount() ?? undefined,
-                  cluster: PgConnection.cluster ?? undefined,
-                };
-                airdrop().then(
-                  // Said here too: under Home no terminal shows what it printed
-                  () =>
-                    PgView.setToast(() => <span>Airdrop received.</span>, {
-                      options: { name: "airdrop-received" },
-                    }),
-                  (error: unknown) => {
-                    // Any refusal gets the way round, not "Could not airdrop"
-                    if (isAirdropRefused(error)) {
-                      const refusal = refusalOf(error);
-                      markFailureShown(error);
-                      // Logged, not toasted twice; the limit is expected
-                      if (refusal === "other" && !isAirdropClosed(error)) {
+        <Menu.Trigger
+          render={
+            <Button
+              variant="ghost"
+              size="xs"
+              icon={<MoreIcon aria-hidden />}
+              aria-label="More"
+              title="More"
+            />
+          }
+        />
+        <Menu.Portal>
+          <Menu.Positioner>
+            <Menu.Popup
+              // Wide enough for "Disconnect <wallet> Wallet" on one line
+              className="min-w-56"
+              finalFocus={() => {
+                if (!choseRename.current) return true;
+                return (
+                  document.getElementById(PgView.ids.WALLET_RENAME_INPUT) ??
+                  true
+                );
+              }}
+            >
+              <Item icon={RiFileCopyLine} onClick={copyAddress}>
+                Copy address
+              </Item>
+              {faucet === "available" && (
+                <Item
+                  icon={AirdropIcon}
+                  onClick={() => {
+                    // What the request is for, taken now: a network switched while
+                    // it waits must not move the refusal's faucet link there
+                    const asked = {
+                      walletAddress: wallet.publicKey.toBase58(),
+                      amount: PgConnection.getAirdropAmount() ?? undefined,
+                      cluster: PgConnection.cluster ?? undefined,
+                    };
+                    airdrop().then(
+                      // Said here too: under Home no terminal shows what it printed
+                      () =>
+                        PgView.setToast(() => <span>Airdrop received.</span>, {
+                          options: { name: "airdrop-received" },
+                        }),
+                      (error: unknown) => {
+                        // Any refusal gets the way round, not "Could not airdrop"
+                        if (isAirdropRefused(error)) {
+                          const refusal = refusalOf(error);
+                          markFailureShown(error);
+                          // Logged, not toasted twice; the limit is expected
+                          if (refusal === "other" && !isAirdropClosed(error)) {
+                            reportButtonFailure("airdrop")(error);
+                          }
+                          PgView.setToast(FaucetRefusedToast, {
+                            componentProps: {
+                              refusal,
+                              address: asked.walletAddress,
+                              href: faucetLink(asked),
+                            },
+                            options: {
+                              name: "airdrop-refused",
+                              duration: 15000,
+                            },
+                          });
+                          return;
+                        }
+                        // No faucet answered: the web faucet is no way round
+                        if (isNetworkUnreachable(error)) {
+                          markFailureShown(error);
+                          PgView.setToast(
+                            () => <span>{NETWORK_UNREACHABLE}</span>,
+                            {
+                              options: { name: "airdrop-unreachable" },
+                            }
+                          );
+                          return;
+                        }
+                        // A cancelled, blocked or refused sign-in is held in
+                        // `PgSession.signInState`, and the account row shows it
+                        if (isSignInFailure(error)) markFailureShown(error);
                         reportButtonFailure("airdrop")(error);
                       }
-                      PgView.setToast(FaucetRefusedToast, {
-                        componentProps: {
-                          refusal,
-                          address: asked.walletAddress,
-                          href: faucetLink(asked),
-                        },
-                        options: { name: "airdrop-refused", duration: 15000 },
-                      });
-                      return;
-                    }
-                    // No faucet answered: the web faucet is no way round
-                    if (isNetworkUnreachable(error)) {
-                      markFailureShown(error);
-                      PgView.setToast(
-                        () => <span>{NETWORK_UNREACHABLE}</span>,
-                        {
-                          options: { name: "airdrop-unreachable" },
-                        }
-                      );
-                      return;
-                    }
-                    // A cancelled, blocked or refused sign-in is held in
-                    // `PgSession.signInState`, and the account row shows it
-                    if (isSignInFailure(error)) markFailureShown(error);
-                    reportButtonFailure("airdrop")(error);
-                  }
-                );
-              }}
-            >
-              <Icon name="airdrop" />
-              <MenuItemText>Airdrop</MenuItemText>
-            </DropdownMenuItem>
-          )}
-          {faucet === "none" && (
-            <DropdownMenuItem disabled>
-              <Icon name="airdrop" />
-              <MenuItemText>{NO_FAUCET}</MenuItemText>
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            disabled={PgWallet.isSwitchHeld}
-            onSelect={() =>
-              openModal("add", async () => {
-                const { Add } = await import("./Modals/Add");
-                await PgView.setModal(Add);
-              })
-            }
-          >
-            <Icon name="add" />
-            <MenuItemText>Add</MenuItemText>
-          </DropdownMenuItem>
-          {isPg && (
-            <DropdownMenuItem onSelect={rename}>
-              <Icon name="edit" />
-              <MenuItemText>Rename</MenuItemText>
-            </DropdownMenuItem>
-          )}
-          {isPg && (
-            <DropdownMenuItem
-              disabled={PgWallet.isSwitchHeld}
-              variant="destructive"
-              onSelect={() =>
-                openModal("remove", async () => {
-                  const { Remove } = await import("./Modals/Remove");
-                  await PgView.setModal(Remove);
-                })
-              }
-            >
-              <Icon name="delete" />
-              <MenuItemText>Remove</MenuItemText>
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            disabled={PgWallet.isSwitchHeld}
-            onSelect={
-              PgWallet.hasKeysInPage()
-                ? importWallet
-                : () =>
-                    openModal("import", async () => {
-                      const { ImportKey } = await import("./Modals/KeyFile");
-                      await PgView.setModal(ImportKey);
+                    );
+                  }}
+                >
+                  Airdrop
+                </Item>
+              )}
+              {faucet === "none" && (
+                <Item icon={AirdropIcon} disabled>
+                  {NO_FAUCET}
+                </Item>
+              )}
+              <Item
+                icon={RiAddLine}
+                disabled={PgWallet.isSwitchHeld}
+                onClick={() =>
+                  openModal("add", async () => {
+                    const { Add } = await import("./Modals/Add");
+                    await PgView.setModal(Add);
+                  })
+                }
+              >
+                Add
+              </Item>
+              {isPg && (
+                <Item icon={EditIcon} onClick={rename}>
+                  Rename
+                </Item>
+              )}
+              {isPg && (
+                <Item
+                  icon={DeleteIcon}
+                  disabled={PgWallet.isSwitchHeld}
+                  destructive
+                  onClick={() =>
+                    openModal("remove", async () => {
+                      const { Remove } = await import("./Modals/Remove");
+                      await PgView.setModal(Remove);
                     })
-            }
-          >
-            <Icon name="import" />
-            <MenuItemText>Import</MenuItemText>
-          </DropdownMenuItem>
-          {isPg && (
-            <DropdownMenuItem
-              onSelect={
-                PgWallet.hasKeysInPage()
-                  ? () => PgWallet.export()
-                  : () =>
-                      openModal("export", async () => {
-                        const { ExportKey } = await import("./Modals/KeyFile");
-                        await PgView.setModal(ExportKey);
-                      })
-              }
-            >
-              <Icon name="export" />
-              <MenuItemText>Export</MenuItemText>
-            </DropdownMenuItem>
-          )}
-          {PgWallet.standardWallets.map((standardWallet) => (
-            <DropdownMenuItem
-              key={standardWallet.name}
-              variant={standardWallet.connected ? "destructive" : "default"}
-              onSelect={() => {
-                toggleWallet(standardWallet.name.toLowerCase()).catch(
-                  reportButtonFailure(
-                    standardWallet.connected
-                      ? `disconnect from ${standardWallet.name}`
-                      : `connect ${standardWallet.name}`
-                  )
-                );
-              }}
-            >
-              {/* An image, which the item does not size as it does its icons */}
-              <Img
-                src={standardWallet.icon}
-                alt={standardWallet.name}
-                className="size-4 shrink-0 rounded-sm"
-              />
-              <MenuItemText>
-                {standardWallet.connected
-                  ? `Disconnect ${walletOf(standardWallet.name)}`
-                  : `Connect ${walletOf(standardWallet.name)}`}
-              </MenuItemText>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </Wrapper>
+                  }
+                >
+                  Remove
+                </Item>
+              )}
+              <Item
+                icon={ImportIcon}
+                disabled={PgWallet.isSwitchHeld}
+                onClick={
+                  PgWallet.hasKeysInPage()
+                    ? importWallet
+                    : () =>
+                        openModal("import", async () => {
+                          const { ImportKey } = await import(
+                            "./Modals/KeyFile"
+                          );
+                          await PgView.setModal(ImportKey);
+                        })
+                }
+              >
+                Import
+              </Item>
+              {isPg && (
+                <Item
+                  icon={ExportIcon}
+                  onClick={
+                    PgWallet.hasKeysInPage()
+                      ? () => PgWallet.export()
+                      : () =>
+                          openModal("export", async () => {
+                            const { ExportKey } = await import(
+                              "./Modals/KeyFile"
+                            );
+                            await PgView.setModal(ExportKey);
+                          })
+                  }
+                >
+                  Export
+                </Item>
+              )}
+              {PgWallet.standardWallets.map((standardWallet) => (
+                <Item
+                  key={standardWallet.name}
+                  destructive={standardWallet.connected}
+                  image={
+                    // An image, which the item does not size as it does its icons
+                    <Img
+                      src={standardWallet.icon}
+                      alt={standardWallet.name}
+                      className="size-icon-sm shrink-0 rounded-xs"
+                    />
+                  }
+                  onClick={() => {
+                    toggleWallet(standardWallet.name.toLowerCase()).catch(
+                      reportButtonFailure(
+                        standardWallet.connected
+                          ? `disconnect from ${standardWallet.name}`
+                          : `connect ${standardWallet.name}`
+                      )
+                    );
+                  }}
+                >
+                  {standardWallet.connected
+                    ? `Disconnect ${walletOf(standardWallet.name)}`
+                    : `Connect ${walletOf(standardWallet.name)}`}
+                </Item>
+              ))}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
   );
 };
 
 /** A wallet's name as the menu says it: "Phantom Wallet", "Coinbase Wallet" */
 const walletOf = (name: string) =>
   /\bwallet$/i.test(name) ? name : `${name} Wallet`;
-
-const Wrapper = styled.div`
-  position: absolute;
-  left: 1rem;
-`;
 
 export default Settings;

@@ -3,6 +3,10 @@ import "./index.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./themes/jetbrains-mono-symbols.css";
 import "./themes/hack.css";
+import "./themes/geist-mono.css";
+// The Solana design system, scoped to the areas that opt in (docs/design-system.md)
+import "@fontsource-variable/geist-mono";
+import "./app/styles/design-system.css";
 
 import React from "react";
 import { createRoot } from "react-dom/client";

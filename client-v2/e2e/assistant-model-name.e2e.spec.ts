@@ -56,8 +56,14 @@ const expectCutWithin = (height: number) => async (page: Page) => {
   expect(send.x + send.width).toBeLessThanOrEqual(form.x + form.width);
   expect(box.height).toBeLessThanOrEqual(height);
 
+  // A Base UI tooltip opens on keyboard focus, not on a script's `focus()`
   await model.focus();
-  await expect(page.getByRole("tooltip")).toHaveText(LONG_ID);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  // A DS tooltip (Base UI) has no `tooltip` role; it opens in Base UI's portal
+  await expect(
+    page.locator("[data-base-ui-portal]").getByText(LONG_ID, { exact: true })
+  ).toBeVisible();
 };
 
 test("assistant-model-name: The project in the head", async ({ page }) => {
@@ -82,7 +88,7 @@ test("assistant-model-name: Long name in the composer, desktop and phone", async
 
   await page.setViewportSize(PHONE);
   await waitForPhonePage(page, "Work");
-  await page.getByRole("radio", { name: "Chat" }).click();
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
   await expect(page.getByRole("region", { name: "Work" })).toBeInViewport();
   await page.keyboard.press("Escape");
   await expectCutWithin(48)(page);

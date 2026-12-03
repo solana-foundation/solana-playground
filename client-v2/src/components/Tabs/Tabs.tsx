@@ -1,10 +1,11 @@
-import { WalletIcon } from "lucide-react";
+import { RiWallet3Fill, RiWallet3Line } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
 import { SetStateAction, useCallback } from "react";
 import { createPortal } from "react-dom";
 
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
 import { isEditable } from "@/shared/lib/is-editable";
-import { Button } from "@/shared/ui/button";
 import { useEditorHeadHost } from "@/widgets/layout-shell";
 
 import {
@@ -17,6 +18,8 @@ import { PgExplorer, PgView, PgWallet } from "../../utils";
 import Dnd from "../Dnd";
 import { BaseEditorTabs } from "./BaseEditorTabs";
 import Tab from "./Tab";
+
+const WalletIcon = icon(RiWallet3Line, RiWallet3Fill);
 
 export const Tabs = () => {
   // Without this, tabs flicker after reorder
@@ -87,10 +90,10 @@ const Wallet = () => {
         onClick={() => (PgWallet.show = !PgWallet.show)}
         variant="ghost"
         size="sm"
-        className="rounded-r-none bg-background"
+        // Greyed at rest, full strength while the button is hovered
+        startIcon={<WalletIcon aria-hidden />}
+        className="rounded-e-none [&_svg]:text-subtle hover:[&_svg]:text-strong"
       >
-        {/* Greyed at rest, full strength while the button is hovered */}
-        <WalletIcon className="mr-1.5 size-3.5 text-muted-foreground group-hover/button:text-foreground" />
         Wallet
       </Button>
     </div>

@@ -1,4 +1,5 @@
-import { ArrowLeftIcon } from "lucide-react";
+import { RiArrowLeftLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 import { FC, Fragment } from "react";
 import { Link as RouterLink } from "react-router";
 
@@ -6,12 +7,11 @@ import {
   BaseStartButton,
   type BaseStartButtonProps,
 } from "@/entities/tutorial";
+import { Markdown } from "@/shared/ds/markdown";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { Button } from "@/shared/ui/button";
 
 import { PgTutorial } from "../../../utils";
 import Link from "../../Link";
-import Markdown from "../../Markdown";
 import TutorialDetails from "../TutorialDetails";
 import type { TutorialAboutComponentProps } from "../types";
 
@@ -23,24 +23,26 @@ export const About: FC<
   const onError = reportButtonFailure("start the tutorial");
 
   return (
-    <div className="size-full overflow-auto">
-      <div className="flex h-11 items-center px-2">
-        <Button asChild variant="ghost">
-          <RouterLink to="/tutorials">
-            <ArrowLeftIcon data-icon="inline-start" />
-            Go back to tutorials
-          </RouterLink>
+    <div data-ds className="size-full overflow-auto">
+      <div className="flex h-11 items-center px-xs">
+        <Button
+          variant="ghost"
+          nativeButton={false}
+          render={<RouterLink to="/tutorials" />}
+          startIcon={<RiArrowLeftLine />}
+        >
+          Go back to tutorials
         </Button>
       </div>
 
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 pt-8 pb-12 max-md:px-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-2xl px-2xl pt-3xl pb-12 max-md:px-lg">
+        <div className="flex flex-wrap items-start justify-between gap-lg">
           <div className="min-w-0">
-            <h1 className="font-heading text-[clamp(2rem,3.2vw,3rem)] leading-[1.05] font-headline tracking-tight wrap-break-word text-foreground">
+            <h1 className="type-display-lg wrap-break-word text-strong">
               {tutorial.name}
             </h1>
             {tutorial.authors.length !== 0 && (
-              <p className="mt-2 text-control font-read text-muted-foreground">
+              <p className="mt-xs type-body-md text-subtle">
                 by{" "}
                 {tutorial.authors.map((author, i) => (
                   <Fragment key={i}>
@@ -64,7 +66,7 @@ export const About: FC<
           />
         </div>
 
-        <p className="max-w-prose text-body font-read text-muted-foreground">
+        <p className="max-w-prose type-body-md text-subtle">
           {tutorial.description}
         </p>
 
@@ -88,7 +90,7 @@ export const About: FC<
       </div>
 
       {/* On a phone the action pins to the foot, as the prototype draws it */}
-      <div className="sticky bottom-0 bg-gradient-to-t from-background from-60% px-4 pt-5 pb-4 md:hidden">
+      <div className="sticky bottom-0 bg-linear-to-t from-(--base-page) from-60% px-lg pt-xl pb-lg md:hidden">
         <BaseStartButton
           progress={progress}
           onStart={start}

@@ -106,7 +106,7 @@ const failLocalWalletWrites = (page: Page) =>
 /** The toasts that say the wallet could not be saved */
 const saveFailedNotices = (page: Page) =>
   page
-    .locator("[data-sonner-toast]")
+    .locator("[data-pg-toast]")
     .filter({ hasText: "Your wallet could not be saved." });
 
 /** Longer than a toast takes to appear once it is raised */
@@ -534,7 +534,7 @@ const walletWithDamagedAccount = (currentIndex: number) => {
 
 /** The toasts that say accounts were set aside */
 const setAsideNotices = (page: Page) =>
-  page.locator("[data-sonner-toast]").filter({
+  page.locator("[data-pg-toast]").filter({
     hasText: "Some wallet accounts could not be read and were set aside.",
   });
 

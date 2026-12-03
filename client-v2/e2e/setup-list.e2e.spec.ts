@@ -1,9 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { Endpoint } from "../src/entities/cluster/model/endpoint";
 import {
   expect,
-  json,
   LONG,
   seedWorkspace,
   stubAiStatus,
@@ -25,8 +23,12 @@ test.use({ viewport: DOCK_DESK });
  */
 
 const setupList = (page: Page) => page.locator('[data-slot="setup-list"]');
+/** The title, which folds and unfolds the list */
 const title = (page: Page) =>
   setupList(page).getByRole("button", { name: /^Get set up/ });
+/** The steps already done */
+const doneSteps = (page: Page) =>
+  setupList(page).locator('[data-slot="setup-list-item"][data-status="done"]');
 const step = (page: Page, name: string) =>
   setupList(page).getByRole("button", { name, exact: true });
 const doneStep = (page: Page, name: string) =>
@@ -38,24 +40,6 @@ const doneStep = (page: Page, name: string) =>
 const stubNoDefaultBackend = async (context: BrowserContext) => {
   await stubAiStatus(context, "own");
   await context.route("**/api/agent", (route) => route.abort());
-};
-
-/**
- * Devnet answers `getSlot` with a slot that moves, so the network step ticks
- * whatever the public endpoint does: it warns while the cluster does not
- * answer (Spec 08 NET-02), and a rate-limited CI runner must not flip it
- */
-const answeringDevnet = (context: BrowserContext) => {
-  let slot = 1_000;
-  return context.route(`${Endpoint.DEVNET}/**`, (route) => {
-    const body = route.request().postDataJSON() as {
-      id?: unknown;
-      method?: string;
-    } | null;
-    if (body?.method !== "getSlot") return route.continue();
-    slot += 1;
-    return json(route, { jsonrpc: "2.0", result: slot, id: body.id });
-  });
 };
 
 /** Through the step itself: the Playground wallet's setup, then Continue */
@@ -70,39 +54,22 @@ const connectWallet = async (page: Page) => {
 
 test.beforeEach(async ({ context }) => {
   await stubNoDefaultBackend(context);
-  await answeringDevnet(context);
 });
 
 test("client-v2-layout: Counting the steps", async ({ page }) => {
   await seedWorkspace(page);
-  await expect(title(page)).toHaveText("Get set up· 1 of 4", LONG);
+  await expect(title(page)).toBeVisible(LONG);
+  await expect(doneSteps(page)).toHaveCount(0);
   await connectWallet(page);
 
   // A user who comes back with the wallet still connected
   await page.reload();
-  await expect(title(page)).toHaveText("Get set up· 2 of 4", LONG);
-  await expect(doneStep(page, "Choose a network")).toContainText("Devnet");
+  await expect(doneSteps(page)).toHaveCount(1, LONG);
   await expect(doneStep(page, "Connect a wallet")).toContainText(/\w{4}…\w{4}/);
   await expect(step(page, "Sign in with GitHub")).toBeVisible();
   await expect(step(page, "Connect the assistant")).toBeVisible();
-});
-
-test("client-v2-layout: The default network counts", async ({ page }) => {
-  await seedWorkspace(page);
-  await expect(title(page)).toHaveText("Get set up· 1 of 4", LONG);
-  await expect(doneStep(page, "Choose a network")).toContainText("Devnet");
-  await expect(step(page, "Choose a network")).toHaveCount(0);
-});
-
-test("client-v2-layout: The fold survives a reload", async ({ page }) => {
-  await seedWorkspace(page);
-  await expect(title(page)).toHaveAttribute("aria-expanded", "true", LONG);
-  await title(page).click();
-  await expect(step(page, "Connect a wallet")).toHaveCount(0);
-
-  await page.reload();
-  await expect(title(page)).toHaveAttribute("aria-expanded", "false", LONG);
-  await expect(step(page, "Connect a wallet")).toHaveCount(0);
+  // The network is not a step: the status row under the card shows it
+  await expect(setupList(page).getByText("Choose a network")).toHaveCount(0);
 });
 
 test("client-v2-layout: A step opens its action", async ({ page }) => {
@@ -124,7 +91,6 @@ test("client-v2-layout: The checklist on a phone's menu page", async ({
   await seedWorkspace(page);
   await page.setViewportSize(PHONE);
   await openPhoneMenu(page);
-  await expect(title(page)).toHaveText("Get set up· 1 of 4");
   // Folded to its one line on a phone, as the prototype keeps it
   await expect(title(page)).toHaveAttribute("aria-expanded", "false");
   await title(page).click();
@@ -136,13 +102,25 @@ test("client-v2-layout: The checklist on a phone's menu page", async ({
   await expect(title(page)).toHaveAttribute("aria-expanded", "true", LONG);
 });
 
+test("client-v2-layout: The fold survives a reload", async ({ page }) => {
+  await seedWorkspace(page);
+  await expect(title(page)).toHaveAttribute("aria-expanded", "true", LONG);
+  await title(page).click();
+  await expect(step(page, "Connect a wallet")).toHaveCount(0);
+
+  await page.reload();
+  await expect(title(page)).toHaveAttribute("aria-expanded", "false", LONG);
+  await expect(step(page, "Connect a wallet")).toHaveCount(0);
+});
+
 test("client-v2-layout: Dismissing the checklist", async ({ page }) => {
   await seedWorkspace(page);
   await expect(title(page)).toBeVisible(LONG);
 
   await setupList(page)
-    .getByRole("button", { name: "Dismiss the checklist" })
+    .getByRole("button", { name: "More for Get set up" })
     .click();
+  await page.getByRole("menuitem", { name: "Dismiss" }).click();
   await expect(setupList(page)).toHaveCount(0);
 
   await page.reload();
@@ -153,10 +131,10 @@ test("client-v2-layout: Dismissing the checklist", async ({ page }) => {
 test("client-v2-layout: Finishing the checklist", async ({ page, context }) => {
   await stubSignedIn(context);
   await seedWorkspace(page);
-  await expect(title(page)).toHaveText("Get set up· 2 of 4", LONG);
+  await expect(doneSteps(page)).toHaveCount(1, LONG);
 
   await connectWallet(page);
-  await expect(title(page)).toHaveText("Get set up· 3 of 4");
+  await expect(doneSteps(page)).toHaveCount(2);
 
   // The last step: a key-based model, which connects without a request
   await step(page, "Connect the assistant").click();

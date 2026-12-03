@@ -19,6 +19,15 @@ import {
   resetTelemetry,
 } from "@/shared/lib/telemetry";
 
+// The DS composer measures its text with a `ResizeObserver`, which jsdom lacks
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+beforeEach(() => vi.stubGlobal("ResizeObserver", NoopResizeObserver));
+afterEach(() => vi.unstubAllGlobals());
+
 const utils = vi.hoisted(() => ({
   PgTutorial: {
     all: [] as unknown[],
@@ -156,23 +165,19 @@ it("opens the Programs page from the programs tile, and no gallery", async () =>
   expect(events("home_tile_opened")).toEqual([{ tile: "programs" }]);
 });
 
-it("opens the Tutorials page from the tile and from All", async () => {
+it("opens the Tutorials page from See all", async () => {
   const { home, onOpenPage } = draw();
   await home.findByText("34 real programs");
-  fireEvent.click(home.getByRole("button", { name: "Follow a tutorial" }));
-  fireEvent.click(home.getByRole("button", { name: "All 1" }));
-  expect(onOpenPage.mock.calls).toEqual([["tutorials"], ["tutorials"]]);
+  fireEvent.click(home.getByRole("button", { name: "See all" }));
+  expect(onOpenPage.mock.calls).toEqual([["tutorials"]]);
   expect(utils.PgView.setModal).not.toHaveBeenCalled();
 });
 
 it("offers only the start's tutorials, leaving the others out", async () => {
   const { home } = draw();
   await home.findByText("34 real programs");
-  expect(home.getByRole("button", { name: "Open Hello Anchor" })).toBeTruthy();
-  expect(
-    home.queryByRole("button", { name: "Open Hello Seahorse" })
-  ).toBeNull();
-  expect(home.getByText("1 guided paths")).toBeTruthy();
+  expect(home.getByRole("button", { name: "Hello Anchor" })).toBeTruthy();
+  expect(home.queryByRole("button", { name: "Hello Seahorse" })).toBeNull();
 });
 
 it("reports New project and opens its page", async () => {
@@ -186,7 +191,7 @@ it("reports New project and opens its page", async () => {
 it("opens a tutorial and reports it", async () => {
   const { home } = draw();
   await home.findByText("34 real programs");
-  fireEvent.click(home.getByRole("button", { name: "Open Hello Anchor" }));
+  fireEvent.click(home.getByRole("button", { name: "Hello Anchor" }));
   await waitFor(() => expect(events("home_tutorial_opened")).toHaveLength(1));
   expect(utils.PgTutorial.open).toHaveBeenCalledWith("Hello Anchor");
 });
@@ -196,7 +201,7 @@ it("tells the user once when a tutorial fails to open, and frees the button", as
   utils.PgTutorial.open.mockRejectedValueOnce(failure);
   const { home } = draw();
   await home.findByText("34 real programs");
-  fireEvent.click(home.getByRole("button", { name: "Open Hello Anchor" }));
+  fireEvent.click(home.getByRole("button", { name: "Hello Anchor" }));
   await home.findByText("no such tutorial");
   expect(logged.entries).toHaveLength(1);
   expect(logged.entries[0].ns).toBe("home:actions");
@@ -207,7 +212,7 @@ it("tells the user once when a tutorial fails to open, and frees the button", as
     expect(
       (
         home.getByRole("button", {
-          name: "Open Hello Anchor",
+          name: "Hello Anchor",
         }) as HTMLButtonElement
       ).disabled
     ).toBe(false)
@@ -218,7 +223,7 @@ it("shows the message of a tutorial failure that is not an Error", async () => {
   utils.PgTutorial.open.mockRejectedValueOnce({ message: "quota exceeded" });
   const { home } = draw();
   await home.findByText("34 real programs");
-  fireEvent.click(home.getByRole("button", { name: "Open Hello Anchor" }));
+  fireEvent.click(home.getByRole("button", { name: "Hello Anchor" }));
   expect(await home.findByText("quota exceeded")).toBeTruthy();
 });
 

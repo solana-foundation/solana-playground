@@ -86,7 +86,7 @@ const Primary = () => {
   }, []);
 
   return (
-    <div className="pg-scrollbar-all min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border bg-surface-panel">
+    <div className="pg-scrollbar-all min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border bg-(--code-bg)">
       <SpinnerWithBg className={VIEW_CLASSES} loading={!el} size="2rem">
         <ErrorBoundary key={view} ref={boundary}>
           {el}

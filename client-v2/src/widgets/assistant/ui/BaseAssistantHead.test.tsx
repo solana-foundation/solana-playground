@@ -1,14 +1,22 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import type { RemixiconComponentType } from "@remixicon/react";
+import { RiLayoutRightLine, RiSideBarLine } from "@remixicon/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/shared/ui/tooltip";
 import { requireFor } from "@/test-utils/require-for";
+import { findPopupText, queryPopupText } from "@/test-utils/tooltip";
 
 import type { AiOffReason } from "../model/ai-off";
 import type { HeadLabel } from "../model/head-label";
 import type { DeleteKey } from "./BaseAssistantHead";
 import { BaseAssistantHead } from "./BaseAssistantHead";
+
+/** The path a Remix glyph draws, to tell which icon a button shows */
+const glyphOf = (Glyph: RemixiconComponentType) =>
+  renderToStaticMarkup(<Glyph />).match(/ d="([^"]+)"/)?.[1];
 
 interface HeadChoice {
   wide?: boolean;
@@ -124,67 +132,67 @@ describe("BaseAssistantHead", () => {
       label: KEYED_LONG,
     });
     await user.hover(cutName(true));
-    expect((await screen.findByRole("tooltip")).textContent).toBe(LONG);
+    expect(await findPopupText(LONG)).toBeTruthy();
   });
 
   it("shows no tooltip for a model name that fits", async () => {
     const { user } = setup({ label: KEYED_LONG });
     await user.hover(cutName(false));
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(queryPopupText(LONG)).toBeUndefined();
   });
 
   it("lists the three items under More, Clear conversation disabled", async () => {
     const { user } = setup();
     await user.click(more());
-    const items = screen.getAllByRole("menuitem");
+    const items = await screen.findAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual([
       "Sources and tools",
       "Connect a model…",
       "Clear conversation",
     ]);
     expect(
-      screen
-        .getByRole("menuitem", { name: "Clear conversation" })
-        .getAttribute("aria-disabled")
+      (
+        await screen.findByRole("menuitem", { name: "Clear conversation" })
+      ).getAttribute("aria-disabled")
     ).toBe("true");
   });
 
   it("says why Clear conversation is disabled", async () => {
     const { user } = setup();
     await user.click(more());
-    const item = screen.getByRole("menuitem", { name: "Clear conversation" });
+    const item = await screen.findByRole("menuitem", {
+      name: "Clear conversation",
+    });
     // The item takes no pointer events while disabled; its wrapper does
     await user.hover(requireFor("the item's row")(item.parentElement));
-    expect((await screen.findByRole("tooltip")).textContent).toBe(
-      "Coming soon"
-    );
+    expect(await findPopupText("Coming soon")).toBeTruthy();
   });
 
   it("offers Delete my key only while a key is held, and forgets it", async () => {
     const { user, onDeleteKey } = setup({ deleteKey: "ready" });
     await user.click(more());
     expect(
-      screen.getAllByRole("menuitem").map((item) => item.textContent)
+      (await screen.findAllByRole("menuitem")).map((item) => item.textContent)
     ).toEqual([
       "Sources and tools",
       "Connect a model…",
       "Delete my key",
       "Clear conversation",
     ]);
-    await user.click(screen.getByRole("menuitem", { name: "Delete my key" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Delete my key" })
+    );
     expect(onDeleteKey).toHaveBeenCalledTimes(1);
   });
 
   it("keeps Delete my key disabled during a turn, and says why", async () => {
     const { user, onDeleteKey } = setup({ deleteKey: "busy" });
     await user.click(more());
-    const item = screen.getByRole("menuitem", { name: "Delete my key" });
+    const item = await screen.findByRole("menuitem", { name: "Delete my key" });
     expect(item.getAttribute("aria-disabled")).toBe("true");
     // The item takes no pointer events while disabled; its wrapper does
     await user.hover(requireFor("the item's row")(item.parentElement));
-    expect((await screen.findByRole("tooltip")).textContent).toBe(
-      "Finish this turn first"
-    );
+    expect(await findPopupText("Finish this turn first")).toBeTruthy();
     expect(onDeleteKey).not.toHaveBeenCalled();
   });
 
@@ -192,11 +200,13 @@ describe("BaseAssistantHead", () => {
     const { user, onSources, onConnect } = setup();
     await user.click(more());
     await user.click(
-      screen.getByRole("menuitem", { name: /Sources and tools/ })
+      await screen.findByRole("menuitem", { name: /Sources and tools/ })
     );
     expect(onSources).toHaveBeenCalledTimes(1);
     await user.click(more());
-    await user.click(screen.getByRole("menuitem", { name: /Connect a model/ }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Connect a model/ })
+    );
     expect(onConnect).toHaveBeenCalledTimes(1);
   });
 
@@ -213,7 +223,7 @@ describe("BaseAssistantHead", () => {
       });
       await user.click(more());
       await user.click(
-        screen.getByRole("menuitem", { name: /Connect a model/ })
+        await screen.findByRole("menuitem", { name: /Connect a model/ })
       );
       expect(screen.queryByRole("menu")).toBeNull();
       expect(focusPicked).toHaveBeenCalledTimes(1);
@@ -226,9 +236,10 @@ describe("BaseAssistantHead", () => {
   it("gives focus back to More when the picked view takes none", async () => {
     const { user } = setup({ focusPicked: () => false });
     await user.click(more());
+    await screen.findByRole("menu");
     await user.keyboard("{ArrowDown}{Enter}");
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(document.activeElement).toBe(more());
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(more()));
   });
 
   it("gives focus back to More when the menu is dismissed", async () => {
@@ -284,12 +295,12 @@ describe("BaseAssistantHead", () => {
     const icon = () =>
       screen
         .getByRole("button", { name: "Collapse assistant" })
-        .querySelector("svg")
-        ?.getAttribute("class");
-    expect(icon()).toContain("lucide-panel-left-close");
+        .querySelector("svg path")
+        ?.getAttribute("d");
+    expect(icon()).toBe(glyphOf(RiSideBarLine));
     cleanup();
     setup({ side: "right" });
-    expect(icon()).toContain("lucide-panel-right-close");
+    expect(icon()).toBe(glyphOf(RiLayoutRightLine));
   });
 
   it("hides as Collapse assistant", async () => {

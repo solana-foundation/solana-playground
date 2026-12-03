@@ -1,13 +1,12 @@
-import { TriangleAlertIcon } from "lucide-react";
+import { RiAlertFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
 import { type ReactNode, useState } from "react";
-import styled, { css } from "styled-components";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { createLogger } from "@/shared/lib/logger";
 import { isPlainRefusal } from "@/shared/lib/plain-refusal";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgWallet, PgWeb3 } from "../../../utils";
 import { KeypairFileError } from "../../../utils/wallet/keypair-file";
@@ -78,7 +77,7 @@ const LocalSetup = () => {
     <SetupBody onSubmit={handleSetup} text={text}>
       <AsyncButton
         type="button"
-        variant="outline"
+        variant="tertiary"
         onClick={handleExport}
         onError={reportButtonFailure("save the keypair")}
       >
@@ -86,7 +85,7 @@ const LocalSetup = () => {
       </AsyncButton>
       <AsyncButton
         type="button"
-        variant="outline"
+        variant="tertiary"
         onClick={handleImport}
         onError={reportButtonFailure("import the keypair")}
       >
@@ -184,7 +183,7 @@ const SetupBody = ({
   isHeld?: boolean;
   children: ReactNode;
 }) => (
-  <ModalFrame
+  <DsModalFrame
     name="wallet-setup"
     title="Playground Wallet"
     buttonProps={{
@@ -193,59 +192,28 @@ const SetupBody = ({
       isHeld,
     }}
   >
-    <Content>
-      <ContentTitle>What is it?</ContentTitle>
-      <ContentText>
+    <section>
+      <h3 className="mb-1 type-body-sm-strong">What is it?</h3>
+      <p className="text-subtle">
         Playground wallet is a native wallet that speeds up development by
         auto-approving transactions.
-      </ContentText>
-    </Content>
-    <Content>
-      <ContentTitle>How to setup?</ContentTitle>
-      <ContentText>
+      </p>
+    </section>
+    <section className="mt-lg">
+      <h3 className="mb-1 type-body-sm-strong">How to setup?</h3>
+      <p className="text-subtle">
         You don't need to do anything other than saving the keypair for future
         use. You can also choose to import an existing wallet.
-      </ContentText>
-      <Callout variant="warning" className="mt-4">
-        <TriangleAlertIcon />
-        <CalloutDescription>
+      </p>
+      <Alert.Root tone="warning" className="mt-lg">
+        <RiAlertFill aria-hidden />
+        <Alert.Description className="type-body-sm">
           Wallet information is stored in your browser. You are going to lose
           the wallet if you clear this site's data unless you save the keypair.
-        </CalloutDescription>
-      </Callout>
-      <WalletButtonsWrapper>{children}</WalletButtonsWrapper>
-      {text && <KeypairText>{text}</KeypairText>}
-    </Content>
-  </ModalFrame>
+        </Alert.Description>
+      </Alert.Root>
+      <div className="mt-lg flex gap-2xs">{children}</div>
+      {text && <p className="mt-lg type-body-xs text-subtle">{text}</p>}
+    </section>
+  </DsModalFrame>
 );
-
-const Content = styled.div`
-  padding: 0 1rem;
-
-  &:not(:first-child) {
-    margin-top: 1rem;
-  }
-`;
-
-const ContentTitle = styled.div`
-  margin-bottom: 0.25rem;
-  font-weight: bold;
-`;
-
-const ContentText = styled.p`
-  color: ${({ theme }) => theme.colors.default.textSecondary};
-`;
-
-const WalletButtonsWrapper = styled.div`
-  margin-top: 1rem;
-  display: flex;
-  gap: 1rem;
-`;
-
-const KeypairText = styled.div`
-  ${({ theme }) => css`
-    margin-top: 1rem;
-    font-size: ${theme.font.code.size.small};
-    color: ${theme.colors.default.textSecondary};
-  `}
-`;

@@ -74,7 +74,7 @@ vi.mock("@/widgets/overlays", () => ({
   useBlockDismiss: () => blockDismiss,
   useModalId: () => "dialog-1",
   // A footer would be a button of its own; the panel is the dialog's one action
-  ModalFrame: ({
+  DsModalFrame: ({
     children,
     buttonProps,
   }: {

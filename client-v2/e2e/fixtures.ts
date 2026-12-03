@@ -575,9 +575,9 @@ export const projectRow = (page: Page, name: string) =>
 
 /** The open project's row (`aria-current="page"`) in the navigation's list */
 export const currentProject = (page: Page) =>
-  page.locator(
-    '[data-sidebar="group"] [data-sidebar="menu-button"][aria-current="page"]'
-  );
+  page
+    .getByRole("group", { name: "Projects" })
+    .locator('[data-sidebar="menu-button"][aria-current="page"]');
 
 /** Opens a project's menu in the navigation's list and returns it */
 export const projectMenu = async (page: Page, name: string) => {

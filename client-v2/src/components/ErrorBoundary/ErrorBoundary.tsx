@@ -1,3 +1,6 @@
+import { RiRefreshLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Tooltip } from "@solana/ui/tooltip";
 import { Component, type JSX, ReactNode } from "react";
 
 import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
@@ -5,10 +8,6 @@ import {
   isChunkLoadError,
   isStaleChunkError,
 } from "@/shared/lib/stale-release";
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import { Icon } from "@/shared/ui/icon";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { StaleReleaseCallout } from "@/widgets/overlays";
 
 import type { Fn } from "../../utils";
@@ -107,19 +106,24 @@ class ErrorBoundary extends Component<Props, State> {
           <Wrapper iconOnly>
             {FbElement}
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Refresh"
-                  onClick={refresh}
-                >
-                  <Icon name="refresh" className="text-error" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Refresh</TooltipContent>
-            </Tooltip>
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Refresh"
+                    onClick={refresh}
+                    icon={<RiRefreshLine aria-hidden className="text-danger" />}
+                  />
+                }
+              />
+              <Tooltip.Portal>
+                <Tooltip.Positioner>
+                  <Tooltip.Popup>Refresh</Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
           </Wrapper>
         );
       }
@@ -128,8 +132,11 @@ class ErrorBoundary extends Component<Props, State> {
         <Wrapper>
           {FbElement}
 
-          <Button variant="ghost" onClick={refresh}>
-            <Icon name="refresh" data-icon="inline-start" />
+          <Button
+            variant="ghost"
+            onClick={refresh}
+            startIcon={<RiRefreshLine aria-hidden />}
+          >
             Refresh
           </Button>
         </Wrapper>
@@ -155,10 +162,10 @@ const Wrapper = ({
   children: ReactNode;
 }) => (
   <div
-    className={cn(
-      "flex items-center justify-center",
-      iconOnly ? "flex-row-reverse gap-1" : "flex-col gap-4"
-    )}
+    data-ds
+    className={`flex items-center justify-center ${
+      iconOnly ? "flex-row-reverse gap-1" : "flex-col gap-lg"
+    }`}
   >
     {children}
   </div>

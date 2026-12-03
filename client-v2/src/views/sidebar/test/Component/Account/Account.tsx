@@ -1,14 +1,10 @@
+import { RiErrorWarningFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Collapsible } from "@solana/ui/collapsible";
 import { FC, useState } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
 
 import { SpinnerWithBg } from "../../../../../components/Loading";
 import SearchBar from "../../../../../components/SearchBar";
@@ -75,7 +71,7 @@ const Account: FC<React.PropsWithChildren<AccountProps>> = ({
 
   return (
     <Interaction name={accountName}>
-      <div className="my-2">
+      <div className="my-xs">
         <InputLabel name="address" type="publicKey" />
         <SearchBar
           value={address}
@@ -86,9 +82,9 @@ const Account: FC<React.PropsWithChildren<AccountProps>> = ({
         />
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2xs">
         <AsyncButton
-          variant="outline"
+          variant="tertiary"
           onClick={fetchOne}
           onError={reportButtonFailure("fetch the account")}
           disabled={!wallet || fetchAllLoading || !address || addressError}
@@ -96,7 +92,7 @@ const Account: FC<React.PropsWithChildren<AccountProps>> = ({
           Fetch
         </AsyncButton>
         <AsyncButton
-          variant="outline"
+          variant="tertiary"
           onClick={fetchAll}
           onError={reportButtonFailure("fetch the accounts")}
           disabled={!wallet || fetchOneLoading}
@@ -106,24 +102,31 @@ const Account: FC<React.PropsWithChildren<AccountProps>> = ({
       </div>
 
       {(fetchedData || fetchError) && (
-        <div className="mt-4 w-full">
-          <Collapsible open={resultOpen} onOpenChange={setResultOpen}>
-            <CollapsibleHeading>
-              <CollapsibleChevron />
-              Result
-            </CollapsibleHeading>
-            <CollapsibleContent className="mt-2">
-              <SpinnerWithBg loading={fetchOneLoading || fetchAllLoading}>
-                {fetchError ? (
-                  <Callout variant="error">
-                    <CalloutDescription>{fetchError}</CalloutDescription>
-                  </Callout>
-                ) : (
-                  <CodeResult>{PgCommon.prettyJSON(fetchedData!)}</CodeResult>
-                )}
-              </SpinnerWithBg>
-            </CollapsibleContent>
-          </Collapsible>
+        <div className="mt-lg w-full">
+          <Collapsible.Root
+            open={resultOpen}
+            onOpenChange={(next) => setResultOpen(next)}
+          >
+            <Collapsible.Trigger>Result</Collapsible.Trigger>
+            <Collapsible.Panel>
+              <div className="pt-xs">
+                {/* The old kit's overlay: `PgView` toggles its loading class
+                    from outside, so it stays until that moves */}
+                <SpinnerWithBg loading={fetchOneLoading || fetchAllLoading}>
+                  {fetchError ? (
+                    <Alert.Root data-slot="callout" tone="danger">
+                      <RiErrorWarningFill aria-hidden />
+                      <Alert.Description className="type-body-sm">
+                        {fetchError}
+                      </Alert.Description>
+                    </Alert.Root>
+                  ) : (
+                    <CodeResult>{PgCommon.prettyJSON(fetchedData!)}</CodeResult>
+                  )}
+                </SpinnerWithBg>
+              </div>
+            </Collapsible.Panel>
+          </Collapsible.Root>
         </div>
       )}
     </Interaction>

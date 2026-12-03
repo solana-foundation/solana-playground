@@ -1,21 +1,25 @@
+import { Button } from "@solana/ui/button";
 import type { ComponentType, FC, ReactNode } from "react";
 import { Component, lazy, useEffect, useRef } from "react";
 
-import { useOnline } from "@/shared/lib/hooks/use-online";
-import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
-import { isChunkLoadError } from "@/shared/lib/stale-release";
-import { BrandButton } from "@/shared/ui/brand-button";
-import { Button } from "@/shared/ui/button";
 import {
   StageEmpty,
   StageEmptyActions,
   StageEmptyDescription,
   StageEmptyTitle,
-} from "@/shared/ui/stage-empty";
+} from "@/shared/ds/stage-empty";
+import { useOnline } from "@/shared/lib/hooks/use-online";
+import { createLogger, recoverFromStaleChunk } from "@/shared/lib/logger";
+import { isChunkLoadError } from "@/shared/lib/stale-release";
 
 import type { Stage } from "../state/stage";
 import { STAGE_LABEL } from "../state/stage-label";
-import { STAGE_BODY, STAGE_FOOT, STAGE_FRAME } from "./stage-layout";
+import {
+  STAGE_ACTION,
+  STAGE_BODY,
+  STAGE_FOOT,
+  STAGE_FRAME,
+} from "./stage-layout";
 
 const log = createLogger("flow:stage-load");
 
@@ -100,7 +104,7 @@ export const BaseStageLoadFailed = ({
 }: BaseStageLoadFailedProps) => {
   const label = STAGE_LABEL[stage];
   return (
-    <div className={STAGE_FRAME}>
+    <div data-ds className={STAGE_FRAME}>
       <StageEmpty className={STAGE_BODY}>
         <StageEmptyTitle>
           {isOnline ? `${label} couldn't load` : `${label} needs a connection`}
@@ -109,9 +113,15 @@ export const BaseStageLoadFailed = ({
           {bodyFor(isOnline, hasRetried)}
         </StageEmptyDescription>
         <StageEmptyActions className={STAGE_FOOT}>
-          <BrandButton onClick={onRetry}>Try again</BrandButton>
+          <Button
+            data-slot="brand-button"
+            size={STAGE_ACTION}
+            onClick={onRetry}
+          >
+            Try again
+          </Button>
           {isOnline && (
-            <Button variant="outline" onClick={onReload}>
+            <Button variant="tertiary" size={STAGE_ACTION} onClick={onReload}>
               Reload page
             </Button>
           )}

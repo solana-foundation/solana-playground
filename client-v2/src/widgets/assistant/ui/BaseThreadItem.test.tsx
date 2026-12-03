@@ -6,8 +6,8 @@ import type { ChatItem } from "../../../views/sidebar/assistant/store";
 import { BaseThreadItem } from "./BaseThreadItem";
 
 // Replies render markdown; the text is enough here
-vi.mock("../../../components/Markdown", () => ({
-  default: ({ children }: { children: string }) => <p>{children}</p>,
+vi.mock("@/shared/ds/markdown", () => ({
+  Markdown: ({ children }: { children: string }) => <p>{children}</p>,
 }));
 
 const CREATED = "2026-10-19T00:00:00.000Z";
@@ -36,19 +36,18 @@ describe("BaseThreadItem", () => {
       <BaseThreadItem item={user("Hi")} onAnswer={vi.fn()} />
     );
     const bubble = container.querySelector(
-      "[data-slot=message][data-align=end] [data-slot=bubble][data-variant=default]"
+      "[data-side=outgoing] [data-message-item]"
     );
     expect(bubble?.textContent).toBe("You: Hi");
   });
 
-  it("a reply is a ghost bubble at full width", () => {
+  it("a reply is plain text at full width", () => {
     const { container } = render(
       <BaseThreadItem item={reply("Hello there")} onAnswer={vi.fn()} />
     );
-    const bubble = container.querySelector(
-      "[data-slot=bubble][data-variant=ghost]"
-    );
-    expect(bubble?.textContent).toBe("Assistant: Hello there");
+    const run = container.querySelector("[data-variant=plain]");
+    expect(run?.textContent).toBe("Assistant: Hello there");
+    expect(run?.querySelector("[data-message-item]")).toBeNull();
   });
 
   it("who spoke is said to a screen reader, not only shown", () => {
@@ -137,7 +136,7 @@ describe("BaseThreadItem", () => {
         onAnswer={vi.fn()}
       />
     );
-    expect(container.querySelector("[data-slot=marker]")?.textContent).toBe(
+    expect(container.querySelector("[data-chat-event]")?.textContent).toBe(
       "Read lib.rs"
     );
   });
@@ -199,7 +198,7 @@ describe("BaseThreadItem", () => {
     const tryAgain = screen.getByRole("button", { name: "Try again" });
     // Under the text, which is what brings the text to full strength
     expect(tryAgain.parentElement?.getAttribute("data-slot")).toBe(
-      "callout-actions"
+      "alert-actions"
     );
     fireEvent.click(tryAgain);
     expect(onRetry).toHaveBeenCalledTimes(1);

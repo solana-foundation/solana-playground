@@ -1,16 +1,11 @@
-import { CircleAlertIcon, TriangleAlertIcon } from "lucide-react";
+import { RiAlertFill, RiErrorWarningFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
 import { useCallback, useEffect, useState } from "react";
 
 import { limitBannerText } from "@/entities/project";
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import {
-  Callout,
-  CalloutAction,
-  CalloutActions,
-  CalloutDescription,
-  CalloutTitle,
-} from "@/shared/ui/callout";
 
 import { PgExplorer } from "../../../utils/explorer/explorer";
 import { PgView } from "../../../utils/view";
@@ -254,54 +249,79 @@ const SyncBanner = () => {
 
     const named = namedPath(shown);
     const at = named ? message.indexOf(named) : -1;
-    const Icon =
-      prompt.variant === "error" ? CircleAlertIcon : TriangleAlertIcon;
+    const isError = prompt.variant === "error";
 
+    // The icon, then a column of the title, the message and the answers, as
+    // the design system lays out an alert with actions: `sm` buttons, raised
+    // for the one the banner expects, ghost for the rest
     return (
-      <Callout variant={prompt.variant} data-testid="sync-banner">
-        <Icon />
-        <CalloutTitle>{prompt.title}</CalloutTitle>
-        <CalloutDescription>
-          <p className="m-0 text-foreground wrap-anywhere">
-            {named && at >= 0 ? (
-              <>
-                {message.slice(0, at)}
-                <code className="rounded-sm bg-background px-1.5 py-px font-mono text-xs">
-                  {named}
-                </code>
-                {message.slice(at + named.length)}
-              </>
-            ) : (
-              message
-            )}
-          </p>
-        </CalloutDescription>
-        <CalloutActions>
-          {prompt.actions.map((action) => {
-            const { run, failure } = pressOf(action);
-            return (
-              <CalloutAction key={action.label} asChild>
+      <Alert.Root
+        data-ds
+        tone={isError ? "danger" : "warning"}
+        role="alert"
+        data-testid="sync-banner"
+        // The slots and variant the old Callout drew: the tests and the
+        // browser suite find the banner by them
+        data-slot="callout"
+        data-variant={prompt.variant}
+      >
+        {isError ? (
+          <RiErrorWarningFill aria-hidden="true" />
+        ) : (
+          <RiAlertFill aria-hidden="true" />
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <Alert.Title render={<div />} data-slot="callout-title">
+            {prompt.title}
+          </Alert.Title>
+          <Alert.Description render={<div />} data-slot="callout-description">
+            <p className="m-0 wrap-anywhere">
+              {named && at >= 0 ? (
+                <>
+                  {message.slice(0, at)}
+                  <code className="rounded-item bg-emphasized px-2xs py-px type-mono-inline">
+                    {named}
+                  </code>
+                  {message.slice(at + named.length)}
+                </>
+              ) : (
+                message
+              )}
+            </p>
+          </Alert.Description>
+          <div
+            data-slot="callout-actions"
+            className="mt-xs flex flex-wrap items-center gap-2xs"
+          >
+            {prompt.actions.map((action) => {
+              const { run, failure } = pressOf(action);
+              return (
                 <AsyncButton
+                  key={action.label}
                   size="sm"
+                  variant="ghost"
                   disabled={busy}
                   onClick={run}
                   onError={reportButtonFailure(failure)}
                 >
                   {action.label}
                 </AsyncButton>
-              </CalloutAction>
-            );
-          })}
-          {resolvable && (
-            <CalloutAction
-              disabled={busy || !!resolving}
-              onClick={() => setResolving(shown.projectId)}
-            >
-              Resolve…
-            </CalloutAction>
-          )}
-        </CalloutActions>
-      </Callout>
+              );
+            })}
+            {resolvable && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy || !!resolving}
+                onClick={() => setResolving(shown.projectId)}
+              >
+                Resolve…
+              </Button>
+            )}
+          </div>
+        </div>
+      </Alert.Root>
     );
   };
 

@@ -130,9 +130,8 @@ describe("features/idl-build-guide", () => {
       // The button takes no pointer events while disabled; its wrapper does
       await user.hover(trigger.parentElement as HTMLElement);
 
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        "Coming soon"
-      );
+      // The DS tooltip (Base UI) has no tooltip role: its popup is read by text
+      expect(await screen.findByText("Coming soon")).toBeTruthy();
     }
   );
 

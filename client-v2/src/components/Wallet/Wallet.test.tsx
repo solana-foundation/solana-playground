@@ -147,7 +147,7 @@ const openAccounts = async () => {
   // The trigger takes the ref through the tooltip and the dropdown, two `asChild` slots
   const trigger = screen.getByText("first - (key-first)");
   trigger.focus();
-  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  fireEvent.click(trigger);
   return await screen.findByRole("menu");
 };
 
@@ -186,7 +186,7 @@ describe("WalletName accounts menu", () => {
     try {
       const trigger = screen.getByText("first - (key-first)");
       trigger.focus();
-      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+      fireEvent.click(trigger);
       await screen.findByRole("menu");
       for (const item of screen.getAllByRole("menuitem")) {
         expect(item.getAttribute("data-disabled")).not.toBeNull();
@@ -208,7 +208,7 @@ describe("WalletName accounts menu", () => {
     });
     const trigger = screen.getByText("first - (key-first)");
     trigger.focus();
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(trigger);
     await screen.findByRole("menu");
     const items = screen.getAllByRole("menuitem");
     expect(items.length).toBeGreaterThan(0);
@@ -222,7 +222,7 @@ describe("WalletName accounts menu", () => {
     await openAccounts();
 
     const icon = screen.getByTestId("wallet-icon");
-    expect(icon.classList).toContain("size-4");
+    expect(icon.classList).toContain("size-icon-sm");
     expect(icon.classList).toContain("shrink-0");
   });
 });
@@ -311,13 +311,13 @@ describe("WalletName help", () => {
     const mark = screen.getByRole("button", {
       name: "About the Playground wallet",
     });
-    fireEvent.focus(mark);
+    fireEvent.click(mark);
 
-    expect(
-      await screen.findByRole("tooltip", {
-        name: "A wallet kept in this browser. Playground uses it to deploy and to sign your calls without asking. Use it for devnet, testnet and local clusters only.",
-      })
-    ).toBeTruthy();
+    const help = await screen.findByText(
+      "A wallet kept in this browser. Playground uses it to deploy and to sign your calls without asking. Use it for devnet, testnet and local clusters only."
+    );
+    // A popover, so screen readers hear it as the popup's description
+    expect(help.closest('[role="dialog"]')).toBeTruthy();
   });
 
   it("has no help mark on an extension wallet", () => {

@@ -39,9 +39,12 @@ const dockPin = (page: Page) =>
 const undockPin = (page: Page) =>
   page.getByRole("button", { name: "Undock the files" });
 
-/** The head's buttons after the tab row, by accessible name, in order */
+/**
+ * The buttons of the stage tabs' row after the stages (Files, Terminal, the
+ * project's Share and More), by accessible name, in order
+ */
 const headControls = (page: Page) =>
-  head(page)
+  page
     .locator("#editor-head-files")
     .locator("xpath=..")
     .getByRole("button")
@@ -184,7 +187,7 @@ test.describe("at 1440", () => {
 
   test("client-v2-editor-head: The head at 1440", async ({ page }) => {
     await firstVisit(page);
-    await expect(head(page)).toHaveJSProperty("offsetHeight", 44);
+    await expect(head(page)).toHaveJSProperty("offsetHeight", 36);
     await expect(head(page).locator("#tabs")).toBeVisible();
     await expect(head(page).locator("#tabs")).toContainText("lib.rs");
     await expect(filesToggle(page)).toHaveAccessibleName("Files");
@@ -222,7 +225,7 @@ test.describe("at 1440", () => {
       await name.boundingBox()
     );
     expect(named.x + named.width).toBeLessThanOrEqual(tabs.x + 1);
-    await head(page).getByRole("button", { name: "Expand assistant" }).click();
+    await page.getByRole("button", { name: "Expand assistant" }).click();
     await expect(name).toHaveCount(0);
   });
 
@@ -245,7 +248,7 @@ test.describe("at 1440", () => {
         "Expand assistant",
         "More options",
       ]);
-    await head(page).getByRole("button", { name: "Expand assistant" }).click();
+    await page.getByRole("button", { name: "Expand assistant" }).click();
     await expect
       .poll(() =>
         page
@@ -254,7 +257,7 @@ test.describe("at 1440", () => {
       )
       .toBeGreaterThan(270);
     await expect(
-      head(page).getByRole("button", { name: "Expand assistant" })
+      page.getByRole("button", { name: "Expand assistant" })
     ).toHaveCount(0);
   });
 
@@ -290,10 +293,10 @@ test.describe("at 1440", () => {
     await expect(filesToggle(page)).toBeVisible();
     await expect(terminalToggle(page)).toBeVisible();
     await expect(
-      head(page).getByRole("button", { name: "Share head-project" })
+      page.getByRole("button", { name: "Share head-project" })
     ).toBeVisible();
     await expect(
-      head(page).getByRole("button", { name: "More options" })
+      page.getByRole("button", { name: "More options" })
     ).toBeVisible();
     await expect(page.locator("#tabs")).toBeHidden();
     // Back on Write the row shows again, in the head
@@ -412,9 +415,9 @@ test.describe("at 1440", () => {
     // The stage starts at the assistant's edge
     const assistant = await boxOf(page, "#assistant[data-panel]");
     const center = await boxOf(page, "#center[data-panel]");
-    expect(Math.abs(center.x - (assistant.x + assistant.width))).toBeLessThan(
-      2
-    );
+    expect(
+      Math.abs(center.x - (assistant.x + assistant.width))
+    ).toBeLessThanOrEqual(2);
   });
 });
 

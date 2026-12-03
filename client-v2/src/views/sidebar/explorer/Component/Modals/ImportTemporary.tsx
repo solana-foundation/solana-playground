@@ -1,11 +1,11 @@
 import { useState } from "react";
 
 import { trackImport } from "@/features/project-files";
-import { FieldError } from "@/shared/ui/field";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
-import Input from "../../../../../components/Input";
 import { PgExplorer } from "../../../../../utils";
+import { LimitError } from "./LimitError";
+import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 export const ImportTemporary = () => {
@@ -21,7 +21,7 @@ export const ImportTemporary = () => {
   };
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="import-temporary"
       title
       buttonProps={{
@@ -30,19 +30,19 @@ export const ImportTemporary = () => {
         disabled: !!error,
       }}
     >
-      <FieldError data-testid="explorer-limit-error" className="mb-2">
-        {limitError}
-      </FieldError>
-      <div className="mb-2 font-bold">Project name</div>
-      <Input
-        autoFocus
-        value={name}
-        onChange={(ev) => setName(ev.target.value)}
-        validator={PgExplorer.isWorkspaceNameValid}
-        error={error}
-        setError={setError}
-        placeholder="project name..."
-      />
-    </ModalFrame>
+      <div className="flex flex-col gap-md">
+        <LimitError>{limitError}</LimitError>
+        <NameField
+          autoFocus
+          label="Project name"
+          value={name}
+          onChange={(ev) => setName(ev.target.value)}
+          validator={PgExplorer.isWorkspaceNameValid}
+          error={error}
+          setError={setError}
+          placeholder="project name..."
+        />
+      </div>
+    </DsModalFrame>
   );
 };

@@ -361,7 +361,7 @@ it("should set the design system's sidebar widths", () => {
   const wrapper = requireFor("the sidebar wrapper")(
     document.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')
   );
-  expect(wrapper.style.getPropertyValue("--sidebar-width")).toBe("14.5rem");
+  expect(wrapper.style.getPropertyValue("--sidebar-width")).toBe("17.5rem");
   expect(wrapper.style.getPropertyValue("--sidebar-width-icon")).toBe(
     "3.25rem"
   );
@@ -394,13 +394,15 @@ describe("the flush frame", () => {
     expect(sidebar.style.bottom).toBe("");
   });
 
-  it("draws the columns' handles as the stock 1 px line", () => {
+  it("draws the columns' handles as the stock 1 px line, but for the gap between the two cards", () => {
     render(<BaseLayoutShell {...props("wide")} />);
-    const handlesFound = document.querySelectorAll(
-      '[data-slot="resizable-handle"]'
-    );
-    expect(handlesFound.length).toBeGreaterThan(0);
-    handlesFound.forEach((handle) => {
+    const handlesFound = [
+      ...document.querySelectorAll('[data-slot="resizable-handle"]'),
+    ];
+    expect(handlesFound.length).toBeGreaterThan(1);
+    // The assistant's handle is the cards' gap: its line is not drawn
+    expect(handlesFound[0].className).toMatch(/\bbg-transparent\b/);
+    handlesFound.slice(1).forEach((handle) => {
       expect(handle.className).not.toMatch(/\bw-2\b/);
       expect(handle.className).not.toMatch(/\bbg-transparent\b/);
     });
@@ -420,19 +422,17 @@ describe("the flush frame", () => {
     expect(handlesFound[0].className).toMatch(/\bbg-transparent\b/);
   });
 
-  it("lets the navigation draw its right line", () => {
+  it("draws no right line on the navigation, which its fill sets apart", () => {
     render(<BaseLayoutShell {...props("wide")} />);
     const sidebar = requireFor("the sidebar container")(
       document.querySelector('[data-slot="sidebar-container"]')
     );
-    expect(sidebar.className).not.toMatch(/border-r-0/);
-    // In the frame's line colour: a bare `border-r` is currentColor in
-    // Tailwind 4 until the global reset (5.24) lands
-    expect(sidebar.className).toMatch(/\bborder-border\b/);
+    // The same variant as the kit's own `border-r`, so it wins over it
+    expect(sidebar.className).toMatch(/group-data-\[side=left\]:border-r-0/);
   });
 
   it("opens the columns at the prototype's widths at 1440", () => {
-    // nav 232 · assistant 368 · files 240 · editor 600 (design.md 5.25)
+    // nav 280 · assistant 368 · files 240 · editor 600 (design.md 5.25)
     expect(PANEL_SIZES.assistant.default).toBe(368);
     expect(PANEL_SIZES.files.default).toBe(240);
   });

@@ -2,7 +2,6 @@ import type { ReactNode, RefObject } from "react";
 import { createContext, useCallback, useContext, useMemo, useRef } from "react";
 
 import { useRenderOnChange } from "@/hooks";
-import { usePgTheme } from "@/shared/lib/hooks/use-pg-theme";
 import { PgConnection, PgView } from "@/utils";
 
 import type { GithubLink } from "../lib/github-links";
@@ -20,7 +19,7 @@ const thank = () =>
         Playground.
       </span>
     ),
-    { options: { name: "feedback-sent" } }
+    { options: { name: "feedback-sent", tone: "success" } }
   );
 
 // Only for a form the user closed: an open form shows the failure inside itself, where they are reading
@@ -32,7 +31,7 @@ const warn = () =>
         account menu to try again; what you wrote is kept.
       </span>
     ),
-    { options: { name: "feedback-failed" } }
+    { options: { name: "feedback-failed", tone: "danger" } }
   );
 
 /** What the account menu and its control read from the `FeedbackHost` above them */
@@ -57,14 +56,6 @@ const FeedbackMenuContext = createContext<MenuContext | null>(null);
  */
 export const FeedbackHost = ({ children }: { children: ReactNode }) => {
   const provider = useFeedbackProvider();
-  const theme = usePgTheme();
-  const font = useMemo(
-    () => ({
-      fontFamily: theme.font.code.family,
-      fontSize: theme.font.code.size.medium,
-    }),
-    [theme]
-  );
   // Empty while no account control is mounted; the form then returns focus nowhere
   const trigger = useRef<HTMLButtonElement>(null);
   useRenderOnChange(PgConnection.onDidChangeCluster);
@@ -105,7 +96,6 @@ export const FeedbackHost = ({ children }: { children: ReactNode }) => {
         onSubmit={submit}
         onGithub={github("form")}
         returnFocusTo={trigger}
-        font={font}
       />
     </FeedbackMenuContext.Provider>
   );

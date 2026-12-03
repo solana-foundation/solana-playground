@@ -225,7 +225,7 @@ describe("BaseConflictResolver", () => {
     }
     const input = editor.appendChild(document.createElement("textarea"));
     requireFor("the modal content")(
-      document.querySelector('[data-slot="modal-content"]')
+      document.querySelector('[role="dialog"]')
     ).appendChild(editor);
     return input;
   };
@@ -262,9 +262,9 @@ describe("BaseConflictResolver", () => {
 
   it("stays open on a click outside it", async () => {
     const outside = requireFor("the modal overlay")(
-      document.querySelector('[data-slot="modal-overlay"]')
+      document.querySelector('[data-slot="conflict-resolver-backdrop"]')
     );
-    // Radix starts listening for outside presses a task after it opens
+    // The dialog starts listening for outside presses a task after it opens
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     await act(async () => {
       outside.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));

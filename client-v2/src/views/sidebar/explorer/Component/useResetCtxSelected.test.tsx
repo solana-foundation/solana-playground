@@ -24,7 +24,7 @@ describe("useResetCtxSelected", () => {
     render(
       <>
         <Probe />
-        <div data-slot="context-menu-content">
+        <div role="menu">
           <span data-testid="item">Rename</span>
         </div>
         <span data-testid="elsewhere">elsewhere</span>

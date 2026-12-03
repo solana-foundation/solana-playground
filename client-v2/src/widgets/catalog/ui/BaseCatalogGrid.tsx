@@ -1,21 +1,12 @@
-import { ChevronRight } from "lucide-react";
+import { RiArrowRightSLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Card } from "@solana/ui/card";
 import type { ReactElement } from "react";
 
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import {
-  ActionCard,
-  ActionCardAction,
-  ActionCardContent,
-  ActionCardDescription,
-  ActionCardEyebrow,
-  ActionCardLink,
-  ActionCardMedia,
-  ActionCardTitle,
-} from "@/shared/ui/action-card";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
 
 import BaseNoMatch from "./BaseNoMatch";
+import { STRETCHED_TITLE } from "./stretched-title";
 
 /** One fact on a card's eyebrow: a level, a framework, a category */
 export interface CatalogTag {
@@ -66,7 +57,7 @@ export interface BaseCatalogGridProps {
 /**
  * The catalog's cards, as the Tutorials and Programs pages and New project's
  * Programs tab draw them (New project's tutorials are `BaseTutorialGrid`): two columns from 720 px, one below. Below 768 px the card's own
- * Open is hidden (`ActionCardAction`), the whole card opens through its
+ * Open is hidden, the whole card opens through its
  * title, and a chevron at its end says so. One Open at a time: while one
  * runs (`busy`) every card's Open and title are disabled.
  */
@@ -80,86 +71,83 @@ const BaseCatalogGrid = ({
 }: BaseCatalogGridProps) => {
   if (list.state === "failed") {
     return (
-      <div role="alert" className="flex items-center gap-3 text-control">
-        <span className="text-error">{list.message}</span>
-        <Button variant="outline" onClick={list.onRetry}>
+      <div role="alert" className="flex items-center gap-md type-body-sm">
+        <span className="text-danger">{list.message}</span>
+        <Button variant="tertiary" onClick={list.onRetry}>
           Try again
         </Button>
       </div>
     );
   }
   if (list.state === "loading") {
-    return (
-      <p className="text-control text-muted-foreground">{`Loading ${label}…`}</p>
-    );
+    return <p className="type-body-sm text-subtle">{`Loading ${label}…`}</p>;
   }
   if (list.cards.length === 0) {
     return <BaseNoMatch label={label} query={query} onClear={onClear} />;
   }
 
   return (
-    <div className="grid grid-cols-1 gap-3 min-[720px]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-xs min-[720px]:grid-cols-2">
       {list.cards.map((c) => (
-        <ActionCard key={c.id}>
+        // A div, not the link: the card holds the Open button, so its title
+        // is the one link and covers the card
+        <Card.Root
+          key={c.id}
+          render={<div />}
+          variant="filled"
+          orientation="horizontal"
+          className="items-center gap-md"
+        >
           {/* Square: a tutorial's cover and a program's image (a GitHub
-              avatar) are both square, and the kit's shorter image tile
-              cropped the avatar's top and bottom */}
-          <ActionCardMedia variant="image" className="h-14">
+              avatar) are both square, and a shorter tile cropped the
+              avatar's top and bottom */}
+          <div
+            data-slot="catalog-card-media"
+            className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-control bg-emphasized text-subtle *:size-full [&_img]:object-cover"
+          >
             {typeof c.media === "string" ? (
               <img src={c.media} alt="" />
             ) : (
               c.media
             )}
-          </ActionCardMedia>
-          <ActionCardContent>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
             {/* Plain text, as the prototype writes it: level · framework, or
                 framework · first category */}
-            <ActionCardEyebrow>
+            <Card.Eyebrow>
               {c.tags.map((t) => t.label).join(" · ")}
-            </ActionCardEyebrow>
-            <ActionCardTitle>
-              <ActionCardLink asChild>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    onOpen(c.id).catch(reportButtonFailure(`open ${c.title}`))
-                  }
-                >
-                  {c.title}
-                </button>
-              </ActionCardLink>
-            </ActionCardTitle>
-            <ActionCardDescription>{c.description}</ActionCardDescription>
+            </Card.Eyebrow>
+            <Card.Title role="heading" aria-level={3}>
+              <button
+                type="button"
+                aria-label={`Open ${c.title}`}
+                disabled={busy}
+                onClick={() =>
+                  onOpen(c.id).catch(reportButtonFailure(`open ${c.title}`))
+                }
+                className={`${STRETCHED_TITLE} line-clamp-1`}
+              >
+                {c.title}
+              </button>
+            </Card.Title>
+            <Card.Description className="line-clamp-2">
+              {c.description}
+            </Card.Description>
             {c.open?.state === "running" && c.open.text ? (
-              <p className="text-caption text-muted-foreground">
-                {c.open.text}
-              </p>
+              <p className="type-body-xs text-subtle">{c.open.text}</p>
             ) : null}
             {c.open?.state === "failed" ? (
-              <p role="alert" className="text-caption text-error">
+              <p role="alert" className="type-body-xs text-danger">
                 {c.open.message}
               </p>
             ) : null}
-          </ActionCardContent>
-          <ActionCardAction>
-            <AsyncButton
-              type="button"
-              variant="outline"
-              aria-label={`Open ${c.title}`}
-              disabled={busy}
-              onClick={() => onOpen(c.id)}
-              onError={reportButtonFailure(`open ${c.title}`)}
-            >
-              Open
-            </AsyncButton>
-          </ActionCardAction>
-          <ChevronRight
+          </div>
+          <RiArrowRightSLine
             data-card-chevron
             aria-hidden="true"
-            className="size-4 shrink-0 self-center text-muted-foreground md:hidden"
+            className="size-icon-sm shrink-0 text-subtle md:hidden"
           />
-        </ActionCard>
+        </Card.Root>
       ))}
     </div>
   );

@@ -1,21 +1,27 @@
-import { InfoIcon } from "lucide-react";
+import {
+  RiExternalLinkLine,
+  RiEyeFill,
+  RiEyeLine,
+  RiFolderDownloadFill,
+  RiFolderDownloadLine,
+  RiGithubFill,
+  RiGithubLine,
+  RiInformationFill,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Link } from "@solana/ui/link";
 import { FC, useState } from "react";
 
 import { importGist, isGistUrl } from "@/features/gist";
 import { trackImport } from "@/features/project-files";
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { FieldError } from "@/shared/ui/field";
-import { Icon } from "@/shared/ui/icon";
-import { ModalFrame, SubmitCancelled, useModalId } from "@/widgets/overlays";
+import { DsModalFrame, SubmitCancelled, useModalId } from "@/widgets/overlays";
 
-import { Github } from "../../../../../components/Icons";
 import Img from "../../../../../components/Img";
-import Input from "../../../../../components/Input";
-import Link from "../../../../../components/Link";
 import {
   Framework,
   ImportCancelledError,
@@ -26,7 +32,13 @@ import {
   PgView,
 } from "../../../../../utils";
 import { IMPORTED } from "./imported";
+import { LimitError } from "./LimitError";
+import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
+
+const ImportIcon = icon(RiFolderDownloadLine, RiFolderDownloadFill);
+const ShowIcon = icon(RiEyeLine, RiEyeFill);
+const GithubIcon = icon(RiGithubLine, RiGithubFill);
 
 export const ImportGithub = () => {
   // Handle user input
@@ -35,7 +47,7 @@ export const ImportGithub = () => {
   const { limitError, guard } = useLimitRefusal();
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="import-github"
       title
       buttonProps={{
@@ -58,31 +70,27 @@ export const ImportGithub = () => {
         disabled: !!error,
       }}
     >
-      <div className="max-w-[39rem]">
-        <FieldError data-testid="explorer-limit-error" className="mb-2">
-          {limitError}
-        </FieldError>
-        <div>
-          <div className="mb-2 font-bold">GitHub or gist URL</div>
-          <Input
-            autoFocus
-            value={url}
-            onChange={(ev) => setUrl(ev.target.value)}
-            validator={isImportableUrl}
-            error={error}
-            setError={setError}
-            placeholder="https://github.com/... or https://gist.github.com/..."
-          />
-        </div>
+      <div className="flex flex-col gap-lg">
+        <LimitError>{limitError}</LimitError>
+        <NameField
+          autoFocus
+          label="GitHub or gist URL"
+          value={url}
+          onChange={(ev) => setUrl(ev.target.value)}
+          validator={isImportableUrl}
+          error={error}
+          setError={setError}
+          placeholder="https://github.com/... or https://gist.github.com/..."
+        />
 
-        <div className="my-4 text-[0.75rem] break-all text-[color:var(--text-secondary)]">
+        <div className="type-body-xs break-all text-subtle">
           Projects can be imported or viewed from their GitHub URL, or from the
           URL of a gist.
         </div>
 
-        <div className="my-4">
-          <div className="font-bold">Examples</div>
-          <div className="mt-2">
+        <div className="flex flex-col gap-xs">
+          <div className="type-label-md text-strong">Examples</div>
+          <div>
             {PgFramework.all.map(
               (framework) =>
                 framework.githubExample && (
@@ -98,34 +106,41 @@ export const ImportGithub = () => {
           </div>
         </div>
 
-        <Callout variant="info">
-          <InfoIcon />
-          <CalloutDescription className="[&_p+p]:mt-4">
-            <p>
+        <Alert.Root tone="info">
+          <RiInformationFill aria-hidden />
+          <Alert.Description className="type-body-sm flex min-w-0 flex-1 flex-col gap-lg">
+            <span>
               Program repositories can be viewed in playground at /github/
               followed by their GitHub path. For example, from{" "}
-              {/* The callout underlines its links; the link's own hover
-                  line would draw a second one under it */}
-              <Link
-                href={GITHUB_PROGRAM_URL}
-                className="hover:border-transparent"
-              >
+              <ExternalLink href={GITHUB_PROGRAM_URL}>
                 this repository
-              </Link>
+              </ExternalLink>
               :
-            </p>
+            </span>
 
-            <p style={{ wordBreak: "break-all" }}>
-              <Link href={VIEW_URL} className="hover:border-transparent">
-                {VIEW_URL}
-              </Link>
-            </p>
-          </CalloutDescription>
-        </Callout>
+            <span className="break-all">
+              <ExternalLink href={VIEW_URL}>{VIEW_URL}</ExternalLink>
+            </span>
+          </Alert.Description>
+        </Alert.Root>
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };
+
+/** A link out of the app: a new tab, marked with the external glyph */
+const ExternalLink = ({
+  href,
+  children,
+}: {
+  href: string;
+  children: string;
+}) => (
+  <Link href={href} target="_blank" rel="noopener noreferrer">
+    {children}
+    <RiExternalLinkLine aria-hidden className="ms-1 inline size-icon-sm" />
+  </Link>
+);
 
 /** A repository URL goes to repository import, a gist URL to gist import */
 const isImportableUrl = (url: string) =>
@@ -146,31 +161,37 @@ interface ExampleProps {
   example: NonNullable<Framework["githubExample"]>;
 }
 
-const Example: FC<ExampleProps> = ({ name, icon, circleImage, example }) => {
+const Example: FC<ExampleProps> = ({
+  name,
+  icon: logo,
+  circleImage,
+  example,
+}) => {
   const id = useModalId();
   const title = `${name} – ${example.name}`;
   return (
     // The name on its own line and the buttons under it: beside the buttons a
     // name has no room, and rows of different lengths wrap unevenly
-    <div data-testid="github-example" className="my-3 flex flex-col gap-2">
-      <div className="flex min-w-0 items-center gap-2">
+    <div data-testid="github-example" className="flex flex-col gap-xs py-xs">
+      <div className="flex min-w-0 items-center gap-xs">
         <Img
-          src={icon}
-          className={cn("size-4 shrink-0", circleImage && "rounded-[50%]")}
+          src={logo}
+          className={cn("size-icon-sm shrink-0", circleImage && "rounded-full")}
         />
         <span
           title={title}
-          className="truncate font-bold text-[color:var(--text-secondary)]"
+          className="truncate type-body-sm-strong text-subtle"
         >
           {title}
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2xs">
         <AsyncButton
           type="button"
           size="sm"
-          variant="outline"
+          variant="tertiary"
+          endIcon={<ImportIcon aria-hidden />}
           onClick={async () => {
             try {
               await trackImport(() => PgGithub.import(example.url), "github");
@@ -184,27 +205,32 @@ const Example: FC<ExampleProps> = ({ name, icon, circleImage, example }) => {
           onError={reportButtonFailure("import the program")}
         >
           Import
-          <Icon name="import" data-icon="inline-end" />
         </AsyncButton>
 
         <Button
           type="button"
           size="sm"
-          variant="outline"
+          variant="tertiary"
+          endIcon={<ShowIcon aria-hidden />}
           onClick={() => {
             PgRouter.navigate(PgGithub.routePath(example.url));
             PgView.closeModal(IMPORTED, id);
           }}
         >
           Open
-          <Icon name="show" data-icon="inline-end" />
         </Button>
 
-        <Button asChild size="sm" variant="outline">
-          <a href={example.url} target="_blank" rel="noopener noreferrer">
-            Open in GitHub
-            <Github data-icon="inline-end" />
-          </a>
+        <Button
+          size="sm"
+          variant="tertiary"
+          endIcon={<GithubIcon aria-hidden />}
+          nativeButton={false}
+          render={
+            // eslint-disable-next-line jsx-a11y/anchor-has-content -- the button fills it
+            <a href={example.url} target="_blank" rel="noopener noreferrer" />
+          }
+        >
+          Open in GitHub
         </Button>
       </div>
     </div>

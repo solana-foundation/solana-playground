@@ -1,11 +1,10 @@
-import { TriangleAlertIcon } from "lucide-react";
+import { RiAlertFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
 import { useState } from "react";
-import styled, { css } from "styled-components";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgWallet } from "../../../utils";
 import { useBusyPanels } from "../hooks";
@@ -14,7 +13,7 @@ import { KeyPanel } from "../KeyPanel";
 export const Remove = () => {
   const { isBusy, onBusy } = useBusyPanels();
   return (
-    <ModalFrame
+    <DsModalFrame
       name="wallet-remove"
       title
       buttonProps={{
@@ -25,19 +24,22 @@ export const Remove = () => {
         isHeld: isBusy,
       }}
     >
-      <MainContent>
-        <MainText>Are you sure you want to remove the current wallet?</MainText>
+      <div className="flex flex-col">
+        <p className="type-body-sm-strong">
+          Are you sure you want to remove the current wallet?
+        </p>
         <Desc>This action is irreversible!</Desc>
-        <Callout className="mt-4">
-          <TriangleAlertIcon />
-          <CalloutDescription>
+        <Alert.Root className="mt-lg">
+          <RiAlertFill aria-hidden />
+          <Alert.Description className="type-body-sm">
             You can recover the wallet later if you save the keypair.
-          </CalloutDescription>
-        </Callout>
+          </Alert.Description>
+        </Alert.Root>
         {PgWallet.hasKeysInPage() ? (
           <AsyncButton
             type="button"
-            variant="outline"
+            variant="tertiary"
+            className="mt-lg w-fit"
             onClick={() => PgWallet.export()}
             onError={reportButtonFailure("save the keypair")}
           >
@@ -46,8 +48,8 @@ export const Remove = () => {
         ) : (
           <SaveCurrentKey onBusy={onBusy} />
         )}
-      </MainContent>
-    </ModalFrame>
+      </div>
+    </DsModalFrame>
   );
 };
 
@@ -64,7 +66,7 @@ const SaveCurrentKey = ({ onBusy }: { onBusy: (busy: boolean) => void }) => {
           name={current.name}
           onError={setError}
           onBusy={onBusy}
-          className="mt-4"
+          className="mt-lg"
         />
         {error && <Desc>{error}</Desc>}
       </>
@@ -72,28 +74,7 @@ const SaveCurrentKey = ({ onBusy }: { onBusy: (busy: boolean) => void }) => {
   );
 };
 
-const MainContent = styled.div`
-  display: flex;
-  flex-direction: column;
-  padding: 0 1rem;
-
-  & > a {
-    margin-top: 1rem;
-  }
-
-  & > button {
-    margin-top: 1rem;
-    width: fit-content;
-  }
-`;
-const MainText = styled.span`
-  font-weight: bold;
-`;
-
-const Desc = styled.span`
-  ${({ theme }) => css`
-    font-size: ${theme.font.code.size.small};
-    color: ${theme.colors.default.textSecondary};
-    margin-top: 0.5rem;
-  `}
-`;
+/** A quiet line under the question, or what the key page said */
+const Desc = ({ children }: { children: string }) => (
+  <p className="mt-xs type-body-xs text-subtle">{children}</p>
+);

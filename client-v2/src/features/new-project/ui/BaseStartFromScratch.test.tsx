@@ -48,11 +48,12 @@ it("offers each framework, the project name and Start", () => {
   const picker = screen.getByLabelText("Framework");
   expect(picker.textContent).toContain("Anchor");
   expect(picker.textContent).toContain("Native");
-  expect(screen.getByLabelText("Project name")).toHaveProperty(
-    "placeholder",
-    "anchor-project"
+  const field = screen.getByLabelText("Project name");
+  expect(field).toHaveProperty("placeholder", "Name your project");
+  expect(field.getAttribute("aria-description")).toBe(
+    "Left empty, the project is named anchor-project"
   );
-  expect(start().textContent).toBe("Start →");
+  expect(start().textContent).toBe("Start");
   expect(screen.getByText("Start from scratch")).toBeTruthy();
 });
 

@@ -1,7 +1,7 @@
+import { RiAlertFill } from "@remixicon/react";
 import { FC } from "react";
 
-import { Icon } from "@/shared/ui/icon";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgExplorer } from "../../../../../utils";
 
@@ -24,7 +24,7 @@ export const ReplaceItem: FC<React.PropsWithChildren<ReplaceItemProps>> = ({
   };
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="replace-item"
       title
       buttonProps={{
@@ -32,19 +32,20 @@ export const ReplaceItem: FC<React.PropsWithChildren<ReplaceItemProps>> = ({
         onSubmit: replaceItem,
       }}
     >
-      <div className="flex items-center justify-center">
-        <div className="size-6 [&>svg]:size-full">
-          <Icon name="warning" className="text-warning" />
-        </div>
-        <div className="ml-4 flex flex-col">
-          <span className="font-bold">
+      <div className="flex items-center justify-center gap-lg">
+        <RiAlertFill
+          aria-hidden
+          className="size-icon-lg shrink-0 text-warning"
+        />
+        <div className="flex flex-col gap-xs">
+          <span className="type-body-sm-strong text-strong">
             '{itemName}' already exists. Do you want to replace it?
           </span>
-          <span className="mt-2 text-[0.75rem] text-[color:var(--text-secondary)]">
+          <span className="type-body-xs text-subtle">
             This action is irreversible.
           </span>
         </div>
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };

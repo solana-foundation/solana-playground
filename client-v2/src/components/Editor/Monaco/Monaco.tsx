@@ -15,6 +15,7 @@ import {
   useSendAndReceiveCustomEvent,
 } from "../../../hooks";
 import { resolveColor, TRANSPARENT } from "../../../shared/lib/css-color";
+import { isDsCodeColors } from "../../../themes/code-colors";
 import {
   PgCommand,
   PgCommon,
@@ -53,6 +54,17 @@ const resolveEditorColors = (colors: Record<string, string>) =>
       color === "inherit" ? TRANSPARENT : resolveColor(color),
     ])
   );
+
+/** The diff and gutter-mark colours of the design system's look */
+const DS_DIFF_COLORS = {
+  "diffEditor.insertedLineBackground": "var(--code-diff-added-bg)",
+  "diffEditor.insertedTextBackground": "var(--code-diff-added-mark)",
+  "diffEditor.removedLineBackground": "var(--code-diff-removed-bg)",
+  "diffEditor.removedTextBackground": "var(--code-diff-removed-mark)",
+  "editorGutter.addedBackground": "var(--code-diff-added-edge)",
+  "editorGutter.modifiedBackground": "var(--code-diff-changed-edge)",
+  "editorGutter.deletedBackground": "var(--code-diff-removed-edge)",
+};
 
 /** Monaco's own scrollbar sizes, which the desktop keeps */
 const DESK_SCROLLBAR = {
@@ -168,6 +180,10 @@ const Monaco = () => {
         "editorOverviewRuler.findMatchForeground":
           theme.colors.default.textSecondary,
         "minimap.findMatchHighlight": theme.colors.default.textSecondary,
+
+        // The old look keeps Monaco's own red and green; the design system's
+        // look draws added, removed and changed lines in `--code-diff-*`
+        ...(isDsCodeColors() ? DS_DIFF_COLORS : {}),
 
         ////////////////////////////// Dropdown //////////////////////////////
         "dropdown.background": editorStyles.tooltip.bg,
@@ -289,6 +305,8 @@ const Monaco = () => {
       fontFamily: theme.components.editor.default.fontFamily,
       ...editorFont({ phone }),
       minimap: { enabled: !phone },
+      // Air above the first line and under the last, not flush with the edges
+      padding: { top: 8, bottom: 8 },
       scrollbar: phone ? PHONE_SCROLLBAR : DESK_SCROLLBAR,
       overviewRulerLanes: phone ? 0 : 3,
       overviewRulerBorder: !phone,

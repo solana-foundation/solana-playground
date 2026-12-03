@@ -1,14 +1,44 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import { ChevronRight } from "lucide-react";
+import { RiArrowRightSLine, RiCheckLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import type { ReactNode } from "react";
 import { useState } from "react";
 
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
+import type { TutorialProgress } from "@/entities/tutorial";
+import { TutorialRow } from "@/entities/tutorial";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import { byLevel, LEVEL_FIRST } from "../lib/levels";
-import { groupedEyebrow } from "../lib/tutorial-eyebrow";
 import type { TutorialItem } from "../model/use-tutorial-list";
-import BaseTutorialCard from "./BaseTutorialCard";
+
+/** What a row's one button says, by how far the user is */
+const rowLabel = (title: string, progress: TutorialProgress): string => {
+  if (progress.state === "completed") return `${title} completed. Open it`;
+  if (progress.state === "started") return `Continue ${title}`;
+  return `Open ${title}`;
+};
+
+/** Beside the name: the page the user is on once started, a tick once completed */
+const progressAside = (progress: TutorialProgress): ReactNode => {
+  if (progress.state === "started") {
+    return (
+      <span className="ms-xs type-body-xs font-normal text-subtle">
+        {`${progress.page} of ${progress.pages}`}
+      </span>
+    );
+  }
+  if (progress.state === "completed") {
+    return (
+      <span
+        aria-hidden="true"
+        className="ms-xs inline-flex size-4 items-center justify-center rounded-full bg-green-muted align-middle text-green"
+      >
+        <RiCheckLine data-card-tick className="size-icon-xs" />
+      </span>
+    );
+  }
+  return undefined;
+};
 
 export interface BaseTutorialLevelsProps {
   items: readonly TutorialItem[];
@@ -33,7 +63,7 @@ const BaseTutorialLevels = ({
 }: BaseTutorialLevelsProps) => {
   const [opened, setOpened] = useState<string[]>([]);
   return (
-    <div className="flex flex-col gap-12">
+    <div className="flex flex-col gap-4xl max-md:gap-2xl">
       {byLevel(items).map((g) => {
         const more = !searching && g.items.length > LEVEL_FIRST;
         const open = opened.includes(g.level);
@@ -41,54 +71,66 @@ const BaseTutorialLevels = ({
         const id = `level-${g.level.toLowerCase()}`;
         return (
           <section key={g.level} aria-labelledby={id}>
-            <div className="mb-2.5 flex min-h-9 items-baseline gap-2">
-              <h2
-                id={id}
-                className="font-heading text-[1.25rem] leading-[1.5rem] font-medium text-foreground"
-              >
+            <div className="mb-sm flex min-h-control-md items-baseline gap-xs max-md:mb-0 max-md:min-h-control-sm max-md:items-center">
+              <h2 id={id} className="type-heading-lg text-strong">
                 {g.level}
               </h2>
-              <span className="text-[1rem] text-subtle tabular-nums">
-                {g.items.length}
-              </span>
+              <span className="type-body-sm text-subtle">{g.items.length}</span>
               {more ? (
                 <Button
                   variant="ghost"
                   size="sm"
+                  trim="end"
                   aria-expanded={open}
                   onClick={() =>
                     setOpened((o) =>
                       open ? o.filter((l) => l !== g.level) : [...o, g.level]
                     )
                   }
-                  className="-mr-2 ml-auto text-[0.8125rem] text-muted-foreground"
+                  className="ms-auto"
+                  endIcon={
+                    <RiArrowRightSLine
+                      aria-hidden="true"
+                      className={`transition-transform motion-reduce:transition-none ${
+                        open ? "-rotate-90" : "rotate-90"
+                      }`}
+                    />
+                  }
                 >
                   {open ? "Show less" : "Show all"}
-                  <ChevronRight
-                    aria-hidden="true"
-                    className={cn(
-                      "size-3.5 transition-transform duration-200 motion-reduce:transition-none",
-                      open ? "-rotate-90" : "rotate-90"
-                    )}
-                  />
                 </Button>
               ) : null}
             </div>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
+            <ul className="m-0 flex list-none flex-col p-0">
               {shown.map((t) => (
-                <BaseTutorialCard
+                <TutorialRow
                   key={t.id}
-                  title={t.title}
+                  name={t.title}
                   description={t.description}
-                  eyebrow={groupedEyebrow(t)}
                   framework={t.framework}
-                  progress={t.progress}
-                  open={t.open}
+                  label={rowLabel(t.title, t.progress)}
+                  aside={progressAside(t.progress)}
+                  line={
+                    <>
+                      {t.open?.state === "running" && t.open.text && (
+                        <p className="type-body-xs text-subtle">
+                          {t.open.text}
+                        </p>
+                      )}
+                      {t.open?.state === "failed" && (
+                        <p role="alert" className="type-body-xs text-danger">
+                          {t.open.message}
+                        </p>
+                      )}
+                    </>
+                  }
                   busy={busy}
-                  onOpen={() => onOpen(t.id)}
+                  onOpen={() =>
+                    onOpen(t.id).catch(reportButtonFailure(`open ${t.title}`))
+                  }
                 />
               ))}
-            </div>
+            </ul>
           </section>
         );
       })}

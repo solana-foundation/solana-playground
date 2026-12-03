@@ -1,17 +1,22 @@
-import { ArrowUp } from "lucide-react";
+import { RiArrowUpLine, RiStopFill } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 import { useEffect, useRef, useState } from "react";
 
 import type { Placeholder } from "@/features/tutorial-conversation";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import {
-  Composer,
-  ComposerInput,
-  ComposerSend,
-  ComposerToolbar,
-} from "@/shared/ui/composer";
+// TODO(ui-refresh): the old kit's composer, kept for its Enter, busy and
+// fold behaviour, which the DS `MessageComposer` does not have; skinned with
+// the DS's tokens below
+import { Composer, ComposerInput, ComposerToolbar } from "@/shared/ui/composer";
 
-import { ACTION, ACTION_FILL } from "./card-action";
+import { ACTION, ACTION_FILL, ACTION_SIZE } from "./card-action";
+
+/**
+ * The old composer's box on the design system's tokens: the elevated surface
+ * with its edge, which lights on focus as a DS field's does
+ */
+const BOX =
+  "rounded-field border-transparent bg-elevated shadow-elevation-1 transition-colors focus-within:ring-0";
 
 export interface BaseTutorialComposerProps {
   value: string;
@@ -102,7 +107,9 @@ const BaseTutorialComposer = ({
   if (phone && waiting && onStart) {
     return (
       <Button
-        className={cn(ACTION, ACTION_FILL, "h-12 w-full pointer-coarse:h-12")}
+        size={ACTION_SIZE}
+        variant={ACTION_FILL}
+        className={cn(ACTION, "h-12 w-full pointer-coarse:h-12")}
         onClick={onStart}
       >
         Start step 1
@@ -110,10 +117,10 @@ const BaseTutorialComposer = ({
     );
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-xs">
       {onStart && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-caption text-subtle">Ready to start the lesson?</p>
+        <div className="flex flex-wrap items-center gap-xs">
+          <p className="type-body-xs text-subtle">Ready to start the lesson?</p>
           <Button size="sm" onClick={onStart}>
             Start step 1
           </Button>
@@ -122,13 +129,13 @@ const BaseTutorialComposer = ({
       {chips && (
         <div
           role="group"
-          className="flex flex-wrap gap-2"
+          className="flex flex-wrap gap-2xs"
           aria-label="Ask next"
         >
           {chips.map((label, i) => (
             <Button
               key={label}
-              variant="outline"
+              variant="tertiary"
               size="sm"
               onClick={() => onChip(i)}
             >
@@ -138,7 +145,7 @@ const BaseTutorialComposer = ({
         </div>
       )}
       {note && (
-        <p role="status" className="text-caption text-subtle">
+        <p role="status" className="type-body-xs text-subtle">
           {note}
         </p>
       )}
@@ -168,13 +175,13 @@ const BaseTutorialComposer = ({
         }}
         data-open={open || undefined}
         data-waiting={waiting || undefined}
-        className={cn(!open && "flex-row items-center")}
+        className={cn(BOX, !open && "flex-row items-center")}
       >
         <ComposerInput
           // A 22 px line, not 15 × 1.5: 22.5 made the box half a pixel off.
           // A coarse pointer keeps its 16 px text, which stops iOS zooming in
           className={cn(
-            "leading-[22px] placeholder:text-muted-foreground/80! max-md:max-h-[calc(4lh+1.25rem)] pointer-fine:max-md:text-[0.9375rem] pointer-fine:max-md:font-[350]",
+            "leading-[22px] text-strong placeholder:text-subtle! max-md:max-h-[calc(4lh+1.25rem)] pointer-fine:max-md:text-[0.9375rem] pointer-fine:max-md:font-[350]",
             !open && "min-h-10 pt-2.5 pb-2.5 max-md:min-h-11"
           )}
           value={value}
@@ -199,11 +206,29 @@ const BaseTutorialComposer = ({
           }}
         />
         <ComposerToolbar className={cn(!open && "py-1 pr-1")}>
-          {/* The prototype's Send: 32 px at every width, 44 px for a finger.
-              The panel's composer keeps its own 48 px on a phone */}
-          <ComposerSend className="max-md:size-8 max-md:data-[slot=composer-send]:[&_svg]:size-4 pointer-coarse:size-11 disabled:bg-surface-hover disabled:text-subtle disabled:opacity-100">
-            <ArrowUp />
-          </ComposerSend>
+          {/* The assistant's Send and Stop: the design system's primary icon
+              button, 32 px, 44 px for a finger */}
+          {busy ? (
+            <Button
+              type="button"
+              data-slot="composer-stop"
+              size="sm"
+              aria-label="Stop"
+              icon={<RiStopFill aria-hidden />}
+              onClick={onStop}
+              className="ms-auto pointer-coarse:size-11"
+            />
+          ) : (
+            <Button
+              type="submit"
+              data-slot="composer-send"
+              size="sm"
+              aria-label="Send"
+              disabled={value.trim() === ""}
+              icon={<RiArrowUpLine aria-hidden />}
+              className="ms-auto pointer-coarse:size-11"
+            />
+          )}
         </ComposerToolbar>
       </Composer>
     </div>

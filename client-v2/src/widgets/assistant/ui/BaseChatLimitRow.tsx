@@ -1,7 +1,7 @@
 import type { ChatLimitExceeded } from "@/features/persistence";
-import { Callout, CalloutDescription, CalloutTitle } from "@/shared/ui/callout";
 
 import { chatLimitText } from "../model/chat-limit";
+import { Notice } from "./Notice";
 
 export interface BaseChatLimitRowProps {
   limit: ChatLimitExceeded;
@@ -15,11 +15,15 @@ export interface BaseChatLimitRowProps {
 export function BaseChatLimitRow({ limit }: BaseChatLimitRowProps) {
   return (
     // The composer's own inset (`AssistantComposer`), so the two rows line up
-    <div className="shrink-0 px-3 pt-2">
-      <Callout id="assistant-chat-limit" variant="warning" role="status">
-        <CalloutTitle>Conversations are not syncing</CalloutTitle>
-        <CalloutDescription>{chatLimitText(limit)}</CalloutDescription>
-      </Callout>
+    <div className="shrink-0 px-md pt-xs">
+      <Notice
+        id="assistant-chat-limit"
+        tone="warning"
+        role="status"
+        title="Conversations are not syncing"
+      >
+        {chatLimitText(limit)}
+      </Notice>
     </div>
   );
 }

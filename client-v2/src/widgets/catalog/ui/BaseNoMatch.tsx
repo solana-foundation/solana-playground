@@ -1,6 +1,6 @@
-import { Search } from "lucide-react";
+import { RiSearchLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 
-import { Button } from "@/shared/ui/button";
 import {
   Empty,
   EmptyContent,
@@ -8,7 +8,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@/shared/ui/empty";
+} from "@/shared/ds/empty";
 
 export interface BaseNoMatchProps {
   /** The list's things, plural and lowercase: "tutorials", "programs" */
@@ -26,30 +26,20 @@ export interface BaseNoMatchProps {
  * above the line, and one quiet way back.
  */
 const BaseNoMatch = ({ label, query, onClear }: BaseNoMatchProps) => (
-  // Spaced by group, as the editor's no-files state: the icon 12 px over the
-  // title, the title and its line a tight pair, the action 24 px below
-  <Empty className="flex-none gap-6 bg-surface-panel px-6 py-10">
+  // Spaced by group, as the editor's no-files state: the icon over the
+  // title, the title and its line a tight pair, the action below
+  <Empty className="flex-none gap-xl bg-elevated px-2xl py-4xl">
     <EmptyHeader className="gap-1">
-      <EmptyMedia className="mb-2 text-muted-foreground">
-        <Search className="size-6" aria-hidden />
+      <EmptyMedia className="mb-xs text-subtle">
+        <RiSearchLine className="size-icon-lg" aria-hidden />
       </EmptyMedia>
-      <EmptyTitle
-        role="heading"
-        aria-level={2}
-        className="text-lg leading-tight text-foreground"
-      >
+      <EmptyTitle role="heading" aria-level={2} className="type-heading-lg">
         {`No ${label} match “${query}”`}
       </EmptyTitle>
-      <EmptyDescription className="font-read">
-        Try a shorter word.
-      </EmptyDescription>
+      <EmptyDescription>Try a shorter word.</EmptyDescription>
     </EmptyHeader>
     <EmptyContent>
-      <Button
-        variant="outline"
-        className="pointer-coarse:h-11 pointer-coarse:px-5"
-        onClick={onClear}
-      >
+      <Button variant="tertiary" onClick={onClear}>
         Clear search
       </Button>
     </EmptyContent>

@@ -1,13 +1,6 @@
+import { Badge } from "@solana/ui/badge";
+import { Field } from "@solana/ui/field";
 import type { ReactNode } from "react";
-
-import { cn } from "@/shared/lib/utils";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldLabel,
-} from "@/shared/ui/field";
-import { Tag } from "@/shared/ui/tag";
 
 interface BaseSettingRowProps {
   name: string;
@@ -41,44 +34,37 @@ const BaseSettingRow = ({
 }: BaseSettingRowProps) => {
   const stacked = phone && !small;
   return (
-    <Field
-      orientation="horizontal"
+    <Field.Root
       data-layout={stacked ? "stacked" : "inline"}
-      className={cn(
-        "min-h-14 gap-6 px-4 py-3",
-        stacked && "flex-col items-stretch gap-2.5"
-      )}
+      className={`min-h-14 px-lg py-5 ${
+        stacked
+          ? "flex-col items-stretch gap-sm"
+          : "flex-row items-center justify-between gap-2xl"
+      }`}
     >
-      <FieldContent className="min-w-0">
-        <FieldLabel
+      <div className="flex min-w-0 flex-col gap-1.5">
+        {/* The strong label is 14px Suisse Book (450); a title here is 13px Regular */}
+        <Field.Label
           htmlFor={controlId}
-          className={cn(
-            "text-caption font-act text-foreground",
-            phone && "text-control"
-          )}
+          className="flex items-center gap-xs type-label-sm-strong [--type-label-sm-strong-weight:400]"
         >
           {name}
-          {tag && <Tag>{tag}</Tag>}
-        </FieldLabel>
+          {tag && <Badge size="sm">{tag}</Badge>}
+        </Field.Label>
         {description && (
-          <FieldDescription
-            data-testid={descriptionTestId}
-            className={cn("text-xs", phone && "text-caption font-read")}
-          >
+          <Field.Description data-testid={descriptionTestId}>
             {description}
-          </FieldDescription>
+          </Field.Description>
         )}
-      </FieldContent>
+      </div>
       <div
-        className={cn(
-          "flex shrink-0",
-          stacked ? "w-full" : "justify-end self-center",
-          !stacked && !small && "w-46"
-        )}
+        className={`flex shrink-0 ${
+          stacked ? "w-full" : "justify-end self-center"
+        } ${!stacked && !small ? "w-[11.5rem]" : ""}`}
       >
         {control}
       </div>
-    </Field>
+    </Field.Root>
   );
 };
 

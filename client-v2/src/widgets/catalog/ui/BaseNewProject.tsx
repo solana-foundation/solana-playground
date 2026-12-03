@@ -1,18 +1,12 @@
+import { Tabs } from "@solana/ui/tabs";
 import type { ReactNode } from "react";
-
-import {
-  Segmented,
-  SegmentedCount,
-  SegmentedItem,
-} from "@/shared/ui/segmented";
 
 import type { ListCount } from "../model/lists";
 import type { CatalogPage } from "../model/telemetry";
 import type { BaseCatalogGridProps } from "./BaseCatalogGrid";
-import BaseCatalogGrid from "./BaseCatalogGrid";
 import type { BaseTutorialGridProps } from "./BaseTutorialGrid";
-import BaseTutorialGrid from "./BaseTutorialGrid";
 import CatalogSearch from "./CatalogSearch";
+import { NewProjectPrograms, NewProjectTutorials } from "./NewProjectRows";
 
 export interface BaseNewProjectProps {
   /** Start from scratch, drawn above the lists */
@@ -28,93 +22,94 @@ export interface BaseNewProjectProps {
   grid: Omit<BaseCatalogGridProps, "label" | "query" | "onClear">;
 }
 
-const COUNT_TEXT: Record<"loading" | "failed", string> = {
-  loading: "…",
-  failed: "?",
-};
-
-const countText = (count: ListCount) =>
-  typeof count === "number" ? String(count) : COUNT_TEXT[count];
-
 const TABS: { value: CatalogPage; label: string }[] = [
   { value: "tutorials", label: "Tutorials" },
   { value: "programs", label: "Programs" },
 ];
 
 /**
- * The prototype's "What do you want to build?": start from scratch, then
- * Tutorials and Programs as one choice with a count each beside the search
- * field, then the chosen list's cards, as a page beside Tutorials and
- * Programs, at their width.
+ * New project as a page of its own, beside Tutorials and Programs: a title,
+ * then three sections on the page's surface with no boxes: start from
+ * scratch, import a link, and explore, where Tutorials and Programs are
+ * tabs over one search field and the chosen list's rows.
  */
 const BaseNewProject = ({
   scratch,
   tab,
   onTab,
-  counts,
   query,
   onQuery,
   tutorials,
   grid,
 }: BaseNewProjectProps) => (
-  <section
-    data-new-project
-    aria-label="New project"
-    className="mx-auto flex w-full max-w-[46rem] flex-col gap-4 px-4 py-8"
-  >
-    <p className="text-control font-read text-muted-foreground">
-      Start clean, open a real program, or learn through a tutorial. Everything
-      stays in this browser until you deploy.
-    </p>
+  // A page of its own on the DS's page surface, filling the column it
+  // scrolls in, so the window's brand pattern does not show behind it
+  <div data-ds className="flex flex-1 flex-col bg-page">
+    <section
+      data-new-project
+      aria-labelledby="new-project-title"
+      className="mx-auto flex w-full max-w-[50rem] flex-col gap-(--layout-app-section-y) px-3xl pt-20 pb-4xl max-md:px-lg max-md:pt-1"
+    >
+      <header className="flex flex-col gap-xs">
+        <h1
+          id="new-project-title"
+          // On a phone the title row is as tall as Tutorials' and Programs', so
+          // the three titles sit on one line
+          className="type-heading-xl text-strong max-md:flex max-md:min-h-control-lg max-md:items-center"
+        >
+          New project
+        </h1>
+        <p className="type-body-sm text-subtle">
+          Everything stays in this browser until you deploy.
+        </p>
+      </header>
 
-    {scratch}
+      {scratch}
 
-    <div className="flex flex-wrap items-center gap-3">
-      <Segmented
-        variant="boxed"
-        aria-label="Gallery source"
-        value={tab}
-        onValueChange={(next) => {
-          // A press on the chosen item clears the group; keep the choice
-          if (next) onTab(next as CatalogPage);
-        }}
-        className="max-md:w-full"
+      <section
+        aria-label="Explore"
+        className="flex flex-col gap-xl border-t border-separator pt-(--layout-app-section-y)"
       >
-        {TABS.map((t) => (
-          <SegmentedItem
-            key={t.value}
-            value={t.value}
-            className="max-md:flex-1"
+        {/* The picker on the left, the search on the right: a segmented
+            control swaps tutorials for programs under the same search */}
+        <div className="flex flex-wrap items-center gap-md">
+          <Tabs.Root
+            variant="heading"
+            size="sm"
+            value={tab}
+            onValueChange={(next) => onTab(next as CatalogPage)}
           >
-            {t.label}
-            <SegmentedCount>{countText(counts[t.value])}</SegmentedCount>
-          </SegmentedItem>
-        ))}
-      </Segmented>
-      <CatalogSearch
-        label={tab}
-        query={query}
-        onQuery={onQuery}
-        icon={false}
-        className="min-w-40 flex-1 max-w-none"
-      />
-    </div>
-
-    {tab === "tutorials" ? (
-      <BaseTutorialGrid
-        query={query}
-        onClear={() => onQuery("")}
-        {...tutorials}
-      />
-    ) : (
-      <BaseCatalogGrid
-        label={tab}
-        query={query}
-        onClear={() => onQuery("")}
-        {...grid}
-      />
-    )}
-  </section>
+            <Tabs.List aria-label="Gallery source">
+              {TABS.map((t) => (
+                <Tabs.Tab key={t.value} value={t.value}>
+                  {t.label}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs.Root>
+          <CatalogSearch
+            label={tab}
+            query={query}
+            onQuery={onQuery}
+            className="ms-auto w-full max-w-[20rem]"
+          />
+        </div>
+        {tab === "tutorials" ? (
+          <NewProjectTutorials
+            query={query}
+            onClear={() => onQuery("")}
+            {...tutorials}
+          />
+        ) : (
+          <NewProjectPrograms
+            query={query}
+            onClear={() => onQuery("")}
+            {...grid}
+          />
+        )}
+      </section>
+    </section>
+  </div>
 );
 
 export default BaseNewProject;

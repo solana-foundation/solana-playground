@@ -1,31 +1,22 @@
-import { ChevronDownIcon } from "lucide-react";
+import { RiArrowDownSLine } from "@remixicon/react";
+import { Badge } from "@solana/ui/badge";
+import { Collapsible } from "@solana/ui/collapsible";
+import { Field } from "@solana/ui/field";
+import { Input } from "@solana/ui/input";
+import { Link } from "@solana/ui/link";
+import { Radio } from "@solana/ui/radio";
+import { RadioGroup } from "@solana/ui/radio-group";
+import { Select } from "@solana/ui/select";
+import { Spinner } from "@solana/ui/spinner";
+import { Toggle } from "@solana/ui/toggle";
+import { ToggleGroup } from "@solana/ui/toggle-group";
 import type { ReactElement, ReactNode } from "react";
 import { useRef, useState } from "react";
 
 import type { ModelProvider } from "@/shared/lib/ai";
 import { createLogger } from "@/shared/lib/logger";
 import { cn } from "@/shared/lib/utils";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
-import { Field, FieldLabel } from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
-import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group";
-import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
-import { Spinner } from "@/shared/ui/spinner";
-import { Tag } from "@/shared/ui/tag";
 
-import Link from "../../../../components/Link";
 import {
   isSignInFailure,
   PgSession,
@@ -70,17 +61,21 @@ const DEFAULT_PROVIDER = PROVIDERS.find((p) => p.id === "default")!;
 /** Everything behind the accordion: each of these needs a key of your own */
 const ALTERNATIVES = PROVIDERS.filter((p) => p.id !== "default");
 
-/** A field's label: the theme's caption, in sentence case, untracked */
-const FIELD_LABEL = "text-caption font-medium text-foreground";
+/** A group's label, as a field's: the design system's label type */
+const FIELD_LABEL = "type-label-md text-strong";
 
-/** Grey print on the theme's caption size: hints, helpers, the toggle */
-const CAPTION = "text-caption text-muted-foreground";
+/** Grey print a step under the base: hints, helpers, the toggle */
+const CAPTION = "type-body-xs text-subtle";
 
 /** A text toggle that brightens on hover; a phone's touch target is 44 */
 const TEXT_TOGGLE = cn(
   CAPTION,
-  "flex min-h-8 w-fit cursor-pointer items-center gap-1 border-none bg-transparent p-0 font-normal hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:min-h-11"
+  "flex min-h-8 w-fit cursor-pointer items-center gap-1 rounded-item border-none p-0 transition-colors hover:text-strong focus-visible:focus-ring max-md:min-h-11"
 );
+
+/** Each pickable model with the name it is shown by, for a Select's value */
+const itemsOf = (values: readonly string[], label: (value: string) => string) =>
+  values.map((value) => ({ value, label: label(value) }));
 
 /**
  * The backend, and maybe its model, base URL and effort, Connect a model opens
@@ -306,15 +301,14 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
   const providerTag = (p: ProviderInfo) => {
     if (p.id === "default" && pending) {
       return (
-        <Tag variant="neutral">
-          <Spinner />
+        <Badge tone="neutral" icon={<Spinner />}>
           Checking…
-        </Tag>
+        </Badge>
       );
     }
-    if (needsSignInFor(p)) return <Tag variant="warning">sign-in needed</Tag>;
+    if (needsSignInFor(p)) return <Badge tone="warning">sign-in needed</Badge>;
     if (!p.needsKey && !isUnavailable(p)) {
-      return <Tag variant="success">no key needed</Tag>;
+      return <Badge tone="success">no key needed</Badge>;
     }
     return undefined;
   };
@@ -324,11 +318,13 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
     <label
       key={p.id}
       onPointerDown={() => (pointerPick.current = true)}
-      className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-border px-3 py-2.5 transition-colors hover:bg-surface-hover has-focus-visible:ring-2 has-focus-visible:ring-ring has-data-checked:border-primary has-data-checked:bg-primary/6 has-data-disabled:cursor-default has-data-disabled:hover:bg-transparent"
+      className="flex min-h-14 cursor-pointer items-center gap-md rounded-card border border-default px-md py-sm transition-colors hover:bg-elevated-hover has-data-checked:border-default-selected has-data-disabled:cursor-default has-data-disabled:hover:bg-transparent"
     >
-      <RadioGroupItem value={p.id} disabled={isUnavailable(p)} />
+      <Radio.Root value={p.id} disabled={isUnavailable(p)}>
+        <Radio.Indicator />
+      </Radio.Root>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 text-control text-foreground">
+        <span className="flex flex-wrap items-center gap-xs type-label-md text-strong">
           {p.name}
           {providerTag(p)}
         </span>
@@ -342,7 +338,7 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
   const keyHelpId = "assistant-api-key-help";
 
   const form = (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-xl">
       {!current && (
         <p className={CAPTION}>
           The assistant reads your project and proposes fixes you apply. Pick
@@ -350,7 +346,7 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
         </p>
       )}
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-xs">
         <div className={FIELD_LABEL}>Backend</div>
         {defaultBackend === "absent" && (
           <p className={CAPTION}>
@@ -360,12 +356,12 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
         <RadioGroup
           aria-label="Backend"
           value={selectedBar ?? ""}
-          onValueChange={(id) => {
+          onValueChange={(id: unknown) => {
             // The group can only produce an id it was given, so a miss is a bug
             const found = [DEFAULT_PROVIDER, ...ALTERNATIVES].find(
               (p) => p.id === id
             );
-            if (!found) throw new Error(`Unknown provider: ${id}`);
+            if (!found) throw new Error(`Unknown provider: ${String(id)}`);
             pickProvider(found);
             // A click is the end of browsing: fold the list back to the two
             // bars. An arrow is still browsing, so the list stays open.
@@ -380,7 +376,7 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
             pointerPick.current = false;
             if (e.key.startsWith("Arrow")) setExpanded(true);
           }}
-          className="gap-2"
+          className="flex flex-col gap-xs"
         >
           {/* One list in one order, folded or not, so a bar that stays keeps
               its node and its focus across a fold */}
@@ -400,11 +396,12 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
             onClick={() => setExpanded(!showAlternatives)}
           >
             {showAlternatives ? "Hide other backends" : "Bring your own key"}
-            <ChevronDownIcon
+            <RiArrowDownSLine
               aria-hidden="true"
               className={cn(
-                "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
-                showAlternatives && "rotate-180"
+                "size-icon-sm [transition:rotate_var(--motion-collapse-out)]",
+                showAlternatives &&
+                  "rotate-180 [transition:rotate_var(--motion-collapse-in)]"
               )}
             />
           </button>
@@ -412,11 +409,9 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
       </div>
 
       {provider.endpoint && endpoint && (
-        <div className="flex flex-col gap-4">
-          <Field>
-            <FieldLabel htmlFor="assistant-base-url" className={FIELD_LABEL}>
-              Base URL
-            </FieldLabel>
+        <div className="flex flex-col gap-lg">
+          <Field.Root>
+            <Field.Label>Base URL</Field.Label>
             <Input
               id="assistant-base-url"
               value={endpoint.baseUrl}
@@ -428,28 +423,32 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
               autoCapitalize="off"
               spellCheck={false}
             />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="assistant-model" className={FIELD_LABEL}>
-              Model
-            </FieldLabel>
+          </Field.Root>
+          <Field.Root>
+            <Field.Label>Model</Field.Label>
             {provider.endpoint.models && (
-              <Segmented
-                variant="chips"
+              <ToggleGroup
+                size="xs"
+                overflow="wrap"
                 aria-label="Model presets"
                 value={
                   provider.endpoint.models.includes(endpoint.model)
-                    ? endpoint.model
-                    : ""
+                    ? [endpoint.model]
+                    : []
                 }
-                onValueChange={(m) => setEndpoint({ ...endpoint, model: m })}
+                onValueChange={(picked: unknown[]) => {
+                  const m = picked[0];
+                  // One is always chosen: pressing the picked one again keeps it
+                  if (typeof m !== "string") return;
+                  setEndpoint({ ...endpoint, model: m });
+                }}
               >
                 {provider.endpoint.models.map((m) => (
-                  <SegmentedItem key={m} value={m} className="font-mono">
+                  <Toggle key={m} value={m} className="type-mono-xs">
                     {m}
-                  </SegmentedItem>
+                  </Toggle>
                 ))}
-              </Segmented>
+              </ToggleGroup>
             )}
             <Input
               id="assistant-model"
@@ -462,83 +461,103 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
               autoCapitalize="off"
               spellCheck={false}
             />
-          </Field>
+          </Field.Root>
         </div>
       )}
 
       {provider.modelSettings && activeSettings && (
         // Side by side on a desk, where both fit; stacked on a phone
-        <div className="grid gap-4 md:grid-cols-2 md:gap-3">
-          <Field>
-            <FieldLabel
-              htmlFor="assistant-model-select"
-              className={FIELD_LABEL}
-            >
-              Model
-            </FieldLabel>
-            <Select
+        <div className="grid gap-lg md:grid-cols-2 md:gap-md">
+          <Field.Root>
+            <Field.Label>Model</Field.Label>
+            <Select.Root
+              items={itemsOf(provider.modelSettings.models, displayModelName)}
               value={activeSettings.model}
-              onValueChange={(model) =>
-                setSettings({ ...activeSettings, model })
-              }
+              onValueChange={(model) => {
+                if (typeof model !== "string") return;
+                setSettings({ ...activeSettings, model });
+              }}
             >
-              <SelectTrigger
+              <Select.Trigger
                 id="assistant-model-select"
                 aria-label="Model"
                 className="w-full"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {provider.modelSettings.models.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {displayModelName(m)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+                <Select.Value />
+                <Select.Icon />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner alignItemWithTrigger={false}>
+                  <Select.Popup>
+                    <Select.List>
+                      {provider.modelSettings.models.map((m) => (
+                        <Select.Item key={m} value={m}>
+                          <Select.ItemIndicator />
+                          <Select.ItemText>
+                            {displayModelName(m)}
+                          </Select.ItemText>
+                        </Select.Item>
+                      ))}
+                    </Select.List>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </Field.Root>
 
-          <Field>
-            <FieldLabel
-              htmlFor="assistant-effort-select"
-              className={FIELD_LABEL}
-            >
-              Effort
-            </FieldLabel>
-            <Select
+          <Field.Root>
+            <Field.Label>Effort</Field.Label>
+            <Select.Root
+              items={itemsOf(
+                provider.modelSettings.efforts,
+                (e) => EFFORT_LABELS[e as Effort]
+              )}
               value={activeSettings.effort}
-              onValueChange={(effort) =>
-                setSettings({ ...activeSettings, effort: effort as Effort })
-              }
+              onValueChange={(effort) => {
+                if (typeof effort !== "string") return;
+                setSettings({ ...activeSettings, effort: effort as Effort });
+              }}
             >
-              <SelectTrigger
+              <Select.Trigger
                 id="assistant-effort-select"
                 aria-label="Effort"
                 className="w-full"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {provider.modelSettings.efforts.map((e) => (
-                  <SelectItem key={e} value={e}>
-                    {EFFORT_LABELS[e]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+                <Select.Value />
+                <Select.Icon />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner alignItemWithTrigger={false}>
+                  <Select.Popup>
+                    <Select.List>
+                      {provider.modelSettings.efforts.map((e) => (
+                        <Select.Item key={e} value={e}>
+                          <Select.ItemIndicator />
+                          <Select.ItemText>{EFFORT_LABELS[e]}</Select.ItemText>
+                        </Select.Item>
+                      ))}
+                    </Select.List>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </Field.Root>
         </div>
       )}
 
       {provider.needsKey && (
-        <Field>
-          <div className="flex items-baseline justify-between gap-3">
-            <FieldLabel htmlFor="assistant-api-key" className={FIELD_LABEL}>
+        <Field.Root>
+          <div className="flex items-baseline justify-between gap-md">
+            <Field.Label>
               API key{provider.keyOptional ? " (optional)" : ""}
-            </FieldLabel>
+            </Field.Label>
             {provider.keyUrl && (
-              <Link href={provider.keyUrl} className="text-caption">
+              <Link
+                href={provider.keyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="type-body-xs"
+              >
                 Get a key
               </Link>
             )}
@@ -559,12 +578,12 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
             only to {provider.endpoint ? "the endpoint above" : provider.name},
             never to our server.
           </p>
-        </Field>
+        </Field.Root>
       )}
 
       {/* Gone once the sign-in is no longer what the action does */}
       {needsSignIn && signInError && (
-        <p role="alert" className="text-caption text-error">
+        <p role="alert" className="type-body-xs text-danger">
           {signInError}
         </p>
       )}
@@ -572,24 +591,21 @@ const Connect = ({ defaultBackend, preset, frame }: ConnectProps) => {
       {!current && (
         // Trust detail for whoever wants it, closed so it does not compete
         // with the form
-        <Collapsible>
-          <CollapsibleHeading
-            className={cn(TEXT_TOGGLE, "data-[state=open]:text-foreground")}
-          >
+        <Collapsible.Root>
+          <Collapsible.Trigger className={TEXT_TOGGLE}>
             What the assistant can access
-            <CollapsibleChevron className="size-3.5" />
-          </CollapsibleHeading>
-          <CollapsibleContent>
-            <dl className="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1.5 pt-2 text-caption">
+          </Collapsible.Trigger>
+          <Collapsible.Panel>
+            <dl className="grid grid-cols-[4.5rem_1fr] gap-x-md gap-y-2xs pt-xs type-body-xs">
               {CAPABILITIES.map(({ tag, text }) => (
                 <div key={tag} className="contents">
-                  <dt className="font-mono text-subtle">{tag}</dt>
-                  <dd className="m-0 text-muted-foreground">{text}</dd>
+                  <dt className="type-mono-xs text-muted">{tag}</dt>
+                  <dd className="m-0 text-subtle">{text}</dd>
                 </div>
               ))}
             </dl>
-          </CollapsibleContent>
-        </Collapsible>
+          </Collapsible.Panel>
+        </Collapsible.Root>
       )}
     </div>
   );

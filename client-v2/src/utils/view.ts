@@ -153,11 +153,19 @@ export const DEFAULT_TOAST_DURATION = 5000;
 /** A toast's id: what to reuse to replace it, or to close it */
 export type ToastId = string | number;
 
+/**
+ * What kind of news a toast is, drawn as its feedback icon; a toast without
+ * one is plain news and has no icon. `danger` is announced urgently.
+ */
+export type ToastTone = "info" | "success" | "warning" | "danger";
+
 /** How a toast behaves; `name` is its telemetry name, kebab-case */
 export type ToastOptions = {
   name: string;
   /** Reuse to replace a toast; generated when absent */
   id?: ToastId;
+  /** Its feedback icon; none when absent */
+  tone?: ToastTone;
   /** Milliseconds, or "persistent" to stay until closed; `DEFAULT_TOAST_DURATION` by default */
   duration?: number | "persistent";
 };

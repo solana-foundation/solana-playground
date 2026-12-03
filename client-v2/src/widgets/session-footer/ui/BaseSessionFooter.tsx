@@ -1,15 +1,9 @@
-import { ChevronsUpDown } from "lucide-react";
+import { Button } from "@solana/ui/button";
+import { Menu } from "@solana/ui/menu";
+import { Spinner } from "@solana/ui/spinner";
 import type { ReactNode, Ref } from "react";
 
 import { cn } from "@/shared/lib/utils";
-import { DropdownMenu, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
-import {
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/shared/ui/sidebar";
-import { Spinner } from "@/shared/ui/spinner";
 
 import type { AccountLine, AccountView } from "../model/account";
 import {
@@ -18,21 +12,21 @@ import {
   accountLines,
   lineText,
 } from "../model/account";
-import AccountAvatar from "./AccountAvatar";
+import AccountAvatar, { initialsOf } from "./AccountAvatar";
 
 const LINE_STYLE: Record<AccountLine["kind"], string> = {
-  "saved-here": "text-muted-foreground",
-  "signing-in": "text-muted-foreground",
-  failed: "text-destructive",
-  login: "text-muted-foreground",
-  offline: "text-muted-foreground",
-  "session-ended": "text-warning-ink",
+  "saved-here": "text-subtle",
+  "signing-in": "text-subtle",
+  failed: "text-danger",
+  login: "text-subtle",
+  offline: "text-subtle",
+  "session-ended": "text-warning",
 };
 
 export interface BaseSessionFooterProps {
   account: AccountView;
   /** The status row (`widgets/status`), over the account row */
-  status: ReactNode;
+  status?: ReactNode;
   onCancelSignIn: () => void;
   /** The account menu's content (`BaseAccountMenu`) */
   menu: ReactNode;
@@ -44,7 +38,7 @@ export interface BaseSessionFooterProps {
 /**
  * The navigation's foot, as the prototype draws it: the status row (which
  * cluster, the AI, the Rust analyzer), and who you are. The account row opens
- * the account menu.
+ * the account menu (`BaseAccountMenu`, the DS's Menu).
  */
 const BaseSessionFooter = ({
   account,
@@ -55,89 +49,111 @@ const BaseSessionFooter = ({
   accountRef,
 }: BaseSessionFooterProps) => {
   const { primary, line } = accountLines(account);
+  // Whose account the row shows, if anyone's: a session that ended keeps it
+  const hasAccount =
+    account.session.status === "signed-in" ||
+    account.session.status === "expired";
   const isPending = account.session.status === "pending";
   return (
     // The status row sits where the prototype draws "● Devnet"
-    <div className="flex w-full flex-col gap-1">
+    <div data-ds className="flex w-full min-w-0 flex-col gap-1">
       {status}
-      <SidebarMenu className="w-full">
-        <SidebarMenuItem>
-          <DropdownMenu onOpenChange={onMenuOpenChange}>
-            <DropdownMenuTrigger asChild>
-              <SidebarMenuButton
-                ref={accountRef}
-                size="lg"
-                // The prototype's 40 px account row, under the 28 px rows: an
-                // 22 px avatar centred on the status dots and Get set up's
-                // circles (23 px), the name at 40 px with their words; on a
-                // phone a fingertip tall in the body type, its avatar at 32
-                // While signing in, Cancel sits on the row's right edge: the
-                // default menu-action room (pr-8) is narrower than its word, so
-                // the room is Cancel's width and a little air, and the line
-                // truncates before it
-                className={cn(
-                  "h-10 gap-1.5 pl-1 text-[0.8125rem] [&_[data-slot=avatar]]:size-5.5 max-md:h-12 max-md:gap-3 max-md:pl-2 max-md:text-body max-md:[&_[data-slot=avatar]]:size-8",
-                  isPending &&
-                    "group-has-data-[sidebar=menu-action]/menu-item:pr-15"
-                )}
-                aria-label={accountLabel(account)}
-                aria-busy={account.sending || undefined}
-              >
-                <AccountAvatar
-                  image={accountImage(account)}
-                  sending={account.sending}
-                />
-                <span className="flex min-w-0 flex-col leading-tight">
-                  <span className="truncate font-label text-foreground">
-                    {primary}
-                  </span>
-                  {line && (
-                    <span
-                      // A failure or a session's end is announced; a failure's
-                      // reason is in full in the menu
-                      role={
-                        line.kind === "failed" || line.kind === "session-ended"
-                          ? "status"
-                          : undefined
-                      }
-                      title={line.kind === "failed" ? line.message : undefined}
-                      className={cn("truncate text-xs", LINE_STYLE[line.kind])}
-                    >
-                      {lineText(line)}
-                    </span>
+      <ul className="flex w-full min-w-0 flex-col">
+        <li className="relative">
+          <Menu.Root onOpenChange={onMenuOpenChange}>
+            <Menu.Trigger
+              ref={accountRef}
+              render={
+                <button
+                  type="button"
+                  // A card as Get set up is (the design lead's, 2 Dec), its fill
+                  // always, a step darker on hover: 4px from the
+                  // column's sides, its corners, two lines tall in every state
+                  // (48px), the name over its line as a signed-in name is over
+                  // its login. The DS avatar at its smallest (28px), centred on
+                  // Get set up's step icons (28px); a fill on hover and while
+                  // the menu is open. On a phone a fingertip tall, its avatar at
+                  // 32. While signing in, Cancel sits on the row's end: the room
+                  // is Cancel's width and a little air, and the line truncates
+                  // before it
+                  className={cn(
+                    "flex h-12 w-full min-w-0 items-center gap-xs overflow-hidden rounded-card bg-emphasized ps-2.5 pe-sm text-start type-body-xs text-subtle outline-none transition-colors hover:bg-emphasized-hover focus-visible:focus-ring-inset data-popup-open:bg-emphasized-hover [&>svg]:size-icon-sm [&>svg]:shrink-0 [&_[data-slot=avatar]]:size-7 max-md:gap-md max-md:ps-xs max-md:[&_[data-slot=avatar]]:size-8",
+                    isPending && "pe-15"
                   )}
+                  aria-label={accountLabel(account)}
+                  aria-busy={account.sending || undefined}
+                />
+              }
+            >
+              <AccountAvatar
+                image={accountImage(account)}
+                sending={account.sending}
+                initials={
+                  accountImage(account) === undefined && hasAccount
+                    ? initialsOf(primary)
+                    : undefined
+                }
+              />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span
+                  // The steps' labels' style above it (the design lead's)
+                  className="truncate type-control-sm text-strong"
+                >
+                  {primary}
                 </span>
-                {/* While signing in, Cancel is the row's trailing item: no
-                    chevron under it. A send in flight keeps its spinner, which
-                    sits left of the room kept for Cancel */}
-                {account.sending ? (
-                  <Spinner aria-label="Sending feedback" className="ml-auto" />
-                ) : (
-                  !isPending && (
-                    <ChevronsUpDown
-                      aria-hidden
-                      className="ml-auto text-muted-foreground"
-                    />
-                  )
+                {line && (
+                  <span
+                    // A failure or a session's end is announced; a failure's
+                    // reason is in full in the menu
+                    role={
+                      line.kind === "failed" || line.kind === "session-ended"
+                        ? "status"
+                        : undefined
+                    }
+                    title={line.kind === "failed" ? line.message : undefined}
+                    className={cn(
+                      // A size under the name: 12px, which the DS's body
+                      // has no step for (its caption is the small capitals')
+                      "truncate type-body-xs text-[12px] leading-4",
+                      LINE_STYLE[line.kind]
+                    )}
+                  >
+                    {lineText(line)}
+                  </span>
                 )}
-              </SidebarMenuButton>
-            </DropdownMenuTrigger>
+              </span>
+              {/* No chevron at the end (the design lead's, 2 Dec): the
+                    card opens the account menu as a whole. A send in flight
+                    shows its spinner there, before the room kept for Cancel */}
+              {account.sending && (
+                // The DS spinner is drawn only, so the wait is named round it
+                <span
+                  role="status"
+                  aria-label="Sending feedback"
+                  className="ms-auto inline-flex"
+                >
+                  <Spinner className="size-icon-sm" />
+                </span>
+              )}
+            </Menu.Trigger>
             {menu}
-          </DropdownMenu>
+          </Menu.Root>
           {isPending && (
             // The popup cannot be asked whether it is still open once GitHub has
             // taken it over, so this is the way out short of the ten-minute
             // timeout -- see `popup-channel.ts`
-            <SidebarMenuAction
+            <Button
+              variant="ghost"
+              size="xs"
               onClick={onCancelSignIn}
-              // Centred on the row at either height (40 px, 48 px on a phone)
-              className="aspect-auto w-auto px-1.5 text-xs peer-data-[size=lg]/menu-button:top-1/2 peer-data-[size=lg]/menu-button:-translate-y-1/2"
+              // Centred on the card, on its end
+              className="absolute end-2 top-1/2 -translate-y-1/2"
             >
               Cancel
-            </SidebarMenuAction>
+            </Button>
           )}
-        </SidebarMenuItem>
-      </SidebarMenu>
+        </li>
+      </ul>
     </div>
   );
 };

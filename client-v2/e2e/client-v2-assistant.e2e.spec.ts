@@ -184,7 +184,8 @@ test("client-v2-assistant: No default backend", async ({ page }) => {
   await input(page).fill("Say hello");
   const send = page.getByRole("button", { name: "Send", exact: true });
   await expect(send).toBeDisabled();
-  await expect(send).toHaveCSS("cursor", "default");
+  // The design system's disabled button
+  await expect(send).toHaveCSS("cursor", "not-allowed");
   await expect(modelButton(page, "Connect a model")).toHaveCSS(
     "cursor",
     "pointer"
@@ -193,8 +194,16 @@ test("client-v2-assistant: No default backend", async ({ page }) => {
   // Enter sends nothing; by the time Send's tooltip has opened, a dialog or a
   // turn it had started would show
   await input(page).press("Enter");
+  // A Base UI tooltip opens on keyboard focus, not on a script's `focus()`
   await send.focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Connect a model to send");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  // A DS tooltip (Base UI) has no `tooltip` role; it opens in Base UI's portal
+  await expect(
+    page
+      .locator("[data-base-ui-portal]")
+      .getByText("Connect a model to send", { exact: true })
+  ).toBeVisible();
   const dialog = page.getByRole("dialog", { name: "Connect a model" });
   await expect(dialog).toBeHidden();
   expect(turns).toBe(0);
@@ -325,8 +334,7 @@ test.describe("Connect a model", () => {
         name: "Connect",
         exact: true,
       });
-      await expect(connect).toHaveAttribute("data-slot", "button");
-      await expect(connect).toHaveAttribute("data-variant", "default");
+      await expect(connect).toHaveAttribute("data-variant", "primary");
       await connect.click();
 
       await expect(dialog).toBeHidden(LONG);
@@ -343,7 +351,7 @@ test.describe("Connect a model", () => {
       await openProject(page, "connect-phone");
       await page.setViewportSize(PHONE);
       await waitForPhonePage(page, "Work");
-      await page.getByRole("radio", { name: "Chat" }).click();
+      await page.getByRole("button", { name: "Chat", exact: true }).click();
       const work = page.getByRole("region", { name: "Work" });
       await expect(work).toBeInViewport();
       await work.getByRole("button", { name: "More", exact: true }).click();
@@ -353,13 +361,22 @@ test.describe("Connect a model", () => {
       const dialog = page.getByRole("dialog", { name: "Connect a model" });
       await expect(dialog).toBeVisible(LONG);
 
-      // A page of its own: the box fills the screen
+      // A sheet of the screen's whole width, on its bottom edge (the design
+      // system's floating sheet sits 4 px in from the window)
       await expect
         .poll(async () => {
           const box = await dialog.boundingBox();
-          return box && [box.x, box.y, box.width, box.height];
+          return (
+            box !== null &&
+            box.x >= 0 &&
+            box.x + box.width <= PHONE.width &&
+            box.width >= PHONE.width - 16 &&
+            box.y >= 0 &&
+            box.y + box.height <= PHONE.height &&
+            box.y + box.height >= PHONE.height - 8
+          );
         })
-        .toEqual([0, 0, PHONE.width, PHONE.height]);
+        .toBe(true);
       // The connect button is in reach without scrolling
       const connect = dialog.getByRole("button", {
         name: "Connect",
@@ -462,7 +479,7 @@ const openOnPhone = async (page: Page, name: string) => {
   await openProject(page, name);
   await page.setViewportSize(PHONE);
   await waitForPhonePage(page, "Work");
-  await page.getByRole("radio", { name: "Chat" }).click();
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
   await expect(page.getByRole("region", { name: "Work" })).toBeInViewport();
 };
 

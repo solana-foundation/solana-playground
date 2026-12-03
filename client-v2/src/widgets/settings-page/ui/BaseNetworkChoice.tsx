@@ -3,8 +3,9 @@ import { useId } from "react";
 
 import { NETWORKS as OFFERED } from "@/constants";
 import type { CustomRpc } from "@/entities/cluster";
+import { SEGMENTED_ITEM, SEGMENTED_TRACK } from "@/shared/ds/segmented-look";
+import { StatusDot } from "@/shared/ds/status-dot";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
-import { StatusDot } from "@/shared/ui/status-dot";
 
 const NO_DEPLOYS = "Not available for deploys";
 
@@ -70,7 +71,7 @@ export const checkedChipKey = (
  * the card's foot, how a deploy works on the checked network. An endpoint no
  * chip lists (a URL not saved yet) leaves none checked and no
  * foot. Render it directly inside BaseSettingsCard: the rows are a fragment,
- * so the card's divide-y draws the hairlines between them.
+ * so they sit in the card's own column.
  *
  * Chips may share a URL (HOO-2690). One is checked: `chosen` while the
  * endpoint is still its URL, else the first listing the endpoint.
@@ -101,9 +102,14 @@ const BaseNetworkChoice = ({
   const footId = useId();
   return (
     <>
-      <div className="px-4 py-4">
+      <div className="flex items-center justify-between gap-2xl px-lg py-5">
+        {/* The group names itself by aria-label; this is the same word, seen */}
+        <span aria-hidden className="type-label-sm text-strong">
+          Network
+        </span>
         <Segmented
-          variant="chips"
+          variant="boxed"
+          className={SEGMENTED_TRACK}
           aria-label="Network"
           aria-describedby={picked?.foot ? footId : undefined}
           value={picked ? keyOf(picked) : ""}
@@ -114,8 +120,7 @@ const BaseNetworkChoice = ({
             <SegmentedItem
               key={keyOf(n)}
               value={keyOf(n)}
-              // A fingertip tall on a phone, at the h-11 of the Settings design's chips (DES-128)
-              className="max-md:h-11 max-md:px-4 max-md:text-control"
+              className={SEGMENTED_ITEM}
             >
               {n.label}
             </SegmentedItem>
@@ -127,7 +132,7 @@ const BaseNetworkChoice = ({
         // The card's foot: how a deploy works here, amber where SOL is real
         <p
           id={footId}
-          className="flex items-center gap-2 bg-surface-raised/50 px-4 py-2.5 text-xs text-muted-foreground max-md:text-caption max-md:font-read"
+          className="flex items-center gap-xs px-lg py-5 type-body-xs text-subtle"
         >
           <StatusDot variant={picked.foot.isRealSol ? "warning" : "success"} />
           {picked.foot.line}

@@ -1,4 +1,10 @@
-import { InfoIcon } from "lucide-react";
+import {
+  RiFolderUploadFill,
+  RiFolderUploadLine,
+  RiInformationFill,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { icon } from "@solana/ui/icon";
 import { FC, useEffect, useState } from "react";
 
 import type { ConvertedExport, ProjectKind } from "@/features/project-export";
@@ -17,14 +23,12 @@ import {
   trackExported,
   trackExportFailed,
 } from "@/features/project-files";
+import { AsyncButton } from "@/shared/ds/async-button";
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { Icon } from "@/shared/ui/icon";
 import type { ModalPageProps } from "@/widgets/overlays";
 import {
-  ModalFrame,
+  DsModalFrame,
   modalPage,
   ModalPages,
   useModalId,
@@ -34,6 +38,8 @@ import Markdown from "../../../../../components/Markdown";
 import { PgExplorer, PgFramework, PgView } from "../../../../../utils";
 
 const log = createLogger("explorer:export-workspace");
+
+const ExportIcon = icon(RiFolderUploadLine, RiFolderUploadFill);
 
 interface ExportWorkspaceProps {
   /** Which workspace to export; defaults to the one the user is in */
@@ -140,80 +146,90 @@ const Default: FC<React.PropsWithChildren<DefaultProps>> = ({
   };
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="export-workspace"
       title={`Export ${label}`}
-      // No field to land on, so Radix would ring the header's Close on open
+      // No field to land on, so the header's Close would take the focus
       openFocus="dialog"
     >
-      <div className="max-w-[26rem]">
+      <div className="flex flex-col gap-lg">
         {kind === "no-program" ? (
           <>
-            <p className="font-bold">Make it a Node project?</p>
-
-            <p className="mt-4 text-[0.75rem] text-[color:var(--text-secondary)]">
-              Playground runs <code>client/</code> and <code>tests/</code> in
-              the browser, where it provides <code>pg.connection</code> and{" "}
-              <code>pg.wallet</code>.
+            <p className="type-body-sm-strong text-strong">
+              Make it a Node project?
             </p>
 
-            <p className="mt-4 text-[0.75rem] text-[color:var(--text-secondary)]">
-              Converting adds <code>package.json</code>,{" "}
-              <code>tsconfig.json</code> and run scripts.{" "}
-              <code>pg.connection</code> connects to{" "}
-              <code>{RPC_URL_VARIABLE}</code>, or to{" "}
-              <code>{exportedEndpoint()}</code>, and <code>pg.wallet</code>{" "}
-              reads <code>{KEYPAIR_VARIABLE}</code>, or{" "}
-              <code>{DEFAULT_KEYPAIR_PATH}</code>.
+            <p className="type-body-xs text-subtle">
+              Playground runs <Code>client/</Code> and <Code>tests/</Code> in
+              the browser, where it provides <Code>pg.connection</Code> and{" "}
+              <Code>pg.wallet</Code>.
+            </p>
+
+            <p className="type-body-xs text-subtle">
+              Converting adds <Code>package.json</Code>,{" "}
+              <Code>tsconfig.json</Code> and run scripts.{" "}
+              <Code>pg.connection</Code> connects to{" "}
+              <Code>{RPC_URL_VARIABLE}</Code>, or to{" "}
+              <Code>{exportedEndpoint()}</Code>, and <Code>pg.wallet</Code>{" "}
+              reads <Code>{KEYPAIR_VARIABLE}</Code>, or{" "}
+              <Code>{DEFAULT_KEYPAIR_PATH}</Code>.
             </p>
           </>
         ) : (
           <>
-            <p className="font-bold">Convert the project layout?</p>
+            <p className="type-body-sm-strong text-strong">
+              Convert the project layout?
+            </p>
 
-            <p className="mt-4 text-[0.75rem] text-[color:var(--text-secondary)]">
+            <p className="type-body-xs text-subtle">
               Playground uses a different layout than the framework's default
               layout.
             </p>
 
-            <p className="mt-4 text-[0.75rem] text-[color:var(--text-secondary)]">
+            <p className="type-body-xs text-subtle">
               To make the project work locally, playground can make the
               necessary conversion before exporting.
             </p>
           </>
         )}
 
-        <Callout variant="info" className="mt-4">
-          <InfoIcon />
-          <CalloutDescription>
+        <Alert.Root tone="info">
+          <RiInformationFill aria-hidden />
+          <Alert.Description className="type-body-sm">
             Conversion may involve modifying JS/TS code to make the code work in
             local Node environment.
-          </CalloutDescription>
-        </Callout>
+          </Alert.Description>
+        </Alert.Root>
 
-        <div className="mt-4 flex [&>*]:mr-4">
+        <div className="flex flex-wrap gap-2xs">
           <AsyncButton
             type="button"
+            variant="primary"
+            endIcon={<ExportIcon aria-hidden />}
             onClick={convertAndExport}
             onError={reportButtonFailure("export the project")}
           >
             Convert and export
-            <Icon name="export" data-icon="inline-end" />
           </AsyncButton>
           <AsyncButton
             type="button"
-            variant="outline"
+            variant="tertiary"
+            endIcon={<ExportIcon aria-hidden />}
             onClick={exportWithoutChanges}
             onError={reportButtonFailure("export the project")}
           >
             Export without changes
-            <Icon name="export" data-icon="inline-end" />
           </AsyncButton>
         </div>
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };
+
+/** A name from the project's files, in the mono face */
+const Code = ({ children }: { children: React.ReactNode }) => (
+  <code className="type-mono-xs text-strong">{children}</code>
+);
 
 type ReadmeProps = ModalPageProps & {
   /** Markdown text */
@@ -221,7 +237,11 @@ type ReadmeProps = ModalPageProps & {
 };
 
 const Readme: FC<React.PropsWithChildren<ReadmeProps>> = ({ readme }) => (
-  <ModalFrame name="export-workspace" title buttonProps={{ text: "Continue" }}>
+  <DsModalFrame
+    name="export-workspace"
+    title
+    buttonProps={{ text: "Continue" }}
+  >
     <Markdown>{readme}</Markdown>
-  </ModalFrame>
+  </DsModalFrame>
 );

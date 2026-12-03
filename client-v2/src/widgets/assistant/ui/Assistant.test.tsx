@@ -1,6 +1,9 @@
+import type { RemixiconComponentType } from "@remixicon/react";
+import { RiLayoutRightLine, RiSideBarLine } from "@remixicon/react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PgSession } from "@/features/auth";
@@ -16,6 +19,11 @@ import type { DefaultBackend } from "../model/default-backend";
 
 // The thread, Sources and the composer stand in by name: what is under test
 // is which of them the panel shows, not what they draw.
+
+/** The path a Remix glyph draws, to tell which icon a button shows */
+const glyphOf = (Glyph: RemixiconComponentType) =>
+  renderToStaticMarkup(<Glyph />).match(/ d="([^"]+)"/)?.[1];
+
 vi.mock("./Thread", () => ({
   Thread: ({ project }: { project: string | null }) => (
     <div data-project={project ?? "none"}>thread</div>
@@ -149,7 +157,9 @@ const setupInSheet = () => mount(true);
 
 const openSources = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("button", { name: "More" }));
-  await user.click(screen.getByRole("menuitem", { name: /Sources and tools/ }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: /Sources and tools/ })
+  );
 };
 
 describe("Assistant", () => {
@@ -165,13 +175,13 @@ describe("Assistant", () => {
     const collapseIcon = () =>
       screen
         .getByRole("button", { name: "Collapse assistant" })
-        .querySelector("svg")
-        ?.getAttribute("class");
+        .querySelector("svg path")
+        ?.getAttribute("d");
     setupInSheet();
-    expect(collapseIcon()).toContain("lucide-panel-right-close");
+    expect(collapseIcon()).toBe(glyphOf(RiLayoutRightLine));
     cleanup();
     setup();
-    expect(collapseIcon()).toContain("lucide-panel-left-close");
+    expect(collapseIcon()).toBe(glyphOf(RiSideBarLine));
   });
 
   it("says Off in the head where the deployment serves no model", () => {
@@ -347,13 +357,16 @@ describe("Assistant", () => {
   it("opens Connect a model from More as the menu's", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("menuitem", { name: /Connect a model/ }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Connect a model/ })
+    );
     expect(turn.openConnect).toHaveBeenCalledWith("menu");
   });
 
   it("puts focus on Back when Sources and tools is picked from the keyboard", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "More" }));
+    await screen.findByRole("menu");
     await user.keyboard("{ArrowDown}{Enter}");
     const back = screen.getByRole("button", { name: "Back" });
     await waitFor(() => expect(document.activeElement).toBe(back));
@@ -362,6 +375,7 @@ describe("Assistant", () => {
   it("leaves focus in Connect a model when it is picked", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "More" }));
+    await screen.findByRole("menu");
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(turn.openConnect).toHaveBeenCalledWith("menu");
     const field = screen.getByRole("textbox", { name: "Dialog field" });
@@ -372,6 +386,7 @@ describe("Assistant", () => {
     const { user } = setup();
     await openSources(user);
     await user.click(screen.getByRole("button", { name: "More" }));
+    await screen.findByRole("menu");
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(turn.openConnect).toHaveBeenCalledWith("menu");
     expect(screen.getByText("sources")).toBeTruthy();
@@ -382,6 +397,7 @@ describe("Assistant", () => {
     const { user } = setup();
     const more = screen.getByRole("button", { name: "More" });
     await user.click(more);
+    await screen.findByRole("menu");
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() => expect(document.activeElement).toBe(more));
   });
@@ -396,7 +412,9 @@ describe("Assistant", () => {
     initTelemetry({ providers: [events] });
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("menuitem", { name: "Delete my key" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Delete my key" })
+    );
     expect(PgAssistant.connection).toBeNull();
     expect(sessionStorage.getItem("assistant.connection")).toBeNull();
     expect(events.events.map((e) => [e.name, e.params])).toContainEqual([
@@ -413,9 +431,9 @@ describe("Assistant", () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "More" }));
     expect(
-      screen
-        .getByRole("menuitem", { name: "Delete my key" })
-        .getAttribute("aria-disabled")
+      (
+        await screen.findByRole("menuitem", { name: "Delete my key" })
+      ).getAttribute("aria-disabled")
     ).toBe("true");
     PgAssistant.markTurnBusy(false);
   });

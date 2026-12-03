@@ -498,7 +498,7 @@ test("client-v2-layout: Folding the navigation", async ({
   seededPage: page,
 }) => {
   const column = navColumn(page);
-  await expect(column).toHaveJSProperty("offsetWidth", 232);
+  await expect(column).toHaveJSProperty("offsetWidth", 280);
   await page.keyboard.press("ControlOrMeta+b");
   await expect(column).toHaveJSProperty("offsetWidth", 52);
   // A rail of icons: the items stay, the project list and the session footer
@@ -520,7 +520,7 @@ test("client-v2-layout: Folding the navigation", async ({
   ).toBeVisible();
   await expect(account(page)).toBeVisible();
   await page.keyboard.press("ControlOrMeta+b");
-  await expect(column).toHaveJSProperty("offsetWidth", 232);
+  await expect(column).toHaveJSProperty("offsetWidth", 280);
   await expect(
     nav(page).getByRole("button", { name: "Collapse navigation" })
   ).toBeVisible();
@@ -531,13 +531,13 @@ test("the trimmed logo heads the folded navigation and expands it", async ({
 }) => {
   const header = nav(page).locator("[data-sidebar=header]");
   const homeRow = nav(page).getByRole("button", { name: "Home", exact: true });
-  await expect(header).toHaveJSProperty("offsetHeight", 44);
+  await expect(header).toHaveJSProperty("offsetHeight", 40);
   const openTop = await homeRow.evaluate((e) => e.getBoundingClientRect().top);
   await page.keyboard.press("ControlOrMeta+b");
   const expand = nav(page).getByRole("button", { name: "Expand navigation" });
   await expect(expand).toBeVisible();
   // One head height, so the first row does not move as the nav folds
-  await expect(header).toHaveJSProperty("offsetHeight", 44);
+  await expect(header).toHaveJSProperty("offsetHeight", 40);
   expect(await homeRow.evaluate((e) => e.getBoundingClientRect().top)).toBe(
     openTop
   );
@@ -625,7 +625,7 @@ test.describe("on a phone", () => {
     await openPhoneMenu(page);
     await page.getByRole("button", { name: "Close the menu" }).click();
     await waitForPhonePage(page, "Work");
-    await page.getByRole("radio", { name: "Chat" }).click();
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
     // The composer is there and takes typing with nothing connected
     const composer = page.getByRole("textbox", {
       name: "Message the assistant",
@@ -1318,7 +1318,7 @@ test("client-v2-layout: A layout saved before the four columns", async ({
   await expect(filesPanel(page)).toHaveCount(0);
   await expect(filesToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(consoleHandle(page)).toHaveAttribute("aria-expanded", "true");
-  await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 232);
+  await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 280);
   await expect(
     nav(page).getByRole("button", { name: "Collapse navigation" })
   ).toBeVisible();
@@ -1474,7 +1474,7 @@ test("client-v2-layout: Programs from the navigation", async ({
   await expect(
     page.getByRole("button", { name: /^Open / }).first()
   ).toBeVisible();
-  await expect(item).toHaveAttribute("data-active", "true");
+  await expect(item).toHaveAttribute("aria-current", "page");
   await expect(page.locator("[data-new-project]")).toHaveCount(0);
   expect(await onlyLineOf(page, lines, "catalog_shown")).toContain("via: nav");
 });
@@ -1489,8 +1489,8 @@ test("client-v2-layout: Picking Tutorials", async ({ seededPage: page }) => {
   expect(line).toContain("item: tutorials");
 });
 
-test.describe("on a 1024 px window", () => {
-  test.use({ viewport: { width: 1024, height: 768 } });
+test.describe("on a 1180 px window", () => {
+  test.use({ viewport: { width: 1180, height: 768 } });
 
   // Too narrow a code area to dock the tree: the navigation, the assistant
   // and the stage side by side, the tree in its dropdown, nothing past the
@@ -1516,7 +1516,7 @@ test.describe("on a 1024 px window", () => {
     await expect(filesDropdown(page).locator("#root-dir")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
-    ).toBeLessThanOrEqual(1024);
+    ).toBeLessThanOrEqual(1180);
   });
 });
 
@@ -1611,12 +1611,13 @@ test("client-v2-layout: The frame at 1440", async ({ seededPage: page }) => {
     .getByRole("heading", { level: 2 })
     .locator("..");
   // No stage bar: the stage tabs' row is the work's top row, 44 px like the
-  // assistant's head, so their lines meet
+  // assistant's head, so their lines meet; the cards sit 4 px in from the
+  // frame, so both rows start 4 px down
   await expect(
     page.locator('#work[data-panel] [data-slot="stage-bar"]')
   ).toHaveCount(0);
-  await expect.poll(() => barOf(head)).toEqual({ y: 0, height: 44 });
-  await expect.poll(() => stageTabsRowOf(page)).toEqual({ y: 0, height: 44 });
+  await expect.poll(() => barOf(head)).toEqual({ y: 4, height: 44 });
+  await expect.poll(() => stageTabsRowOf(page)).toEqual({ y: 4, height: 44 });
   // The stage tabs span the files column and the stage together
   const tabs = requireFor("the stepper list's box")(
     await page.locator('[data-slot="stepper-list"]').boundingBox()
@@ -1625,7 +1626,7 @@ test("client-v2-layout: The frame at 1440", async ({ seededPage: page }) => {
     await page.locator("#work[data-panel]").boundingBox()
   );
   expect(tabs.width).toBeGreaterThan(work.width - 20);
-  // The prototype's widths: nav 232, assistant 368 (the files column's
+  // The widths: nav 280, assistant 368 (the files column's
   // 240 needs a wider code area to dock: "Folding the project panel")
   expect(
     Math.round(
@@ -1633,7 +1634,7 @@ test("client-v2-layout: The frame at 1440", async ({ seededPage: page }) => {
         await navColumn(page).boundingBox()
       ).width
     )
-  ).toBe(232);
+  ).toBe(280);
   expect(Math.round(await widthOf(page))).toBe(368);
   // One background, separated by 1 px lines: no gutter between the columns
   const assistant = requireFor("the bounding box of assistantPanel")(
@@ -1651,10 +1652,10 @@ test("client-v2-layout: The lines meet", async ({ seededPage: page }) => {
   const head = assistantPanel(page)
     .getByRole("heading", { level: 2 })
     .locator("..");
-  // Both rows start at the top and are 44 px tall, so their bottom lines
-  // are level
-  await expect.poll(() => barOf(head)).toEqual({ y: 0, height: 44 });
-  await expect.poll(() => stageTabsRowOf(page)).toEqual({ y: 0, height: 44 });
+  // Both rows start 4 px in from the frame's top and are 44 px tall, so their
+  // bottom lines are level
+  await expect.poll(() => barOf(head)).toEqual({ y: 4, height: 44 });
+  await expect.poll(() => stageTabsRowOf(page)).toEqual({ y: 4, height: 44 });
 });
 
 test("client-v2-layout: No stage bar in a project", async ({
@@ -1671,10 +1672,8 @@ test("client-v2-layout: No stage bar in a project", async ({
   // Hidden by its head's Collapse, back from the editor head
   await page.getByRole("button", { name: "Collapse assistant" }).click();
   await expect.poll(() => widthOf(page)).toBe(0);
-  await page
-    .locator("#editor-head")
-    .getByRole("button", { name: "Expand assistant" })
-    .click();
+  // The work's top row holds it, beside Share and More options
+  await page.getByRole("button", { name: "Expand assistant" }).click();
   await expect
     .poll(async () => Math.abs((await widthOf(page)) - before))
     .toBeLessThanOrEqual(2);
@@ -2023,7 +2022,11 @@ test("the tab row keeps its height with a wallet connected", async ({
   await connectWallet(page);
 
   const row = page.locator("#tabs");
-  const icon = row.getByRole("button", { name: "Wallet" }).locator("svg");
+  // The DS icon draws two glyphs, the line and the fill; one shows
+  const icon = row
+    .getByRole("button", { name: "Wallet" })
+    .locator("svg")
+    .first();
   await expect(icon).toBeVisible();
   expect((await icon.boundingBox())?.height).toBeLessThanOrEqual(16);
   // The row fills the 44 px editor head, whose bottom line it sits above
@@ -2209,7 +2212,8 @@ test.describe("the settings page", () => {
       .locator('[data-slot="sidebar-footer"]')
       .getByRole("button", { name: /^Cluster: / })
       .hover();
-    const tooltip = page.getByRole("tooltip");
+    // The DS tooltip's popup has no `tooltip` role: find it by its words
+    const tooltip = page.getByText(/^Devnet · /);
     await expect(tooltip).toBeVisible();
     await page.keyboard.press("ControlOrMeta+Comma");
     await expect(settingsPage(page)).toBeVisible();

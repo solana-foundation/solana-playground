@@ -25,7 +25,7 @@ export const ThreeDots = forwardRef<HTMLDivElement, ThreeDotsProps>(
       ref={ref}
       className={cn(
         "relative h-[var(--dot-height)] w-[var(--dot-width)] rounded-[12px] bg-[var(--bg)]",
-        "[--bg-fade:color-mix(in_srgb,var(--primary)_9%,transparent)] [--bg:var(--primary)]",
+        "[--bg-fade:var(--surface-emphasized)] [--bg:var(--actions-primary)]",
         "[animation:pg-three-dots_1s_linear_0.5s_infinite_alternate]",
         "before:absolute before:top-0 before:inline-block before:h-[var(--dot-height)] before:w-[var(--dot-width)] before:rounded-[12px] before:bg-[var(--bg)] before:content-['']",
         "before:left-[calc(var(--distance)*-1)] before:[animation:pg-three-dots_1s_ease_0s_infinite_alternate]",

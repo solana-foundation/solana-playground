@@ -123,9 +123,11 @@ describe("Interact", () => {
       { id: "older", programId: "older-program", cluster: "devnet" },
     ];
     const view = renderInteract();
-    fireEvent.change(screen.getByLabelText("Deployment"), {
-      target: { value: "older" },
-    });
+    // The DS Select: open it, then press the second deployment, "older"
+    fireEvent.click(screen.getByLabelText("Deployment"));
+    const option = screen.getAllByRole("option")[1];
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
     return view;
   };
 

@@ -1,7 +1,8 @@
+import { RiAddLine } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { Icon } from "@/shared/ui/icon";
 
 import { PgView } from "../../../../utils";
 import { CreateWorkspace } from "./Modals";
@@ -10,19 +11,19 @@ const NoWorkspace = () => {
   const createWorkspace = () => PgView.setModal(CreateWorkspace);
 
   return (
-    <div className="flex flex-col justify-center px-4 py-6 [&>button]:mt-4">
-      <Callout>
-        <CalloutDescription>
+    <div data-ds className="flex flex-col justify-center gap-md px-lg py-2xl">
+      <Alert.Root tone="neutral">
+        <Alert.Description className="type-body-sm">
           Start by creating a new project.
-        </CalloutDescription>
-      </Callout>
+        </Alert.Description>
+      </Alert.Root>
       <AsyncButton
-        variant="outline"
+        variant="tertiary"
         onClick={createWorkspace}
         onError={reportButtonFailure("create a project")}
+        startIcon={<RiAddLine aria-hidden />}
         className="w-full"
       >
-        <Icon name="add" data-icon="inline-start" />
         Create a new project
       </AsyncButton>
     </div>

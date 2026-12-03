@@ -1,6 +1,5 @@
-import { Kbd, KbdGroup } from "@/shared/ui/kbd";
-
-import BaseSettingsCard from "./BaseSettingsCard";
+import { Kbd, KbdGroup } from "@/shared/ds/kbd";
+import { SETTINGS_CARD } from "@/shared/ds/settings-card";
 
 /** Spec 07, "The keyboard shortcuts list", by where each one works */
 const SHORTCUTS: ReadonlyArray<[string, ReadonlyArray<[string, string[]]>]> = [
@@ -37,34 +36,43 @@ const SHORTCUTS: ReadonlyArray<[string, ReadonlyArray<[string, string[]]>]> = [
   ],
 ];
 
+/** The hairlines start at the action column (padding, the where column, the gap): none under where it works */
+const FROM_ACTION = "[&>:not(:last-child)]:after:start-36";
+
 /** Read only, desktop only: a phone has no keyboard to speak of */
 const BaseShortcuts = ({ mac }: { mac: boolean }) => (
-  <BaseSettingsCard>
+  // One card per group, 2px apart. Where it works is a quiet first column,
+  // named once per group
+  <div className="flex flex-col gap-0.5">
     {SHORTCUTS.map(([where, list]) => (
-      // One rhythm for every row: where it works is a quiet first column,
-      // named once per group, and hairlines fall only between groups
-      <ul key={where} aria-label={where} className="flex flex-col py-1.5">
+      <ul
+        key={where}
+        aria-label={where}
+        className={`${SETTINGS_CARD} ${FROM_ACTION}`}
+      >
         {list.map(([action, keys], i) => (
-          <li key={action} className="flex h-9 items-center gap-4 px-4">
+          <li key={action} className="flex h-11 items-center gap-lg px-lg">
             <span
-              className="w-28 shrink-0 text-xs text-subtle"
+              className="w-28 shrink-0 type-body-xs text-subtle"
               aria-hidden={i > 0}
             >
               {i === 0 ? where : ""}
             </span>
-            <span className="min-w-0 flex-1 text-caption text-foreground">
+            <span className="min-w-0 flex-1 type-body-xs text-strong">
               {action}
             </span>
             <KbdGroup>
               {keys.map((key) => (
-                <Kbd key={key}>{mac && key === "Ctrl" ? "⌘" : key}</Kbd>
+                <Kbd key={key} className="type-body-xs">
+                  {mac && key === "Ctrl" ? "⌘" : key}
+                </Kbd>
               ))}
             </KbdGroup>
           </li>
         ))}
       </ul>
     ))}
-  </BaseSettingsCard>
+  </div>
 );
 
 export default BaseShortcuts;

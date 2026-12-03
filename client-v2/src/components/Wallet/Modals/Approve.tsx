@@ -1,7 +1,6 @@
 import { FC } from "react";
-import styled from "styled-components";
 
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 interface ApproveProps {}
 
@@ -10,16 +9,14 @@ const Approve: FC<React.PropsWithChildren<ApproveProps>> = () => {
   const handleApprove = () => {};
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="wallet-approve"
       title
       buttonProps={{ text: "Approve", onSubmit: handleApprove }}
     >
-      <Content>Approve tx</Content>
-    </ModalFrame>
+      <p>Approve tx</p>
+    </DsModalFrame>
   );
 };
-
-const Content = styled.div``;
 
 export default Approve;

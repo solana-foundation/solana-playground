@@ -172,7 +172,7 @@ describe("Grounding", () => {
 
     const box = checkbox(PLAYGROUND_ENV.name);
     expect(box.getAttribute("aria-checked")).toBe("true");
-    expect(box.hasAttribute("disabled")).toBe(true);
+    expect(box.getAttribute("aria-disabled")).toBe("true");
     expect(PgAssistant.enabledSkillIds).toContain("playground-env");
   });
 

@@ -2,6 +2,8 @@ export { DetailTag } from "./ui/DetailTag";
 export { BaseStartButton } from "./ui/BaseStartButton";
 export type { BaseStartButtonProps } from "./ui/BaseStartButton";
 export { default as TutorialCover } from "./ui/art/TutorialCover";
+export { default as TutorialRow, TutorialThumb } from "./ui/TutorialRow";
+export type { TutorialRowProps } from "./ui/TutorialRow";
 export { useTutorialBeforeStart } from "./model/use-tutorial-before-start";
 export { conversationProgressOf, progressOf } from "./model/progress";
 export type { ConversationSave } from "./model/progress";

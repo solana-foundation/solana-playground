@@ -1,3 +1,5 @@
+import { Button } from "@solana/ui/button";
+import { mergeClass } from "@solana/ui/class-name";
 import {
   FC,
   ReactNode,
@@ -8,10 +10,8 @@ import {
   useState,
 } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
 import { useNetworkHold } from "@/widgets/status";
 
 import { useWallet } from "../../../../../hooks";
@@ -165,11 +165,11 @@ const Instruction: FC<InstructionProps> = ({
       >
         {/* One gap between the inputs, the fee payer and the row, so a card
             without inputs does not open on an empty band */}
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-lg">
           {hasInputs && (
             <fieldset
               disabled={calling}
-              className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0"
+              className="m-0 flex min-w-0 flex-col gap-xl border-0 p-0"
             >
               {args.length > 0 && (
                 <Group title="Arguments">
@@ -223,9 +223,9 @@ const Instruction: FC<InstructionProps> = ({
           {/* Send is the card's one action; filling and clearing the fields
             are quiet beside it, and a held Send says what it waits for */}
           <div
-            className={cn(
-              "flex flex-wrap items-center gap-x-2 gap-y-3",
-              hasInputs && "mt-1 border-t border-border pt-4"
+            className={mergeClass(
+              "flex flex-wrap items-center gap-x-2xs gap-y-md",
+              hasInputs ? "mt-1 border-t border-separator pt-lg" : undefined
             )}
           >
             <AsyncButton
@@ -249,9 +249,7 @@ const Instruction: FC<InstructionProps> = ({
             )}
 
             {held && (
-              <p className="m-0 ml-auto text-caption text-muted-foreground">
-                {held}
-              </p>
+              <p className="m-0 ms-auto type-body-xs text-subtle">{held}</p>
             )}
           </div>
         </div>
@@ -303,8 +301,8 @@ const Group = ({
 }: React.PropsWithChildren<{ title: string }>) => {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <p id={id} className="m-0 text-caption font-medium text-muted-foreground">
+    <section aria-labelledby={id} className="flex flex-col gap-md">
+      <p id={id} className="m-0 type-body-xs-strong text-subtle">
         {title}
       </p>
       {children}
