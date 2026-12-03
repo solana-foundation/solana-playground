@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { filesBackend, filesLockHeldElsewhere } from "./files-lock";
+import {
+  FILES_DB_NAME,
+  filesBackend,
+  filesLockHeldElsewhere,
+} from "./files-lock";
 
 /**
  * The part of the Web Locks API lightning-fs and `filesLockHeldElsewhere`
@@ -13,10 +17,13 @@ class FakeLockManager {
   private _queues = new Map<string, Array<() => void>>();
   private _nextClient = 1;
 
+  // The shape of `LockManager.request`, which lightning-fs calls
+  // eslint-disable-next-line max-params -- the browser API's own signature
   request(
     name: string,
     options: { ifAvailable?: boolean; signal?: AbortSignal },
-    callback: (lock: { name: string } | null) => Promise<unknown>
+    // eslint-disable-next-line layers/curry-order -- the browser API's own order
+    callback: (lock: { name: string } | undefined) => Promise<unknown>
   ): Promise<unknown> {
     const client = this._nextClient++;
     const run = () => {
@@ -27,7 +34,7 @@ class FakeLockManager {
       });
     };
     if (!this._held.has(name)) return run();
-    if (options.ifAvailable) return callback(null);
+    if (options.ifAvailable) return callback(undefined);
     return new Promise((resolve, reject) => {
       const queue = this._queues.get(name) ?? [];
       this._queues.set(name, queue);
@@ -42,11 +49,11 @@ class FakeLockManager {
 
   async query() {
     return {
-      held: [...this._held].map(([name, client]) => ({
+      held: Array.from(this._held, ([name, client]) => ({
         name,
         clientId: String(client),
       })),
-      pending: [...this._queues].flatMap(([name, queue]) =>
+      pending: Array.from(this._queues).flatMap(([name, queue]) =>
         queue.map(() => ({ name, clientId: "waiting" }))
       ),
     };
@@ -84,8 +91,6 @@ const hasSettled = async (promise: Promise<unknown>) => {
   return settled;
 };
 
-const NAME = "files-lock-test";
-
 describe("utils/explorer/files-lock", () => {
   let locks: FakeLockManager;
 
@@ -103,7 +108,7 @@ describe("utils/explorer/files-lock", () => {
 
   const activeBackend = async (db: ReturnType<typeof fakeDb>) => {
     const backend = filesBackend();
-    await backend.init(NAME, { db });
+    await backend.init(FILES_DB_NAME, { db });
     await backend.activate();
     return backend;
   };
@@ -115,7 +120,7 @@ describe("utils/explorer/files-lock", () => {
     await failing.deactivate().catch(() => undefined);
 
     const other = filesBackend();
-    await other.init(NAME, { db: fakeDb() });
+    await other.init(FILES_DB_NAME, { db: fakeDb() });
 
     expect(await hasSettled(other.activate())).toBe(true);
   });
@@ -132,7 +137,7 @@ describe("utils/explorer/files-lock", () => {
     await activeBackend(fakeDb());
 
     const other = filesBackend();
-    await other.init(NAME, { db: fakeDb() });
+    await other.init(FILES_DB_NAME, { db: fakeDb() });
 
     expect(await hasSettled(other.activate())).toBe(false);
   });
@@ -142,7 +147,7 @@ describe("utils/explorer/files-lock", () => {
     await backend.deactivate();
 
     const other = filesBackend();
-    await other.init(NAME, { db: fakeDb() });
+    await other.init(FILES_DB_NAME, { db: fakeDb() });
 
     expect(await hasSettled(other.activate())).toBe(true);
   });
@@ -151,23 +156,23 @@ describe("utils/explorer/files-lock", () => {
     it("is true while another tab holds the lock this one waits for", async () => {
       await activeBackend(fakeDb());
       const waiting = filesBackend();
-      await waiting.init(NAME, { db: fakeDb() });
+      await waiting.init(FILES_DB_NAME, { db: fakeDb() });
       void waiting.activate();
       await settle();
 
-      expect(await filesLockHeldElsewhere(NAME)).toBe(true);
+      expect(await filesLockHeldElsewhere()).toBe(true);
     });
 
     it("is false when nothing waits for the lock", async () => {
       await activeBackend(fakeDb());
 
-      expect(await filesLockHeldElsewhere(NAME)).toBe(false);
+      expect(await filesLockHeldElsewhere()).toBe(false);
     });
 
     it("is unknown without the Web Locks API", async () => {
       Reflect.deleteProperty(navigator, "locks");
 
-      expect(await filesLockHeldElsewhere(NAME)).toBe("unknown");
+      expect(await filesLockHeldElsewhere()).toBe("unknown");
     });
   });
 });

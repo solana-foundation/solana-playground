@@ -56,14 +56,12 @@ const releaseLock = async (backend: DefaultBackend) => {
  * Whether another tab holds the files lock while this one waits for it: a
  * start that takes long because of that is no slow disk. `"unknown"` without
  * the Web Locks API, where lightning-fs keeps its lock in IndexedDB instead.
- *
- * @param name the name lightning-fs was created with
  */
-export const filesLockHeldElsewhere = async (
-  name = FILES_DB_NAME
-): Promise<boolean | "unknown"> => {
+export const filesLockHeldElsewhere = async (): Promise<
+  boolean | "unknown"
+> => {
   if (!("locks" in navigator) || !navigator.locks) return "unknown";
-  const lockName = `${name}_lock`;
+  const lockName = `${FILES_DB_NAME}_lock`;
   try {
     const { held = [], pending = [] } = await navigator.locks.query();
     // A tab asks for the lock only while it does not hold it, so a request
