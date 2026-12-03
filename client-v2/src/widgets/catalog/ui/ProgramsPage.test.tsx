@@ -143,6 +143,18 @@ it("shows Try again for a listing the edge refused, and only warns of it", async
   expect(listing).not.toHaveBeenCalled();
 });
 
+it("shows Try again for a listing whose connection dropped, and only warns of it", async () => {
+  vi.mocked(globalThis.fetch).mockRejectedValueOnce(
+    new TypeError("Failed to fetch")
+  );
+  render(<ProgramsPage />);
+
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+    ["catalog:programs", "warn", false],
+  ]);
+});
+
 it("refuses a second Open while an import runs", async () => {
   utils.PgGithub.import.mockReturnValue(new Promise<void>(() => {}));
   render(<ProgramsPage />);
