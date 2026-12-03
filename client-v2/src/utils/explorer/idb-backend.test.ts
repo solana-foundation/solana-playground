@@ -248,13 +248,110 @@ describe("utils/explorer/idb-backend", () => {
     expect(opens.opens()).toBe(1);
 
     expect(await settled(backend.close())).toBe("resolved");
+    const before = connections.length;
     opens.release();
     await pending;
     await new Promise((resolve) => setTimeout(resolve));
 
-    const reopened = connections.at(-1);
+    // The held open; the load itself may have gone on over a fresh one
+    const reopened = connections[before];
     expect(() => reopened?.transaction(STORE_NAME)).toThrow(
       expect.objectContaining({ name: "InvalidStateError" })
+    );
+  });
+
+  it("opens afresh once a reopen has gone unanswered for 30 seconds", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await backend.close();
+    const factory = indexedDB;
+    vi.stubGlobal("indexedDB", { open: () => ({} as IDBOpenDBRequest) });
+    // fake-indexeddb answers on `setImmediate`, which stays real
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+    const dropped = settled(backend.readFile(1));
+    await vi.advanceTimersByTimeAsync(30_000);
+    vi.stubGlobal("indexedDB", factory);
+    const read = bytesOf(backend.readFile(1));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(await dropped).toHaveProperty("name", "DatabaseOpenTimeoutError");
+    expect(await read).toEqual([1]);
+    vi.useRealTimers();
+    expect(logged.entries.map((entry) => entry.message)).toContain(
+      "opening solana-playground did not answer in 30000 ms; opening again"
+    );
+  });
+
+  it("loads the tree over a fresh open when its reopen goes unanswered for 30 seconds", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.saveSuperblock(new Map([["/", 1]]));
+    await backend.close();
+    const factory = indexedDB;
+    vi.stubGlobal("indexedDB", { open: () => ({} as IDBOpenDBRequest) });
+    // fake-indexeddb answers on `setImmediate`, which stays real
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+    const load = backend.loadSuperblock();
+    await vi.advanceTimersByTimeAsync(29_000);
+    vi.stubGlobal("indexedDB", factory);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(await load).toEqual(new Map([["/", 1]]));
+    vi.useRealTimers();
+  });
+
+  it("logs a reopen that fails after its request stopped waiting", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await backend.close();
+    vi.useFakeTimers();
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const request = {} as IDBOpenDBRequest;
+        setTimeout(() => {
+          Object.assign(request, {
+            error: new DOMException("broken", "UnknownError"),
+          });
+          request.onerror?.({} as Event);
+        }, 6000);
+        return request;
+      },
+    });
+
+    const read = settled(backend.readFile(1));
+    await vi.advanceTimersByTimeAsync(6000);
+    vi.useRealTimers();
+
+    expect(await read).toHaveProperty("name", "DatabaseOpenTimeoutError");
+    expect(logged.entries).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        message: "opening solana-playground failed",
+        context: { name: "UnknownError", message: "broken" },
+      })
+    );
+  });
+
+  it("logs a request on the tree still waiting for a reopen", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.saveSuperblock(new Map([["/", 1]]));
+    await backend.close();
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
+    vi.useFakeTimers();
+
+    const load = backend.loadSuperblock();
+    await vi.advanceTimersByTimeAsync(5000);
+    vi.useRealTimers();
+    opens.release();
+
+    expect(await load).toEqual(new Map([["/", 1]]));
+    expect(logged.entries).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        message: "still waiting for solana-playground to open after 5000 ms",
+      })
     );
   });
 

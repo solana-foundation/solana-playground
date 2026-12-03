@@ -8,16 +8,16 @@
  *
  * So failures are recorded here and reported through the logger at `error`,
  * which reaches the console and error tracking in production too: this fires
- * when data the user created failed to be stored, retrieved or synced. The
- * one exception is a request whose connection dropped (`isNetworkFailure`):
- * it is recorded, warned of and counted (`sync_request_dropped`), never
- * reported, since the next push, pull or reconcile asks again, and each one
- * reached Sentry as noise (SOLANA-PLAYGROUND-E). The other is the browser's
- * storage not opening in time (`isOpenTimeout`): a slow device or a stalled
- * WebKit, warned of and never reported (SOLANA-PLAYGROUND-2T); the open goes
- * on, and the next read or write takes it. An `AbortError` is still reported: here it is as
- * likely an aborted IndexedDB write, or a timeout of ours on an engine that
- * drops the signal's reason, as a request the browser let go.
+ * when data the user created failed to be stored, retrieved or synced. Two
+ * failures are recorded and warned of, never reported. A request whose
+ * connection dropped (`isNetworkFailure`) is also counted
+ * (`sync_request_dropped`): the next push, pull or reconcile asks again, and
+ * each one reached Sentry as noise (SOLANA-PLAYGROUND-E). The browser's
+ * storage not opening in time (`isOpenTimeout`) is a slow device or a stalled
+ * WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store keeps that open for
+ * its next request (`withinOpenTimeout`). An `AbortError` is still reported:
+ * here it is as likely an aborted IndexedDB write, or a timeout of ours on an
+ * engine that drops the signal's reason, as a request the browser let go.
  *
  * While diagnosing, the whole list is one command away in the browser console:
  *

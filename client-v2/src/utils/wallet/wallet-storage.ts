@@ -88,7 +88,9 @@ const isMessageSafe = (error: unknown) =>
  *
  * A store that did not open in time is warned of, not reported: a slow
  * device or a stalled browser, not a defect (Sentry SOLANA-PLAYGROUND-1P).
- * The read says unavailable, and Try again takes the open once it answers.
+ * What follows is the caller's, as for any store failure (`migrate`,
+ * `write`); where it asks the store again, the store's open is still pending
+ * and serves that call once it answers.
  */
 const reportFailureWith =
   (context: Record<string, number>) => (what: string, error: unknown) => {
