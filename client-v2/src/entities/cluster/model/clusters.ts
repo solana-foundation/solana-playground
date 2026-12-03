@@ -137,6 +137,11 @@ const MONIKERS: ReadonlySet<string> = new Set<Cluster>([
 export const isCluster = (value: string): value is Cluster =>
   MONIKERS.has(value);
 
+const TESTNET: Cluster = "testnet";
+
+export const isTestnet = (moniker: string | null | undefined): boolean =>
+  moniker === TESTNET;
+
 /** Monikers a stored record may hold from before a cluster was renamed, under the current one */
 const RENAMED_MONIKERS: Readonly<Record<string, Cluster>> = {
   "mainnet-beta": "mainnet",

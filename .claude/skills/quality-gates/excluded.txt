@@ -380,6 +380,7 @@ specs/test-names-one-scenario: client-run: The explorer's Run after adding a pro
 specs/test-names-one-scenario: client-v2-buttons: A first build stops from the stage
 specs/test-names-one-scenario: client-v2-buttons: The ring brand button's label reads in the dark theme
 specs/test-names-one-scenario: client-v2-buttons: The ring brand button's label reads in the light theme
+specs/test-names-one-scenario: client-v2-custom-rpcs: The airdrop help names testnet SOL on a testnet RPC
 specs/test-names-one-scenario: client-v2-editor-head: A file picked in the docked tree takes the tab
 specs/test-names-one-scenario: client-v2-editor-head: A file picked in the tree takes the tab
 specs/test-names-one-scenario: client-v2-editor-head: A first visit too narrow to dock
@@ -388,6 +389,9 @@ specs/test-names-one-scenario: client-v2-files: Show files with the tree undocke
 specs/test-names-one-scenario: client-v2-layout: A page over Home goes back to Home
 specs/test-names-one-scenario: client-v2-layout: A page over a lesson goes back to it
 specs/test-names-one-scenario: client-v2-stages: Interact
+specs/test-names-one-scenario: client-v2-stages: Open in editor goes to Write on the faulty file
+specs/test-names-one-scenario: client-v2-stages: Open in editor on a phone shows the code, not the chat
+specs/test-names-one-scenario: client-v2-stages: a file picked on a phone's menu page shows its code
 specs/test-names-one-scenario: client-v2-status: A stage whose code is gone after the reload points to a reload
 specs/test-names-one-scenario: client-v2-status: A stage whose code is gone reloads the page once
 specs/test-names-one-scenario: client-v2-status: Offline, a stage not loaded yet keeps the app up
@@ -397,6 +401,7 @@ specs/test-names-one-scenario: project-code-sandbox: A message to sign that is n
 specs/test-names-one-scenario: project-code-sandbox: A run whose frame reloads ends
 specs/test-names-one-scenario: project-code-sandbox: The runtime is served sandboxed, for the app's frames only
 specs/test-names-one-scenario: project-code-sandbox: The runtime refuses to start on the app's origin
+specs/test-names-one-scenario: project-tracking: The lead is away
 specs/test-names-one-scenario: tutorial-runs: A refusal for another reason
 specs/test-names-one-scenario: wallet-storage: An unavailable wallet saves nothing over the stored one
 specs/test-names-one-scenario: wallet-storage: The wallet survives a reload
