@@ -22,6 +22,9 @@ const deps = vi.hoisted(() => ({
 }));
 vi.mock("@/entities/program", () => ({
   fetchPrograms: deps.fetchPrograms,
+  // The entity's own test holds what counts; here a marked error does
+  isListingUnreachable: (e: unknown) =>
+    e instanceof Error && e.message === "refused",
   PROGRAMS_URL: "/programs/programs.json",
 }));
 vi.mock("@/utils", () => ({ PgTutorial: deps.PgTutorial }));
@@ -128,6 +131,24 @@ it("reports a program list it cannot read, and Retry reads it again", async () =
   await waitFor(() => expect(result.current.count).toBe("failed"));
   expect(logged.entries.map((e) => [e.ns, e.report])).toEqual([
     ["catalog:programs", true],
+  ]);
+  const list = result.current.list;
+  act(() => {
+    if (list.state === "failed") list.onRetry();
+  });
+  await waitFor(() => expect(result.current.count).toBe(1));
+});
+
+it("warns of a program list it cannot reach, without a report, and still offers Retry", async () => {
+  deps.fetchPrograms
+    .mockReset()
+    .mockRejectedValueOnce(new Error("refused"))
+    .mockResolvedValueOnce([program("drift")]);
+  const { result } = renderHook(() => useProgramList("", noOpen));
+
+  await waitFor(() => expect(result.current.count).toBe("failed"));
+  expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+    ["catalog:programs", "warn", false],
   ]);
   const list = result.current.list;
   act(() => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { isNetworkFailure } from "@/shared/lib/ai";
+import { isEdgeRefusal } from "@/shared/lib/edge-refusal";
 import { createLogger } from "@/shared/lib/logger";
 
 import { PgAssistant } from "../../../views/sidebar/assistant/store";
@@ -124,6 +125,15 @@ const ask = async (): Promise<Asked> => {
       context: { status: res.status },
     });
     return answered({ state: "absent" });
+  }
+  if (isEdgeRefusal(res.status)) {
+    // The edge turned this client away, with a page of its own: the route
+    // never answers 403 or 429. Counted, and the next caller or Try again asks
+    // again, but nothing for error tracking (SOLANA-PLAYGROUND-1W)
+    log.warn("the edge refused to ask for the AI status", {
+      context: { status: res.status },
+    });
+    return unreachable("status");
   }
   if (!res.ok) {
     return failed("status", new Error(`GET ${AI_STATUS_URL}: ${res.status}`));

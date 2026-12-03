@@ -26,7 +26,6 @@ const utils = vi.hoisted(() => ({
     isWorkspaceTutorial: vi.fn(),
   },
   PgView: { setModal: vi.fn(), setToast: vi.fn() },
-  PgCommon: { fetchJSON: vi.fn() },
   PgExplorer: {
     currentWorkspaceName: undefined as string | undefined,
     allWorkspaceNames: [] as string[],
@@ -43,6 +42,21 @@ const utils = vi.hoisted(() => ({
 /** What the terminal answers before the work under Home has mounted it */
 const UNMOUNTED = vi.hoisted(() => new Error("terminal unmounted"));
 vi.mock("@/utils", () => utils);
+/** The program registry's body, by URL: `fetch` answers `/programs/programs.json` with it */
+const listing = vi.hoisted(() => vi.fn());
+const realFetch = globalThis.fetch;
+// Each test, since the config resets every mock before one
+beforeEach(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    input === "/programs/programs.json"
+      ? ({
+          ok: true,
+          status: 200,
+          json: async () => listing(input),
+        } as Response)
+      : realFetch(input, init)
+  );
+});
 vi.mock("@/hooks", () => ({ useRenderOnChange: () => {} }));
 const session = vi.hoisted(() => ({
   get: vi.fn(),
@@ -95,7 +109,7 @@ beforeEach(() => {
   utils.PgTutorial.open.mockReset().mockResolvedValue(undefined);
   utils.PgView.setModal.mockReset().mockResolvedValue(null);
   utils.PgView.setToast.mockReset();
-  utils.PgCommon.fetchJSON.mockReset().mockResolvedValue(LISTING);
+  listing.mockReset().mockResolvedValue(LISTING);
   utils.PgTutorial.isWorkspaceTutorial
     .mockReset()
     .mockImplementation((name: string) => name === "Hello Anchor");
@@ -236,14 +250,12 @@ it("hands the typed question to the assistant and reports it", async () => {
 it("reads the program count from the registry", async () => {
   const { home } = draw();
   await home.findByText("34 real programs");
-  expect(utils.PgCommon.fetchJSON).toHaveBeenCalledWith(
-    "/programs/programs.json"
-  );
+  expect(listing).toHaveBeenCalledWith("/programs/programs.json");
 });
 
 it("shows an ellipsis and logs quietly when the registry cannot be read", async () => {
   const failure = new Error("offline");
-  utils.PgCommon.fetchJSON.mockRejectedValueOnce(failure);
+  listing.mockRejectedValueOnce(failure);
   const { home } = draw();
   await waitFor(() =>
     expect(logged.entries.some((e) => e.error === failure)).toBe(true)
@@ -256,7 +268,7 @@ it("shows an ellipsis and logs quietly when the registry cannot be read", async 
 });
 
 it("keeps the ellipsis and logs the URL when the registry is not a list", async () => {
-  utils.PgCommon.fetchJSON.mockResolvedValueOnce({ programs: [] });
+  listing.mockResolvedValueOnce({ programs: [] });
   const { home } = draw();
   await waitFor(() => expect(logged.entries).toHaveLength(1));
   expect(home.getByText("… real programs")).toBeTruthy();
