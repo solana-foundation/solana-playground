@@ -444,8 +444,7 @@ class ReopeningIdbBackend implements IdbBackend {
   ): Promise<Connection> {
     if (this._identity === undefined) return connection;
     if (wait === "limited") {
-      return limitOpenWith(
-        REOPEN_TIMEOUT_MS,
+      return limitOpenWith(REOPEN_TIMEOUT_MS)(
         `Opening ${this._dbName} timed out`
       )(connection);
     }
@@ -459,9 +458,9 @@ class ReopeningIdbBackend implements IdbBackend {
       );
       // Once abandoned, the old open's late answer is a closed connection
       // (`_abandon` closes it) and must not settle this request
-      let abandoned = false;
+      let isAbandoned = false;
       const abandon = setTimeout(() => {
-        abandoned = true;
+        isAbandoned = true;
         this._abandon(connection);
         this._waitFor(this._connect(), wait).then(resolve, reject);
       }, ABANDON_OPEN_MS);
@@ -471,12 +470,12 @@ class ReopeningIdbBackend implements IdbBackend {
       };
       connection.then(
         (value) => {
-          if (abandoned) return;
+          if (isAbandoned) return;
           done();
           resolve(value);
         },
         (error: unknown) => {
-          if (abandoned) return;
+          if (isAbandoned) return;
           done();
           reject(error);
         }

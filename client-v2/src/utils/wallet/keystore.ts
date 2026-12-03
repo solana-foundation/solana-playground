@@ -189,8 +189,7 @@ export const indexedDbStoreFor = (name: string): WalletStore => {
     });
     return opening;
   };
-  const waitForOpen = limitOpenWith(
-    OPEN_TIMEOUT_MS,
+  const waitForOpen = limitOpenWith(OPEN_TIMEOUT_MS)(
     "indexedDB open timed out"
   );
 

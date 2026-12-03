@@ -58,7 +58,8 @@ export const isOpenTimeout = (error: unknown) =>
  * for the next caller rather than close a connection that answered late.
  */
 export const limitOpenWith =
-  (ms: number, message: string) =>
+  (ms: number) =>
+  (message: string) =>
   <T>(opening: Promise<T>) =>
     new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(openTimedOut(message)), ms);
@@ -110,7 +111,7 @@ if (import.meta.vitest) {
       let answer: (value: string) => void = () => undefined;
       const opening = new Promise<string>((resolve) => (answer = resolve));
 
-      const waited = limitOpenWith(5000, "Opening x timed out")(opening);
+      const waited = limitOpenWith(5000)("Opening x timed out")(opening);
       const outcome = waited.then(
         () => "resolved",
         (e: unknown) => e
