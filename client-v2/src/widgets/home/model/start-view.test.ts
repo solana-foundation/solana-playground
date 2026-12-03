@@ -32,13 +32,13 @@ const router = vi.hoisted(() => ({
   changed: [] as Array<(path: string) => void>,
   onDidChangePath: vi.fn(),
 }));
-const filesLockHeldElsewhere = vi.hoisted(() =>
+const isFilesLockHeldElsewhere = vi.hoisted(() =>
   vi.fn<() => Promise<boolean | "unknown">>()
 );
 vi.mock("@/utils", () => ({
   PgExplorer: explorer,
   PgRouter: router,
-  filesLockHeldElsewhere,
+  isFilesLockHeldElsewhere,
 }));
 
 import { decideStart, START_TIMEOUT_MS, useStartView } from "./start-view";
@@ -66,7 +66,7 @@ beforeEach(() => {
   explorer.onDidSwitchWorkspace.mockImplementation(sub(explorer.switched));
   router.location.pathname = "/";
   router.changed = [];
-  filesLockHeldElsewhere.mockReset().mockResolvedValue(false);
+  isFilesLockHeldElsewhere.mockReset().mockResolvedValue(false);
   // As `PgRouter.onDidChangePath` does: the current path at once, then each
   router.onDidChangePath.mockImplementation((cb: (path: string) => void) => {
     const subscription = sub(router.changed)(cb);
@@ -279,7 +279,7 @@ describe("when the explorer never answers", () => {
   it.each([true, "unknown"] as const)(
     "says in the report whether another tab held the files (%s)",
     async (held) => {
-      filesLockHeldElsewhere.mockResolvedValue(held);
+      isFilesLockHeldElsewhere.mockResolvedValue(held);
       renderHook(() => useStartView());
       await act(async () => vi.advanceTimersByTime(START_TIMEOUT_MS));
       expect(logs.entries[0].context).toEqual({

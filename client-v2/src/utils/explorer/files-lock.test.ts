@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FILES_DB_NAME,
   filesBackend,
-  filesLockHeldElsewhere,
+  isFilesLockHeldElsewhere,
   LOCK_QUERY_TIMEOUT_MS,
 } from "./files-lock";
 
 /**
- * The part of the Web Locks API lightning-fs and `filesLockHeldElsewhere`
+ * The part of the Web Locks API lightning-fs and `isFilesLockHeldElsewhere`
  * use: exclusive locks granted in request order, `ifAvailable`, and `query`.
  * jsdom has none, and without it lightning-fs falls back to a lock it keeps
  * in IndexedDB, which is not what Chrome runs.
@@ -188,7 +188,7 @@ describe("utils/explorer/files-lock", () => {
     expect(await stateOf(other.activate())).toBe("resolved");
   });
 
-  describe("filesLockHeldElsewhere", () => {
+  describe("isFilesLockHeldElsewhere", () => {
     it("is true while another tab holds the lock this one waits for", async () => {
       await activeBackend(fakeDb());
       const waiting = filesBackend();
@@ -196,7 +196,7 @@ describe("utils/explorer/files-lock", () => {
       void waiting.activate();
       await settle();
 
-      expect(await filesLockHeldElsewhere()).toBe(true);
+      expect(await isFilesLockHeldElsewhere()).toBe(true);
     });
 
     it("is false when this tab holds the lock another one waits for", async () => {
@@ -207,7 +207,7 @@ describe("utils/explorer/files-lock", () => {
       void otherTab.activate();
       await settle();
 
-      expect(await filesLockHeldElsewhere()).toBe(false);
+      expect(await isFilesLockHeldElsewhere()).toBe(false);
     });
 
     it("is unknown when the browser does not answer the query", async () => {
@@ -216,7 +216,7 @@ describe("utils/explorer/files-lock", () => {
         const page = filesBackend();
         await page.init(FILES_DB_NAME, { db: fakeDb() });
         locks.query = () => new Promise(() => {});
-        const answer = filesLockHeldElsewhere();
+        const answer = isFilesLockHeldElsewhere();
         await vi.advanceTimersByTimeAsync(LOCK_QUERY_TIMEOUT_MS);
 
         expect(await answer).toBe("unknown");
@@ -228,7 +228,7 @@ describe("utils/explorer/files-lock", () => {
     it("is false when nothing waits for the lock", async () => {
       await activeBackend(fakeDb());
 
-      expect(await filesLockHeldElsewhere()).toBe(false);
+      expect(await isFilesLockHeldElsewhere()).toBe(false);
     });
 
     it.each([
@@ -257,7 +257,7 @@ describe("utils/explorer/files-lock", () => {
         pending: [{ name: name(pending), clientId: "b" }],
       });
 
-      expect(await filesLockHeldElsewhere()).toBe(false);
+      expect(await isFilesLockHeldElsewhere()).toBe(false);
     });
 
     it("is unknown when the query fails", async () => {
@@ -265,13 +265,13 @@ describe("utils/explorer/files-lock", () => {
       await page.init(FILES_DB_NAME, { db: fakeDb() });
       locks.query = () => Promise.reject(new Error("detached"));
 
-      expect(await filesLockHeldElsewhere()).toBe("unknown");
+      expect(await isFilesLockHeldElsewhere()).toBe("unknown");
     });
 
     it("is unknown without the Web Locks API", async () => {
       Reflect.deleteProperty(navigator, "locks");
 
-      expect(await filesLockHeldElsewhere()).toBe("unknown");
+      expect(await isFilesLockHeldElsewhere()).toBe("unknown");
     });
   });
 });

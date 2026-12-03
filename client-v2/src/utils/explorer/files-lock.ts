@@ -10,7 +10,7 @@ export const FILES_DB_NAME = "solana-playground";
 /** The Web Lock lightning-fs takes for `FILES_DB_NAME` */
 const FILES_LOCK_NAME = `${FILES_DB_NAME}_lock`;
 
-/** How long `filesLockHeldElsewhere` waits for the browser's answer */
+/** How long `isFilesLockHeldElsewhere` waits for the browser's answer */
 export const LOCK_QUERY_TIMEOUT_MS = 1000;
 
 /** The backend this page made, whose hold on the lock is this tab's */
@@ -34,7 +34,7 @@ let own: DefaultBackend | undefined;
  * without activating, so its stale tree never overwrites what another tab
  * saved meanwhile.
  *
- * The page makes one; `filesLockHeldElsewhere` reads this tab's hold from it.
+ * The page makes one; `isFilesLockHeldElsewhere` reads this tab's hold from it.
  */
 export const filesBackend = () => {
   const backend = new DefaultBackend();
@@ -94,11 +94,12 @@ const releaseLock = async (backend: DefaultBackend, error: unknown) => {
  * query fails or the browser does not answer within
  * `LOCK_QUERY_TIMEOUT_MS`. Never rejects.
  */
-export const filesLockHeldElsewhere = async (): Promise<
+export const isFilesLockHeldElsewhere = async (): Promise<
   boolean | "unknown"
 > => {
   if (!("locks" in navigator) || !navigator.locks) return "unknown";
-  if (await ownHold()) return false;
+  if (await isHeldHere()) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const snapshot = await Promise.race([
     navigator.locks.query().catch((error: unknown) => {
       log.debug("the lock query failed", {
@@ -106,10 +107,11 @@ export const filesLockHeldElsewhere = async (): Promise<
       });
       return undefined;
     }),
-    new Promise<undefined>((resolve) =>
-      setTimeout(() => resolve(undefined), LOCK_QUERY_TIMEOUT_MS)
-    ),
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), LOCK_QUERY_TIMEOUT_MS);
+    }),
   ]);
+  if (timer !== undefined) clearTimeout(timer);
   if (!snapshot) return "unknown";
   const { held = [], pending = [] } = snapshot;
   return (
@@ -118,11 +120,16 @@ export const filesLockHeldElsewhere = async (): Promise<
   );
 };
 
-/** Whether this tab holds the lock; a lock that cannot say is not held */
-const ownHold = async () => {
+/** Whether this tab holds the lock */
+const isHeldHere = async () => {
   try {
     return (await own?._mutex?.has()) === true;
-  } catch {
+  } catch (error) {
+    // Read as not held: the browser's query then decides, and the report
+    // stays a guess rather than none
+    log.debug("this tab's hold on the files lock is unreadable", {
+      context: { error: String(error) },
+    });
     return false;
   }
 };

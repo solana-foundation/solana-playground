@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { isHomePath, isStartPath } from "@/routes/catalog-paths";
 import { createLogger } from "@/shared/lib/logger";
-import { filesLockHeldElsewhere, PgExplorer, PgRouter } from "@/utils";
+import { isFilesLockHeldElsewhere, PgExplorer, PgRouter } from "@/utils";
 
 import type { HomeLeaveVia, HomeVia } from "./telemetry";
 import { homeTelemetry } from "./telemetry";
@@ -119,7 +119,7 @@ export const useStartView = (): PageView => {
       );
       // Says whether another tab held the files lock: that, not a slow
       // disk, is then what the start waited for
-      void filesLockHeldElsewhere().then((heldElsewhere) =>
+      void isFilesLockHeldElsewhere().then((heldElsewhere) =>
         log.error(error, {
           report: true,
           context: { filesLockHeldElsewhere: heldElsewhere },
