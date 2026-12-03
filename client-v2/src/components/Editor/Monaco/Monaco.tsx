@@ -33,7 +33,7 @@ import { PgAssistant } from "../../../views/sidebar/assistant/store";
 import { SpinnerWithBg } from "../../Loading";
 import { createAutosave } from "./autosave";
 import { editorBuffersOf } from "./editor-buffers";
-import { getEditorPosition } from "./editor-position";
+import { positionOrReattach } from "./editor-position";
 import { initLanguages } from "./languages";
 import { createMountOpen } from "./mount-open";
 import { leavesFocusElsewhere } from "./open-focus";
@@ -529,14 +529,14 @@ const Monaco = () => {
         // workspace re-read disposed this one, a tick would save another
         // file's position under this path; the next open clears this
         if (editor.getModel() !== model) return;
-        const saved = getEditorPosition((desync) => {
+        const saved = positionOrReattach((desync) => {
           log.error(desync.error, {
             report: true,
             context: {
               path: curFile.path,
               modelLines: model.getLineCount(),
               reattach: desync.attempt,
-              healed: desync.healed,
+              isHealed: desync.isHealed,
               healError: desync.healError && String(desync.healError),
             },
           });

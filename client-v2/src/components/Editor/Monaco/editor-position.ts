@@ -16,13 +16,13 @@ export interface Desync {
   /** 1 for the first re-attach of this model, up to `MAX_HEALS` */
   attempt: number;
   /** Whether the view read cleanly after the re-attach */
-  healed: boolean;
+  isHealed: boolean;
   /** What the re-attach itself threw, if it did */
   healError?: unknown;
 }
 
 /**
- * Get the editor's position, re-attaching its model when the view has run
+ * The editor's position, or a re-attach of its model when the view has run
  * past it.
  *
  * Monaco's view can end up with more lines than the model under it (HOO-3063;
@@ -38,7 +38,7 @@ export interface Desync {
  * @returns the position, or `undefined` when there is none to save this time:
  * no model, no selection, nothing on screen (a hidden editor), or a desync
  */
-export const getEditorPosition = (
+export const positionOrReattach = (
   onDesync: (desync: Desync) => void,
   editor: monaco.editor.IStandaloneCodeEditor
 ): Position | undefined => {
@@ -78,7 +78,7 @@ const reattach = (
     model: monaco.editor.ITextModel;
     selection: monaco.Selection | undefined;
   }
-): Pick<Desync, "healed" | "healError"> => {
+): Pick<Desync, "isHealed" | "healError"> => {
   try {
     const scrollTop = editor.getScrollTop();
     // eslint-disable-next-line unicorn/no-null -- Monaco's way to detach a model
@@ -87,9 +87,9 @@ const reattach = (
     if (selection) editor.setSelection(model.validateRange(selection));
     editor.setScrollTop(scrollTop);
     editor.getVisibleRanges();
-    return { healed: true };
+    return { isHealed: true };
   } catch (healError) {
-    return { healed: false, healError };
+    return { isHealed: false, healError };
   }
 };
 
@@ -161,7 +161,7 @@ if (import.meta.vitest) {
       e.setScrollTop(e.getTopForLineNumber(30));
       const onDesync = vi.fn();
 
-      expect(getEditorPosition(onDesync, e)).toEqual({
+      expect(positionOrReattach(onDesync, e)).toEqual({
         cursor: { from: 7, to: 11 },
         topLineNumber: 30,
       });
@@ -172,19 +172,19 @@ if (import.meta.vitest) {
       const { e, text } = desynced(30);
       const onDesync = vi.fn();
 
-      expect(getEditorPosition(onDesync, e)).toBeUndefined();
+      expect(positionOrReattach(onDesync, e)).toBeUndefined();
 
       expect(onDesync).toHaveBeenCalledWith({
         error: expect.objectContaining({
           message: expect.stringMatching(DESYNC),
         }),
         attempt: 1,
-        healed: true,
+        isHealed: true,
       });
       expect(e.getModel()).toBe(text);
       expect(e.getPosition()).toEqual(new live.Position(30, 8));
       // Healed: the next tick reads normally and reports nothing
-      expect(getEditorPosition(onDesync, e)).toEqual({
+      expect(positionOrReattach(onDesync, e)).toEqual({
         cursor: { from: 230, to: 230 },
         topLineNumber: expect.any(Number),
       });
@@ -198,13 +198,13 @@ if (import.meta.vitest) {
       });
       const onDesync = vi.fn();
 
-      for (let tick = 0; tick < 5; tick++) getEditorPosition(onDesync, e);
+      for (let tick = 0; tick < 5; tick++) positionOrReattach(onDesync, e);
 
       expect(onDesync).toHaveBeenCalledTimes(3);
       expect(onDesync).toHaveBeenLastCalledWith(
         expect.objectContaining({
           attempt: 3,
-          healed: false,
+          isHealed: false,
           healError: new Error("view teardown failed"),
         })
       );
@@ -217,7 +217,7 @@ if (import.meta.vitest) {
       });
       const onDesync = vi.fn();
 
-      expect(() => getEditorPosition(onDesync, e)).toThrow("something else");
+      expect(() => positionOrReattach(onDesync, e)).toThrow("something else");
       expect(onDesync).not.toHaveBeenCalled();
     });
 
@@ -230,7 +230,7 @@ if (import.meta.vitest) {
       text.dispose();
       const onDesync = vi.fn();
 
-      expect(getEditorPosition(onDesync, e)).toBeUndefined();
+      expect(positionOrReattach(onDesync, e)).toBeUndefined();
       expect(onDesync).not.toHaveBeenCalled();
       // Disposing this editor throws: tearing down its view model reaches
       // into the disposed model (`TextModel.deltaDecorations`)
