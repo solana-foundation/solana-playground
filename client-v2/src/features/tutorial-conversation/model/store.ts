@@ -1107,13 +1107,12 @@ export class PgConversation {
           );
         } else if (left.length) {
           // The workspace moved mid-restore: the file holds the old lesson
-          // and the save the new one, so the team hears of it
-          log.warn(
-            `The restore for ${name} stopped at the workspace switch; not restored: ${left.join(
-              ", "
-            )}`,
-            { report: true }
-          );
+          // and the save the new one, so the team hears of it. The text stays
+          // fixed: a reported message's text is what groups it in Sentry
+          log.warn("A restore stopped at the workspace switch", {
+            report: true,
+            context: { tutorial: name, notRestored: left },
+          });
         }
         break;
       }
