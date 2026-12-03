@@ -1,26 +1,6 @@
-/**
- * The exclude lists of the quality checks: one key per line, `#` comment lines, and a list that only shrinks against
- * the base branch's copy.
- */
+/** Git for the quality scripts: an environment free of a hook's repository variables, and a file read at a ref. */
 import { execFile } from "child_process";
 import { promisify } from "util";
-
-export const parseExcluded = (text) =>
-  text
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter((line) => line && !line.startsWith("#"));
-
-export const duplicateLines = (lines) => [
-  ...new Set(lines.filter((k, i) => lines.indexOf(k) !== i)),
-];
-
-// A base without the list (`undefined`) adds none, so the PR that introduces a list passes its own check
-export const addedLines = (base, head, allowed = new Set()) => {
-  if (base === undefined) return [];
-  const had = new Set(base);
-  return head.filter((k) => !had.has(k) && !allowed.has(k));
-};
 
 // What git itself clears before it works in another repository (`git rev-parse --local-env-vars`),
 // the list sync-upstream's repoEnv strips too, plus GIT_INTERNAL_SUPER_PREFIX, which git 2.39 still
@@ -50,15 +30,19 @@ export const gitEnv = () =>
     Object.entries(process.env).filter(([name]) => !REPO_VARS.has(name))
   );
 
-export const readExcludedAt = async (repoDir, ref, relPath) => {
-  const git = (...args) =>
-    promisify(execFile)("git", args, {
-      cwd: repoDir,
-      env: gitEnv(),
-      maxBuffer: 16 << 20,
-    });
-  // ls-tree prints nothing for a missing path and fails on a bad ref, so a typo in the ref is not read as "no list"
+/** Runs git in `repoDir` under {@link gitEnv}; rejects on a non-zero exit */
+export const git = (repoDir, ...args) =>
+  promisify(execFile)("git", args, {
+    cwd: repoDir,
+    env: gitEnv(),
+    maxBuffer: 16 << 20,
+  });
+
+/** The text of `relPath` at `ref`, or `undefined` when `ref` has no such path; rejects on a ref git cannot read */
+export const readAt = async (repoDir, ref, relPath) => {
+  // ls-tree prints nothing for a missing path and fails on a bad ref, so a typo in the ref is not read as "no file"
   const { stdout: listed } = await git(
+    repoDir,
     "ls-tree",
     "--full-tree",
     "--name-only",
@@ -67,6 +51,5 @@ export const readExcludedAt = async (repoDir, ref, relPath) => {
     relPath
   );
   if (!listed.trim()) return undefined;
-  const { stdout } = await git("show", `${ref}:${relPath}`);
-  return parseExcluded(stdout);
+  return (await git(repoDir, "show", `${ref}:${relPath}`)).stdout;
 };

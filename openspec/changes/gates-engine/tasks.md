@@ -1,6 +1,6 @@
 # Tasks
 
-Tasks 1.1 to 3.3 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
+Tasks 1.1 to 3.4 land in one pull request, one commit each, in this order; each commit leaves `yarn run check` green.
 Tasks 4.1, 5.1, and 5.2 are pull requests of their own after that one reaches `master`, and the change stays open
 until they land.
 
@@ -47,12 +47,17 @@ until they land.
   list. Depends on 3.1. Verify with `node --test` covering "Two scenarios with one key", "A delta that modifies a
   scenario", and "A test that names no scenario", and `yarn gates:check --base foundation/master` exiting 0 (ticket
   to file)
+- [x] 3.4 Move the scenario rules of `spec-tests.mjs` into `checks/scenario-coverage.mjs`, and leave `spec-tests.mjs`
+  its scenario and title readers and `--pairs`, which `yarn spec:coverage` keeps for the `spec-tests-review` agent.
+  Remove the `quality-spec-tests` and `quality-spec-tests-update` Makefile targets, and point `/quality-spec-tests`
+  at `yarn gates:check`. Depends on 3.3. Verify with `node --test` running the scenario tests through the engine,
+  and `yarn gates:check --base <merge base>` exiting 0 (ticket to file)
 
 ## 4. Cleanup
 
-- [ ] 4.1 After the pull request of 1.1 to 3.3 reaches `master`, remove the reader of the old scenario list and the
-  `yarn spec:coverage` alias, and point `/quality-spec-tests` at `yarn gates:check`; depends on 3.1; verify with
-  `yarn run check` and `git grep` finding neither old list path (ticket to file)
+- [ ] 4.1 After the pull request of 1.1 to 3.4 reaches `master`, remove from `gates-check.mjs` `OLD_LISTS`, the reader
+  of the old scenario list, and `OLD_MAP_PATH`, the reader of a base branch's `settled-by.json`. Depends on 3.1.
+  Verify with `yarn run check` and `git grep` finding neither path (ticket to file)
 
 ## 5. Binding checked at run time
 

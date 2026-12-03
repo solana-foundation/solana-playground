@@ -19,8 +19,8 @@ directory. Run each command with absolute paths and `git -C <root>`, never `cd`.
 
 ## The deterministic tests
 
-`yarn gates:check` runs the test of every gate as [`settled-by.json`](settled-by.json) maps it, and its report names
-each finding's fix. The rules are the `quality-gates` spec and the `gates-engine` change.
+`yarn gates:check` runs the test of every gate as the `bindings` of `quality.config.json` at the repository root name
+it, and its report prints each broken gate's rule and `Fix:` line from its gate file. The rules are the `quality-gates` spec and the `gates-engine` change.
 
 ```sh
 make quality-gates-check                     # what `yarn run check` and CI's push runs run
@@ -29,8 +29,9 @@ make quality-gates-update                    # rewrite excluded.txt; only on a b
 make quality-gates-graph-report              # Ca and Ce per slice; gates nothing
 ```
 
-A new gate needs its map entry in the same PR: `{ "check": "<name>" }` for a module under `checks/`,
-`{ "eslint": "<rule id>" }`, or `{ "judgement": true }`.
+A new scripted or ESLint gate needs its binding in the same PR: `{ "gate", "check": "<name>", "kinds": [...] }` for
+finding kinds of a module under `checks/`, or `{ "gate", "eslint": "<rule id>" }`, with `"partly": true` when the tool
+settles only part of the gate. A judgement gate needs none.
 
 The steps below are the `/quality-gates` review of changed lines.
 

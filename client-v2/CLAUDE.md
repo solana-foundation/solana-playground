@@ -273,7 +273,7 @@ adds needs a line in
 [`manual.txt`](../.claude/skills/quality-spec-tests/manual.txt) linking
 the Linear issue or pull request that says why no automated test can check
 the scenario (the requirement "A manual scenario names its reason" of the
-spec). `make quality-spec-tests-update`
+spec). `make quality-gates-update`
 rewrites the list once tests catch up, and `/quality-spec-tests` writes the
 test of a listed scenario. The rules are the
 [`scenario-tests` spec](../openspec/changes/scenario-tests/specs/scenario-tests/spec.md).

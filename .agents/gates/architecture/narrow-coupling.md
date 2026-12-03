@@ -1,9 +1,10 @@
 ---
 weight: 0.6
-test: dependencies over the limit, entry exports no caller imports
+test: dependencies over the limit
 ---
 
-A module depends on few other modules and exposes only what its callers use.
+A module depends on few other modules, because a change in any of them can break it.
 
-Fails: a checkout module that imports nine sibling modules and exports twelve helpers that only its own files call.
-Passes: the checkout module imports the three modules it needs and exports the one component its page renders.
+Fails: a checkout module that imports nine sibling modules.
+Passes: the checkout module imports the three modules it needs.
+Fix: Move the code that combines the modules up a layer, or merge the modules that always change together.

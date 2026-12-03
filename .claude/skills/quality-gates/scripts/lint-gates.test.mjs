@@ -8,7 +8,7 @@ const gate = (frontmatter) =>
 
 const withIndex = (path, text) => {
   const files = { [path]: text };
-  files[INDEX] = renderIndex({}, files);
+  files[INDEX] = renderIndex([], files);
   return files;
 };
 
@@ -25,7 +25,7 @@ describe("quality-gates: A well-formed gate", () => {
         "writing/a.md",
         gate("weight: 0.8\ntest: judgement")
       );
-      assert.deepEqual(lintGates({}, files), []);
+      assert.deepEqual(lintGates([], files), []);
     });
   });
 });
@@ -37,7 +37,7 @@ describe("quality-gates: A weight off the scale", () => {
         "writing/a.md",
         gate("weight: 0.5\ntest: judgement")
       );
-      assertOneError(lintGates({}, files), [
+      assertOneError(lintGates([], files), [
         "writing/a",
         "0.2, 0.4, 0.6, 0.8, 1.0",
       ]);
@@ -49,7 +49,7 @@ describe("quality-gates: A gate without a test", () => {
   describe("WHEN the gates linter runs over a gate whose frontmatter has no `test`", () => {
     it("THEN exits with an error, naming the gate id", () => {
       const files = withIndex("writing/a.md", gate("weight: 0.8"));
-      assertOneError(lintGates({}, files), ["writing/a", "test"]);
+      assertOneError(lintGates([], files), ["writing/a", "test"]);
     });
   });
 });
@@ -58,7 +58,7 @@ describe("quality-gates: A gate outside a topic folder", () => {
   describe("WHEN the gates linter runs over a gate file directly under `.agents/gates/`", () => {
     it("THEN exits with an error, naming the file and the `<topic>/<name>.md` layout", () => {
       const files = withIndex("a.md", gate("weight: 0.8\ntest: judgement"));
-      assertOneError(lintGates({}, files), ["a.md", "<topic>/<name>.md"]);
+      assertOneError(lintGates([], files), ["a.md", "<topic>/<name>.md"]);
     });
   });
 });
@@ -70,7 +70,7 @@ describe("quality-gates: A 1.0 gate settled by judgement", () => {
         "writing/a.md",
         gate("weight: 1.0\ntest: judgement")
       );
-      assertOneError(lintGates({}, files), ["writing/a", "not judgement"]);
+      assertOneError(lintGates([], files), ["writing/a", "not judgement"]);
     });
   });
 
@@ -80,16 +80,16 @@ describe("quality-gates: A 1.0 gate settled by judgement", () => {
         "writing/a.md",
         gate(`weight: "1.0"\ntest: 'judgement'`)
       );
-      assertOneError(lintGates({}, files), ["writing/a", "not judgement"]);
+      assertOneError(lintGates([], files), ["writing/a", "not judgement"]);
     });
   });
 });
 
 describe("quality-gates: Writing the index", () => {
   describe("WHEN the gates linter writes the index over a folder that holds `README.md` and one gate", () => {
-    it("THEN writes the gate's id, weight, test, how the map settles it, and rule, and leaves out the text of `README.md`", () => {
+    it("THEN writes the gate's id, weight, test, how its bindings settle it, and rule, and leaves out the text of `README.md`", () => {
       const index = renderIndex(
-        { "writing/a": { check: "prose" } },
+        [{ gate: "writing/a", check: "prose", kinds: ["restated"] }],
         {
           "writing/a.md": gate("weight: 0.8\ntest: judgement"),
           "README.md": "# Gates\n",
@@ -107,13 +107,10 @@ describe("quality-gates: Writing the index", () => {
 
   describe("WHEN the gates linter writes the index over gates `writing/a-b` and `writing/a`", () => {
     it("THEN writes them sorted by id, `writing/a` first", () => {
-      const index = renderIndex(
-        {},
-        {
-          "writing/a-b.md": gate("weight: 0.8\ntest: judgement"),
-          "writing/a.md": gate("weight: 0.8\ntest: judgement"),
-        }
-      );
+      const index = renderIndex([], {
+        "writing/a-b.md": gate("weight: 0.8\ntest: judgement"),
+        "writing/a.md": gate("weight: 0.8\ntest: judgement"),
+      });
       assert.ok(
         index.indexOf("## writing/a\n") < index.indexOf("## writing/a-b\n"),
         index
@@ -130,7 +127,7 @@ describe("quality-gates: A gate the index misses", () => {
         gate("weight: 0.8\ntest: judgement")
       );
       files["writing/b.md"] = gate("weight: 0.4\ntest: judgement");
-      assertOneError(lintGates({}, files), [INDEX, "--write-index"]);
+      assertOneError(lintGates([], files), [INDEX, "--write-index"]);
     });
   });
 });

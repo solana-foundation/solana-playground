@@ -9,7 +9,6 @@ import { promisify } from "node:util";
 import {
   extractScenarios,
   extractTestTitles,
-  isReasonUrl,
   readScenarios,
   readTestTitles,
   run,
@@ -84,30 +83,40 @@ describe("spec:coverage", () => {
     await write("client-v2/scripts/e.test.mjs", titled("e"));
     await write(".claude/skills/x/scripts/f.test.mjs", titled("f"));
     await write("client-v2/node_modules/g/g.test.mjs", titled("g"));
-    assert.deepEqual(
-      (await readTestTitles(path.join(dir, "client-v2"))).sort(),
-      [
-        "fixture-capability: a",
-        "fixture-capability: b",
-        "fixture-capability: e",
-        "fixture-capability: f",
-      ]
-    );
+    const groups = [
+      { dir: "client-v2", include: ["e2e/**/*.ts"] },
+      { dir: "client-v2", include: ["src/**/*.{spec,test}.{js,ts}"] },
+      { dir: "client-v2", include: ["*.test.mjs", "scripts/**/*.test.mjs"] },
+      { dir: ".claude/skills", include: ["*/scripts/*.test.mjs"] },
+    ];
+    assert.deepEqual((await readTestTitles(dir, groups)).sort(), [
+      "fixture-capability: a",
+      "fixture-capability: b",
+      "fixture-capability: e",
+      "fixture-capability: f",
+    ]);
   });
 
   it("walks specs/ and active changes once per scenario, skipping changes/archive", async () => {
-    const dir = path.join(await root, "openspec");
+    const dir = path.join(await root, "scenarios");
     const write = writeUnder(dir);
-    await write("specs/fixture-capability/spec.md", "#### Scenario: Live\n");
     await write(
-      "changes/ui-migration/specs/fixture-capability/spec.md",
+      "docs/specs/fixture-capability/spec.md",
+      "#### Scenario: Live\n"
+    );
+    await write(
+      "docs/changes/ui-migration/specs/fixture-capability/spec.md",
       "## MODIFIED Requirements\n#### Scenario: Live\n#### Scenario: Proposed\n"
     );
     await write(
-      "changes/archive/2026-01-01-old/specs/fixture-capability/spec.md",
+      "docs/changes/archive/2026-01-01-old/specs/fixture-capability/spec.md",
       "#### Scenario: Archived\n"
     );
-    const got = await readScenarios(dir);
+    const got = await readScenarios(dir, {
+      main: "docs/specs",
+      changes: "docs/changes",
+      archive: "docs/changes/archive",
+    });
     assert.deepEqual(
       got.map((s) => [`${s.capability}: ${s.name}`, s.gated]).sort(),
       [
@@ -117,31 +126,24 @@ describe("spec:coverage", () => {
     );
     assert.equal(
       got.find((s) => s.name === "Live").file,
-      "specs/fixture-capability/spec.md"
+      "docs/specs/fixture-capability/spec.md"
     );
   });
 
-  for (const [url, accepted] of [
-    ["https://linear.app/acme/issue/ABC-12/some-title", true],
-    ["https://github.com/solana-foundation/solana-playground/pull/231", true],
-    [
-      "https://github.com/hoodieshq/solana-playground/pull/7#discussion_r1",
-      true,
-    ],
-    ["https://github.com/solana-playground/solana-playground/pull/5", false],
-    ["https://github.com/solana-foundation/solana-playground/issues/5", false],
-    ["https://linear.app/acme/project/x", false],
-    [undefined, false],
-  ]) {
-    it(`${accepted ? "accepts" : "refuses"} ${url} as a reason`, () => {
-      assert.equal(isReasonUrl(url), accepted);
-    });
-  }
-
   it("fails the run on a --base ref git cannot read", async () => {
     const dir = path.join(await root, "bad-ref");
-    await fs.mkdir(path.join(dir, "openspec"), { recursive: true });
+    const write = writeUnder(dir);
+    await write(
+      "quality.config.json",
+      JSON.stringify({
+        layout: {
+          specs: { main: "specs", changes: "changes", archive: "archive" },
+          tests: [],
+        },
+      })
+    );
+    await write("specs/fixture-capability/spec.md", "#### Scenario: A\n");
     await promisify(execFile)("git", ["init", "--quiet"], { cwd: dir });
-    await assert.rejects(run(dir, ["--base", "no-such-ref"]));
+    await assert.rejects(run(dir, ["--pairs", "--base", "no-such-ref"]));
   });
 });

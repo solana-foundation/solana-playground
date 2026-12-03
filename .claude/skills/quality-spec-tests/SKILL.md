@@ -6,10 +6,10 @@ description: >
   code and never commits. Also runs the coverage gate alone, which fails on a spec scenario with no test, no
   `(manual)` mark, and no line in the exclude list, and in the `review` mode judges whether each test follows its
   scenario. Use for /quality-spec-tests, "write the tests for the listed scenarios", "cover <capability>", shrinking
-  `excluded.txt` by writing tests, a red scenario coverage check in CI, "which scenarios lack tests", "why does
-  spec:coverage fail", /quality-spec-tests review, "do the tests follow their scenarios", and "was this test written
+  `excluded.txt` by writing tests, a red scenario coverage check in CI, "which scenarios lack tests", "why does the
+  scenario check fail", /quality-spec-tests review, "do the tests follow their scenarios", and "was this test written
   from the spec".
-argument-hint: "<capability> | <capability>: <scenario> [--opus] | [--base <ref> | --strict] | review [--all]"
+argument-hint: "<capability> | <capability>: <scenario> [--opus] | [--base <ref>] | review [--all]"
 ---
 
 # quality-spec-tests
@@ -23,7 +23,7 @@ prefix; removing a key removes its whole line. Run commands with absolute paths,
 | Argument | Section |
 | --- | --- |
 | `<capability>` or `<capability>: <scenario>`, with `--opus` or without | 1 to 4 |
-| none, `--base <ref>`, or `--strict` | [Coverage](#coverage) |
+| none or `--base <ref>` | [Coverage](#coverage) |
 | `review` or `review --all` | [Review](#review) |
 
 ## 1. Resolve the targets
@@ -71,7 +71,7 @@ The subagent's brief, with `<key>`, `<capability>`, and `<scenario>` filled in:
 ## 3. Remove the lines and run the gate
 
 After each subagent reports, remove the key's line from `<list>` with the Edit tool. Then run
-`yarn --cwd <root>/client-v2 spec:coverage` once and keep its output.
+`yarn --cwd <root>/client-v2 gates:check` once and keep its output.
 
 ## 4. Report
 
@@ -85,17 +85,18 @@ One block per scenario:
   line removed from excluded.txt
 ```
 
-Then the summary line of `spec:coverage` and its exit code. A failing test is handed to the developer, who decides
+Then the summary line of `gates:check` and its exit code. A failing test is handed to the developer, who decides
 whether the test or the product is wrong. Commit nothing.
 
 ## Coverage
 
-Run `make -C <root> quality-spec-tests ARGS="<arguments>"` and print its report; each group's
-heading names its fix. `--base <ref>` compares with the fetched base; `--strict` ignores the exclude list.
+Run `make -C <root> quality-gates-check ARGS="<arguments>"` and print the blocks of the gates
+`specs/scenario-has-test` and `specs/test-names-one-scenario`; each gate's block prints its fix. `--base <ref>` compares
+with the fetched base.
 
 The scenario lines of `<list>` only shrink: on a pull request, a line the base branch's list lacks fails
-`yarn gates:check`. `make quality-spec-tests-update` rewrites only those lines from the scenarios that have no test;
-run it on a branch whose tests caught up, since a line it adds fails the base comparison.
+`yarn gates:check`. `make quality-gates-update` rewrites every gate's lines from the current findings; run it on a
+branch whose tests caught up, since a line it adds fails the base comparison.
 
 [`manual.txt`](manual.txt) holds the reason link of each `(manual)` mark a pull request adds; the gate
 `specs/testable-scenario` judges whether the reason holds.

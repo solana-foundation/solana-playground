@@ -7,15 +7,28 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { COUPLING_LIMIT, analyse } from "../checks/import-graph.mjs";
-import { LIST_PATH, MAP_PATH, runWith } from "./gates-check.mjs";
+import { analyse } from "../checks/import-graph.mjs";
+import { CONFIG_FILE, runWith } from "./gates-check.mjs";
 import { renderIndex } from "./lint-gates.mjs";
+
+const CONFIG = {
+  layout: {
+    client: "client-v2",
+    gates: ".agents/gates",
+    checks: ".claude/skills/quality-gates/checks",
+    excludeList: ".claude/skills/quality-gates/excluded.txt",
+    importGraph: { roots: ["src", "api"], layered: "src" },
+  },
+  limits: { coupling: 4 },
+};
+const LIST_PATH = CONFIG.layout.excludeList;
+const COUPLING_LIMIT = CONFIG.limits.coupling;
 
 const CHECK_MODULE = fileURLToPath(
   new URL("../checks/import-graph.mjs", import.meta.url)
 );
-const EXCLUDE_LIST_MODULE = fileURLToPath(
-  new URL("../../quality-shared/scripts/exclude-list.mjs", import.meta.url)
+const GIT_MODULE = fileURLToPath(
+  new URL("../../quality-shared/scripts/git.mjs", import.meta.url)
 );
 const CLIENT_NODE_MODULES = fileURLToPath(
   new URL("../../../../client-v2/node_modules", import.meta.url)
@@ -30,6 +43,22 @@ const writeAll = async (root, files) => {
     await fs.mkdir(path.dirname(full), { recursive: true });
     await fs.writeFile(full, text);
   }
+};
+
+// The check loads typescript and the `@/` alias from the client it analyses
+const fixtureRoot = async (name) => {
+  const root = path.join(await tmp, name);
+  await writeAll(root, {
+    [CONFIG_FILE]: JSON.stringify(CONFIG),
+    "client-v2/tsconfig.json": JSON.stringify({
+      compilerOptions: { paths: { "@/*": ["./src/*"] } },
+    }),
+  });
+  await fs.symlink(
+    CLIENT_NODE_MODULES,
+    path.join(root, "client-v2/node_modules")
+  );
+  return root;
 };
 
 const src = (files) =>
@@ -72,9 +101,18 @@ const SLICES = src({
 
 let findings;
 before(async () => {
-  const root = path.join(await tmp, "slices");
+  const root = await fixtureRoot("slices");
   await writeAll(root, SLICES);
-  ({ findings } = await analyse(root));
+  ({ findings } = await analyse(root, CONFIG));
+});
+
+it("A root without client-v2/node_modules fails with a message naming yarn install", async () => {
+  const root = path.join(await tmp, "no-modules");
+  await writeAll(root, src({ "entities/x/index.ts": `export const x = 1;\n` }));
+  await assert.rejects(
+    analyse(root, CONFIG),
+    /client-v2\/node_modules.*yarn install/
+  );
 });
 
 const has = (line) => assert.ok(findings.includes(line), `missing ${line}`);
@@ -130,18 +168,20 @@ const GATE_FILES = Object.fromEntries(
   [
     "architecture/cohesive-module",
     "architecture/narrow-coupling",
+    "architecture/narrow-exports",
     "architecture/ui-in-current-structure",
   ].map((id) => [
     `${id}.md`,
-    `---\nweight: 0.6\ntest: a count\n---\n\nA rule.\n`,
+    `---\nweight: 0.6\ntest: a count\n---\n\nA rule.\n\nFix: the fix of ${id}.\n`,
   ])
 );
-const GRAPH = { check: "import-graph" };
-const MAP = {
-  "architecture/cohesive-module": GRAPH,
-  "architecture/narrow-coupling": GRAPH,
-  "architecture/ui-in-current-structure": GRAPH,
-};
+const graph = (gate, kinds) => ({ gate, check: "import-graph", kinds });
+const BINDINGS = [
+  graph("architecture/cohesive-module", ["cohesion"]),
+  graph("architecture/narrow-coupling", ["coupling"]),
+  graph("architecture/narrow-exports", ["unused-export"]),
+  graph("architecture/ui-in-current-structure", ["legacy-ui"]),
+];
 const SETUP = {
   ...Object.fromEntries(
     Object.entries(GATE_FILES).map(([file, text]) => [
@@ -149,8 +189,8 @@ const SETUP = {
       text,
     ])
   ),
-  ".agents/gates/INDEX.md": renderIndex(MAP, GATE_FILES),
-  [MAP_PATH]: JSON.stringify(MAP),
+  ".agents/gates/INDEX.md": renderIndex(BINDINGS, GATE_FILES),
+  [CONFIG_FILE]: JSON.stringify({ ...CONFIG, bindings: BINDINGS }),
   ".claude/skills/quality-gates/checks/import-graph.mjs": `export * from ${JSON.stringify(
     CHECK_MODULE
   )};\n`,
@@ -168,7 +208,7 @@ const noLint = async () => false;
 const gatesCheck = runWith(noLint);
 
 const listRun = async (name, lines, args = []) => {
-  const root = path.join(await tmp, name);
+  const root = await fixtureRoot(name);
   await writeAll(root, { ...ONE_FINDING, ...listOf(lines) });
   return gatesCheck(root, args);
 };
@@ -189,9 +229,9 @@ describe("architecture-checks: A finding the list lacks", () => {
 });
 
 describe("architecture-checks: The fix of each finding kind", () => {
-  // The gates-engine delta removes this requirement; the engine prints each fix in the finding's message, under its gate
-  it("THEN prints each finding under its gate, with a message that names its fix", async () => {
-    const root = path.join(await tmp, "headings");
+  // The gates-engine delta removes this requirement; the engine prints each gate's fix from its gate file
+  it("THEN prints each finding under a heading that names its fix", async () => {
+    const root = await fixtureRoot("headings");
     await writeAll(root, {
       ...ONE_FINDING,
       ...src({
@@ -203,27 +243,30 @@ describe("architecture-checks: The fix of each finding kind", () => {
       }),
     });
     const lines = (await gatesCheck(root, [])).output.split("\n");
-    const assertFix = (finding, gate, fix) => {
+    const assertFix = (finding, gate) => {
       const at = lines.findIndex((l) => l.startsWith(`  ${finding} `));
       assert.notEqual(at, -1, `missing ${finding}`);
-      const heading = lines.slice(0, at).findLast((l) => /^\S/.test(l));
-      assert.ok(heading.startsWith(`${gate} `), `${finding} under ${heading}`);
-      assert.match(lines[at + 1], new RegExp(`^ {4}\\S.*${fix}`));
+      const top = lines.slice(0, at).findLastIndex((l) => /^\S/.test(l));
+      assert.ok(
+        lines[top].startsWith(`${gate} `),
+        `${finding} under ${lines[top]}`
+      );
+      assert.ok(
+        lines.slice(top, at).includes(`  Fix: the fix of ${gate}.`),
+        lines.slice(top, at + 1).join("\n")
+      );
     };
-    assertFix(
-      FINDING,
-      "architecture/cohesive-module",
-      "split the slice where the groups part"
-    );
-    assertFix(
-      "coupling: features/over-limit",
-      "architecture/narrow-coupling",
-      "move the composition up a layer"
+    assertFix(FINDING, "architecture/cohesive-module");
+    assertFix("coupling: features/over-limit", "architecture/narrow-coupling");
+    // The gate's fix names no number, so the place carries the count and the limit
+    assert.ok(
+      lines.includes(
+        `  coupling: features/over-limit    (features/over-limit, Ce ${others.length}, limit ${COUPLING_LIMIT})`
+      )
     );
     assertFix(
       "unused-export: entities/lone#lone",
-      "architecture/narrow-coupling",
-      "drop the export from index\\.ts"
+      "architecture/narrow-exports"
     );
   });
 });
@@ -250,7 +293,7 @@ describe("architecture-checks: A duplicate line", () => {
 
 describe("architecture-checks: Rewriting the list", () => {
   it("THEN writes every finding to the list, sorted, under a header comment", async () => {
-    const root = path.join(await tmp, "rewrite");
+    const root = await fixtureRoot("rewrite");
     // The analysis yields entities/lone's unused export before features/split's cohesion, so an unsorted write fails
     await writeAll(root, {
       ...ONE_FINDING,
@@ -268,7 +311,7 @@ describe("architecture-checks: Rewriting the list", () => {
       rest.filter((l) => !l.startsWith("#")),
       [
         FINDING_LINE,
-        "architecture/narrow-coupling: unused-export: entities/lone#lone",
+        "architecture/narrow-exports: unused-export: entities/lone#lone",
       ]
     );
   });
@@ -276,7 +319,7 @@ describe("architecture-checks: Rewriting the list", () => {
 
 describe("architecture-checks: The coupling report", () => {
   it("THEN prints the slice's row with Ca 1 and Ce 2, and exits 0", async () => {
-    const root = path.join(await tmp, "report");
+    const root = await fixtureRoot("report");
     const copy = path.join(
       root,
       ".claude/skills/quality-gates/checks/import-graph.mjs"
@@ -293,13 +336,11 @@ describe("architecture-checks: The coupling report", () => {
         CHECK_MODULE,
         "utf8"
       ),
-      ".claude/skills/quality-shared/scripts/exclude-list.mjs":
-        await fs.readFile(EXCLUDE_LIST_MODULE, "utf8"),
+      ".claude/skills/quality-shared/scripts/git.mjs": await fs.readFile(
+        GIT_MODULE,
+        "utf8"
+      ),
     });
-    await fs.symlink(
-      CLIENT_NODE_MODULES,
-      path.join(root, "client-v2/node_modules")
-    );
     // execFile rejects on a non-zero exit; the CLI guard matches only the real path of a symlinked tmpdir
     const { stdout } = await promisify(execFile)(process.execPath, [
       await fs.realpath(copy),
@@ -310,8 +351,7 @@ describe("architecture-checks: The coupling report", () => {
 });
 
 const gitFixture = async (name) => {
-  const root = path.join(await tmp, name);
-  await fs.mkdir(root, { recursive: true });
+  const root = await fixtureRoot(name);
   const git = (...args) =>
     promisify(execFile)(
       "git",

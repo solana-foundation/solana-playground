@@ -21,8 +21,8 @@ the clause shape of design.md, decision 1. The checker is
 
 ## 2. The checker
 
-- [ ] 2.1 Parse `e2e/`, the vitest files the `include` globs of `client-v2/vitest.config.ts` collect (read from the
-  config, not copied), and the `*.test.mjs` files `yarn test-api` runs with `ts.createSourceFile` into a tree of titled
+- [ ] 2.1 Parse `e2e/`, the vitest files the `include` globs of `client-v2/vitest.config.ts` collect (the `vitest`
+  test group of `quality.config.json` copies them, and a test fails when the two differ), and the `*.test.mjs` files `yarn test-api` runs with `ts.createSourceFile` into a tree of titled
   `test`, `test.describe`, `test.step`, `describe`, and `it` calls, replacing the title regular expression of the
   checker; count literal titles only; skip an unconditional skip (`.skip`, `.fixme`,
   and `.todo` on `test`, `it`, and `describe`, `test.describe.skip` and `test.describe.fixme` included, an in-body
@@ -39,7 +39,7 @@ the clause shape of design.md, decision 1. The checker is
   levels, missing clauses, and the candidate duplicates; raise the exclude list's standard to every clause a step and
   every assertion clause starting with a verb, failing on a word of the closed list of the spec requirement "An
   assertion clause starts with a verb" for a scenario not on the list and counting such clauses per capability for a
-  listed one, and regenerate `excluded.txt` with `make quality-spec-tests-update`, so the scenarios that fall short
+  listed one, and regenerate `excluded.txt` with `make quality-gates-update`, so the scenarios that fall short
   return to it ([the 4.1 plan](plans/4.1-exclude-list.md), Decision 8 and Risks); point the checker's docblock at the capability's spec instead of
   the rule's title; depends on 2.1 and 4.1; verify with `node --test <checker test>` covering the scenarios of the
   four clause requirements, "An assertion clause starts with a verb", and "The coverage report lists tests, levels,
@@ -60,7 +60,7 @@ the clause shape of design.md, decision 1. The checker is
   test has no step for included, and to delete a `tests.md` beside no `spec.md`; `yarn spec:tests --check` writes
   nothing and fails naming each stale or missing file and the command; commit the generated files, add the `--check` step to
   the `checks` job of `.github/workflows/reusable-client-v2.yml` after "Scenario coverage", and add
-  `yarn spec:tests --check` to the `check` script of `client-v2/package.json` after `yarn spec:coverage`, so
+  `yarn spec:tests --check` to the `check` script of `client-v2/package.json` after `yarn gates:check`, so
   `yarn run check` runs what the job runs; add "run `yarn spec:tests` and commit the
   result" to the archive procedure, in `operations.archive.guidance` of `openspec/config.yaml` and in step 5 of
   "Specs and changes" in `client-v2/CLAUDE.md`, since archiving changes `specs/`; depends on 2.2; verify with
@@ -108,11 +108,11 @@ the clause shape of design.md, decision 1. The checker is
   per clause, titled with the rewritten clauses (all 20 are end-to-end, in
   `client-v2/e2e/client-v2-custom-rpcs.e2e.spec.ts`; no vitest file cites the capability), keeping the test titles;
   and regenerate `openspec/specs/client-v2-custom-rpcs/tests.md`; depends on 2.2 and 3.1; verify with
-  `yarn spec:coverage` reporting no uncovered scenario, no missing clause, and no listed first word for
+  `yarn gates:check` reporting no uncovered scenario, no missing clause, and no listed first word for
   `client-v2-custom-rpcs`, and with `yarn test-e2e e2e/client-v2-custom-rpcs.e2e.spec.ts` passing (ticket to file)
 - [ ] 5.2 Remove the `client-v2-custom-rpcs` lines from `.claude/skills/quality-gates/excluded.txt`; depends
   on 5.1; verify that the `checks` job passes, and that renaming one `client-v2-custom-rpcs` step locally makes
-  `yarn spec:coverage` exit with an error (ticket to file)
+  `yarn gates:check` exit with an error (ticket to file)
 - [ ] 5.3 Pilot the vitest and node forms on `client-v2-build-server-endpoint`, whose 6 scenarios are all
   `(manual)`: rewrite every THEN clause, and every AND after a THEN, in
   `openspec/specs/client-v2-build-server-endpoint/spec.md` to start with a verb, without changing what it asserts;
@@ -129,7 +129,7 @@ the clause shape of design.md, decision 1. The checker is
   level and cite no scenario, keeping their tests, and the comment in `server.test.ts` once the new file checks that
   scenario; remove any `client-v2-build-server-endpoint` lines from `.claude/skills/quality-gates/excluded.txt`
   and regenerate `openspec/specs/client-v2-build-server-endpoint/tests.md`; depends on 2.2 and 3.1, and may run
-  beside 5.1 and 5.2; verify with `yarn spec:coverage` reporting nothing for `client-v2-build-server-endpoint`,
+  beside 5.1 and 5.2; verify with `yarn gates:check` reporting nothing for `client-v2-build-server-endpoint`,
   `yarn test-unit src/settings/server/build-server-endpoint.test.ts` passing, and
   `node --test scripts/server-url-gate.test.mjs` passing (ticket to file)
 
@@ -141,5 +141,5 @@ the clause shape of design.md, decision 1. The checker is
   changes", step 5); run `yarn spec:tests` so the new capability gets its `tests.md`; and leave
   `.claude/skills/quality-gates/excluded.txt` without a `scenario-tests` line, so the capability that defines
   the gate passes it with every scenario tested or manual; depends on every other task; verify with `yarn spec:tests --check`,
-  `yarn spec:validate`, and `yarn spec:coverage` reporting nothing for `scenario-tests` beyond its manual scenarios
+  `yarn spec:validate`, and `yarn gates:check` reporting nothing for `scenario-tests` beyond its manual scenarios
   (ticket to file)

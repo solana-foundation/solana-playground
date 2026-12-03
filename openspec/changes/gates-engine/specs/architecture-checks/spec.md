@@ -26,7 +26,8 @@ imports between them. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, `__fixtu
 
 The import-graph check of `yarn gates:check` SHALL report `coupling: <layer>/<slice>` under the gate
 `architecture/narrow-coupling` for a slice whose production files import more distinct other slices than the coupling
-limit, `COUPLING_LIMIT` in `.claude/skills/quality-gates/checks/import-graph.mjs`. That module, run with `--report`,
+limit, `limits.coupling` in `quality.config.json`, with the slice's count and the limit in the finding's place. The
+check's module, `.claude/skills/quality-gates/checks/import-graph.mjs`, run with `--report`,
 SHALL print one row per slice with Ca, the other modules that import it, and Ce, the other slices it imports, and
 SHALL fail nothing.
 
@@ -49,7 +50,7 @@ SHALL fail nothing.
 ### Requirement: An entry exports only what callers import
 
 The import-graph check of `yarn gates:check` SHALL report `unused-export: <layer>/<slice>#<name>` under the gate
-`architecture/narrow-coupling` for each export of a slice's `index.ts`, `export *` resolved to its names, that no
+`architecture/narrow-exports` for each export of a slice's `index.ts`, `export *` resolved to its names, that no
 production file outside the slice imports. A namespace import, a dynamic import, or an `export *` of the entry SHALL
 count as importing every export. An import inside the `if (import.meta.vitest)` block of a production file SHALL NOT
 count, because the production build drops that block; an import in the block's `else` branch SHALL, because production
@@ -115,7 +116,7 @@ name it.
 ### Requirement: The exclude list names every finding the code has
 
 **Reason**: The engine of `quality-gates` holds one exclude list for every check, with the stale, duplicate, and
-rewrite rules ("One exclude list holds the findings the code has"), and prints each finding's fix in its message.
+rewrite rules ("One exclude list holds the findings the code has"), and prints each gate's fix from its gate file.
 
 **Migration**: Lines move to `.claude/skills/quality-gates/excluded.txt` as `<gate id>: <key>`; run
 `yarn gates:check --update-excluded` in place of `yarn arch:check --update-excluded`.

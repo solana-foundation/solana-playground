@@ -13,6 +13,7 @@ import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
 import security from "eslint-plugin-security";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
+import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
 import globals from "globals";
 import tseslint from "typescript-eslint";
@@ -642,6 +643,15 @@ const securityChecks = [
   },
 ];
 
+// One rule, not sonarjs' recommended set; `--max-warnings` in the `lint` script holds the functions already above the limit
+const complexity = [
+  {
+    files: ["**/*.{js,ts,tsx,mjs,mts}"],
+    plugins: { sonarjs },
+    rules: { "sonarjs/cognitive-complexity": ["warn", 25] },
+  },
+];
+
 const config = [
   // ESLint 9 lints `.cjs` by default; `yarn lint` never did
   { ignores: ["**/*.cjs"] },
@@ -654,6 +664,7 @@ const config = [
   ...layers,
   ...project,
   ...securityChecks,
+  ...complexity,
 ];
 
 export default config;

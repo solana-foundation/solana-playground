@@ -2,6 +2,8 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { readConfig, rootAbove } from "./config.mjs";
+
 const WEIGHTS = ["0.2", "0.4", "0.6", "0.8", "1.0"];
 
 // Greptile's customContext.files takes one file per entry, so one generated file carries every gate to it
@@ -33,6 +35,34 @@ export const splitGate = (text) => {
   return { fields, body: lines.slice(end + 1).join("\n") };
 };
 
+const LABELLED = /^(?:Fails|Passes|Fix):\s*/;
+
+/** A gate's rule, the body before its first labelled line, and its `Fix:` line, each unwrapped to one line */
+export const readRule = (text) => {
+  const lines = splitGate(text).body.trim().split("\n");
+  const labelled = lines.findIndex((l) => LABELLED.test(l));
+  const unwrap = (part) =>
+    part
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join(" ");
+  const at = lines.findIndex((l) => l.startsWith("Fix:"));
+  if (at === -1) {
+    return {
+      rule: unwrap(lines.slice(0, labelled === -1 ? undefined : labelled)),
+    };
+  }
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((l) => !l.trim() || LABELLED.test(l));
+  return {
+    rule: unwrap(lines.slice(0, labelled)),
+    fix: unwrap([
+      lines[at].replace(LABELLED, ""),
+      ...rest.slice(0, end === -1 ? undefined : end),
+    ]),
+  };
+};
+
 const lintGate = (file, text) => {
   const id = idOf(file);
   if (!file.includes("/")) {
@@ -61,17 +91,24 @@ const lintGate = (file, text) => {
 export const SETTLED_BY = "settled by";
 export const LEFT_TO_REVIEW = "left to gates-review";
 
-export const settledBy = (entry) => {
-  if (entry === undefined) return "not in settled-by.json";
-  if (entry.eslint) return `${SETTLED_BY} yarn lint (${entry.eslint})`;
-  if (entry.check) return `${SETTLED_BY} the ${entry.check} check`;
-  const partly = entry.partly
-    ? `, partly ${SETTLED_BY} yarn lint (${entry.partly})`
-    : "";
-  return `${LEFT_TO_REVIEW}${partly}`;
+const toolOf = (binding) =>
+  binding.eslint
+    ? `yarn lint (${binding.eslint})`
+    : `the ${binding.check} check`;
+
+/** How the bindings of one gate settle it; a gate no binding settles in full is left to review */
+export const settledBy = (bindings) => {
+  const full = bindings.find((b) => !b.partly);
+  if (full) return `${SETTLED_BY} ${toolOf(full)}`;
+  return [
+    LEFT_TO_REVIEW,
+    ...bindings.map((b) => `partly ${SETTLED_BY} ${toolOf(b)}`),
+  ].join(", ");
 };
 
-export const renderIndex = (map, files) =>
+const bindingsOf = (bindings, id) => bindings.filter((b) => b.gate === id);
+
+export const renderIndex = (bindings, files) =>
   [
     INDEX_HEADER,
     ...Object.entries(files)
@@ -82,15 +119,15 @@ export const renderIndex = (map, files) =>
         const { fields, body } = splitGate(text);
         return `## ${id}\n\nweight: ${fields.weight} · test: ${
           fields.test
-        } · ${settledBy(map[id])}\n\n${body.trim()}`;
+        } · ${settledBy(bindingsOf(bindings, id))}\n\n${body.trim()}`;
       }),
   ].join("\n\n") + "\n";
 
-export const lintGates = (map, files) => {
+export const lintGates = (bindings, files) => {
   const errors = Object.entries(files)
     .filter(([file]) => isGate(file))
     .flatMap(([file, text]) => lintGate(file, text));
-  if (files[INDEX] !== renderIndex(map, files)) {
+  if (files[INDEX] !== renderIndex(bindings, files)) {
     errors.push(
       `${INDEX} is stale or missing: run node lint-gates.mjs --write-index <gates dir>`
     );
@@ -123,13 +160,11 @@ if (
     process.exit(2);
   }
   const files = await readGates(dir);
-  const map = JSON.parse(
-    await readFile(new URL("../settled-by.json", import.meta.url), "utf8")
-  );
+  const { bindings = [] } = await readConfig(await rootAbove(dir));
   if (write) {
-    await writeFile(path.join(dir, INDEX), renderIndex(map, files));
+    await writeFile(path.join(dir, INDEX), renderIndex(bindings, files));
   } else {
-    const errors = lintGates(map, files);
+    const errors = lintGates(bindings, files);
     if (errors.length > 0) {
       console.error(errors.join("\n"));
       process.exit(1);

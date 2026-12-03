@@ -22,8 +22,8 @@ Two gates are settled by ESLint (`architecture/one-owner-per-concept` through `l
 **Goals:**
 
 - One command and one CI step run every deterministic gate test.
-- Adding a gate of any kind costs a gate file and a map entry; a scripted gate adds one check module.
-- A finding's message carries what is wrong, why, and the fix, so no skill or doc restates a gate's rules.
+- Adding a gate of any kind costs a gate file; a scripted or ESLint gate adds a binding, and a new check one module.
+- The report prints each broken gate's rule and fix from its gate file, so no script, skill, or doc restates them.
 
 **Non-Goals:**
 
@@ -32,38 +32,55 @@ Two gates are settled by ESLint (`architecture/one-owner-per-concept` through `l
 
 ## Decisions
 
-### 1. The map lives in the skill, keyed by gate id
+### 1. Bindings live in `quality.config.json`
 
-`.claude/skills/quality-gates/settled-by.json` maps every gate id to exactly one of `{ "check": "<name>" }`,
-`{ "eslint": "<rule id>" }`, or `{ "judgement": true }`. Gates name no repository command
-(`.agents/gates/README.md`), so the link cannot sit in the gate file. Alternative rejected: a `settled-by:` field in
-the gate frontmatter, which makes the gates folder name this repository's tools.
+The `bindings` array of `quality.config.json` ties a gate to a check and the finding kinds that settle it,
+`{ "gate", "check", "kinds" }`, or to an ESLint rule, `{ "gate", "eslint" }`. A binding with `"partly": true` settles
+part of its gate. A gate no binding settles in full is judgement and needs no entry, unless it weighs 1.0. The
+configuration owns the layout and the limits too, so the scripts hold no fact about the repository. Gates name no
+repository command (`.agents/gates/README.md`), so the link cannot sit in the gate file.
 
-A gate one ESLint rule covers only in part (`shared-has-no-domain`) is mapped to `judgement` with the rule in a
-`"partly": "<rule id>"` field, printed as such: a gate is mapped to a tool only when the tool settles all of it.
+- A `settled-by:` field in the gate frontmatter was rejected: it makes the gates folder name this repository's tools.
+- A map in the skill keyed by gate id (`settled-by.json`, the first version) was rejected: one key per gate cannot
+  express a rule that settles part of two gates, and a gate bound twice was invisible to `JSON.parse`.
+- An object keyed by gate id inside the configuration was rejected for the same reason.
+
+The engine reads a finding's gate from its kind, so a check holds no gate id. A kind no binding names, or one that two
+bindings name, has no single gate and is an error. `layers/owned-literal` binds `architecture/one-owner-per-concept`
+and `architecture/shared-has-no-domain` as `partly`: the rule catches a cluster name compared outside its owner, not
+every copied domain value.
 
 ### 2. A check is a module with one function
 
-`checks/<name>.mjs` exports `run({ root, base })`, returning findings
-`{ gate, key, where, message }`, and an optional `allowAdded({ root, base })` returning keys the base comparison
-accepts as new (the scenario check's "`(manual)` on the base branch" rule). A finding whose `key` is `undefined` is
-never listable (a new UI file under a legacy root, a register error): it fails whatever the list says. The engine owns
-the list, the base comparison, the stale and duplicate lines, the update, and the output; a check owns only its
-analysis. Alternative rejected: one process per check with its own CLI, which keeps the duplicated list handling.
+`checks/<name>.mjs` exports `run({ root, base, config })`, returning findings `{ kind, key, where }`, and an
+optional `allowAdded({ root, base, config })` returning `{ kind, key }` pairs the base comparison accepts as new (the
+scenario check's "`(manual)` on the base branch" rule). A finding whose `key` is `undefined` is never listable (a new
+UI file under a legacy root, a register error): it fails whatever the list says. The engine owns the bindings, the
+list, the base comparison, the stale and duplicate lines, the update, and the output; a check owns only its analysis.
+Alternative rejected: one process per check with its own CLI, which keeps the duplicated list handling.
 
-`message` is written once per finding kind in the check, so the rule that explains a failure sits next to the code
-that finds it.
+A finding carries no message. The gate file owns the rule and a tool-neutral `Fix:` line, and the engine prints both
+once under the gate's heading, so a reworded rule or fix never means editing a script. A finding whose kind needs a
+detail the fix lacks carries it in `where`: a coupling finding holds the slice's count and the limit, and a register
+finding names the register rule it breaks. One kind settles one gate, so each gate has one fix:
+`architecture/narrow-coupling` split, and `unused-export` settles `architecture/narrow-exports` (weight 0.6, as the gate
+it left). A gate a check settles without a `Fix:` line is an error.
+
+- A message per finding kind in the check was rejected: the check then held the rule and the fix, and the gate file
+  and the message drifted apart.
 
 ### 3. One exclude list, `<gate id>: <key>`
 
 `.claude/skills/quality-gates/excluded.txt` holds every listed finding. The gate id contains no `: `, so the first
-`: ` splits a line. A line whose gate id is not mapped to a check is stale. Alternative rejected: one list per check,
-which forces every new check to repeat the base comparison wiring.
+`: ` splits a line. A line whose gate no check settles is stale. Alternative rejected: one list per check, which
+forces every new check to repeat the base comparison wiring.
 
 A line for a gate the base branch does not compare is an allowed addition: the pull request that adds a scripted gate
 lists the violations the code already has, and the base comparison would otherwise fail it. From the next pull request
-on, the gate's lines only shrink. The base branch compares a gate when its map names the gate, or, until task 4.1,
-when it holds that gate's old list (Migration Plan).
+on, the gate's lines only shrink. The base branch compares a gate when its `quality.config.json`, read with
+`git show`, binds the gate to a check. Until task 4.1, a base branch without the configuration compares a gate its
+`settled-by.json` maps to a check, and one that holds a gate's old list compares that gate (Migration Plan). The base's
+configuration is JSON, so no code of the base branch runs.
 
 ### 4. Gate files for the two checks
 
@@ -72,8 +89,9 @@ when it holds that gate's old list (Migration Plan).
 - `specs/test-names-one-scenario` (weight 0.8, test: a count of shared keys and of titles that name no scenario):
   Cucumber fails an ambiguous step and jest-cucumber fails a test that names no scenario. Without the gate, one test
   covers two scenarios, and a test of a renamed scenario passes unnoticed.
-- `architecture/shared-has-no-domain` is mapped to judgement with `"partly": "layers/owned-literal"`: the rule covers
-  the cluster names, not every domain value in the lowest layer.
+- `architecture/shared-has-no-domain` is bound `partly` to `layers/owned-literal` (decision 1).
+- `architecture/narrow-exports` (weight 0.6, test: entry exports no caller imports) takes the unused-export findings
+  of `architecture/narrow-coupling` (decision 2).
 - `architecture/ui-in-current-structure` (weight 0.6, test: a count of new UI files): new UI goes into the current
   module structure, never into a folder being retired. The legacy-root finding has no gate today.
 
@@ -81,15 +99,15 @@ when it holds that gate's old list (Migration Plan).
 
 An unlisted finding of a gate of weight 0.6 or more fails the run; one of a lighter gate prints as a warning and never
 fails. This follows the scale of `.agents/gates/README.md`, where breaking a 0.2 gate is "acceptable, noted" and 0.6 is
-"important". The list's own errors (stale, duplicate, a line the base lacks) and the map errors fail at any weight,
-because they concern the list and the map, not the code. A light gate's findings may still be listed, so a later raise
+"important". The list's own errors (stale, duplicate, a line the base lacks) and the binding errors fail at any
+weight, because they concern the list and the bindings, not the code. A light gate's findings may still be listed, so a later raise
 of its weight does not fail every open pull request at once.
 
-### 6. An ESLint entry is verified against the lint configuration
+### 6. An ESLint binding is verified against the lint configuration
 
-For each `{ "eslint": "<rule id>" }` entry, the engine asks ESLint for the configuration of the files `yarn lint`
-lints and fails the run when no file has the rule at `warn` or `error`. A renamed or removed rule would otherwise leave
-the gate mapped to nothing while the run stays green. The engine reads the configuration only; it lints nothing.
+For each ESLint binding, `partly` ones included, the engine asks ESLint for the configuration of the files
+`yarn lint` lints and fails the run when no file has the rule at `warn` or `error`. A renamed or removed rule would
+otherwise leave the gate bound to nothing while the run stays green. The engine reads the configuration only; it lints nothing.
 Alternative rejected: one sample file per linted folder, which misses a rule scoped to a subfolder such as
 `src/entities/cluster`.
 
@@ -103,8 +121,8 @@ its change is active; the task that moves the scenario check edits that delta. A
 ### 8. Output
 
 One block per gate id, sorted by weight then id: `<gate id> (weight <w>) settled by <check | yarn lint (<rule>) |
-gates-review>`, then each unlisted finding's `where` and `message`, then the list's own errors. The last line counts
-findings per gate and lines on the list.
+gates-review>`; a gate with unlisted findings adds its rule and fix, then each finding's key and `where`. The list's
+own errors follow. The last line counts findings per gate and lines on the list.
 
 ### 9. What Cucumber binds and what it leaves to review
 
@@ -149,8 +167,8 @@ judging only a gate marked `left to gates-review`, which judges no gate on such 
   the compatibility reader is the only one, and its test pins a scenario line read from a base branch.
 - [Checking ESLint entries reads the configuration of every linted file and slows the run] → The configuration is
   computed, never applied; if the cost shows, the engine caches it per file pattern.
-- [Two checks can claim one gate] → The map allows one check per gate; a second check for the same gate is a map
-  error.
+- [Two tools can claim one gate, or two gates one kind] → A gate two bindings settle in full and a kind two bindings
+  name are binding errors.
 - [`yarn spec:coverage` is called by CI with `--base FETCH_HEAD` and by `/quality-spec-tests`] → Keep the alias until
   both callers move, in the same task.
 

@@ -9,19 +9,32 @@ A module's parts serve one purpose; parts that never use each other are two modu
 Fails: a billing module whose invoice files and whose avatar upload files never import each other, joined only by its
 entry file.
 Passes: the avatar upload moves to a module of its own, and every billing file reaches the others through imports.
+Fix: Split the module where its groups part, or move the stray group to the module that uses it.
 
 ## architecture/narrow-coupling
 
-weight: 0.6 · test: dependencies over the limit, entry exports no caller imports · settled by the import-graph check
+weight: 0.6 · test: dependencies over the limit · settled by the import-graph check
 
-A module depends on few other modules and exposes only what its callers use.
+A module depends on few other modules, because a change in any of them can break it.
 
-Fails: a checkout module that imports nine sibling modules and exports twelve helpers that only its own files call.
-Passes: the checkout module imports the three modules it needs and exports the one component its page renders.
+Fails: a checkout module that imports nine sibling modules.
+Passes: the checkout module imports the three modules it needs.
+Fix: Move the code that combines the modules up a layer, or merge the modules that always change together.
+
+## architecture/narrow-exports
+
+weight: 0.6 · test: entry exports no caller imports · settled by the import-graph check
+
+A module's entry file exports only what code outside the module imports, because each unused export is one more name
+the module must keep stable once a caller starts to import it.
+
+Fails: a checkout module whose entry file exports twelve helpers that only its own files call.
+Passes: the checkout module's entry file exports the one component its page renders.
+Fix: Drop the export from the entry file, and keep the symbol where the module's own files use it.
 
 ## architecture/one-owner-per-concept
 
-weight: 0.8 · test: a count of a domain value outside its owner · settled by yarn lint (layers/owned-literal)
+weight: 0.8 · test: a count of a domain value outside its owner · left to gates-review, partly settled by yarn lint (layers/owned-literal)
 
 A domain concept has one module that owns its values and predicates; other code calls those predicates instead of
 comparing literals or keeping a copy.
@@ -55,6 +68,7 @@ New UI goes into the current module structure, never into a folder the code is m
 
 Fails: a new component file added to a retired `components/` folder while new UI lives in feature modules.
 Passes: the component added to the feature module that owns its data.
+Fix: Move the new UI file into the module of the current structure that owns its data.
 
 ## specs/scenario-has-test
 
@@ -64,6 +78,9 @@ Every scenario of a specification is checked by an automated test that names it,
 
 Fails: `` #### Scenario: A saved theme survives a reload `` with no test titled with it and no checked-by-hand mark.
 Passes: a test titled with the scenario's capability and name, whose steps are the scenario's clauses.
+Fix: Add a test titled with the scenario's capability and name, or mark the scenario as checked by hand and give it one
+register entry that links an issue or pull request saying why no test can check it; remove a register entry that names
+no hand-checked scenario, and keep one entry per scenario.
 
 ## specs/test-names-one-scenario
 
@@ -73,6 +90,8 @@ A test titled with a scenario names exactly one scenario, because a name two sce
 
 Fails: two `` #### Scenario: The wallet survives a reload `` headings in one capability's specification, which one test titled with the name covers at once.
 Passes: a test titled with a capability and a scenario name that one scenario of that capability holds.
+Fix: Rename one of two scenarios that share a name; retitle a test that names no scenario with the scenario it checks,
+or drop its capability prefix.
 
 ## specs/testable-scenario
 

@@ -1,20 +1,25 @@
 /** The import-graph check of `yarn gates:check`, by the `architecture-checks` spec; run directly, it prints Ca and Ce. */
-import { execFile } from "child_process";
 import fs from "fs/promises";
 import { createRequire } from "module";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
-import { promisify } from "util";
 
-import { gitEnv } from "../../quality-shared/scripts/exclude-list.mjs";
+import { git } from "../../quality-shared/scripts/git.mjs";
 
-// The skill folder has no node_modules; client-v2 carries typescript, so a fixture outside the repository still loads it
-const ts = createRequire(
-  new URL("../../../../client-v2/package.json", import.meta.url)
-)("typescript");
-
-// openspec/changes/archive/2026-12-02-architecture-checks/design.md records how the limit was picked
-export const COUPLING_LIMIT = 4;
+/** The typescript module of `clientDir`; throws naming `yarn install` when it is not installed */
+const typescriptIn = (clientDir) => {
+  try {
+    return createRequire(path.join(clientDir, "package.json"))("typescript");
+  } catch (cause) {
+    throw new Error(
+      `typescript was not found under ${path.join(
+        clientDir,
+        "node_modules"
+      )}: run \`yarn install\` in ${clientDir}.`,
+      { cause }
+    );
+  }
+};
 
 const SLICE_LAYERS = new Set(["widgets", "features", "entities"]);
 const LAYERS = new Set(["app", ...SLICE_LAYERS, "shared"]);
@@ -46,24 +51,25 @@ const walk = async (dir) => {
   return found;
 };
 
-const moduleOf = (clientRel) => {
+// A root other than the layered one is a module of its own
+const moduleOf = (layered) => (clientRel) => {
   const parts = clientRel.split("/");
-  if (parts[0] === "api") return "api";
+  if (parts[0] !== layered) return parts[0];
   if (parts.length > 3 && SLICE_LAYERS.has(parts[1])) {
     return `${parts[1]}/${parts[2]}`;
   }
-  return parts.length > 2 ? parts[1] : "src";
+  return parts.length > 2 ? parts[1] : layered;
 };
 
 const isSlice = (module) => module.includes("/");
 
-const firstName = (entity) =>
-  ts.isQualifiedName(entity) ? firstName(entity.left) : entity.text;
+const firstName = (ts, entity) =>
+  ts.isQualifiedName(entity) ? firstName(ts, entity.left) : entity.text;
 
 const exportedName = (el) => (el.propertyName ?? el.name).text;
 
 // The production build drops this block, so its imports are test code
-const isInSourceTestBlock = (node) =>
+const isInSourceTestBlock = (ts, node) =>
   ts.isIfStatement(node) &&
   ts.isPropertyAccessExpression(node.expression) &&
   node.expression.name.text === "vitest" &&
@@ -71,11 +77,11 @@ const isInSourceTestBlock = (node) =>
   node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword;
 
 // `names` is `*` when the import can reach every export: a namespace, a dynamic import, `require`, or `export *`
-const scan = (sourceFile) => {
+const scan = (ts, sourceFile) => {
   const imports = [];
   const take = (node, names) => imports.push({ spec: node.text, names });
   const visit = (node) => {
-    if (isInSourceTestBlock(node)) {
+    if (isInSourceTestBlock(ts, node)) {
       if (node.elseStatement) visit(node.elseStatement);
       return;
     }
@@ -133,7 +139,7 @@ const scan = (sourceFile) => {
     ) {
       take(
         node.argument.literal,
-        node.qualifier ? [firstName(node.qualifier)] : "*"
+        node.qualifier ? [firstName(ts, node.qualifier)] : "*"
       );
     }
     ts.forEachChild(node, visit);
@@ -142,7 +148,8 @@ const scan = (sourceFile) => {
   return imports;
 };
 
-const compilerOptions = (clientDir) => ({
+// The aliases come from the client's tsconfig.json, so the graph resolves them as the build does
+const compilerOptions = (ts, clientDir) => ({
   allowJs: true,
   jsx: ts.JsxEmit.Preserve,
   module: ts.ModuleKind.ESNext,
@@ -150,22 +157,28 @@ const compilerOptions = (clientDir) => ({
   noEmit: true,
   noLib: true,
   types: [],
-  // Copies the `@/` alias of client-v2/tsconfig.json; change the two together
-  paths: { "@/*": ["./src/*"] },
+  paths:
+    ts.readConfigFile(path.join(clientDir, "tsconfig.json"), ts.sys.readFile)
+      .config?.compilerOptions?.paths ?? {},
   pathsBasePath: clientDir,
 });
 
 /** A resolver for local specifiers only: package imports never place a file in a slice */
-const localResolver = (clientDir, options, host) => (spec, from) => {
-  if (!spec.startsWith(".") && !spec.startsWith("@/")) return undefined;
-  const resolved = ts.resolveModuleName(spec, from, options, host)
-    .resolvedModule?.resolvedFileName;
-  if (!resolved) return undefined;
-  const full = path.resolve(resolved);
-  return full.startsWith(clientDir + path.sep) ? full : undefined;
+const localResolver = (ts, clientDir, options, host) => {
+  const aliases = Object.keys(options.paths).map((k) => k.replace(/\*$/, ""));
+  return (spec, from) => {
+    if (!spec.startsWith(".") && !aliases.some((a) => spec.startsWith(a))) {
+      return undefined;
+    }
+    const resolved = ts.resolveModuleName(spec, from, options, host)
+      .resolvedModule?.resolvedFileName;
+    if (!resolved) return undefined;
+    const full = path.resolve(resolved);
+    return full.startsWith(clientDir + path.sep) ? full : undefined;
+  };
 };
 
-const entryExports = (entries, options, host, resolve) => {
+const entryExports = (ts, entries, options, host, resolve) => {
   host.resolveModuleNames = (names, containingFile) =>
     names.map((name) => {
       const file = resolve(name, containingFile);
@@ -193,17 +206,22 @@ const connectedComponents = (nodes, edges) => {
   return new Set(nodes.map(find)).size;
 };
 
-export const analyse = async (root) => {
-  const clientDir = path.join(root, "client-v2");
-  const files = [
-    ...(await walk(path.join(clientDir, "src"))),
-    ...(await walk(path.join(clientDir, "api"))),
-  ].filter(
+/** The findings and the per-slice metrics of the roots `config.layout.importGraph` names under the client */
+export const analyse = async (root, config) => {
+  const { client, importGraph } = config.layout;
+  const clientDir = path.join(root, client);
+  const ts = typescriptIn(clientDir);
+  const walked = [];
+  for (const dir of importGraph.roots) {
+    walked.push(...(await walk(path.join(clientDir, dir))));
+  }
+  const moduleOfFile = moduleOf(importGraph.layered);
+  const files = walked.filter(
     (f) => !isTest(path.relative(clientDir, f).split(path.sep).join("/"))
   );
-  const options = compilerOptions(clientDir);
+  const options = compilerOptions(ts, clientDir);
   const host = ts.createCompilerHost(options);
-  const resolve = localResolver(clientDir, options, host);
+  const resolve = localResolver(ts, clientDir, options, host);
 
   const info = new Map();
   const findings = [];
@@ -211,10 +229,11 @@ export const analyse = async (root) => {
     const clientRel = path.relative(clientDir, file).split(path.sep).join("/");
     const text = await fs.readFile(file, "utf8");
     const imports = scan(
+      ts,
       ts.createSourceFile(file, text, ts.ScriptTarget.Latest)
     );
     info.set(file, {
-      module: moduleOf(clientRel),
+      module: moduleOfFile(clientRel),
       entry:
         clientRel.split("/").length === 4 &&
         ENTRY_FILES.has(path.basename(file)),
@@ -240,6 +259,7 @@ export const analyse = async (root) => {
     ])
   );
   const exportsOf = entryExports(
+    ts,
     [...entryOf.values()].filter(Boolean),
     options,
     host,
@@ -269,7 +289,9 @@ export const analyse = async (root) => {
           .filter((m) => m && m !== slice && isSlice(m))
       )
     );
-    if (efferent.size > COUPLING_LIMIT) findings.push(`coupling: ${slice}`);
+    if (efferent.size > config.limits.coupling) {
+      findings.push(`coupling: ${slice}`);
+    }
 
     const callers = [...info.values()].filter((i) => i.module !== slice);
     const afferent = new Set(
@@ -300,15 +322,10 @@ export const analyse = async (root) => {
   return { findings: findings.sort(), metrics };
 };
 
-const git = (root, ...args) =>
-  promisify(execFile)("git", args, {
-    cwd: root,
-    env: gitEnv(),
-    maxBuffer: 16 << 20,
-  });
-
 // Against the working tree, so a local run sees a file before it is committed
-export const addedLegacyTsx = async (root, base) => {
+export const addedLegacyTsx = async (root, config, base) => {
+  const { client, importGraph } = config.layout;
+  const layeredPrefix = `${client}/${importGraph.layered}/`;
   const { stdout: mergeBase } = await git(root, "merge-base", base, "HEAD");
   const { stdout: added } = await git(
     root,
@@ -326,12 +343,11 @@ export const addedLegacyTsx = async (root, base) => {
     "--exclude-standard"
   );
   return `${added}${untracked}`.split("\n").filter((file) => {
-    const parts = file.split("/");
+    const parts = file.slice(layeredPrefix.length).split("/");
     return (
-      parts[0] === "client-v2" &&
-      parts[1] === "src" &&
-      parts.length > 3 &&
-      !LAYERS.has(parts[2]) &&
+      file.startsWith(layeredPrefix) &&
+      parts.length > 1 &&
+      !LAYERS.has(parts[0]) &&
       file.endsWith(".tsx") &&
       !isTest(file)
     );
@@ -340,49 +356,27 @@ export const addedLegacyTsx = async (root, base) => {
 
 const kindOf = (finding) => finding.slice(0, finding.indexOf(":"));
 
-const FINDING_OF_KIND = {
-  cohesion: {
-    gate: "architecture/cohesive-module",
-    message:
-      "The slice's files, index.ts and server.mjs aside, form groups that never import each other: split the slice where the groups part, or move the stray group to the slice that uses it.",
-  },
-  coupling: {
-    gate: "architecture/narrow-coupling",
-    message: `The slice imports more than ${COUPLING_LIMIT} other slices, so a change in any of them can break it: move the composition up a layer, or merge the slices that always change together.`,
-  },
-  "unused-export": {
-    gate: "architecture/narrow-coupling",
-    message:
-      "No production file outside the slice imports this export of its index.ts, so the slice exposes more than its callers use: drop the export from index.ts, and keep the symbol if the slice's own files use it.",
-  },
-};
-
-const LEGACY_MESSAGE =
-  "A new .tsx file under a legacy root of client-v2/src adds UI to a folder the code is leaving: move the component into a slice. The exclude list cannot hold it.";
-
 /** The check's findings, as the gates-check engine reads them */
-export const run = async ({ root, base }) => {
-  const { findings } = await analyse(root);
-  const legacy = base ? await addedLegacyTsx(root, base) : [];
+export const run = async ({ root, base, config }) => {
+  const { findings, metrics } = await analyse(root, config);
+  const legacy = base ? await addedLegacyTsx(root, config, base) : [];
+  const ce = new Map(metrics.map((m) => [m.slice, m.ce]));
+  // The gate's fix names no number, so a coupling finding carries its count and the limit
+  const whereOf = (key) => {
+    const slice = key.slice(key.indexOf(": ") + 2);
+    return kindOf(key) === "coupling"
+      ? `${slice}, Ce ${ce.get(slice)}, limit ${config.limits.coupling}`
+      : slice;
+  };
   return [
-    ...findings.map((key) => ({
-      gate: FINDING_OF_KIND[kindOf(key)].gate,
-      key,
-      where: key.slice(key.indexOf(": ") + 2),
-      message: FINDING_OF_KIND[kindOf(key)].message,
-    })),
-    ...legacy.map((where) => ({
-      gate: "architecture/ui-in-current-structure",
-      key: undefined,
-      where,
-      message: LEGACY_MESSAGE,
-    })),
+    ...findings.map((key) => ({ kind: kindOf(key), key, where: whereOf(key) })),
+    ...legacy.map((where) => ({ kind: "legacy-ui", key: undefined, where })),
   ];
 };
 
 /** Ca and Ce per slice, one row each */
-export const report = async (root) => {
-  const { metrics } = await analyse(root);
+export const report = async (root, config) => {
+  const { metrics } = await analyse(root, config);
   const width = Math.max(...metrics.map((m) => m.slice.length), 5);
   return [
     `${"slice".padEnd(width)}  Ca  Ce`,
@@ -392,7 +386,7 @@ export const report = async (root) => {
           m.ce
         ).padStart(2)}`
     ),
-    `Ce counts other slices; coupling fails above ${COUPLING_LIMIT}. Ca counts other modules, legacy roots included.`,
+    `Ce counts other slices; coupling fails above ${config.limits.coupling}. Ca counts other modules, legacy roots included.`,
   ];
 };
 
@@ -405,5 +399,8 @@ if (
     path.dirname(fileURLToPath(import.meta.url)),
     "../../../.."
   );
-  console.log((await report(root)).join("\n"));
+  const config = JSON.parse(
+    await fs.readFile(path.join(root, "quality.config.json"), "utf8")
+  );
+  console.log((await report(root, config)).join("\n"));
 }

@@ -6,20 +6,21 @@ The deterministic tests of the gates under `.agents/gates/` are wired one by one
 architecture gates with its own exclude list, `yarn spec:coverage` settles the scenario rules with another, and
 nothing connects a gate file to the tool that settles it. Each new scripted gate therefore needs a new command, a new
 list, a new CI step, a new Makefile target, and a new skill, and a gate can ship with no test at all. The next gates
-are the rules the team cares about most, so adding one must cost a gate file, a map entry, and, for a scripted gate,
+are the rules the team cares about most, so adding one must cost a gate file, a binding, and, for a scripted gate,
 one check module.
 
 ## What Changes
 
-- A map in the `quality-gates` skill names how each gate is settled: by a check module, by an ESLint rule that
-  `yarn lint` runs, or by judgement, which `gates-review` applies.
-- A check is a module under `.claude/skills/quality-gates/checks/` that returns findings, each naming its gate, a
-  stable key, where it is, and a message that says what is wrong, why, and the fix.
-- `yarn gates:check [--base <ref>] [--update-excluded]` runs each mapped check once, applies one shared shrink-only
+- The bindings of `quality.config.json` name how a gate is settled: by finding kinds of a check module, or by an
+  ESLint rule that `yarn lint` runs. A gate no binding settles in full is judgement, which `gates-review` applies.
+- A check is a module under `.claude/skills/quality-gates/checks/` that returns findings, each naming its kind, a
+  stable key, and where it is. A gate file gains an optional `Fix:` line, and the report prints each broken gate's
+  rule and fix from it.
+- `yarn gates:check [--base <ref>] [--update-excluded]` runs each bound check once, applies one shared shrink-only
   exclude list of `<gate id>: <key>` lines, compares the list with the base branch's, and prints one block per gate
   with its weight. It fails on an unlisted finding of a gate of weight 0.6 or more, a stale or duplicate line, a line
-  the base branch's list lacks, a gate with no map entry, a map entry that names no gate, and an ESLint map entry whose
-  rule the lint configuration does not turn on. An unlisted finding of a lighter gate prints as a warning.
+  the base branch's list lacks, a binding error, and an ESLint binding whose rule the lint configuration does not turn
+  on. An unlisted finding of a lighter gate prints as a warning.
 - The import-graph analysis becomes the `import-graph` check (cohesion, coupling, unused entry export, new UI under a
   legacy root). A new gate, `architecture/ui-in-current-structure` (weight 0.6), holds the legacy-root rule, which no
   gate states today.
@@ -50,7 +51,7 @@ None.
 
 ### Modified Capabilities
 
-- `quality-gates`: gains the engine: the settlement map, the check contract, the shared exclude list, and the run's
+- `quality-gates`: gains the engine: the bindings, the check contract, the shared exclude list, and the run's
   failures and output.
 - `architecture-checks`: its requirements become those of the `import-graph` check, reported through the engine; the
   command, the per-check list, and its headings move to `quality-gates`.
@@ -58,11 +59,11 @@ None.
 
 ## Impact
 
-- Code: `.claude/skills/quality-gates/` (map, engine, `checks/`, shared list), `.claude/skills/quality-architecture/`
+- Code: `quality.config.json` (bindings), `.claude/skills/quality-gates/` (engine, `checks/`, shared list), `.claude/skills/quality-architecture/`
   (removed), `.claude/skills/quality-spec-tests/` (its script becomes a check), `.claude/skills/quality-shared/`,
-  `.agents/gates/` (three new gates and `INDEX.md`), `.claude/agents/spec-tests-review.md`, `client-v2/package.json`, `Makefile.quality`,
+  `.agents/gates/` (four new gates, a `Fix:` line in each gate a check settles, and `INDEX.md`), `.claude/agents/spec-tests-review.md`, `client-v2/package.json`, `Makefile.quality`,
   `.github/workflows/reusable-client-v2.yml`, `AGENTS.md`, and `client-v2/CLAUDE.md`.
 - CI: one "Gates" step replaces "Architecture"; "Scenario coverage" folds into it in the task that moves the check.
-- Out of scope: new gates beyond the two the migration needs and `specs/test-names-one-scenario`; ESLint rules themselves, which stay in
+- Out of scope: new gates beyond the two the migration needs, `specs/test-names-one-scenario`, and `architecture/narrow-exports`; ESLint rules themselves, which stay in
   `client-v2/eslint*.js`; `gates-review` and `/quality-gates`, which keep judging changed lines; the `scenario-tests`
   change's open tasks, which keep their own plan.

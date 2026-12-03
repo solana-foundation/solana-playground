@@ -2,22 +2,39 @@
 
 ## ADDED Requirements
 
-### Requirement: Every gate names how it is settled
+### Requirement: Bindings in the configuration name how a gate is settled
 
-A committed map in the `quality-gates` skill SHALL name, for every gate under `.agents/gates/`, exactly one way it is
-settled: a check of the skill, an ESLint rule, or judgement. `yarn gates:check` SHALL exit with an error on a gate
-the map does not name and on a map entry that names no gate. A gate SHALL be mapped to a check or a rule only when
-that tool settles all of it.
+The `bindings` of `quality.config.json` SHALL tie a gate to the finding kinds of one check, or to one ESLint rule.
+A binding marked `partly` SHALL settle part of its gate. A gate no binding settles in full SHALL be left to judgement.
+`yarn gates:check` SHALL exit with an error on a binding that names no gate file. It SHALL exit with an error on a
+gate two bindings settle in full. It SHALL exit with an error on a gate of weight 1.0 that no binding settles in full.
+It SHALL exit with an error on a finding kind that no binding names, and on a kind of one check that two bindings
+name.
 
-#### Scenario: A gate with no map entry
+#### Scenario: A binding that names no gate
 
-- **WHEN** `yarn gates:check` runs over a gate file that the map does not name
+- **WHEN** `yarn gates:check` runs over a binding whose gate file does not exist
+- **THEN** exits with an error, naming the gate id
+
+#### Scenario: A gate bound in full twice
+
+- **WHEN** two bindings without `partly` name one gate
 - **THEN** exits with an error, naming the gate
 
-#### Scenario: A map entry with no gate
+#### Scenario: A 1.0 gate nothing binds
 
-- **WHEN** `yarn gates:check` runs over a map entry whose gate file does not exist
-- **THEN** exits with an error, naming the entry
+- **WHEN** `yarn gates:check` runs over a gate of weight 1.0 that only a `partly` binding names
+- **THEN** exits with an error, naming the gate
+
+#### Scenario: A finding kind with no binding
+
+- **WHEN** a check returns a finding of a kind no binding names
+- **THEN** exits with an error, naming the check and the kind
+
+#### Scenario: A finding kind bound to two gates
+
+- **WHEN** two bindings name one kind of one check
+- **THEN** exits with an error, naming the kind and both gates
 
 ### Requirement: Every gate file passes the gates linter
 
@@ -31,20 +48,22 @@ rejects, a stale `INDEX.md` included, naming the file and the error.
 
 ### Requirement: A run executes each check once
 
-`yarn gates:check` SHALL run each check the map names once, however many gates name it, and SHALL pass `--base <ref>`
-to it when given. Each finding SHALL name its gate, a stable key, where it is, and a message that says what is wrong,
-why, and the fix. The run SHALL exit with an error on a finding the exclude list does not name when the finding's gate
-weighs 0.6 or more. The run SHALL read a gate's weight as the gates linter reads it, quoted or bare.
+`yarn gates:check` SHALL run each check a binding names once, however many gates it settles, and SHALL pass
+`--base <ref>` to it when given. Each finding SHALL name its kind, a stable key, and where it is; where it is SHALL
+carry any detail the gate's fix lacks, such as a count and its limit. The run SHALL report a finding under the gate its
+kind is bound to. The run SHALL exit
+with an error on a finding the exclude list does not name when the finding's gate weighs 0.6 or more. The run SHALL
+read a gate's weight as the gates linter reads it, quoted or bare.
 
 #### Scenario: Two gates settled by one check
 
-- **WHEN** two gates are mapped to one check
+- **WHEN** two gates are bound to kinds of one check
 - **THEN** runs the check once and reports each finding under its own gate
 
 #### Scenario: A finding the list lacks
 
 - **WHEN** a check returns a finding of a gate of weight 0.6 that has no line in the exclude list
-- **THEN** exits with an error, printing the finding's place and message under its gate
+- **THEN** exits with an error, printing the finding's place under its gate
 
 #### Scenario: A quoted weight
 
@@ -54,7 +73,7 @@ weighs 0.6 or more. The run SHALL read a gate's weight as the gates linter reads
 ### Requirement: A light gate's finding warns
 
 `yarn gates:check` SHALL print an unlisted finding of a gate that weighs less than 0.6 as a warning and SHALL NOT fail
-on it. The list's own errors and the map's errors SHALL fail the run whatever the gate weighs.
+on it. The list's own errors and the bindings' errors SHALL fail the run whatever the gate weighs.
 
 #### Scenario: A finding of a 0.4 gate
 
@@ -66,36 +85,42 @@ on it. The list's own errors and the map's errors SHALL fail the run whatever th
 - **WHEN** a line of the exclude list names a finding of a gate of weight 0.4 that no check returns
 - **THEN** exits with an error, naming the line
 
-### Requirement: An ESLint entry names a rule the lint turns on
+### Requirement: An ESLint binding names a rule the lint turns on
 
-`yarn gates:check` SHALL exit with an error on a map entry that settles a gate by an ESLint rule when the lint
-configuration turns that rule on, at `warn` or `error`, for none of the files `yarn lint` lints. It SHALL read the
-configuration and lint nothing.
+`yarn gates:check` SHALL exit with an error on an ESLint binding, `partly` or not, when the lint configuration turns
+its rule on, at `warn` or `error`, for none of the files `yarn lint` lints. It SHALL read the configuration and lint
+nothing.
 
 #### Scenario: A rule the configuration turns on
 
-- **WHEN** a gate is mapped to an ESLint rule that is `error` for one linted file
+- **WHEN** a gate is bound to an ESLint rule that is `error` for one linted file
 - **THEN** prints the gate as settled by `yarn lint` with the rule id
 
 #### Scenario: A rule nothing turns on
 
-- **WHEN** a gate is mapped to an ESLint rule that is off, or absent, for every linted file
+- **WHEN** a gate is bound to an ESLint rule that is off, or absent, for every linted file
 - **THEN** exits with an error, naming the gate and the rule
 
 ### Requirement: Gates settled elsewhere are listed, not run
 
-`yarn gates:check` SHALL print a gate mapped to an ESLint rule as settled by `yarn lint` with the rule id, and a gate
-mapped to judgement as left to `gates-review`, and SHALL run nothing for either.
+`yarn gates:check` SHALL print a gate bound in full to an ESLint rule as settled by `yarn lint` with the rule id. It
+SHALL print a gate no binding settles in full as left to `gates-review`, followed by each `partly` binding. It SHALL
+run nothing for either.
 
 #### Scenario: An ESLint gate
 
-- **WHEN** `yarn gates:check` runs over a gate mapped to an ESLint rule
+- **WHEN** `yarn gates:check` runs over a gate bound to an ESLint rule
 - **THEN** prints the gate as settled by `yarn lint` with the rule id, and runs no lint
 
-#### Scenario: A judgement gate
+#### Scenario: A gate nothing binds
 
-- **WHEN** `yarn gates:check` runs over a gate mapped to judgement
+- **WHEN** `yarn gates:check` runs over a gate that no binding names
 - **THEN** prints the gate as left to `gates-review`, and runs no check
+
+#### Scenario: A rule that settles part of a gate
+
+- **WHEN** a gate's only binding is an ESLint rule marked `partly`
+- **THEN** prints the gate as left to `gates-review`, partly settled by `yarn lint` with the rule id
 
 ### Requirement: One exclude list holds the findings the code has
 
@@ -127,24 +152,35 @@ rewrite the list from the current findings, sorted, under a header comment.
 ### Requirement: The exclude list only shrinks
 
 With `--base <ref>`, `yarn gates:check` SHALL exit with an error on a line the list at `<ref>` lacks, unless `<ref>`
-does not compare the line's gate, or the gate's check accepts the line as new. `<ref>` compares a gate its map names,
-and, until the reader of the old lists is removed, the gate whose old list it holds, read as `<gate id>: <key>` lines.
+does not compare the line's gate, or the gate's check accepts the line as new. `<ref>` compares a gate that its
+`quality.config.json`, read with `git show`, binds to a check. Until `master` holds the configuration, a `<ref>`
+without it compares a gate that its map, `.claude/skills/quality-gates/settled-by.json`, settles by a check. Until
+the reader of the old lists is removed, `<ref>` also compares the gate whose old list it holds, read as
+`<gate id>: <key>` lines.
 
 #### Scenario: A line the base list lacks
 
-- **GIVEN** a base branch whose list lacks a line the head's list has, for a gate mapped there
+- **GIVEN** a base branch whose list lacks a line the head's list has, for a gate its configuration binds to a check
 - **WHEN** `yarn gates:check --base <ref>` runs
 - **THEN** exits with an error, naming the line
 
 #### Scenario: The pull request that adds a scripted gate
 
-- **GIVEN** a base branch whose map does not name a gate and that holds no old list of it
+- **GIVEN** a base branch whose configuration binds no check to a gate and that holds no old list of it
 - **WHEN** `yarn gates:check --base <ref>` runs over lines for that gate
 - **THEN** passes the comparison
 
+#### Scenario: A base branch with only the map
+
+- **GIVEN** a base branch with no configuration, whose map settles a gate by a check and whose list lacks a line of
+  that gate
+- **WHEN** `yarn gates:check --base <ref>` runs
+- **THEN** exits with an error, naming the line
+
 #### Scenario: A base branch with only the old scenario list
 
-- **GIVEN** a base branch with no map and no shared list, whose old scenario list lacks a scenario's line
+- **GIVEN** a base branch with no configuration, no map, and no shared list, whose old scenario list lacks a
+  scenario's line
 - **WHEN** `yarn gates:check --base <ref>` runs over the shared list holding that scenario's line under
   `specs/scenario-has-test`
 - **THEN** exits with an error, naming the line
@@ -152,19 +188,25 @@ and, until the reader of the old lists is removed, the gate whose old list it ho
 ### Requirement: The report is one block per gate
 
 `yarn gates:check` SHALL print one block per gate, sorted by weight from highest, then by id, each headed by the gate
-id, its weight, and how it is settled, followed by its unlisted findings. The last line SHALL count the findings per
-gate and the lines on the list.
+id, its weight, and how it is settled. A block with unlisted findings SHALL print, once, the rule and the `Fix:` line
+of the gate file, then each finding's place. The last line SHALL count the findings per gate and the lines on the
+list. `yarn gates:check` SHALL exit with an error on a gate a check settles whose file has no `Fix:` line.
 
 #### Scenario: A failing gate's block
 
 - **WHEN** a check returns an unlisted finding for a gate of weight 0.8
-- **THEN** prints the gate id with `(weight 0.8)` above the finding's place and message
+- **THEN** prints the gate id with `(weight 0.8)`, then the rule and the fix of its gate file, above the finding's place
+
+#### Scenario: A checked gate without a fix
+
+- **WHEN** a check settles a gate whose file has no `Fix:` line
+- **THEN** exits with an error, naming the gate
 
 ## MODIFIED Requirements
 
 ### Requirement: The gate index is generated from the gate files
 
-`.agents/gates/INDEX.md` SHALL hold every gate's id, weight, test, how the map of the `quality-gates` skill settles
+`.agents/gates/INDEX.md` SHALL hold every gate's id, weight, test, how the bindings of `quality.config.json` settle
 it, and rule, sorted by id, and no other file of the folder, so a reviewer that takes one file per rule source reads
 every gate. The gates linter SHALL write it on request and SHALL exit with an error while the committed file differs
 from what it would write.
@@ -172,7 +214,7 @@ from what it would write.
 #### Scenario: Writing the index
 
 - **WHEN** the gates linter writes the index over a folder that holds `README.md` and one gate
-- **THEN** writes the gate's id, weight, test, how the map settles it, and rule, and leaves out the text of
+- **THEN** writes the gate's id, weight, test, how its bindings settle it, and rule, and leaves out the text of
   `README.md`
 
 #### Scenario: A gate the index misses
