@@ -4,9 +4,10 @@ This change's proposal lands first as a docs-only PR. After it, 1.1, 2.1, and gr
 follows 1.1, because both rewrite the item "A test title says what the code does" in `client-v2/CLAUDE.md`. 2.2
 follows 2.1 and 4.1. Group 3 follows 2.2. 5.1 follows 2.2 and 3.1. 5.2 follows 5.1. 5.3 follows 2.2 and 3.1. Each
 task that changes the checker titles its `node --test` cases with the `scenario-tests` scenarios it implements, in
-the clause shape of design.md, decision 1. The checker is
+the clause shape of design.md, decision 1. The checker is the scenario check
+`.claude/skills/quality-gates/checks/scenario-coverage.mjs`, which reads scenarios and test titles through
 `.claude/skills/quality-spec-tests/scripts/spec-tests.mjs`. `<checker test>` stands for
-`.claude/skills/quality-spec-tests/scripts/spec-tests.test.mjs`.
+`.claude/skills/quality-gates/scripts/scenario-coverage.test.mjs`.
 
 ## 1. The rule moves to the spec
 

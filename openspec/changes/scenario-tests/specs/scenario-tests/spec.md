@@ -253,9 +253,9 @@ backtick. For a scenario on the exclude list, it SHALL report how many such clau
 
 ### Requirement: The coverage report lists tests, levels, missing clauses, and duplicates
 
-`yarn spec:coverage` SHALL report, per scenario, each test that cites it (file and title), the test's level, and the
-clauses each test is missing. It SHALL list every scenario that more than one test cites as a candidate duplicate.
-It SHALL NOT fail on a candidate duplicate.
+The scenario check of `yarn gates:check` SHALL report, per scenario, each test that cites it (file and title), the
+test's level, and the clauses each test is missing. It SHALL list every scenario that more than one test cites as a
+candidate duplicate. It SHALL NOT fail on a candidate duplicate.
 
 #### Scenario: Two tests cite one scenario
 

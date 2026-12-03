@@ -173,7 +173,7 @@ Keeping backticks avoids a second rule for what counts as formatting.
 
 ### 6. Report shape
 
-`yarn spec:coverage` prints, per scenario with a finding, the tests that cite it (file, title, level) and each test's
+The scenario check of `yarn gates:check` prints, per scenario with a finding, the tests that cite it (file, title, level) and each test's
 missing clauses; then the candidate duplicates (a scenario more than one test cites, at any level); then the totals
 line, extended with the integration and end-to-end counts. Duplicates never change the exit code.
 
