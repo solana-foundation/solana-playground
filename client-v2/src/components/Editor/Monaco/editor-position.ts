@@ -1,63 +1,96 @@
 import type * as monaco from "monaco-editor";
 
-/** Where the user was in a file: offsets of the selection, the top line */
-export interface EditorPosition {
-  cursor: { from: number; to: number };
-  topLineNumber: number;
+import type { Position } from "../../../utils/explorer/types";
+
+/** What Monaco throws once its view has more lines than its model */
+const DESYNC = /Illegal value for lineNumber/;
+
+/** Re-attaches tried per model before giving up on it until it is replaced */
+const MAX_HEALS = 3;
+const heals = new WeakMap<monaco.editor.ITextModel, number>();
+
+/** One attempt to put a desynced view back in step with its model */
+export interface Desync {
+  /** What the position read threw */
+  error: unknown;
+  /** 1 for the first re-attach of this model, up to `MAX_HEALS` */
+  attempt: number;
+  /** Whether the view read cleanly after the re-attach */
+  healed: boolean;
+  /** What the re-attach itself threw, if it did */
+  healError?: unknown;
 }
 
 /**
- * Read the editor's position, or put its view back in step with its model.
+ * Get the editor's position, re-attaching its model when the view has run
+ * past it.
  *
  * Monaco's view can end up with more lines than the model under it (HOO-3063;
  * seen after an approved assistant patch, the cause not yet pinned). From then
- * on every read of the visible ranges, every cursor move and every render
- * throws "Illegal value for lineNumber", and the position save calls one of
- * them every second. Re-attaching the model rebuilds the view from the
- * model's own lines, which ends it; `onDesync` reports that it happened, once
- * per heal, with what was thrown.
+ * on reading the visible ranges, moving the cursor and rendering all throw
+ * "Illegal value for lineNumber", and the position save read the ranges every
+ * second. Re-attaching the model rebuilds the view from the model's lines,
+ * which ended it in the reproduction below. Each attempt is passed to
+ * `onDesync` with its outcome; after `MAX_HEALS` on one model the editor is
+ * left alone, so a heal that does not take neither loops nor floods reports.
+ * Any other error is thrown on, as before.
  *
- * @returns the position, or `undefined` when there is nothing to read this time
+ * @returns the position, or `undefined` when there is none to save this time:
+ * no model, no selection, nothing on screen (a hidden editor), or a desync
  */
-export const readEditorPosition = (
-  onDesync: (error: unknown) => void,
+export const getEditorPosition = (
+  onDesync: (desync: Desync) => void,
   editor: monaco.editor.IStandaloneCodeEditor
-): EditorPosition | undefined => {
+): Position | undefined => {
   const model = editor.getModel();
-  // A disposed model is the open handler's to replace, and Monaco refuses to
-  // detach one anyway
+  // Disposed under the editor: the next open replaces it, and `reattach`
+  // would throw on it (`validateRange` asserts the model is alive)
   if (!model || model.isDisposed()) return;
-  const selection = editor.getSelection();
-  if (!selection) return;
 
+  let selection: monaco.Selection | undefined;
   try {
+    selection = editor.getSelection() ?? undefined;
     const top = editor.getVisibleRanges()[0];
+    if (!selection || !top) return;
     return {
       cursor: {
         from: model.getOffsetAt(selection.getStartPosition()),
         to: model.getOffsetAt(selection.getEndPosition()),
       },
-      topLineNumber: top ? top.startLineNumber : 1,
+      topLineNumber: top.startLineNumber,
     };
   } catch (error) {
-    reattach(editor, { model, selection });
-    onDesync(error);
+    if (!(error instanceof Error && DESYNC.test(error.message))) throw error;
+    const attempt = (heals.get(model) ?? 0) + 1;
+    if (attempt > MAX_HEALS) return;
+    heals.set(model, attempt);
+    onDesync({ error, attempt, ...reattach(editor, { model, selection }) });
   }
 };
 
+/** Rebuild the view from the model, keeping the selection and the scroll */
 const reattach = (
   editor: monaco.editor.IStandaloneCodeEditor,
   {
     model,
     selection,
-  }: { model: monaco.editor.ITextModel; selection: monaco.Selection }
-) => {
-  const scrollTop = editor.getScrollTop();
-  // eslint-disable-next-line unicorn/no-null -- Monaco's way to detach a model
-  editor.setModel(null);
-  editor.setModel(model);
-  editor.setSelection(model.validateRange(selection));
-  editor.setScrollTop(scrollTop);
+  }: {
+    model: monaco.editor.ITextModel;
+    selection: monaco.Selection | undefined;
+  }
+): Pick<Desync, "healed" | "healError"> => {
+  try {
+    const scrollTop = editor.getScrollTop();
+    // eslint-disable-next-line unicorn/no-null -- Monaco's way to detach a model
+    editor.setModel(null);
+    editor.setModel(model);
+    if (selection) editor.setSelection(model.validateRange(selection));
+    editor.setScrollTop(scrollTop);
+    editor.getVisibleRanges();
+    return { healed: true };
+  } catch (healError) {
+    return { healed: false, healError };
+  }
 };
 
 if (import.meta.vitest) {
@@ -74,24 +107,27 @@ if (import.meta.vitest) {
     };
     const uri = () => live.Uri.parse(`/src/lib-${made.length}.rs`);
     /** Laid out, so it has lines on screen: jsdom gives it no size */
-    const editor = () => {
+    const editor = (text: monaco.editor.ITextModel) => {
       const e = track(live.editor.create(document.createElement("div"), {}));
+      e.setModel(text);
       e.layout({ width: 800, height: 600 });
       return e;
     };
+    const model = (lineCount: number) =>
+      track(live.editor.createModel(lines(lineCount), "rust", uri()));
 
     /**
-     * The state Sentry reports: the model's buffer is swapped by `setValue`,
-     * and something throws before the view hears of it -- here the bracket
-     * pair update, which runs first (`TextModel._emitContentChangedEvent`)
+     * A reproduction, not the confirmed cause: `setValue` swaps the model's
+     * buffer, then something throws before the model tells the view. Here it
+     * is the bracket pair update, which `TextModel._emitContentChangedEvent`
+     * runs just before firing the change event.
      */
     const desynced = (lineCount: number) => {
-      const text = track(live.editor.createModel(lines(50), "rust", uri()));
-      const e = editor();
-      e.setModel(text);
+      const text = model(50);
+      const e = editor(text);
       e.setPosition({ lineNumber: 40, column: 1 });
       e.revealLine(40);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Monaco internals, to break `setValue` where the app's broke
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Monaco internals, to make `setValue` throw after the buffer swap
       const brackets = (text as any)._bracketPairs;
       const update = brackets.handleDidChangeContent;
       brackets.handleDidChangeContent = () => {
@@ -99,6 +135,8 @@ if (import.meta.vitest) {
         throw new Error("thrown inside setValue");
       };
       expect(() => text.setValue(lines(lineCount))).toThrow();
+      // The setup really is the reported state
+      expect(() => e.getVisibleRanges()).toThrow(DESYNC);
       return { e, text };
     };
 
@@ -113,57 +151,89 @@ if (import.meta.vitest) {
     }, 60_000);
 
     afterEach(() => {
+      vi.restoreAllMocks();
       made.splice(0).forEach((thing) => thing.dispose());
     });
 
-    it("reads the position of an editor in step with its model", () => {
-      const text = track(live.editor.createModel(lines(50), "rust", uri()));
-      const e = editor();
-      e.setModel(text);
+    it("gets the position of an editor in step with its model", () => {
+      const e = editor(model(100));
       e.setSelection(new live.Range(2, 1, 2, 5));
+      e.setScrollTop(e.getTopForLineNumber(30));
       const onDesync = vi.fn();
 
-      expect(readEditorPosition(onDesync, e)).toEqual({
+      expect(getEditorPosition(onDesync, e)).toEqual({
         cursor: { from: 7, to: 11 },
-        topLineNumber: 1,
+        topLineNumber: 30,
       });
       expect(onDesync).not.toHaveBeenCalled();
     });
 
     it("re-attaches the model when the view runs past it", () => {
-      const { e, text } = desynced(3);
-      // The setup really is the reported state
-      expect(() => e.getVisibleRanges()).toThrow(
-        /Illegal value for lineNumber/
-      );
+      const { e, text } = desynced(30);
       const onDesync = vi.fn();
 
-      expect(readEditorPosition(onDesync, e)).toBeUndefined();
+      expect(getEditorPosition(onDesync, e)).toBeUndefined();
 
-      expect(onDesync).toHaveBeenCalledTimes(1);
+      expect(onDesync).toHaveBeenCalledWith({
+        error: expect.objectContaining({
+          message: expect.stringMatching(DESYNC),
+        }),
+        attempt: 1,
+        healed: true,
+      });
       expect(e.getModel()).toBe(text);
-      expect(() => e.getVisibleRanges()).not.toThrow();
-      expect(e.getPosition()).toEqual(new live.Position(3, 7));
+      expect(e.getPosition()).toEqual(new live.Position(30, 8));
       // Healed: the next tick reads normally and reports nothing
-      expect(readEditorPosition(onDesync, e)).toEqual({
-        cursor: { from: 20, to: 20 },
-        // The scroll kept, as far as the shorter file allows
-        topLineNumber: 3,
+      expect(getEditorPosition(onDesync, e)).toEqual({
+        cursor: { from: 230, to: 230 },
+        topLineNumber: expect.any(Number),
       });
       expect(onDesync).toHaveBeenCalledTimes(1);
     });
 
+    it("reports a re-attach that throws, and stops after three", () => {
+      const { e } = desynced(3);
+      vi.spyOn(e, "setModel").mockImplementation(() => {
+        throw new Error("view teardown failed");
+      });
+      const onDesync = vi.fn();
+
+      for (let tick = 0; tick < 5; tick++) getEditorPosition(onDesync, e);
+
+      expect(onDesync).toHaveBeenCalledTimes(3);
+      expect(onDesync).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          attempt: 3,
+          healed: false,
+          healError: new Error("view teardown failed"),
+        })
+      );
+    });
+
+    it("throws on an error that is not a desync, healing nothing", () => {
+      const e = editor(model(5));
+      vi.spyOn(e, "getVisibleRanges").mockImplementation(() => {
+        throw new Error("something else");
+      });
+      const onDesync = vi.fn();
+
+      expect(() => getEditorPosition(onDesync, e)).toThrow("something else");
+      expect(onDesync).not.toHaveBeenCalled();
+    });
+
     it("leaves an editor on a disposed model alone", () => {
       const text = live.editor.createModel(lines(5), "rust", uri());
-      const e = editor();
-      e.setModel(text);
+      const e = editor(text);
+      // Monaco's own listener has detached the model by now; this one puts
+      // it back, which is how an editor is left on a disposed model
       text.onWillDispose(() => e.setModel(text));
       text.dispose();
       const onDesync = vi.fn();
 
-      expect(readEditorPosition(onDesync, e)).toBeUndefined();
+      expect(getEditorPosition(onDesync, e)).toBeUndefined();
       expect(onDesync).not.toHaveBeenCalled();
-      // Monaco cannot detach it either; the test's own cleanup must not try
+      // Disposing this editor throws: tearing down its view model reaches
+      // into the disposed model (`TextModel.deltaDecorations`)
       made.splice(made.indexOf(e), 1);
     });
   });

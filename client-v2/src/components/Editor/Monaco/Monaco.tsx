@@ -33,7 +33,7 @@ import { PgAssistant } from "../../../views/sidebar/assistant/store";
 import { SpinnerWithBg } from "../../Loading";
 import { createAutosave } from "./autosave";
 import { editorBuffersOf } from "./editor-buffers";
-import { readEditorPosition } from "./editor-position";
+import { getEditorPosition } from "./editor-position";
 import { initLanguages } from "./languages";
 import { createMountOpen } from "./mount-open";
 import { leavesFocusElsewhere } from "./open-focus";
@@ -525,15 +525,19 @@ const Monaco = () => {
 
       // Save position data
       positionDataIntervalId = setInterval(() => {
-        // Disposed by a workspace re-read before the next open clears this
-        if (model.isDisposed() || editor.getModel() !== model) return;
-        const saved = readEditorPosition((error) => {
-          log.error(error, {
+        // Once a newer open has moved the editor to another model, or a
+        // workspace re-read disposed this one, a tick would save another
+        // file's position under this path; the next open clears this
+        if (editor.getModel() !== model) return;
+        const saved = getEditorPosition((desync) => {
+          log.error(desync.error, {
             report: true,
             context: {
               path: curFile.path,
-              healed: "editor view re-attached to its model",
               modelLines: model.getLineCount(),
+              reattach: desync.attempt,
+              healed: desync.healed,
+              healError: desync.healError && String(desync.healError),
             },
           });
         }, editor);
