@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { PgSession } from "@/features/auth";
 import { DownloadProgram } from "@/features/cli-deploy";
 import { IdlBuildGuide } from "@/features/idl-build-guide";
-import { exportAsIs } from "@/features/project-export";
+import { exportOpenAsIs } from "@/features/project-export";
 import { trackExportAsIs } from "@/features/project-files";
 import { useElapsed } from "@/shared/lib/hooks/use-elapsed";
 import { useOnline } from "@/shared/lib/hooks/use-online";
@@ -98,12 +98,8 @@ const Build = () => {
       sourceChanged={flow.sourceChanged}
       onAsk={(prompt) => PgAssistant.requestPrompt(prompt)}
       onOpenFile={(path) => PgFlow.openFile(path)}
-      onExport={() => {
-        // The stage shows a refusal only for the open project
-        const name = PgExplorer.currentWorkspaceName;
-        if (!name) throw new Error("No project is open to export");
-        return trackExportAsIs(() => exportAsIs(name), "build");
-      }}
+      // The open project, a shared one included
+      onExport={() => trackExportAsIs(exportOpenAsIs, "build")}
       onShowLog={requestConsole}
       // The console's own Stop. When nothing stoppable runs, the terminal
       // says why, so the console opens to show it
