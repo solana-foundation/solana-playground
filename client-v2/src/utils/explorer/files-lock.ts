@@ -7,70 +7,122 @@ const log = createLogger("explorer:files-lock");
 /** The name the files are kept under, lightning-fs's and its lock's */
 export const FILES_DB_NAME = "solana-playground";
 
-/** The lock lightning-fs's backend holds while it is active, by its own field */
-interface HeldLock {
-  has(): Promise<boolean>;
-  release(): Promise<void>;
-}
+/** The Web Lock lightning-fs takes for `FILES_DB_NAME` */
+const FILES_LOCK_NAME = `${FILES_DB_NAME}_lock`;
+
+/** How long `filesLockHeldElsewhere` waits for the browser's answer */
+export const LOCK_QUERY_TIMEOUT_MS = 1000;
+
+/** The backend this page made, whose hold on the lock is this tab's */
+let own: DefaultBackend | undefined;
 
 /**
- * lightning-fs's backend, freeing its cross-tab lock when going idle fails.
+ * lightning-fs's backend, freeing its cross-tab lock when activating or going
+ * idle fails.
  *
  * Only an active backend may touch the files, so one tab at a time holds the
- * Web Lock `<name>_lock`, and every other tab's file call waits for it, for
- * up to 10 minutes before it fails as "Mutex timeout". Going idle saves the
+ * Web Lock `<name>_lock`, and another tab's activation waits for it, for up
+ * to 10 minutes before it fails as "Mutex timeout". Going idle saves the
  * tree first and releases the lock after, so a save that rejects (the
- * browser closed IndexedDB under the page) left the lock held for the tab's
- * lifetime: every other tab, and every reload, hung at the start (Sentry
- * SOLANA-PLAYGROUND-X and -1T). The failure is still raised: lightning-fs
- * keeps it and refuses this tab's later calls, so its unsaved tree never
- * overwrites what another tab saves meanwhile.
+ * browser closed IndexedDB under the page) left the lock held until the tab
+ * closed, and every other tab hung at the start meanwhile. Activating has
+ * the same gap between taking the lock and loading the tree.
+ *
+ * The failure is still raised, and lightning-fs keeps it: every later call
+ * through the file system rejects. A backend that gave the lock up also
+ * refuses to save its tree, which the debounced save and `flush` reach
+ * without activating, so its stale tree never overwrites what another tab
+ * saved meanwhile.
+ *
+ * The page makes one; `filesLockHeldElsewhere` reads this tab's hold from it.
  */
 export const filesBackend = () => {
   const backend = new DefaultBackend();
-  const deactivate = backend.deactivate.bind(backend);
-  backend.deactivate = async () => {
-    try {
-      await deactivate();
-    } catch (error) {
-      await releaseLock(backend);
-      throw error;
-    }
+  let gaveUp = false;
+  const giveUp = async (error: unknown) => {
+    gaveUp = true;
+    await releaseLock(backend, error);
+    throw error;
   };
+
+  const activate = backend.activate.bind(backend);
+  backend.activate = () => activate().catch(giveUp);
+  const deactivate = backend.deactivate.bind(backend);
+  backend.deactivate = () => deactivate().catch(giveUp);
+  const saveTree = backend._saveSuperblock.bind(backend);
+  backend._saveSuperblock = async () => {
+    if (gaveUp) {
+      throw new Error(
+        "The folder tree is not saved: this tab gave up the files lock"
+      );
+    }
+    await saveTree();
+  };
+
+  own = backend;
   return backend;
 };
 
-const releaseLock = async (backend: DefaultBackend) => {
-  const lock = (backend as unknown as { _mutex?: HeldLock })._mutex;
+/** Release the lock after `error`, which the caller raises */
+const releaseLock = async (backend: DefaultBackend, error: unknown) => {
+  const lock = backend._mutex;
+  if (typeof lock?.has !== "function" || typeof lock.release !== "function") {
+    // A lightning-fs that no longer names its lock `_mutex`: the hang this
+    // release exists for is back, so it is reported
+    log.error(new Error("lightning-fs has no `_mutex` to release"), {
+      report: true,
+      context: { after: String(error) },
+    });
+    return;
+  }
   try {
-    if (lock && (await lock.has())) await lock.release();
-  } catch (error) {
-    // The deactivation's own failure is what the caller hears about
-    log.warn("the files lock could not be released", {
-      context: { error: String(error) },
+    if (await lock.has()) await lock.release();
+  } catch (releaseError) {
+    // Every other tab now waits for this one until it closes
+    log.error(releaseError, {
+      report: true,
+      context: { after: String(error) },
     });
   }
 };
 
 /**
- * Whether another tab holds the files lock while this one waits for it: a
- * start that takes long because of that is no slow disk. `"unknown"` without
- * the Web Locks API, where lightning-fs keeps its lock in IndexedDB instead.
+ * Whether another tab holds the files lock while one waits for it: a start
+ * that takes long because of that is no slow disk. `false` when this tab
+ * holds it, and while no request waits yet. `"unknown"` without the Web
+ * Locks API (lightning-fs then keeps its lock in IndexedDB), or when the
+ * query fails or the browser does not answer within
+ * `LOCK_QUERY_TIMEOUT_MS`. Never rejects.
  */
 export const filesLockHeldElsewhere = async (): Promise<
   boolean | "unknown"
 > => {
   if (!("locks" in navigator) || !navigator.locks) return "unknown";
-  const lockName = `${FILES_DB_NAME}_lock`;
+  if (await ownHold()) return false;
+  const snapshot = await Promise.race([
+    navigator.locks.query().catch((error: unknown) => {
+      log.debug("the lock query failed", {
+        context: { error: String(error) },
+      });
+      return undefined;
+    }),
+    new Promise<undefined>((resolve) =>
+      setTimeout(() => resolve(undefined), LOCK_QUERY_TIMEOUT_MS)
+    ),
+  ]);
+  if (!snapshot) return "unknown";
+  const { held = [], pending = [] } = snapshot;
+  return (
+    held.some((lock) => lock.name === FILES_LOCK_NAME) &&
+    pending.some((lock) => lock.name === FILES_LOCK_NAME)
+  );
+};
+
+/** Whether this tab holds the lock; a lock that cannot say is not held */
+const ownHold = async () => {
   try {
-    const { held = [], pending = [] } = await navigator.locks.query();
-    // A tab asks for the lock only while it does not hold it, so a request
-    // waiting behind a holder is waiting for another tab
-    return (
-      held.some((lock) => lock.name === lockName) &&
-      pending.some((lock) => lock.name === lockName)
-    );
+    return (await own?._mutex?.has()) === true;
   } catch {
-    return "unknown";
+    return false;
   }
 };

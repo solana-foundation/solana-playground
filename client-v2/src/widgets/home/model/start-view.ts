@@ -13,8 +13,9 @@ const log = createLogger("home:start");
 
 /**
  * How long a start path waits for the explorer before it gives up on
- * Home: IndexedDB held by another tab's upgrade never answers, and the
- * stage would stay empty for good.
+ * Home: IndexedDB held by another tab's upgrade never answers, nor does a
+ * file call while another tab holds the files lock (`filesBackend`), and
+ * the stage would stay empty for good.
  */
 export const START_TIMEOUT_MS = 10_000;
 
@@ -116,7 +117,8 @@ export const useStartView = (): PageView => {
       const error = new Error(
         `The explorer did not answer within ${START_TIMEOUT_MS} ms`
       );
-      // Another tab holding the files is no slow disk: the report says which
+      // Says whether another tab held the files lock: that, not a slow
+      // disk, is then what the start waited for
       void filesLockHeldElsewhere().then((heldElsewhere) =>
         log.error(error, {
           report: true,
