@@ -268,6 +268,12 @@ describe("e2e/fakes/chain-litesvm", () => {
     expect(chain.unhandled).toEqual(["websocket slotSubscribe"]);
   });
 
+  it("lists a WebSocket message that is JSON but not an object", () => {
+    const { session } = socket();
+    session.receive("null");
+    expect(chain.unhandled).toEqual(["websocket message null"]);
+  });
+
   it("stops notifying a socket once it closes", async () => {
     const watched = Keypair.generate().publicKey.toBase58();
     const { frames, session, requestFor } = socket();

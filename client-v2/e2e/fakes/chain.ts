@@ -160,13 +160,19 @@ export const testChainOver = (backend: ChainBackend): TestChain => {
     });
     return {
       receive: (frame) => {
-        let message: Partial<RpcRequest>;
+        let parsed: unknown;
         try {
-          message = JSON.parse(frame);
+          parsed = JSON.parse(frame);
         } catch (error) {
           unhandled.push(`websocket message is not JSON: ${String(error)}`);
           return;
         }
+        // JSON such as `null` or `1` parses but has no fields to read, and a throw here would stop the local server
+        if (typeof parsed !== "object" || parsed === null) {
+          unhandled.push(`websocket message ${frame.slice(0, 80)}`);
+          return;
+        }
+        const message = parsed as Partial<RpcRequest>;
         // web3's keep-alive, a notification that wants no answer
         if (message.id === undefined && message.method === "ping") return;
         if (message.id === undefined || !message.method) {
