@@ -106,7 +106,7 @@ describe("writeWorkspaceFile", () => {
     return { fail: () => void (failed = true) };
   };
 
-  it("fails without writing when the workspace's folder is gone", async () => {
+  it("fails as folderless without writing when the workspace was deleted", async () => {
     const { calls, write, createDir } = recordFs();
     // Deleted while the write waited: its id is no longer listed
     const list = listed(["deleted"], []);
@@ -126,7 +126,7 @@ describe("writeWorkspaceFile", () => {
     expect(calls).not.toContain("flush");
   });
 
-  it("fails without making a folder for a file at a gone workspace's root", async () => {
+  it("fails as folderless without making a folder for a file at a deleted workspace's root", async () => {
     const { calls, write, createDir } = recordFs();
     const list = listed(["rootless"], []);
     write.mockImplementationOnce(async () => {

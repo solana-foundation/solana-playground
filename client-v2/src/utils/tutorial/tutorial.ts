@@ -70,8 +70,8 @@ const storage = {
     //
     // `updatable` calls this without awaiting it, so a failure is logged
     // here; rethrown, it would be an unhandled rejection naming nothing. A
-    // workspace deleted while it was current has nothing to save into
-    // (HOO-2985)
+    // workspace being created, being deleted, or deleted while the save
+    // waited has no folder to save into (HOO-2985)
     try {
       await writeWorkspaceFile(this.PATH, JSON.stringify(state));
     } catch (e) {

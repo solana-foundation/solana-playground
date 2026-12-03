@@ -837,10 +837,10 @@ export class PgExplorer {
     this._isTemporary = false;
 
     // Current from here, with no folder until its first file lands: a save
-    // reaching it meanwhile is refused as for a gone workspace, not reported.
+    // reaching it meanwhile is refused as folderless, not reported.
     // Taken once the create held, so a refused create leaves alone a mark a
     // delete of the same name holds
-    const folderless = markFolderless(
+    const mark = markFolderless(
       PgCommon.appendSlash(PgCommon.joinPaths(this.PATHS.ROOT_DIR_PATH, name))
     );
     try {
@@ -862,7 +862,7 @@ export class PgExplorer {
         opts.defaultOpenFile ??= this._getDefaultOpenFile(opts.files);
       }
     } finally {
-      folderless.dispose();
+      mark.dispose();
     }
 
     await this.switchWorkspace(name, {
@@ -1196,8 +1196,8 @@ export class PgExplorer {
     );
 
     // Its folder goes before its name: a save reaching it in between is
-    // refused as for a gone workspace, not reported
-    const folderless = markFolderless(workspacePath);
+    // refused as folderless, not reported
+    const mark = markFolderless(workspacePath);
     try {
       // Delete from `indexedDB`. A folder already gone (a delete that removed
       // the files and failed before saving, or a workspace another build
@@ -1225,7 +1225,7 @@ export class PgExplorer {
       // Delete from state
       workspace.delete(workspaceName);
     } finally {
-      folderless.dispose();
+      mark.dispose();
     }
 
     if (!this._workspace) {

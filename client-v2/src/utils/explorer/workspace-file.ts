@@ -109,7 +109,7 @@ const hasCode = (e: unknown, code: string) =>
  * the write waited has no root, nor has one `createWorkspace` has made current
  * but not yet written, so the write fails instead of bringing its folder back
  * with stale files in it: with a `WorkspaceFolderlessError` when the workspace has
- * no folder on purpose (being created or deleted, or deleted), else with the
+ * no folder on purpose (being created, being deleted, or deleted while the write waited), else with the
  * filesystem's error, as for a rename, where the save is lost.
  *
  * A failed flush is reported here and does not fail the write: the content

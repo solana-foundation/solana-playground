@@ -2,7 +2,7 @@ import type { Log } from "../../shared/lib/logger";
 
 /**
  * A write to a workspace that has no folder on purpose: one being created,
- * whose name is current before its folder exists, or one being deleted or
+ * whose name is current before its folder exists, one being deleted, or one
  * deleted while the write waited. `writeWorkspaceFile` refuses it rather than
  * bring the folder back, and that refusal is expected, not a failure to
  * report. A rename is not one: the workspace still exists under its new name,
