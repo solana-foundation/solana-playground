@@ -18,7 +18,7 @@ import {
 } from "./fixtures";
 import { hasSavedText } from "./saved-files";
 
-// The browser path of `anchor idl` on an RPC that the fake chain answers in Playwright's process, shared by the `client-v2-program-idl` specs
+// The browser path of `anchor idl` on an RPC that the test chain answers in Playwright's process, shared by the `client-v2-program-idl` specs
 
 /** Neither `localhost` nor `127.0.0.1`, which `init` and `upgrade` skip as Anchor does */
 const CUSTOM_RPC_URL = "https://litesvm.test/";

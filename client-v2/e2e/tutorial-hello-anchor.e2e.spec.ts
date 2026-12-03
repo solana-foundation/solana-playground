@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import type { FakeBuildServer } from "./fake-build-server";
 import { fakeBuildServer } from "./fake-build-server";
-import { type FakeChain, fakeChain } from "./fakes/chain";
+import { type TestChain, testChain } from "./fakes/chain";
 import { DEVNET, routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, test } from "./fixtures";
 import {
@@ -83,7 +83,7 @@ const passStepTwo = async (page: Page) => {
 };
 
 test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () => {
-  let devnet: FakeChain;
+  let devnet: TestChain;
   let builds: FakeBuildServer;
 
   test.beforeEach(async ({ page }) => {
@@ -94,7 +94,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
     );
     if (isLive) return;
     builds = await fakeBuildServer(page);
-    devnet = fakeChain();
+    devnet = testChain();
     await routeChainFor(DEVNET)(devnet)(page);
   });
 
@@ -128,7 +128,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
       (await program.getAttribute("href")) ?? ""
     )?.[1];
     expect(programId).toBeDefined();
-    if (!isLive) expect(devnet.programs()).toEqual([programId]);
+    if (!isLive) expect(await devnet.programs()).toEqual([programId]);
     await next(page).click();
 
     // Step 3 creates client.ts, then asks; a wrong pick, then a reload, which
@@ -182,7 +182,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
         .locator(`a[href*='explorer.solana.com/address/${programId}']`)
         .last()
     ).toBeVisible();
-    if (!isLive) expect(devnet.programs()).toEqual([programId]);
+    if (!isLive) expect(await devnet.programs()).toEqual([programId]);
     await feed(page).getByRole("textbox", { name: "name" }).fill("Alex");
     await act(page, "s4.call").click(LONG);
     await won(page, "greet-by-name");
@@ -352,7 +352,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
       feed(page).getByRole("link", { name: /Open the web faucet/ })
     ).toBeVisible();
     await expect(feed(page).getByText("Asks the faucet again")).toBeVisible();
-    expect(devnet.programs()).toEqual([]);
+    expect(await devnet.programs()).toEqual([]);
 
     // A wallet of one's own is the other way round: the card opens the Fund
     // dialog, which says so when this browser has no wallet extension
@@ -373,7 +373,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
     await expect(feed(page).getByText(/Added [\d.]+ SOL/)).toBeVisible(LONG);
     await act(page, "s2.deploy").click(LONG);
     await won(page, "deploy");
-    expect(devnet.programs()).toHaveLength(1);
+    expect(await devnet.programs()).toHaveLength(1);
   });
 
   test("tutorial-runs: A slow devnet confirms late", async ({ page }) => {

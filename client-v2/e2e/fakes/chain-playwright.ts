@@ -2,9 +2,9 @@ import type { Page, Route } from "@playwright/test";
 
 import { GENESIS_HASHES } from "../../src/entities/cluster/model/genesis-hashes";
 import { DEVNET_RPC, DEVNET_WS } from "../fixtures";
-import type { FakeChain } from "./chain";
+import type { TestChain } from "./chain";
 
-/** An endpoint a spec serves from a {@link FakeChain}: what Settings stores for it, the URLs its requests go to, and its genesis hash */
+/** An endpoint a spec serves from a {@link TestChain}: what Settings stores for it, the URLs its requests go to, and its genesis hash */
 export interface Network {
   endpoint: { option: string; url?: string };
   rpc: RegExp;
@@ -40,7 +40,7 @@ export const LOCALNET: Network = {
  * keeps its state across reloads; sets the chain's genesis hash to the network's
  */
 export const routeChainFor =
-  (network: Network) => (chain: FakeChain) => async (page: Page) => {
+  (network: Network) => (chain: TestChain) => async (page: Page) => {
     chain.genesisHash = network.genesisHash;
     await page.route(network.rpc, async (route: Route) => {
       const body = route.request().postData();
@@ -52,7 +52,7 @@ export const routeChainFor =
       }
       return route.fulfill({
         contentType: "application/json",
-        body: chain.respond(body),
+        body: await chain.respond(body),
       });
     });
     await page.routeWebSocket(network.ws, (ws) => {

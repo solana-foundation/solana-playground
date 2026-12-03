@@ -1,26 +1,26 @@
-// The fake chain for a plain browser, which has no `page.route`: `yarn fake-chain` serves it on 127.0.0.1
+// The test chain for a plain browser, which has no `page.route`: `yarn chain-server` serves it on 127.0.0.1
 import { createServer, type IncomingMessage, type ServerResponse } from "http";
 import { Server as WebSocketServer } from "ws";
 
 import { GENESIS_HASHES } from "../../src/entities/cluster/model/genesis-hashes";
-import { fakeChain } from "./chain";
+import { testChain } from "./chain";
 
 /** Localnet's port, so the Playground's Localnet endpoint reaches the chain as well as a custom RPC does */
 const DEFAULT_PORT = 8899;
 const HOST = "127.0.0.1";
 
-const port = Number(process.env.FAKE_CHAIN_PORT ?? DEFAULT_PORT);
-const network = (process.env.FAKE_CHAIN_NETWORK ??
+const port = Number(process.env.CHAIN_SERVER_PORT ?? DEFAULT_PORT);
+const network = (process.env.CHAIN_SERVER_NETWORK ??
   "devnet") as keyof typeof GENESIS_HASHES;
 if (!(network in GENESIS_HASHES)) {
   throw new Error(
-    `FAKE_CHAIN_NETWORK must be one of ${Object.keys(GENESIS_HASHES).join(
+    `CHAIN_SERVER_NETWORK must be one of ${Object.keys(GENESIS_HASHES).join(
       ", "
     )}, got "${network}"`
   );
 }
 
-const chain = fakeChain();
+const chain = testChain();
 chain.genesisHash = GENESIS_HASHES[network];
 
 /** The app's origin differs from the chain's, and its JSON body needs a preflight */
@@ -47,9 +47,17 @@ const serveRpc = (request: IncomingMessage, response: ServerResponse) => {
   const chunks: Buffer[] = [];
   request.on("data", (chunk: Buffer) => chunks.push(chunk));
   request.on("end", () => {
-    response
-      .writeHead(200, { "Content-Type": "application/json" })
-      .end(chain.respond(Buffer.concat(chunks).toString("utf8")));
+    chain
+      .respond(Buffer.concat(chunks).toString("utf8"))
+      .then((reply) =>
+        response
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(reply)
+      )
+      .catch((error: unknown) => {
+        chain.unhandled.push(`RPC respond threw: ${String(error)}`);
+        response.writeHead(500).end();
+      });
   });
 };
 
@@ -62,7 +70,7 @@ const listenOn = (at: number) => {
     ws.on("close", () => socket.close());
   });
   server.listen(at, HOST, () => {
-    process.stdout.write(`fake chain (${network}) on http://${HOST}:${at}\n`);
+    process.stdout.write(`test chain (${network}) on http://${HOST}:${at}\n`);
   });
 };
 

@@ -4,7 +4,7 @@ import { Keypair, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import fs from "fs";
 import path from "path";
 
-import { fakeChain } from "./fakes/chain";
+import { testChain } from "./fakes/chain";
 import { LOCALNET, routeChainFor } from "./fakes/chain-playwright";
 import {
   expect,
@@ -18,7 +18,7 @@ import {
   terminalRows,
 } from "./fixtures";
 
-// A Native project whose code runs in the sandbox against Localnet, which the fake chain answers in Playwright's process, shared by the `project-code-sandbox` and `wallet-signing` specs
+// A Native project whose code runs in the sandbox against Localnet, which the test chain answers in Playwright's process, shared by the `project-code-sandbox` and `wallet-signing` specs
 
 /**
  * A program that logs and succeeds, and changes no account: the hello world
@@ -80,7 +80,7 @@ export const deployHelloWorldWith =
 
 /**
  * A funded built-in wallet and a Native project on Localnet, served by a
- * fresh fake chain, with the terminal open; returns the wallet's keypair,
+ * fresh test chain, with the terminal open; returns the wallet's keypair,
  * the chain, what it left unhandled, and writers for the client and the test
  */
 export const seedSandboxProject = async (
@@ -88,11 +88,8 @@ export const seedSandboxProject = async (
   page: Page
 ) => {
   const keypair = Keypair.generate();
-  const chain = fakeChain();
-  chain.cluster.svm.airdrop(
-    address(keypair.publicKey.toBase58()),
-    WALLET_FUNDS
-  );
+  const chain = testChain();
+  await chain.airdrop(address(keypair.publicKey.toBase58()), WALLET_FUNDS);
   await routeChainFor(LOCALNET)(chain)(page);
   await seedLocalWalletFor(page)({
     state: "pg",

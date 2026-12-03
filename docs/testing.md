@@ -1222,6 +1222,9 @@ CI walks Hello Anchor from the intro card to the finish card in
 devnet answered in the test ([fake-build-server.ts](../client-v2/e2e/fake-build-server.ts),
 [fakes/chain.ts](../client-v2/e2e/fakes/chain.ts)). The build server serves real Hello Anchor programs and the chain
 runs them in LiteSVM: T-1 is the same walk against the real ones, which only a real network shows (the server's logs, devnet's answers and its faucet).
+Specs and adapters see only the `TestChain` interface in `fakes/chain.ts`, with async helpers to seed, inspect, and
+fault the chain. LiteSVM ([fakes/chain-litesvm.ts](../client-v2/e2e/fakes/chain-litesvm.ts)) is the backend
+`testChain` returns, and a backend reached over the network can implement the same interface in its place.
 
 ### T-1. Hello Anchor on the build server and devnet
 

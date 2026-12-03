@@ -6,7 +6,7 @@ import {
   findCanonicalPda,
 } from "@solana-program/program-metadata";
 
-import { type FakeChain, fakeChain } from "./fakes/chain";
+import { type TestChain, testChain } from "./fakes/chain";
 import { routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, openTerminal, test } from "./fixtures";
 import {
@@ -23,7 +23,7 @@ import {
 } from "./program-idl";
 import { lineOf, linesOn } from "./telemetry";
 
-// The browser path of `anchor idl` on a custom RPC that the fake chain answers in Playwright's process; what each subcommand computes is `anchor.integration.test.ts`'s
+// The browser path of `anchor idl` on a custom RPC that the test chain answers in Playwright's process; what each subcommand computes is `anchor.integration.test.ts`'s
 
 const routeCustomRpcFor = routeChainFor(CUSTOM_RPC);
 
@@ -32,17 +32,15 @@ const selectRpcAndWalletFor = (wallet: Keypair) => (page: Page) =>
   selectNetworkAndWalletFor(CUSTOM_RPC)(page, connectedWallet(wallet));
 
 test.describe("client-v2-program-idl", () => {
-  let chain: FakeChain;
+  let chain: TestChain;
   let metadata: string;
 
   test.beforeEach(async ({ seededPage: page }) => {
-    chain = fakeChain();
+    chain = testChain();
     const wallet = Keypair.generate();
-    chain.cluster.svm.airdrop(
-      address(wallet.publicKey.toBase58()),
-      lamports(10_000_000_000n)
-    );
-    await chain.cluster.deploy(PROGRAM, wallet.publicKey.toBase58());
+    const walletAddress = address(wallet.publicKey.toBase58());
+    await chain.airdrop(walletAddress, lamports(10_000_000_000n));
+    await chain.deploy(PROGRAM, walletAddress);
     [metadata] = await findCanonicalPda({ program: PROGRAM, seed: "idl" });
     await routeCustomRpcFor(chain)(page);
     await selectRpcAndWalletFor(wallet)(page);
@@ -130,7 +128,7 @@ test.describe("client-v2-program-idl", () => {
     );
 
     await runAndWaitFor(text)(page, `anchor idl fetch ${PROGRAM}`);
-    expect(chain.cluster.svm.getAccount(address(buffer)).exists).toBe(false);
+    expect((await chain.account(address(buffer))).exists).toBe(false);
   });
 
   test("client-v2-program-idl: A program without a published IDL", async ({
@@ -147,7 +145,7 @@ test.describe("client-v2-program-idl", () => {
     const text = idlText("0.1.0", [incompressible(3000)]);
     const path = await writeFileWith(text)(page, "large.json");
     // The first transaction turns the canonical account into a buffer; the RPC drops the second
-    chain.cluster.dropSendAt(1);
+    chain.dropSendAt(1);
     await runAndWaitFor("Run the same `anchor idl init` again to finish it.")(
       page,
       `anchor idl init --filepath ${path}`
@@ -158,7 +156,7 @@ test.describe("client-v2-program-idl", () => {
       `anchor idl init --filepath ${path}`
     );
 
-    const account = chain.cluster.svm.getAccount(address(metadata));
+    const account = await chain.account(address(metadata));
     expect(account.exists && account.data[0]).toBe(
       AccountDiscriminator.Metadata
     );
