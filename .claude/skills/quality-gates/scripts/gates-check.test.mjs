@@ -17,13 +17,16 @@ import {
 } from "./gates-check.mjs";
 import { INDEX, LEFT_TO_REVIEW, renderIndex } from "./lint-gates.mjs";
 
+const SHRINK_LIST = "client-v2/baseline.json";
 const LAYOUT = {
   client: "client-v2",
   gates: ".agents/gates",
   checks: ".claude/skills/quality-gates/checks",
   excludeList: ".claude/skills/quality-gates/excluded.txt",
+  shrinkOnly: [SHRINK_LIST],
 };
-const configOf = (bindings) => JSON.stringify({ layout: LAYOUT, bindings });
+const configOf = (bindings, layout = LAYOUT) =>
+  JSON.stringify({ layout, bindings });
 const LIST_PATH = LAYOUT.excludeList;
 const { sections } = REPORT;
 const TMP_PREFIX = "gates-check-";
@@ -616,19 +619,24 @@ describe("quality-gates: A duplicate line", () => {
 });
 
 describe("quality-gates: A finding no line can hold", () => {
+  // A light gate's keyed finding only warns, so the 0.4 row fails only if keyless findings ignore weight
+  const WEIGHTS = [
+    [GATE.heavy, 0.6],
+    [GATE.light, 0.4],
+  ];
+
   describe("WHEN a check returns a finding without a key", () => {
-    let result;
-    before(async () => {
-      const root = await checkFixture({
-        gates: HEAVY,
-        findings: [finding(GATE.heavy, undefined)],
+    for (const [gate, weight] of WEIGHTS) {
+      it(`THEN exits with an error whatever the list holds (weight ${weight})`, async () => {
+        const root = await checkFixture({
+          gates: { [gate]: weight },
+          findings: [finding(gate, undefined)],
+        });
+        await runIn(root, UPDATE, NO_RULES);
+        const result = await runIn(root, [], NO_RULES);
+        assert.equal(result.code, 1, result.output);
       });
-      result = await runIn(root, UPDATE, NO_RULES);
-      result = await runIn(root, [], NO_RULES);
-    });
-    it("THEN exits with an error whatever the list holds", () => {
-      assert.equal(result.code, 1);
-    });
+    }
   });
 });
 
@@ -655,6 +663,34 @@ describe("quality-gates: Rewriting the list", () => {
         rest.filter((l) => !l.startsWith("#")),
         [HEAVY_LINE.a, HEAVY_LINE.z]
       );
+    });
+  });
+});
+
+describe("quality-gates: Rewriting the list over an unbound kind", () => {
+  describe("WHEN `yarn gates:check --update-excluded` runs while a check returns a finding of a kind no binding names", () => {
+    let result;
+    let listBefore;
+    let listAfter;
+    before(async () => {
+      const root = await checkFixture({
+        gates: HEAVY,
+        findings: [finding(GATE.heavy, KEY.x), finding(GATE.stray, KEY.y)],
+        lines: [HEAVY_LINE.x, line(GATE.stray, KEY.y)],
+      });
+      const listFile = path.join(root, LIST_PATH);
+      listBefore = await fs.readFile(listFile, ENCODING);
+      result = await runIn(root, UPDATE, NO_RULES);
+      listAfter = await fs.readFile(listFile, ENCODING);
+    });
+    it("THEN exits with an error naming the check and the kind, and leaves the list unchanged", () => {
+      assert.equal(result.code, 1, result.output);
+      sectionHas(
+        result.output,
+        sections.unbound,
+        line(FAKE, kindOf(GATE.stray))
+      );
+      assert.equal(listAfter, listBefore);
     });
   });
 });
@@ -828,6 +864,85 @@ describe("quality-gates: A base branch with only the old scenario list", () => {
         const added = sections.added(LIST_PATH, BASE);
         sectionHas(result.output, added, LINE.b);
         assert.ok(!linesOf(result.output).includes(listed(LINE.a)));
+      });
+    });
+  });
+});
+
+// Entries of the fixture's shrink-only list
+const ENTRY = { kept: "src/kept.ts", added: "src/added.ts" };
+const shrinkListOf = (...entries) => ({
+  [SHRINK_LIST]: JSON.stringify(entries),
+});
+const GROWN = REPORT.listEntry(SHRINK_LIST, ENTRY.added);
+
+describe("quality-gates: An entry the base copy lacks", () => {
+  describe("GIVEN a base branch whose copy of a shrink-only list lacks an entry the head's copy has", () => {
+    let result;
+    before(async () => {
+      result = await againstBase(
+        await fixture({ [GATE.a]: 0.8 }, []),
+        shrinkListOf(ENTRY.kept),
+        shrinkListOf(ENTRY.kept, ENTRY.added)
+      );
+    });
+    describe("WHEN `yarn gates:check --base <ref>` runs", () => {
+      it("THEN exits with an error, naming the list and the entry", () => {
+        assert.equal(result.code, 1, result.output);
+        sectionHas(result.output, sections.grown(BASE), GROWN);
+        assert.ok(
+          !result.output.includes(
+            listed(REPORT.listEntry(SHRINK_LIST, ENTRY.kept))
+          ),
+          result.output
+        );
+      });
+    });
+  });
+});
+
+describe("quality-gates: A list the head no longer declares", () => {
+  const UNDECLARED = {
+    client: LAYOUT.client,
+    gates: LAYOUT.gates,
+    checks: LAYOUT.checks,
+    excludeList: LAYOUT.excludeList,
+  };
+
+  describe("GIVEN a base branch whose configuration declares a shrink-only list that the head's configuration drops", () => {
+    let result;
+    before(async () => {
+      result = await againstBase(
+        await fixture({ [GATE.a]: 0.8 }, []),
+        shrinkListOf(ENTRY.kept),
+        {
+          [CONFIG_FILE]: configOf([], UNDECLARED),
+          ...shrinkListOf(ENTRY.kept, ENTRY.added),
+        }
+      );
+    });
+    describe("WHEN `yarn gates:check --base <ref>` runs over an entry the base's copy lacks", () => {
+      it("THEN exits with an error, naming the list and the entry", () => {
+        assert.equal(result.code, 1, result.output);
+        sectionHas(result.output, sections.grown(BASE), GROWN);
+      });
+    });
+  });
+});
+
+describe("quality-gates: A base without the list", () => {
+  describe("GIVEN a base branch that holds no copy of a shrink-only list", () => {
+    let result;
+    before(async () => {
+      result = await againstBase(
+        await fixture({ [GATE.a]: 0.8 }, []),
+        {},
+        shrinkListOf(ENTRY.kept, ENTRY.added)
+      );
+    });
+    describe("WHEN `yarn gates:check --base <ref>` runs", () => {
+      it("THEN passes the comparison", () => {
+        assert.equal(result.code, 0, result.output);
       });
     });
   });

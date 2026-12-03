@@ -5,6 +5,7 @@
     "checks": ".claude/skills/quality-gates/checks",
     "excludeList": ".claude/skills/quality-gates/excluded.txt",
     "reviewer": ".claude/agents/gates-review.md",
+    "shrinkOnly": ["client-v2/cluster-name-baseline.json"],
     "manualRegister": {
       "path": ".claude/skills/quality-spec-tests/manual.txt",
       "urlPatterns": [

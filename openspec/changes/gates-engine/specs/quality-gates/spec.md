@@ -72,8 +72,9 @@ read a gate's weight as the gates linter reads it, quoted or bare.
 
 ### Requirement: A light gate's finding warns
 
-`yarn gates:check` SHALL print an unlisted finding of a gate that weighs less than 0.6 as a warning and SHALL NOT fail
-on it. The list's own errors and the bindings' errors SHALL fail the run whatever the gate weighs.
+`yarn gates:check` SHALL print an unlisted finding with a key of a gate that weighs less than 0.6 as a warning and
+SHALL NOT fail on it. A finding without a key SHALL fail the run whatever its gate weighs. The list's own errors and
+the bindings' errors SHALL fail the run whatever the gate weighs.
 
 #### Scenario: A finding of a 0.4 gate
 
@@ -127,7 +128,8 @@ run nothing for either.
 A committed list, `.claude/skills/quality-gates/excluded.txt`, SHALL name listed findings as `<gate id>: <key>`, one
 per line, `#` starting a comment line. `yarn gates:check` SHALL exit with an error on a line that names no current
 finding, on a line written twice, and on a finding without a key, which no line can hold. `--update-excluded` SHALL
-rewrite the list from the current findings, sorted, under a header comment.
+rewrite the list from the current findings, sorted, under a header comment. While a finding kind has no binding or a
+binding has an error, `--update-excluded` SHALL leave the list unchanged, print the errors, and exit with an error.
 
 #### Scenario: A stale line
 
@@ -148,6 +150,12 @@ rewrite the list from the current findings, sorted, under a header comment.
 
 - **WHEN** `yarn gates:check --update-excluded` runs
 - **THEN** writes every current finding with a key to the list, sorted, under a header comment
+
+#### Scenario: Rewriting the list over an unbound kind
+
+- **WHEN** `yarn gates:check --update-excluded` runs while a check returns a finding of a kind no binding names
+- **THEN** exits with an error naming the check and the kind
+- **AND** leaves the list unchanged
 
 ### Requirement: The exclude list only shrinks
 
@@ -184,6 +192,31 @@ the reader of the old lists is removed, `<ref>` also compares the gate whose old
 - **WHEN** `yarn gates:check --base <ref>` runs over the shared list holding that scenario's line under
   `specs/scenario-has-test`
 - **THEN** exits with an error, naming the line
+
+### Requirement: A shrink-only list only shrinks
+
+`layout.shrinkOnly` of `quality.config.json` SHALL name JSON files that each hold an array of strings. With
+`--base <ref>`, `yarn gates:check` SHALL exit with an error on each entry of such a file that the file at `<ref>`
+lacks, naming the file and the entry. A file that the configuration at `<ref>` or at the head declares SHALL count.
+A file that `<ref>` does not hold SHALL be compared with nothing.
+
+#### Scenario: An entry the base copy lacks
+
+- **GIVEN** a base branch whose copy of a shrink-only list lacks an entry the head's copy has
+- **WHEN** `yarn gates:check --base <ref>` runs
+- **THEN** exits with an error, naming the list and the entry
+
+#### Scenario: A list the head no longer declares
+
+- **GIVEN** a base branch whose configuration declares a shrink-only list that the head's configuration drops
+- **WHEN** `yarn gates:check --base <ref>` runs over an entry the base's copy lacks
+- **THEN** exits with an error, naming the list and the entry
+
+#### Scenario: A base without the list
+
+- **GIVEN** a base branch that holds no copy of a shrink-only list
+- **WHEN** `yarn gates:check --base <ref>` runs
+- **THEN** passes the comparison
 
 ### Requirement: The report is one block per gate
 

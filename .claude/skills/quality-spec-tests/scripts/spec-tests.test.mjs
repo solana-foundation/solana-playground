@@ -195,6 +195,89 @@ describe("scenario-tests: Every pair", () => {
   });
 });
 
+// A scenario `openspec/specs/` and an active change both hold
+const CHANGE_SPEC_FILE = `${CONFIG.layout.specs.changes}/fixture-change/specs/${CAPABILITY}/spec.md`;
+const DELTA_HEADING = "## MODIFIED Requirements\n";
+const scenarioBlock = (name, clause) =>
+  `#### Scenario: ${name}\n- **WHEN** ${clause}\n`;
+const specColumn = (output) =>
+  Object.fromEntries(
+    output.split("\n").map((row) => {
+      const [key, spec] = row.split("\t");
+      return [key, spec];
+    })
+  );
+
+describe("scenario-tests: A rewritten copy of a scenario", () => {
+  const FIXTURE = {
+    dir: "pairs-rewritten-copy",
+    inChange: "Rewritten in the change",
+    inMain: "Rewritten in the main spec",
+    clauseBefore: "before",
+    clauseAfter: "after",
+  };
+  const specs = (changeClause, mainClause) => ({
+    [SPEC_FILE]:
+      scenarioBlock(FIXTURE.inChange, FIXTURE.clauseBefore) +
+      scenarioBlock(FIXTURE.inMain, mainClause),
+    [CHANGE_SPEC_FILE]:
+      DELTA_HEADING +
+      scenarioBlock(FIXTURE.inChange, changeClause) +
+      scenarioBlock(FIXTURE.inMain, FIXTURE.clauseBefore),
+  });
+  // The change's copy of the first scenario starts at its line 2; the main spec's copy of the second at its line 3
+  const EXPECTED = {
+    [`${CAPABILITY}: ${FIXTURE.inChange}`]: `${CHANGE_SPEC_FILE}:2`,
+    [`${CAPABILITY}: ${FIXTURE.inMain}`]: `${SPEC_FILE}:3`,
+  };
+
+  describe("WHEN `yarn spec:coverage --pairs --base <ref>` runs on a branch that rewrites one copy of a scenario that `openspec/specs/` and an active change both hold", () => {
+    let result;
+    before(async () => {
+      const dir = path.join(await root, FIXTURE.dir);
+      const write = writeUnder(dir);
+      const writeSpecs = async (files) => {
+        for (const [rel, text] of Object.entries(files)) await write(rel, text);
+      };
+      await write(CONFIG_FILE, JSON.stringify(CONFIG));
+      await write(
+        TEST_FILE,
+        testLine(FIXTURE.inChange) + testLine(FIXTURE.inMain)
+      );
+      await writeSpecs(specs(FIXTURE.clauseBefore, FIXTURE.clauseBefore));
+      await gitRepo(FIXTURE.dir);
+      await writeSpecs(specs(FIXTURE.clauseAfter, FIXTURE.clauseAfter));
+      result = await run(dir, ARGS.pairsAgainstBase);
+    });
+    it("THEN prints the row with the rewritten copy's spec file and line", () => {
+      assert.equal(result.code, 0);
+      assert.deepEqual(specColumn(result.output), EXPECTED);
+    });
+  });
+});
+
+describe("scenario-tests: A scenario an active change holds", () => {
+  const FIXTURE = { dir: "pairs-change-copy", name: "Held twice" };
+  const BLOCK = scenarioBlock(FIXTURE.name, FIXTURE.name);
+  const EXPECTED = {
+    [`${CAPABILITY}: ${FIXTURE.name}`]: `${CHANGE_SPEC_FILE}:2`,
+  };
+
+  describe("WHEN `yarn spec:coverage --pairs` runs without `--base` over a scenario that `openspec/specs/` and an active change both hold", () => {
+    let result;
+    before(async () => {
+      const dir = path.join(await root, FIXTURE.dir);
+      await layout(dir, { spec: BLOCK, titles: [FIXTURE.name] });
+      await writeUnder(dir)(CHANGE_SPEC_FILE, DELTA_HEADING + BLOCK);
+      result = await run(dir, ARGS.pairs);
+    });
+    it("THEN prints the row with the active change's spec file and line", () => {
+      assert.equal(result.code, 0);
+      assert.deepEqual(specColumn(result.output), EXPECTED);
+    });
+  });
+});
+
 describe("scenario-tests: The pairs of a branch", () => {
   const FIXTURE = {
     dir: "pairs-branch",

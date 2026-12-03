@@ -110,7 +110,13 @@ node <root>/.claude/skills/quality-spec-tests/scripts/manual-section.mjs <pull r
 `scenario-tests` requirement "A reviewer judges whether each test follows its scenario" in the
 [`gates-engine` change](../../../openspec/changes/gates-engine/specs/scenario-tests/spec.md).
 
-1. `<file>` is `<root>/.github/reviews/<branch>.spec-pairs.tsv`, with `/` in the branch name replaced by `-`.
+1. `<file>` is `<root>/.github/reviews/<branch>.spec-pairs.tsv`, with `/` in the branch name replaced by `-`. Create
+   its folder, since the redirect in step 2 does not:
+
+   ```sh
+   mkdir -p <root>/.github/reviews
+   ```
+
 2. Without `--all`, resolve `<merge-base>` as step 1 of the `quality-gates` skill does, and write the pairs that
    changed since it:
 

@@ -40,6 +40,7 @@ describe("quality.config.json", () => {
       layout.checks,
       layout.excludeList,
       layout.reviewer,
+      ...layout.shrinkOnly,
       layout.manualRegister.path,
       ...Object.values(layout.specs),
       ...layout.tests.flatMap((g) =>

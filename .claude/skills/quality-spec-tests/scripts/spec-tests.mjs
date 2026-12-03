@@ -216,16 +216,32 @@ export const readBaseManualKeys = async (repoDir, ref, roots, archive) =>
       .map(keyOf)
   );
 
-// Every copy's block counts, so a delta that rewrites a scenario of `specs/` marks it changed
-const blocksByKey = (scenarios) => {
+const copiesByKey = (scenarios) => {
   const byKey = new Map();
   for (const s of scenarios) {
-    byKey.set(keyOf(s), [...(byKey.get(keyOf(s)) ?? []), s.block]);
+    byKey.set(keyOf(s), [...(byKey.get(keyOf(s)) ?? []), s]);
   }
-  return new Map(
-    [...byKey].map(([k, blocks]) => [k, JSON.stringify(blocks.sort())])
-  );
+  return byKey;
 };
+
+// Every copy's block counts, so a delta that rewrites a scenario of `specs/` marks it changed
+const blocksByKey = (scenarios) =>
+  new Map(
+    [...copiesByKey(scenarios)].map(([k, copies]) => [
+      k,
+      copies.map((s) => s.block).sort(),
+    ])
+  );
+
+const sameBlocks = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// The copy a test must follow: a changed copy first, then an active change's over the main spec's
+const followedCopies = (copies, isChanged) =>
+  [...copiesByKey(copies).values()].map((group) => {
+    const changed = group.filter(isChanged);
+    const pool = changed.length ? changed : group;
+    return pool.find((s) => !s.gated) ?? pool[0];
+  });
 
 const changedFiles = async (repoDir, ref) => {
   const tracked = await git(repoDir, ...GIT_DIFF_NAMES(ref));
@@ -236,7 +252,19 @@ const changedFiles = async (repoDir, ref) => {
 };
 
 export const pairs = async (root, specs, copies, sites, base) => {
-  const scenarios = firstPerKey(copies).filter((s) => !s.manual);
+  const before = base
+    ? blocksByKey(
+        await readBaseScenarios(
+          root,
+          base,
+          [specs.main, specs.changes],
+          specs.archive
+        )
+      )
+    : new Map();
+  const isChanged = (s) =>
+    base !== undefined && !(before.get(keyOf(s)) ?? []).includes(s.block);
+  const scenarios = followedCopies(copies, isChanged).filter((s) => !s.manual);
   const rows = [];
   for (const s of scenarios) {
     for (const t of sites.filter((t) => t.title === keyOf(s))) {
@@ -251,17 +279,10 @@ export const pairs = async (root, specs, copies, sites, base) => {
   let kept = rows;
   if (base) {
     const head = blocksByKey(copies);
-    const before = blocksByKey(
-      await readBaseScenarios(
-        root,
-        base,
-        [specs.main, specs.changes],
-        specs.archive
-      )
-    );
     const files = await changedFiles(root, base);
     kept = rows.filter(
-      (r) => head.get(r.key) !== before.get(r.key) || files.has(r.test)
+      (r) =>
+        !sameBlocks(head.get(r.key), before.get(r.key)) || files.has(r.test)
     );
   }
   return kept

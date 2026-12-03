@@ -20,7 +20,9 @@ one check module.
   exclude list of `<gate id>: <key>` lines, compares the list with the base branch's, and prints one block per gate
   with its weight. It fails on an unlisted finding of a gate of weight 0.6 or more, a stale or duplicate line, a line
   the base branch's list lacks, a binding error, and an ESLint binding whose rule the lint configuration does not turn
-  on. An unlisted finding of a lighter gate prints as a warning.
+  on. An unlisted finding of a lighter gate prints as a warning; a finding without a key fails at any weight.
+- `layout.shrinkOnly` of `quality.config.json` names JSON lists, such as the cluster-name baseline of
+  `layers/owned-literal`, that `yarn gates:check --base <ref>` fails to grow.
 - The import-graph analysis becomes the `import-graph` check (cohesion, coupling, unused entry export, new UI under a
   legacy root). A new gate, `architecture/ui-in-current-structure` (weight 0.6), holds the legacy-root rule, which no
   gate states today.
@@ -56,6 +58,7 @@ None.
 - `architecture-checks`: its requirements become those of the `import-graph` check, reported through the engine; the
   command, the per-check list, and its headings move to `quality-gates`.
 - `scenario-tests`: gains the scenario-test pairs and the `spec-tests-review` agent.
+- `client-v2-layers`: the cluster-name baseline moves to `client-v2/cluster-name-baseline.json`, a shrink-only list.
 
 ## Impact
 

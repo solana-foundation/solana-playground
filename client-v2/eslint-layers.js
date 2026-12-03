@@ -86,40 +86,11 @@ const CLUSTER_NAMES = {
 };
 
 /**
- * Files that spelled a cluster name before `layers/owned-literal` existed. The
- * list only shrinks: `eslint-layers.test.mjs` fails on a listed file that no
- * longer spells one
+ * Files that spelled a cluster name before `layers/owned-literal` existed. Data,
+ * not code, so `quality.config.json` can declare it a shrink-only list that
+ * `yarn gates:check --base` compares with the base branch's copy
  */
-const CLUSTER_NAME_BASELINE = [
-  "src/block-explorers/orb.ts",
-  "src/block-explorers/solana-explorer.ts",
-  "src/block-explorers/solscan.ts",
-  "src/commands/airdrop/sign-in-gate.ts",
-  "src/commands/anchor/anchor.ts",
-  "src/commands/deploy/mainnet-block.ts",
-  "src/components/Wallet/txs-error.ts",
-  "src/effects/connection/connection.ts",
-  "src/features/cli-deploy/model/commands.ts",
-  "src/features/cli-deploy/ui/CliDeployGuide.tsx",
-  "src/features/deploy/model/telemetry.ts",
-  "src/features/docs-link/ui/BaseRunCallout.tsx",
-  "src/features/fund-wallet/model/telemetry.ts",
-  "src/features/fund-wallet/ui/BaseFundDialog.tsx",
-  "src/features/program-idl/model/telemetry.ts",
-  "src/features/project-export/model/typescript-profile.ts",
-  "src/features/tutorial-conversation/model/runners/deploy-watch.ts",
-  "src/features/tutorial-conversation/model/runners/real-deploy.ts",
-  "src/features/tutorial-conversation/model/runners/real-run.ts",
-  "src/features/tutorial-conversation/model/runners/target.ts",
-  "src/settings/stored-endpoint.ts",
-  "src/shared/lib/faucet.ts",
-  "src/utils/block-explorer.ts",
-  "src/utils/connection.ts",
-  "src/views/flow/stages/BaseDeploy.tsx",
-  "src/widgets/settings-page/ui/BaseNetworkChoice.tsx",
-  "src/widgets/tutorial-conversation/ui/BaseDeployResultCard.tsx",
-  "src/widgets/tutorial-conversation/ui/BaseTxResultCard.tsx",
-];
+const CLUSTER_NAME_BASELINE = require("./cluster-name-baseline.json");
 
 module.exports = [
   {

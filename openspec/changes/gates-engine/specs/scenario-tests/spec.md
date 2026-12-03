@@ -8,7 +8,9 @@
 `<capability>: <scenario>\topenspec/<spec file>:<line>\t<test file>:<line>`, sorted by key, with paths relative to
 the repository root. With `--base <ref>` it SHALL keep a row only when the scenario's block, its heading through the
 line before the next heading, differs from the block of the same key at `<ref>` or is absent there, or when the test
-file differs from `<ref>` or is untracked. The `spec-tests-review` agent SHALL read each pair's scenario block and
+file differs from `<ref>` or is untracked. A row of a key that `openspec/specs/` and an active change both hold SHALL
+point at a copy whose block differs from every block of the key at `<ref>`. Without such a copy, or without
+`--base`, the row SHALL point at the active change's copy. The `spec-tests-review` agent SHALL read each pair's scenario block and
 test. It SHALL report a pair whose test arranges a condition other than the WHEN, holds no assertion that fails when
 a THEN or AND outcome is missing, takes an expected value from the code's output rather than the scenario text, or
 asserts internal calls or mocks the code under test. Every finding SHALL be `important`. The agent SHALL edit
@@ -24,6 +26,18 @@ nothing.
 
 - **WHEN** `yarn spec:coverage --pairs` runs without `--base`
 - **THEN** prints a row for every scenario that has a test
+
+#### Scenario: A rewritten copy of a scenario
+
+- **WHEN** `yarn spec:coverage --pairs --base <ref>` runs on a branch that rewrites one copy of a scenario that
+  `openspec/specs/` and an active change both hold
+- **THEN** prints the row with the rewritten copy's spec file and line
+
+#### Scenario: A scenario an active change holds
+
+- **WHEN** `yarn spec:coverage --pairs` runs without `--base` over a scenario that `openspec/specs/` and an active
+  change both hold
+- **THEN** prints the row with the active change's spec file and line
 
 #### Scenario: An outcome no assertion checks (manual)
 

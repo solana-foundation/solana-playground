@@ -68,6 +68,8 @@ export const REPORT = {
   baseNeedsRef: `gates:check: ${FLAGS.base} needs a ref`,
   wrote: (count, listPath) =>
     `gates:check: wrote ${count} lines to ${listPath}`,
+  notWritten: (listPath) =>
+    `gates:check: left ${listPath} unchanged; fix the errors above, then run ${FLAGS.updateExcluded} again`,
   gateHeading: (id, weight, settled) => `${id} (weight ${weight}) ${settled}`,
   rule: (rule) => `${INDENT}Rule: ${rule}`,
   fix: (fix) => `${INDENT}Fix: ${fix}`,
@@ -76,6 +78,7 @@ export const REPORT = {
       place ? `    (${place})` : ""
     }`,
   ruleOff: (gate, rule) => `${gate}: ${rule}`,
+  listEntry: (list, entry) => `${list}: ${entry}`,
   count: (n, id) => `${n} ${id}`,
   summary: (findings, counts, listed) =>
     `${findings} findings (${
@@ -84,6 +87,8 @@ export const REPORT = {
   sections: {
     added: (listPath, base) =>
       `Lines in ${listPath} that ${base}'s list lacks (the list only shrinks: fix the finding, do not list it):`,
+    grown: (base) =>
+      `Entries of the shrink-only lists of ${CONFIG_FILE} that ${base}'s copy lacks, as <list>: <entry> (the list only shrinks: fix the code, do not list it):`,
     stale: (listPath) =>
       `Lines in ${listPath} that name no current finding (remove the line):`,
     duplicate: (listPath) =>
@@ -179,6 +184,34 @@ const readListAt = async (root, ref, listPath) => {
   return text === undefined ? undefined : parseExcluded(text);
 };
 
+const readJsonList = async (file) => {
+  try {
+    return JSON.parse(await fs.readFile(file, ENCODING));
+  } catch (e) {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  }
+};
+
+// The base's declarations count too, so a PR cannot drop a list from the configuration to grow it
+const grownEntries = async (root, base, layout) => {
+  const baseLayout = (await readConfigAt(root, base))?.layout;
+  const lists = new Set([
+    ...(layout.shrinkOnly ?? []),
+    ...(baseLayout?.shrinkOnly ?? []),
+  ]);
+  const grown = [];
+  for (const list of [...lists].sort()) {
+    const baseText = await readAt(root, base, list);
+    if (baseText === undefined) continue;
+    const had = new Set(JSON.parse(baseText));
+    for (const entry of await readJsonList(path.join(root, list))) {
+      if (!had.has(entry)) grown.push(REPORT.listEntry(list, entry));
+    }
+  }
+  return grown;
+};
+
 // A check reports kinds, so the engine alone knows which gate a finding breaks
 const runChecks = async (root, config, bindings, base) => {
   const findings = [];
@@ -242,8 +275,28 @@ export const runWith = (ruleIsOn) => async (root, args) => {
     base
   );
   const keyed = findings.filter((f) => f.key !== undefined);
+  const { sections } = REPORT;
+  const { errors } = bindings;
+  const bindingSections = {
+    unbound: [sections.unbound, unbound],
+    kindTwice: [sections.kindTwice, errors.kindTwice],
+    noGate: [sections.noGate, errors.noGate],
+    twiceInFull: [sections.twiceInFull, errors.twiceInFull],
+    heavyUnbound: [sections.heavyUnbound, errors.heavyUnbound],
+    malformed: [sections.malformed, errors.malformed],
+  };
 
   if (args.includes(FLAGS.updateExcluded)) {
+    // A finding with no gate has no line yet, so writing now would drop its exclusion
+    const refused = Object.values(bindingSections).flatMap(([heading, items]) =>
+      section(heading, items)
+    );
+    if (refused.length) {
+      return {
+        code: 1,
+        output: [...refused, REPORT.notWritten(listPath)].join("\n"),
+      };
+    }
     const lines = [...new Set(keyed.map(formatLine))].sort();
     await fs.writeFile(
       path.join(root, listPath),
@@ -268,7 +321,9 @@ export const runWith = (ruleIsOn) => async (root, args) => {
   const stale = [...listedSet].filter((l) => !found.has(l));
   const duplicate = duplicateLines(listed);
   let added = [];
+  let grown = [];
   if (base) {
+    grown = await grownEntries(root, base, layout);
     const compared = await checkedGatesAt(root, base);
     const baseList = (await readListAt(root, base, listPath)) ?? [];
     for (const old of OLD_LISTS) {
@@ -285,7 +340,6 @@ export const runWith = (ruleIsOn) => async (root, args) => {
 
   // A weight the scale lacks reads as NaN, which would turn a failing gate's findings into warnings
   const malformedFiles = lintGates(config.bindings ?? [], gateFiles);
-  const { errors } = bindings;
   const rulesOff = [];
   for (const b of bindings.eslint) {
     if (
@@ -305,7 +359,9 @@ export const runWith = (ruleIsOn) => async (root, args) => {
     .filter((id) => gates.has(id) && !rules.get(id).fix)
     .sort();
 
-  const failing = (id) => gates.get(id) >= FAILING_WEIGHT;
+  // A keyless finding is a list or register error no line can excuse, so its gate's weight does not soften it
+  const blocking = (f) =>
+    f.key === undefined || gates.get(f.gate) >= FAILING_WEIGHT;
   const blocks = [...gates.entries()]
     .sort(([a, wa], [b, wb]) => wb - wa || a.localeCompare(b))
     .flatMap(([id, weight]) =>
@@ -314,7 +370,7 @@ export const runWith = (ruleIsOn) => async (root, args) => {
         rules.get(id),
         unlisted
           .filter((f) => f.gate === id)
-          .map((f) => findingLine(f, !failing(id)))
+          .map((f) => findingLine(f, !blocking(f)))
       )
     );
   const counts = [...gates.keys()]
@@ -322,22 +378,22 @@ export const runWith = (ruleIsOn) => async (root, args) => {
     .filter(([, n]) => n > 0)
     .map(([id, n]) => REPORT.count(n, id));
 
-  const { sections } = REPORT;
   const errorSections = [
     [sections.added(listPath, base), added],
+    [sections.grown(base), grown],
     [sections.stale(listPath), stale],
     [sections.duplicate(listPath), duplicate],
-    [sections.unbound, unbound],
-    [sections.kindTwice, errors.kindTwice],
+    bindingSections.unbound,
+    bindingSections.kindTwice,
     [
       sections.malformedFiles(gatesDir, path.relative(root, LINT_GATES)),
       malformedFiles,
     ],
     [sections.noFix, noFix],
-    [sections.noGate, errors.noGate],
-    [sections.twiceInFull, errors.twiceInFull],
-    [sections.heavyUnbound, errors.heavyUnbound],
-    [sections.malformed, errors.malformed],
+    bindingSections.noGate,
+    bindingSections.twiceInFull,
+    bindingSections.heavyUnbound,
+    bindingSections.malformed,
     [sections.rulesOff, rulesOff],
   ];
   const lines = [
@@ -348,7 +404,7 @@ export const runWith = (ruleIsOn) => async (root, args) => {
   ];
   const failed =
     errorSections.some(([, items]) => items.length > 0) ||
-    unlisted.some((f) => failing(f.gate));
+    unlisted.some(blocking);
   return { code: failed ? 1 : 0, output: lines.join("\n").trimEnd() };
 };
 

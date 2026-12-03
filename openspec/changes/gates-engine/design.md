@@ -100,8 +100,13 @@ configuration is JSON, so no code of the base branch runs.
 An unlisted finding of a gate of weight 0.6 or more fails the run; one of a lighter gate prints as a warning and never
 fails. This follows the scale of `.agents/gates/README.md`, where breaking a 0.2 gate is "acceptable, noted" and 0.6 is
 "important". The list's own errors (stale, duplicate, a line the base lacks) and the binding errors fail at any
-weight, because they concern the list and the bindings, not the code. A light gate's findings may still be listed, so a later raise
-of its weight does not fail every open pull request at once.
+weight, because they concern the list and the bindings, not the code. A finding without a key fails at any weight
+too. Such a finding is a list or register error that no line can hold, so a warning would let it merge for good. A
+light gate's findings may still be listed, so a later raise of its weight does not fail every open pull request at
+once.
+
+`--update-excluded` refuses to write while a finding kind has no binding or a binding has an error. A finding with no
+gate has no line yet, so a rewrite would drop its exclusion and report success.
 
 ### 6. An ESLint binding is verified against the lint configuration
 
@@ -161,6 +166,17 @@ Upstream's code arrives through `chore(upstream): sync` pull requests, which sta
 only added lines, so the folder exception is not what keeps upstream's lines out. The gates name no language, so they
 read the same on Rust. Task 6.1 lifts the exception in a pull request of its own, after a trial run over recent fork
 pull requests, so the first findings on Rust do not land in unrelated pull requests at once.
+
+### 13. A shrink-only list is data the engine compares
+
+An exemption list inside a lint configuration, such as the cluster-name baseline of `layers/owned-literal`, grows
+without a check: its test finds only stale entries. The list moves to a JSON file, `client-v2/cluster-name-baseline.json`,
+and `layout.shrinkOnly` of `quality.config.json` names it. With `--base <ref>`, the engine fails on an entry the file
+at `<ref>` lacks. It reads the file at `<ref>` with `git show`, so no base code runs. The lists the base's
+configuration declares count too, so a pull request cannot drop a declaration to grow its list.
+
+- Alternative rejected: a test that compares the list with the base branch, which needs a base ref that `yarn lint`
+  and `yarn test-api` do not have.
 
 ## Risks / Trade-offs
 
