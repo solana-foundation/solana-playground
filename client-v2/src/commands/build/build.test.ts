@@ -16,9 +16,14 @@ const utils = vi.hoisted(() => ({
   },
   PgCommon: { joinPaths: (...paths: string[]) => paths.join("") },
   PgLanguage: {
-    getFromPath: (path: string) => ({
-      name: path.endsWith(".py") ? "Python" : "Rust",
-    }),
+    getFromPath: (path: string) =>
+      ((
+        { py: { name: "Python" }, rs: { name: "Rust" } } as Record<
+          string,
+          { name: string } | undefined
+        >
+      )[path.split(".").pop() ?? ""]),
+    getIsPathRust: (path: string) => path.endsWith(".rs"),
   },
   PgPackage: { import: vi.fn() },
   PgGlobal: { update: vi.fn() },
@@ -109,6 +114,29 @@ describe("commands/build/build", () => {
     // No source files in the stub, so the build stops at its own check
     await expect(run()).rejects.toThrow("Couldn't find any Rust files.");
     expect(utils.PgGlobal.update).toHaveBeenCalledWith({ buildLoading: true });
+  });
+
+  // The build server refuses the whole request over one path it does not take
+  it("sends only the Rust sources of src/", async () => {
+    utils.PgExplorer.getFileContent.mockReturnValue(PROGRAM);
+    utils.PgExplorer.files = {
+      "/p/src/lib.rs": { content: PROGRAM },
+      "/p/src/notes.txt": { content: "hi" },
+    };
+    utils.PgServer.build.mockResolvedValue({ stderr: "", idl: undefined });
+
+    await run();
+
+    const [{ files }] = utils.PgServer.build.mock.calls[0];
+    expect(files.map(([path]: [string]) => path)).toEqual(["/src/lib.rs"]);
+  });
+
+  it("refuses a src/ with no Rust source without asking the server", async () => {
+    utils.PgExplorer.getFileContent.mockReturnValue(undefined);
+    utils.PgExplorer.files = { "/p/src/program.txt": { content: "x = 1" } };
+
+    await expect(run()).rejects.toThrow("Couldn't find any Rust files.");
+    expect(utils.PgServer.build).not.toHaveBeenCalled();
   });
 
   // Spec 13's variants are for the terminal's own lines, not the compiler's
