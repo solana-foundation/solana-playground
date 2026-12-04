@@ -128,7 +128,7 @@ const parseArgs = (args) => {
 
 const entryOf = (id, key) => `${id}${ENTRY_SEPARATOR}${key}`;
 
-/** The kinds the merge base compares, none without its configuration, and its listed findings as kind and key entries */
+/** A base without `quality.config.json` binds no kind, so each line of the head's list counts as allowed (gates-engine design.md, decision 3) */
 const baseView = async (root, base, layout) => {
   const config = await readConfigAt(root, base);
   const entries = new Set();

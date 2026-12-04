@@ -30,7 +30,7 @@ and the `if (import.meta.vitest)` block of a production file SHALL NOT count, in
 
 ### Requirement: A slice imports few other slices
 
-The import-graph check of `yarn gates:check` SHALL report `coupling: <layer>/<slice>` for a slice whose production
+The import-graph check of `yarn gates:check` SHALL report `coupling: <layer>/<slice>, <n> over the limit` for a slice whose production
 files import more distinct other slices than the coupling limit, `limits.coupling` in `quality.config.json`. The
 check's module, `.claude/skills/quality-gates/checks/import-graph.mjs`, run with `--report`, SHALL print one row per
 slice with Ca, the other modules that import it, and Ce, the other slices it imports, and SHALL fail nothing.
@@ -43,7 +43,7 @@ slice with Ca, the other modules that import it, and Ce, the other slices it imp
 #### Scenario: A slice over the limit
 
 - **WHEN** a slice imports one slice more than the limit
-- **THEN** reports `coupling: <layer>/<slice>`
+- **THEN** reports `coupling: <layer>/<slice>, 1 over the limit`
 
 #### Scenario: The coupling report
 
@@ -125,13 +125,13 @@ heading SHALL name the fix of its gate file.
 
 ### Requirement: The exclude list only shrinks
 
-With `--base <ref>`, `yarn gates:check` SHALL exit with an error on a line of the list that the list at `<ref>` lacks.
-A `<ref>` without the list SHALL skip the comparison. The pull-request run of the `checks` job SHALL pass the fetched
-base branch as `<ref>`.
+With `--base <ref>`, `yarn gates:check` SHALL compare the list with its copy at the merge base of `<ref>` and `HEAD`,
+as the `quality-gates` requirement "The exclude list only shrinks" states. The pull-request run of the `checks` job
+SHALL pass the fetched base branch as `<ref>`.
 
 #### Scenario: A line the base list lacks
 
-- **GIVEN** a base branch whose list lacks a line the head's list has
+- **GIVEN** a merge base whose list lacks a line the head's list has
 - **WHEN** `yarn gates:check --base <base>` runs
 - **THEN** exits with an error naming the line
 

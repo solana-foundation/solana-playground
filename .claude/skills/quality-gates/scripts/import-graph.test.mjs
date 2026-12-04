@@ -89,7 +89,6 @@ const others = Array.from({ length: COUPLING_LIMIT + 1 }, (_, i) => `e${i}`);
 const importsOf = (names) =>
   names.map((n) => `import "@/entities/${n}";\n`).join("");
 const finding = (kind, subject) => `${kind}: ${subject}`;
-// The key of a slice `count` imports over the limit
 const overBy = (count, slice) =>
   finding(KINDS.coupling, `${slice}, ${count} over the limit`);
 const overByOne = (slice) => overBy(1, slice);

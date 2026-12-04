@@ -379,7 +379,7 @@ const readOnDisk = (file) =>
     .readFile(path.join(cwd, file), ENCODING)
     .catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
 
-/** The files `config` turns the owned-literal rule off for: its baseline list */
+/** The loaded config exposes the baseline only as the `files` of the entry that turns the owned-literal rule off */
 const baselineOf = (config) =>
   config.find((o) => o.rules?.[OWNED_LITERAL] === "off")?.files ?? [];
 
