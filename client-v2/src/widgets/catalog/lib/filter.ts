@@ -30,8 +30,8 @@ if (import.meta.vitest) {
 
   describe("widgets/catalog/lib/filter", () => {
     const tutorial = {
-      name: "Hello Seahorse",
-      description: "Python on Solana",
+      name: "Hello Solana",
+      description: "Rust on Solana",
     };
     const program = {
       name: "mpl-bubblegum",
@@ -40,8 +40,8 @@ if (import.meta.vitest) {
     };
 
     it("matches a tutorial by name or description, ignoring case and spaces", () => {
-      expect(matchesTutorial(tutorial, " seahorse ")).toBe(true);
-      expect(matchesTutorial(tutorial, "PYTHON")).toBe(true);
+      expect(matchesTutorial(tutorial, " solana ")).toBe(true);
+      expect(matchesTutorial(tutorial, "RUST")).toBe(true);
       expect(matchesTutorial(tutorial, "anchor")).toBe(false);
     });
 

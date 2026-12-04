@@ -139,9 +139,9 @@ describe("the project-sync effect", () => {
     effect = projectSync();
 
     for (const path of [
-      "/Hello Seahorse/.tutorial.json",
-      "/Hello Seahorse/.workspace/tutorial-storage.json",
-      "/Hello Seahorse/.workspace/program-info.json",
+      "/Hello Solana/.tutorial.json",
+      "/Hello Solana/.workspace/tutorial-storage.json",
+      "/Hello Solana/.workspace/program-info.json",
     ]) {
       PgCommon.createAndDispatchCustomEvent(PgFs.events.ON_DID_WRITE_FILE, {
         path,
@@ -159,7 +159,7 @@ describe("the project-sync effect", () => {
     effect = projectSync();
 
     PgCommon.createAndDispatchCustomEvent(PgFs.events.ON_DID_WRITE_FILE, {
-      path: "/Hello Seahorse/.workspace/metadata.json",
+      path: "/Hello Solana/.workspace/metadata.json",
       data: "[]",
     });
     vi.advanceTimersByTime(3000);

@@ -5,7 +5,6 @@ import { PgTerminal } from "./terminal";
 /** Mapped import results */
 interface ImportResult {
   rustfmt: typeof import("@solana-playground/rustfmt");
-  "seahorse-compile": typeof import("@solana-playground/seahorse-compile");
   "solana-cli": typeof import("@solana-playground/solana-cli");
   "spl-token-cli": typeof import("@solana-playground/spl-token-cli");
 }
@@ -53,8 +52,6 @@ If the problem continues, consider filing a bug report in ${PgTerminal.underline
     switch (name) {
       case "rustfmt":
         return await import("@solana-playground/rustfmt");
-      case "seahorse-compile":
-        return await import("@solana-playground/seahorse-compile");
       case "solana-cli":
         return await import("@solana-playground/solana-cli");
       case "spl-token-cli":
@@ -72,8 +69,6 @@ If the problem continues, consider filing a bug report in ${PgTerminal.underline
    */
   private static _getUIName(name: PackageName) {
     switch (name) {
-      case "seahorse-compile":
-        return "Seahorse";
       default:
         return name
           .replace("spl", (m) => m.toUpperCase())

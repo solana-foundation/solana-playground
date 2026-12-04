@@ -103,7 +103,7 @@ const drop = async (dialog: HTMLElement) => {
   );
 };
 
-const renderFor = async (framework: "Anchor" | "Native" | "Seahorse") => {
+const renderFor = async (framework: "Anchor" | "Native") => {
   utils.PgFramework.getFromFiles.mockResolvedValue({ name: framework });
   await act(async () => {
     render(
@@ -120,7 +120,7 @@ const renderFor = async (framework: "Anchor" | "Native" | "Seahorse") => {
 };
 
 describe("features/idl-build-guide", () => {
-  it.each(["Native", "Seahorse"] as const)(
+  it.each(["Native"] as const)(
     "disables the guide for a %s project and says it is coming soon",
     async (framework) => {
       const user = userEvent.setup();

@@ -69,7 +69,7 @@ import { cn } from "@/shared/lib/utils";
    so a glyph keeps the weight of Stack Sans beside it (16 with 13 to 15 px
    text, 20 with 16 to 17, 24 alone on a phone bar or an empty state).
    The nav keeps its brand-cut glyphs (brand-icon); third-party marks
-   (Anchor, Seahorse, GitHub, languages) stay official. */
+   (Anchor, GitHub, languages) stay official. */
 const ICONS = {
   // The four stages
   write: CodeXml,

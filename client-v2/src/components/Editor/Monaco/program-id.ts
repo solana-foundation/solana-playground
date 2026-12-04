@@ -4,7 +4,6 @@ import type * as monaco from "monaco-editor";
 const DECLARATION = {
   // eslint-disable-next-line security/detect-unsafe-regex -- linear: `::` ends each `\w+` repetition and `\w` matches no `:`
   rust: /^(?:\w+::)*declare_id!\("(?<id>\w*)"\)/m,
-  python: /^declare_id\((?<quote>["'])(?<id>\w*)\k<quote>\)/m,
 };
 
 /** Spaces over block comments, every offset kept; `//` fails the line anchor */
@@ -59,11 +58,6 @@ const rewriteProgramIdWith =
 /** Rewrite the id in a Rust file's `declare_id!` */
 export const rewriteRustProgramId = rewriteProgramIdWith((content) =>
   idRange(DECLARATION.rust.exec(withoutBlockComments(content)))
-);
-
-/** Rewrite the id in a Seahorse file's `declare_id` */
-export const rewritePythonProgramId = rewriteProgramIdWith((content) =>
-  idRange(DECLARATION.python.exec(content))
 );
 
 if (import.meta.vitest) {
@@ -151,14 +145,6 @@ if (import.meta.vitest) {
       rewriteRustProgramId(NEW_ID)(text);
 
       expect(text.getValue()).toBe(`declare_id!("${NEW_ID}");\n`);
-    });
-
-    it("rewrites Python's form", () => {
-      const text = model(`declare_id('Old')\n`);
-
-      rewritePythonProgramId(NEW_ID)(text);
-
-      expect(text.getValue()).toBe(`declare_id('${NEW_ID}')\n`);
     });
 
     it("changes nothing in a file with no declaration", () => {

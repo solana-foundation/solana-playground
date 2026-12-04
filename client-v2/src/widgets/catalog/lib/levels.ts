@@ -22,7 +22,6 @@ export const FRAMEWORKS: readonly { value: FrameworkFilter; label: string }[] =
   [
     { value: "all", label: "All" },
     { value: "Anchor", label: "Anchor" },
-    { value: "Seahorse", label: "Seahorse" },
     { value: "Native", label: "Native" },
   ];
 
@@ -88,7 +87,7 @@ if (import.meta.vitest) {
       expect(
         frameworkCount([
           at("a", "Beginner", "Anchor"),
-          at("b", "Beginner", "Seahorse"),
+          at("b", "Beginner", "Native"),
           at("c", "Beginner"),
         ])
       ).toBe(2);
@@ -96,7 +95,7 @@ if (import.meta.vitest) {
 
     it("hints at the count, or the framework picked", () => {
       expect(searchHint(3, "all")).toBe("Search 3 tutorials");
-      expect(searchHint(3, "Seahorse")).toBe("Search Seahorse tutorials");
+      expect(searchHint(3, "Native")).toBe("Search Native tutorials");
     });
 
     it("says how many matched, or why nothing did", () => {

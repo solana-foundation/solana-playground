@@ -194,14 +194,14 @@ describe("features/project-export/model/export", () => {
 
     it("names the conversion that failed for another reason", async () => {
       utils.PgFramework.readWorkspaceFiles.mockResolvedValue(ANCHOR);
-      utils.PgFramework.getFromFiles.mockResolvedValue({ name: "Seahorse" });
+      utils.PgFramework.getFromFiles.mockResolvedValue({ name: "Native" });
       utils.PgFramework.convertToFramework.mockRejectedValue(new Error("boom"));
 
       await expect(exportConverted("beta")).rejects.toThrow("boom");
       expect(sent.events).toEqual([
         {
           name: "export_convert_failed",
-          params: { profile: "seahorse", reason: "error" },
+          params: { profile: "native", reason: "error" },
         },
       ]);
     });

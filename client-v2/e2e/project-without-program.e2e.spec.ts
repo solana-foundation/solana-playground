@@ -186,7 +186,7 @@ test("project-without-program: A program no framework recognises", async ({
     page
       .getByRole("dialog")
       .getByText(
-        "This doesn't look like a Solana program. Playground opens Anchor, native Rust and Seahorse programs."
+        "This doesn't look like a Solana program. Playground opens Anchor and native Rust programs."
       )
   ).toBeVisible(LONG);
 });

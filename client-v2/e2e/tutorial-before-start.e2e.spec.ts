@@ -150,7 +150,7 @@ test("no stage, before or after Hello Anchor's Start, under the frame's width", 
 
 test("no stage before an upstream tutorial's Start", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/tutorials/hello-seahorse");
+  await page.goto("/tutorials/hello-solana");
   const start = page.getByRole("button", { name: "Start", exact: true });
   await expect(start).toBeVisible(LONG);
 

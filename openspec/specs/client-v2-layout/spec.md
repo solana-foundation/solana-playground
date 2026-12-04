@@ -89,10 +89,10 @@ default scrollbar.
 ### Requirement: A new project starts from Anchor or Native
 
 Start from scratch's "Framework" row SHALL offer Anchor and Native, in that
-order, with Anchor chosen when the page opens, and SHALL NOT offer Seahorse,
-which is deprecated upstream. The Home page's New project tile SHALL read
-"Anchor or Native". Seahorse projects that already exist, and the Seahorse
-tutorials, SHALL open and build as before.
+order, with Anchor chosen when the page opens. The Home page's New project
+tile SHALL read "Anchor or Native". The explorer's Create workspace modal
+SHALL offer the same two frameworks. Seahorse, removed from the Playground,
+SHALL NOT be offered anywhere a framework is chosen.
 
 #### Scenario: Start from scratch without Seahorse (manual)
 
@@ -133,3 +133,19 @@ Interact) SHALL sit in a 44 px row at the top of the work column with a
 - **WHEN** a user opens a project on a 1440 px wide window
 - **THEN** the stage tabs row is 44 px tall and its bottom line is level
   with the assistant head's bottom line
+
+### Requirement: A Seahorse project opens as any project
+
+A project holding Seahorse's Python (a `.py` file under `src/` that imports
+`seahorse.prelude`), whether the user already had it, it came from a shared
+link, or it is a started Hello Seahorse tutorial, SHALL open with its files
+unchanged, as any project does. The Playground SHALL give Seahorse no handling
+of its own: Build sends its `src/` files to the build server as for any
+project, and Export downloads it as is (`project-export`).
+
+#### Scenario: Building a Seahorse project
+
+- **WHEN** a user builds a project whose only file under `src/` is
+  `fizzbuzz.py`, importing `seahorse.prelude`
+- **THEN** Build sends `src/fizzbuzz.py` to the build server, as it sends
+  any project's `src/` files, and shows the server's answer

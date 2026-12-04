@@ -161,11 +161,11 @@ describe("PgFlow.reduce", () => {
       failed: true,
       errorCount: 0,
       ms: 1,
-      failure: { kind: "other", message: "Seahorse compile failed" },
+      failure: { kind: "other", message: "Build failed" },
     });
     expect(failed.buildFailure).toEqual({
       kind: "other",
-      message: "Seahorse compile failed",
+      message: "Build failed",
     });
 
     const s = PgFlow.reduce(failed, {
