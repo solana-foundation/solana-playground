@@ -137,7 +137,7 @@ export const isCluster = (value: string): value is Cluster =>
 
 const TESTNET: Cluster = "testnet";
 
-/** Whether `moniker` is Testnet's moniker */
+/** Callers outside `entities/cluster` compare through this, since `layers/owned-literal` keeps `"testnet"` spelled here only */
 export const isTestnet = (moniker: string | undefined): boolean =>
   moniker === TESTNET;
 
