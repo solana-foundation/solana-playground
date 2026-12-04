@@ -1,4 +1,5 @@
 import { markFailureShown } from "@/shared/lib/report-button-failure";
+import { isBusyRefusalError } from "@/utils/busy-refusal";
 import { isSignInRefusalError } from "@/utils/sign-in-refusal";
 
 import { isBuildRefusal } from "../state/sign-in-refusal";
@@ -42,7 +43,9 @@ export const markIfToldByStage = (
   // own to tell.
   if (
     isBuildRefusal(PgFlow.state.buildFailure) &&
-    (stage === "build" || isSignInRefusalError(error))
+    (stage === "build" ||
+      isSignInRefusalError(error) ||
+      isBusyRefusalError(error))
   ) {
     markFailureShown(error);
   }
