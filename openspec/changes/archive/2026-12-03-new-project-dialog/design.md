@@ -74,7 +74,7 @@ as a client project. `framework` in the events widens to
 
 **Seahorse stays a framework but is not a start.** `OfferedFramework`
 excludes it, as Start from scratch did, so the dialog and its events never
-name it. Seahorse projects and tutorials still open and build.
+name it.
 
 **Follow a tutorial is a button under the list, as in Oak.** It reads
 "Follow a tutorial" with an arrow after the name, and "New to Solana? Learn

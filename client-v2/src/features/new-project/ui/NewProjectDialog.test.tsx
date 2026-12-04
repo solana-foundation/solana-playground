@@ -231,17 +231,48 @@ it("offers every framework but the ones not offered, then the client, and starts
   ).toBe("true");
 });
 
-it("refuses an invalid name, makes nothing and counts no failure", async () => {
-  draw("nav");
-  fireEvent.change(screen.getByLabelText("Project name"), {
-    target: { value: "my.project" },
+const nameField = () => screen.getByLabelText("Project name");
+const type = (value: string) =>
+  fireEvent.change(nameField(), { target: { value } });
+
+describe("client-v2-layout: An invalid name", () => {
+  it("says the rule under the field, marks the field, makes nothing and counts no failure", async () => {
+    draw("nav");
+    type("my.project");
+
+    await press();
+
+    const message = screen.getByRole("alert");
+    expect(message.textContent).toBe(WORKSPACE_NAME_RULE);
+    expect(nameField().getAttribute("aria-invalid")).toBe("true");
+    expect(nameField().getAttribute("aria-describedby")).toBe(message.id);
+    expect(stubs.PgExplorer.createWorkspace).not.toHaveBeenCalled();
+    expect(named("new_project_start_failed")).toEqual([]);
   });
+});
 
-  await press();
+describe("client-v2-layout: A valid name", () => {
+  it("shows no message and leaves the field unmarked", () => {
+    draw("nav");
 
-  expect(screen.getByRole("alert").textContent).toBe(WORKSPACE_NAME_RULE);
-  expect(stubs.PgExplorer.createWorkspace).not.toHaveBeenCalled();
-  expect(named("new_project_start_failed")).toEqual([]);
+    type("my-project");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(nameField().hasAttribute("aria-invalid")).toBe(false);
+  });
+});
+
+describe("client-v2-layout: An empty name", () => {
+  it("shows the placeholder and drops the mark once a refused name is cleared", async () => {
+    draw("nav");
+    type("my.project");
+    await press();
+
+    type("");
+
+    expect(nameField().getAttribute("placeholder")).toBe("anchor-project");
+    expect(nameField().hasAttribute("aria-invalid")).toBe(false);
+  });
 });
 
 it("keeps a taken name refused after another start is picked", () => {

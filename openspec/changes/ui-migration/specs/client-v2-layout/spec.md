@@ -603,7 +603,8 @@ close the left Sheet. Start SHALL make a project from the framework's
 starter and close the dialog; opening a card SHALL open its tutorial or
 import its program and close the dialog, and a failure SHALL stay on its
 card. On a phone the dialog SHALL be a page of its own, and every card,
-here and on the pages, SHALL be one target that ends in a chevron.
+here and on the pages, SHALL be one target. A tutorial card SHALL end in its
+corner square, and a program card SHALL end in a chevron.
 
 #### Scenario: Starting an Anchor project from New project
 
@@ -626,8 +627,8 @@ here and on the pages, SHALL be one target that ends in a chevron.
 #### Scenario: New project on a phone is a page
 
 - **WHEN** a user on a 390 px wide screen opens New project
-- **THEN** the dialog fills the screen with no sideways scroll, and each
-  card ends in a chevron
+- **THEN** the dialog fills the screen with no sideways scroll, each tutorial
+  card ends in its corner square, and each program card ends in a chevron
 
 ### Requirement: New project is measured
 
@@ -648,10 +649,10 @@ A page load on `/` with no project SHALL show Home in place of the
 assistant and the work, with the navigation beside it (on a phone, its menu
 page), and SHALL NOT open the gallery. Home SHALL hold the question "Where
 should we begin?" and a composer that takes a question and hands it to the
-assistant. From 768 px it
+assistant. In the desktop and tablet layouts it
 SHALL hold three tiles, New project, Follow a tutorial and Open a program,
 and four tutorial cards; New project SHALL open the New project dialog,
-and the other two SHALL open the Tutorials and Programs pages. Below 768 px it SHALL hold quick starts for a new Anchor
+and the other two SHALL open the Tutorials and Programs pages. In the phone layout it SHALL hold quick starts for a new Anchor
 project and a beginner tutorial, a Browse row that opens the Tutorials
 page, and the composer at its foot. Home SHALL give way to the work once a
 project is created or opened or a tutorial opens; projects listed

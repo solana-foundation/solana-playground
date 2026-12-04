@@ -129,7 +129,8 @@ and Home's New project tile SHALL open the New project dialog instead. A
 project made in the dialog SHALL close the page; opening a card SHALL open
 its tutorial or import its program and close the page, and a failure SHALL
 stay on its card. On a phone every card, here and on the other pages, SHALL
-be one target that ends in a chevron.
+be one target. A tutorial card SHALL end in its corner square, and a program
+card SHALL end in a chevron.
 
 #### Scenario: Starting an Anchor project from New project
 
@@ -160,18 +161,19 @@ be one target that ends in a chevron.
 
 - **WHEN** a user on a 390 px wide screen opens New project
 - **THEN** the work page shows "New project" in its bar, with no sideways
-  scroll, and each card ends in a chevron
+  scroll, each tutorial card ends in its corner square, and each program
+  card ends in a chevron
 
 ### Requirement: A start with no project opens on Home
 
 A page load on `/` with no project SHALL show Home in place of the
 assistant and the work, with the navigation beside it (on a phone, its menu
 page), and SHALL NOT open the New project page. Home SHALL hold the question "Where
-should we begin?" and a composer that opens the assistant. From 768 px it
-SHALL hold three tiles, New project, Follow a tutorial and Open a program,
-and four tutorial cards; New project SHALL open the New project dialog,
+should we begin?" and a composer that opens the assistant. In the desktop and
+tablet layouts it SHALL hold three tiles, New project, Follow a tutorial and
+Open a program, and four tutorial cards; New project SHALL open the New project dialog,
 and the other two SHALL open the Tutorials and Programs pages in Home's
-place. Below 768 px it SHALL hold quick starts for a new Anchor
+place. In the phone layout it SHALL hold quick starts for a new Anchor
 project and a beginner tutorial, a Browse row that opens the Tutorials
 page, and the composer at its foot. Home SHALL give way to the work once a
 project is created or opened or a tutorial opens; projects listed

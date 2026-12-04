@@ -464,6 +464,12 @@ test.describe("on a phone", () => {
   }) => {
     await openNewProjectPage(page);
 
+    await expect(
+      page
+        .getByRole("region", { name: "Work" })
+        .getByTestId("phone-bar")
+        .getByText("New project", { exact: true })
+    ).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
     ).toBeLessThanOrEqual(PHONE.width);
@@ -479,12 +485,17 @@ test.describe("on a phone", () => {
     expect(await fits()).toBe(true);
 
     const cards = newProjectPage(page).locator('[data-slot="action-card"]');
-    await expect(cards.first()).toBeVisible();
+    const expectEachCardEndsIn = async (end: string) => {
+      await expect(cards.first()).toBeVisible();
+      for (const card of await cards.all()) {
+        await expect(card.locator(end)).toBeVisible();
+      }
+    };
     // A tutorial's card keeps its one button, drawn as the corner square
-    await expect(cards.first().locator("[data-card-corner]")).toBeVisible();
+    await expectEachCardEndsIn("[data-card-corner]");
 
     await list(page, "Programs").click();
-    await expect(cards.first()).toBeVisible();
+    await expectEachCardEndsIn("[data-card-chevron]");
     expect(await fits()).toBe(true);
   });
 });

@@ -30,9 +30,9 @@ out.
   chosen framework's versions newest first and chooses the newest. With one
   version it shows the version as text, with more as a select. Anchor
   declares one version, 1.1.2, made from its existing starter files.
-- On a desktop the version sits in the dialog's footer beside Create. Below
-  768 px the dialog fills the screen and the version sits under the option
-  list.
+- On a desktop the version sits in the dialog's footer beside Create. In the
+  phone layout the dialog fills the screen and the version sits under the
+  option list.
 - Telemetry, slice `features/new-project`:
   - adds `new_project_dialog_opened` with `entry`;
   - adds `new_project_tutorial_chosen`;
@@ -59,8 +59,7 @@ None.
 - Code: `features/new-project` (the dialog, its `Base` pair, telemetry;
   `StartFromScratch` goes), `src/utils/framework.ts` (`FrameworkParam`),
   `src/frameworks/create.ts`, `src/frameworks/anchor`, `widgets/app-nav`,
-  `widgets/home`, `widgets/catalog` (the `/new` page),
-  `e2e/new-project.e2e.spec.ts`.
+  `widgets/home`, `widgets/catalog` (the `/new` page).
 - Open changes that describe Start from scratch get the same edit:
   `ui-migration` (the Home tile and "New project is measured") and
   `funnel-events` (the New project row's location).

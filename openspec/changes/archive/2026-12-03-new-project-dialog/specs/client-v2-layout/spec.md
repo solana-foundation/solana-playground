@@ -16,7 +16,7 @@ Whether a name is taken SHALL be checked as the user types. The message about
 a taken name SHALL stay when another start is picked. Typing a name no
 project has SHALL clear the message.
 
-#### Scenario: An invalid name (manual)
+#### Scenario: An invalid name
 
 - **WHEN** a user types `my.project` and presses Create
 - **THEN** the message "Use letters, numbers, spaces, - or \_." shows under the
@@ -29,12 +29,12 @@ project has SHALL clear the message.
   window
 - **THEN** the message shows and the dialog keeps its place and its size
 
-#### Scenario: A valid name (manual)
+#### Scenario: A valid name
 
 - **WHEN** a user types `my-project`
-- **THEN** no message shows and the field has no red or green edge
+- **THEN** no message shows and the field has no red edge
 
-#### Scenario: An empty name (manual)
+#### Scenario: An empty name
 
 - **WHEN** the name field is empty
 - **THEN** it takes the placeholder and has no red edge
@@ -55,7 +55,7 @@ offered frameworks and their order.
 
 The "New project" navigation button, Home's New project tile and a "New
 project" button on the `/new` page SHALL open a modal dialog titled "New
-project". Below 768 px the dialog SHALL fill the screen. The `/new` page
+project". In the phone layout the dialog SHALL fill the screen. The `/new` page
 SHALL keep Import from GitHub, Tutorials and Programs, and SHALL NOT hold a
 Framework row. Escape and the close button SHALL close the dialog and
 create nothing.
@@ -78,7 +78,8 @@ create nothing.
 
 ### Requirement: The New project dialog fits a short window
 
-From 768 px the dialog SHALL be no taller than the window. Its title, its
+In the desktop and tablet layouts the dialog SHALL be no taller than the
+window. Its title, its
 close button and Create SHALL stay in view. The part above the Name field
 SHALL scroll.
 
@@ -90,7 +91,8 @@ SHALL scroll.
 
 ### Requirement: The New project dialog keeps Name and Create above a phone's keyboard
 
-Below 768 px the dialog SHALL fill the part of the screen the user sees, in
+In the phone layout the dialog SHALL fill the part of the screen the user
+sees, in
 height and in width. The dialog SHALL keep filling that part after an
 on-screen keyboard opens and after a zoom. The Name field SHALL sit at the
 foot of the dialog, with Create directly under it. The "Start" label, the
@@ -171,16 +173,16 @@ press on it then SHALL do nothing.
 
 The dialog SHALL list the chosen framework's versions newest first, the
 newest chosen. No version SHALL be labelled "latest". One version SHALL show
-as text, "<framework> <version>". More SHALL show as a select named
-"Version". From 768 px it SHALL
-sit in the footer beside Create, below that under the radio list. A start
+as text, `<framework> <version>`. More SHALL show as a select named
+"Version". In the desktop and tablet layouts it SHALL sit in the footer
+beside Create, and in the phone layout under the radio list. A start
 with no versions SHALL show none. The project SHALL be made from the chosen
 version.
 
 #### Scenario: Anchor's one version
 
 - **WHEN** a user opens the dialog with Anchor checked
-- **THEN** the footer reads "Anchor <version>", with the one version Anchor
+- **THEN** the footer reads `Anchor <version>`, with the one version Anchor
   declares, and no "Version" select shows
 
 #### Scenario: A framework with two versions
