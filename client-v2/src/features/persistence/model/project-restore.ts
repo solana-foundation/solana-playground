@@ -40,6 +40,12 @@ export interface SyncResult {
    * and is looking at nothing in particular.
    */
   latest: string | null;
+  /**
+   * Set when the pass stopped because the explorer had no workspace list (a
+   * link's temporary view, `isWorkspaceListMissing`), so it decided nothing
+   * past that point. Whoever asked can ask again once the list is back.
+   */
+  stoodDown?: true;
 }
 
 const empty = (): SyncResult => ({
@@ -230,6 +236,16 @@ const start = (): Promise<SyncResult> => {
  */
 const pass = (): Promise<SyncResult> => withSyncLock(passUnlocked);
 
+/**
+ * Whether the explorer has no workspace list to look projects up in.
+ *
+ * Beside a link (`PgExplorer.isTemporary`), and also for the one store read
+ * after leaving one: `_init` clears the flag before it loads the list, and a
+ * pass resuming in between would read every project as missing here.
+ */
+export const isWorkspaceListMissing = () =>
+  PgExplorer.isTemporary || !PgExplorer.allWorkspaceNames;
+
 const passUnlocked = async (): Promise<SyncResult> => {
   const result = empty();
 
@@ -260,8 +276,20 @@ const passUnlocked = async (): Promise<SyncResult> => {
   // it can safely decide; the next reconcile will have one.
   if (!server) return result;
   // Home waits on this to tell a signed-in account with nothing in it from a
-  // browser this pass has not filled yet
+  // browser this pass has not filled yet. Before the link check below: the
+  // account's size does not depend on what the explorer shows.
   PgAccountList.listed(server.length);
+
+  // Beside a link (`/open`, `/github/...`, `/gist/...`) the explorer is a
+  // temporary view and holds no workspace list in memory, so every account
+  // project would read as one this browser never had, and importing it
+  // throws "Workspace not found" (HOO-3014). The pass stands down and says
+  // so. The project-sync effect asks again when the view is left: by the
+  // switch to a stored workspace (from `_init` or the project list), or by
+  // the init alone when nothing is stored; and when a stood-down pass finds
+  // the list already back.
+  if (isWorkspaceListMissing()) return standDown(result);
+
   const serverIds = new Set(server.map((project) => project.id));
 
   // Newest first. The server orders its answer this way already; sorting here
@@ -271,6 +299,9 @@ const passUnlocked = async (): Promise<SyncResult> => {
   );
 
   for (const project of newestFirst) {
+    // A link opened while this pass awaited: the explorer's workspace list
+    // it looks projects up in is gone (above)
+    if (isWorkspaceListMissing()) return standDown(result);
     PgProjectSync.rememberName(project.id, project.name);
     const local = PgExplorer.workspaceNameOf(project.id);
 
@@ -284,7 +315,8 @@ const passUnlocked = async (): Promise<SyncResult> => {
 
     try {
       if (!local) {
-        const name = await importFresh(project.id, project.name);
+        const name = await importFresh(project, result);
+        if (result.stoodDown) return result;
         if (name) {
           result.imported.push(name);
           result.latest ??= name;
@@ -349,12 +381,24 @@ const passUnlocked = async (): Promise<SyncResult> => {
     }
   }
 
+  // `settleDeletes` reads a marked project missing from the explorer's list as
+  // gone from both sides and drops its mark and chat link; with a link's view
+  // open every project is missing from it
+  if (isWorkspaceListMissing()) return standDown(result);
+
   // Deletes first: a holder deleted on the other device frees its name for
   // a stand-in in the same pass
   await settleDeletes(serverIds, result);
+  if (result.stoodDown) return result;
   await settleSteppedNames(server);
   await pushNeverSynced(serverIds, result);
 
+  return result;
+};
+
+/** Mark a pass as stopped for want of the explorer's workspace list */
+const standDown = (result: SyncResult): SyncResult => {
+  result.stoodDown = true;
   return result;
 };
 
@@ -503,16 +547,27 @@ const settleDivergence = async (
  * Nothing local is at risk here, so it needs no comparison -- but the snapshot
  * still has to be checked, because `importWorkspace` would otherwise write a
  * workspace whose files are whatever a malformed row happens to hold.
+ *
+ * Can end the pass: when the explorer's workspace list goes missing during
+ * the fetch (a link opened), it marks `result` stood down and returns `null`,
+ * and the caller stops there.
  */
 const importFresh = async (
-  projectId: string,
-  serverName: string
+  { id: projectId, name: serverName }: ServerProject,
+  result: SyncResult
 ): Promise<string | null> => {
   const full = await PgProjectSync.fetch(projectId);
-  if (!isUsableSnapshot(full?.snapshot)) {
+  // A link opened during the fetch: `importWorkspace` would throw "Workspace
+  // not found". Stood down here, not by the pass's next check: the view may
+  // close before that check runs, and only the flag makes the effect re-ask.
+  const isLinkOpen = isWorkspaceListMissing();
+  if (isLinkOpen) standDown(result);
+  if (isLinkOpen || !isUsableSnapshot(full?.snapshot)) {
     // A null snapshot is an ordinary state, not a fault: a chat turn creates
     // the row before the project's first upload. Nothing to import yet.
-    if (full?.snapshot) report(`import ${projectId}: unusable snapshot`, null);
+    if (!isLinkOpen && full?.snapshot) {
+      report(`import ${projectId}: unusable snapshot`, null);
+    }
     return null;
   }
 
@@ -520,10 +575,19 @@ const importFresh = async (
   // renamed a workspace onto the name, and `importWorkspace` refuses one
   // that is taken
   const name = freeName(serverName);
-  await PgExplorer.importWorkspace(name, {
-    id: projectId,
-    files: full!.snapshot!.files,
-  });
+  try {
+    await PgExplorer.importWorkspace(name, {
+      id: projectId,
+      files: full!.snapshot!.files,
+    });
+  } catch (e) {
+    // A link opened while it wrote the files, and took the list it registers
+    // into. The files it left are unlisted; the next import of this project
+    // writes over them, since a name off the list is free.
+    if (!isWorkspaceListMissing()) throw e;
+    standDown(result);
+    return null;
+  }
 
   await PgSyncMark.write(projectId, {
     files: await hashFiles(full!.snapshot!),
@@ -550,6 +614,12 @@ const importFresh = async (
 const settleDeletes = async (serverIds: Set<string>, result: SyncResult) => {
   for (const projectId of await PgSyncMark.projectIds()) {
     if (serverIds.has(projectId)) continue;
+    // A link opened while this awaited: every project is now missing from
+    // the explorer's list, and would read as gone from both sides
+    if (isWorkspaceListMissing()) {
+      standDown(result);
+      return;
+    }
 
     try {
       const local = PgExplorer.workspaceNameOf(projectId);
