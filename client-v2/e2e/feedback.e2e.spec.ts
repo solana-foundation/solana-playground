@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 
+import { DESK } from "../src/test-utils/fixtures/viewports";
 import { editorTookFocus, expect, seedWorkspace, test } from "./fixtures";
 import { linesOn } from "./telemetry";
-import { DESK } from "./viewports";
 
 const ISSUES = "https://github.com/solana-foundation/solana-playground/issues";
 

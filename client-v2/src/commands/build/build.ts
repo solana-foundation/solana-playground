@@ -186,8 +186,8 @@ const reasonOf = (err: unknown): BuildFailedReason => {
 const buildProgramFor =
   (target: BuildTarget) =>
   async (buildFiles: TupleFiles, signal: AbortSignal) => {
-    const pythonFiles = buildFiles.filter(
-      ([path]) => PgLanguage.getFromPath(path)?.name === "Python"
+    const pythonFiles = buildFiles.filter(([path]) =>
+      PgLanguage.isPathPython(path)
     );
     if (pythonFiles.length > 0) {
       return await buildPythonFor(target)(pythonFiles, signal);
@@ -196,7 +196,8 @@ const buildProgramFor =
   };
 
 /**
- * Get the files necessary for the build process.
+ * Get the Rust and Python sources of `src/`: the build server takes Rust, and
+ * Seahorse compiles Python into it first.
  *
  * @returns the necessary data for the build request
  */
@@ -269,12 +270,8 @@ const getBuildFiles = () => {
   const getUpdatedProgramIdContent = (path: string) => {
     const content = files[path].content;
     if (content) {
-      switch (PgLanguage.getFromPath(path)?.name) {
-        case "Rust":
-          return updateIdRust(content);
-        case "Python":
-          return updateIdPython(content);
-      }
+      if (PgLanguage.isPathRust(path)) return updateIdRust(content);
+      if (PgLanguage.isPathPython(path)) return updateIdPython(content);
     }
 
     return { content, updated: false };
@@ -294,6 +291,9 @@ const getBuildFiles = () => {
   }, [] as string[]);
   for (const path of prioritizedFilePaths) {
     if (!path.startsWith(PgExplorer.getCurrentSrcPath())) continue;
+    // The build server refuses the whole request over a path that is not a Rust source, and Seahorse turns Python into one
+    if (!PgLanguage.isPathRust(path) && !PgLanguage.isPathPython(path))
+      continue;
 
     let content = files[path].content;
     if (!alreadyUpdatedId) {

@@ -10,6 +10,12 @@ import {
   REFUSAL_STATUS,
 } from "../src/features/agent/server.mjs";
 import {
+  DESK,
+  PHONE,
+  TABLET,
+  WIDE_DESK,
+} from "../src/test-utils/fixtures/viewports";
+import {
   consoleTrigger,
   expect,
   json,
@@ -24,7 +30,7 @@ import {
 } from "./fixtures";
 import { hasSavedText } from "./saved-files";
 import { lineOf, linesOn } from "./telemetry";
-import { DESK, PHONE, TABLET, waitForPhonePage, WIDE_DESK } from "./viewports";
+import { waitForPhonePage } from "./viewports";
 
 /** The stock Sidebar, which holds the navigation and its foot */
 const nav = (page: Page) => page.locator('[data-slot="sidebar"]');

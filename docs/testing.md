@@ -598,7 +598,7 @@ reload, and repeat steps 2 and 3. Expect only plain word suggestions from the op
 
 ### S-4. framework templates
 
-Steps: create a new project for each framework: Anchor, Native, and Seahorse.
+Steps: create a new project for each framework New project offers.
 
 Expect: each project opens with the files from `client/src/frameworks/<framework>/files`; D-2 builds each one when the
 server is running.
@@ -764,7 +764,7 @@ Expect: `404` for `/unstable/build`; anything but `404` for `/build`, which prov
 A stub in production makes the `solana` and `spl-token` commands throw, and leaves Rust
 intellisense empty. The requirement is "A deployment never carries a wasm stub" in
 `openspec/specs/client-v2-build/spec.md`. The Vercel build already fails on a bundle that carries a stub or lacks the wasm-bindgen module of
-any of the four packages (`REAL_WASM_MARKERS` in `client-v2/scripts/wasm-stubs.mjs`; `node scripts/wasm-stubs.mjs check-build build` in the `buildCommand` of
+any of the packages `REAL_WASM_MARKERS` names (in `client-v2/scripts/wasm-stubs.mjs`; `node scripts/wasm-stubs.mjs check-build build` in the `buildCommand` of
 [vercel.json](../client-v2/vercel.json)), and CI runs the same check after its production build, in
 [reusable-client-v2.yml](../.github/workflows/reusable-client-v2.yml); this case checks what was deployed. For a protected preview, add
 `-H "x-vercel-protection-bypass: $VERCEL_BYPASS"` to each `curl` (S-6).
@@ -774,7 +774,7 @@ base=<deployment URL>
 curl -s "$base/asset-manifest.json" | jq -r '.files[] | select(endswith(".js"))' > <run folder>/chunks.txt
 while read -r f; do curl -s -o "<run folder>/$(basename "$f")" "$base$f"; done < <run folder>/chunks.txt
 grep -l 'local dev stub' <run folder>/*.js
-grep -o -h -e rust_analyzer_wasm_bg -e seahorse_compile_wasm_bg -e solana_cli_wasm_bg -e spl_token_cli_wasm_bg <run folder>/*.js | sort -u
+grep -o -h '[a-z_]*_wasm_bg' <run folder>/*.js | sort -u
 grep -l 'solana_cli_wasm_bg' <run folder>/*.js
 grep -o '"[0-9a-f]\{20\}"' <run folder>/<the chunk the previous grep listed>
 curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}\n' "$base/<that hash>.module.wasm"
@@ -782,8 +782,8 @@ curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}\n' "$base
 
 Expect:
 
-- [ ] the first `grep` prints nothing; the second prints all four names; the third lists one chunk, which names one
-      hash.
+- [ ] the first `grep` prints nothing; the second prints every name in `REAL_WASM_MARKERS`; the third lists one
+      chunk, which names one hash.
 - [ ] the last `curl` prints `200 application/wasm` and a size of megabytes. On 2026-10-19,
       `solana-playground-teal.vercel.app` served chunk `790` and `/cb0f9cf8e4161ad3396e.module.wasm`, 3,058,467 bytes.
 

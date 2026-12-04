@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 
+import { DESK, PHONE } from "../src/test-utils/fixtures/viewports";
 import { requireFor } from "../src/test-utils/require-for";
 import { expect, LONG, test } from "./fixtures";
-import { DESK, PHONE } from "./viewports";
 
 /**
  * The scenarios of `cli-deploy` that need no build server: the guide opens

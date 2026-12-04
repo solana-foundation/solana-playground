@@ -8,7 +8,7 @@ type NavEvents = {
   /**
    * A user picked one of the navigation's items; `item` is the item picked,
    * not what it opened (Tutorials and Programs open their pages; New project
-   * closes a page that shows and opens the gallery; Home closes a page that
+   * opens its dialog over whatever shows; Home closes a page that
    * shows, else opens the gallery whenever Home is not on screen, and opens
    * nothing while Home itself shows).
    */

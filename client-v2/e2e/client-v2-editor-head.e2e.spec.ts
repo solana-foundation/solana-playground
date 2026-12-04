@@ -1,5 +1,11 @@
 import type { Page } from "@playwright/test";
 
+import {
+  DESK,
+  DOCK_DESK,
+  PHONE,
+  WIDE_DESK,
+} from "../src/test-utils/fixtures/viewports";
 import { requireFor } from "../src/test-utils/require-for";
 import {
   consoleTrigger,
@@ -13,13 +19,7 @@ import {
   test,
 } from "./fixtures";
 import { linesOn, linesRead } from "./telemetry";
-import {
-  DESK,
-  DOCK_DESK,
-  PHONE,
-  waitForPhonePage,
-  WIDE_DESK,
-} from "./viewports";
+import { waitForPhonePage } from "./viewports";
 
 /**
  * The editor head (the `client-v2-editor-head` capability): the tab

@@ -122,7 +122,8 @@ type ErrorOptions = LogOptions & { unhandled?: boolean };
 export interface Log {
   panic(error: unknown, options?: Omit<ErrorOptions, "report">): void;
   error(error: unknown, options?: LogOptions): void;
-  warn(message: string, options?: LogOptions): void;
+  /** An `Error` keeps its message and stack, as `error` does */
+  warn(message: string | Error, options?: LogOptions): void;
   info(message: string, options?: Omit<LogOptions, "report">): void;
   debug(message: string, options?: Omit<LogOptions, "report">): void;
 }
@@ -159,7 +160,14 @@ export const createLogger = (ns: Namespace): Log => {
       const from = options?.ns ?? ns;
       send(entry("error", options, { error: toErrorFor(from)(error) }));
     },
-    warn: (message, options) => send(entry("warn", options, { message })),
+    warn: (message, options) =>
+      send(
+        entry(
+          "warn",
+          options,
+          message instanceof Error ? { error: message } : { message }
+        )
+      ),
     info: (message, options) => send(entry("info", options, { message })),
     debug: (message, options) => send(entry("debug", options, { message })),
   };
@@ -421,6 +429,17 @@ if (import.meta.vitest) {
         initLogger({ providers: [logged] });
 
         expect(logged.entries).toEqual([]);
+      });
+    });
+
+    it("should keep the message and stack of an Error passed to warn", () => {
+      const error = new Error("name taken");
+
+      Logger.warn(error);
+
+      expect(logged.entries[0]).toMatchObject({
+        level: "warn",
+        error: { message: "name taken", stack: error.stack },
       });
     });
 

@@ -1,4 +1,6 @@
-import type { ExportProfile, ExportVia } from "./telemetry";
+import type { ExportProfile } from "@/entities/export-profile";
+
+import type { ExportVia } from "./telemetry";
 import { projectFilesTelemetry } from "./telemetry";
 
 /** What an export made: how the zip was made and how many files it holds */

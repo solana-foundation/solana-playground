@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { openNewProject } from "@/features/new-project";
+
 import type { NavItem } from "../model/nav-item";
 import { navTelemetry } from "../model/telemetry";
 import type { BaseAppNavProps } from "./BaseAppNav";
@@ -24,19 +26,22 @@ export type AppNavProps = Omit<
   current?: NavPage;
   /** Home shows; its item is marked current when no page covers it */
   homeShown: boolean;
-  onOpenPage: (page: NavPage) => void;
+  onOpenPage: (page: Exclude<NavPage, "new-project">) => void;
+  /** New project opened its dialog: a phone's menu page makes way for it */
+  onNewProject: () => void;
 };
 
 /**
  * Home goes to the page (`onHome`), which closes a page that shows and then
  * shows Home, keeps it, or over a shared project goes back to the work.
- * New project, Tutorials and Programs open their pages.
+ * New project opens its dialog; Tutorials and Programs open their pages.
  */
 const AppNav = ({
   onHome,
   current,
   homeShown,
   onOpenPage,
+  onNewProject,
   projects,
   ...props
 }: AppNavProps) => {
@@ -44,6 +49,11 @@ const AppNav = ({
     navTelemetry.track("nav_item_opened", { item });
     if (item === "home") {
       onHome();
+      return;
+    }
+    if (item === "new-project") {
+      openNewProject("nav");
+      onNewProject();
       return;
     }
     onOpenPage(item);

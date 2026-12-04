@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { Keypair } from "@solana/web3.js";
 
 import { Endpoint } from "../src/entities/cluster/model/endpoint";
+import { DESK, DOCK_DESK, PHONE } from "../src/test-utils/fixtures/viewports";
 import { requireFor } from "../src/test-utils/require-for";
 import {
   expect,
@@ -11,14 +12,7 @@ import {
   seedWorkspace,
   test,
 } from "./fixtures";
-import {
-  DESK,
-  DOCK_DESK,
-  openPhoneMenu,
-  openPhonePreview,
-  PHONE,
-  waitForPhonePage,
-} from "./viewports";
+import { openPhoneMenu, openPhonePreview, waitForPhonePage } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the

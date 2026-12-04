@@ -25,7 +25,7 @@ export interface HomeProps {
   sendHint?: string;
   /** Go back to the project open under Home */
   onContinue: () => void;
-  /** Open the New project, Tutorials or Programs page, in Home's place */
+  /** Open the tile's target: the New project dialog, or the Tutorials or Programs page in Home's place */
   onOpenPage: (page: HomeTile) => void;
 }
 

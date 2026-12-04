@@ -8,9 +8,9 @@ While a page shows, Home in the navigation SHALL close it, and SHALL do
 nothing else when Home is under the page. Otherwise Home SHALL show Home,
 and leave Home in place while Home shows, except over a shared project,
 which the project list cannot name: there it SHALL go back to the work.
-New project, Tutorials and Programs SHALL open the New project, Tutorials
-and Programs pages, with the item of the page shown marked current, and no
-dialog.
+New project SHALL open the New project dialog and no page. Tutorials and
+Programs SHALL open the Tutorials and Programs pages, with the item of the
+page shown marked current, and no dialog.
 
 #### Scenario: Programs from the navigation
 
@@ -21,8 +21,7 @@ dialog.
 #### Scenario: New project from the navigation
 
 - **WHEN** a user clicks New project in the navigation
-- **THEN** the New project page shows, New project is marked current in the
-  navigation, and no dialog opens
+- **THEN** the New project dialog opens and no page shows
 
 ### Requirement: Tutorials and Programs are pages
 
@@ -84,8 +83,8 @@ it to Home's own path, `/home`. A shared project's address
 
 #### Scenario: Back from a page
 
-- **WHEN** a user with a project open on `/` opens New project, Tutorials or
-  Programs from the navigation, then goes Back
+- **WHEN** a user with a project open on `/` opens Tutorials or Programs
+  from the navigation, then goes Back
 - **THEN** the address is the page's own path while it shows, and Back
   closes the page onto the project, on `/`
 
@@ -117,25 +116,28 @@ reported.
 New project SHALL be a page like Tutorials and Programs, under a column bar
 named "New project", that holds the line "Start clean, open a real program,
 or learn through a tutorial. Everything stays in this browser until you
-deploy.", then Start from scratch (a framework, a project name and Start), then
-Tutorials and Programs as one choice with a count each beside a search
-field, then the chosen list's cards as the pages draw them. The Tutorials
+deploy.", then a "New project" button that opens the New project dialog,
+then Import from GitHub, then Tutorials and Programs as one choice with a
+count each beside a search field, then the chosen list's cards as the pages
+draw them. The page SHALL NOT hold a Framework row. The Tutorials
 list and its count SHALL hold only the start ladder's tutorials (Hello
 Anchor, Lumberjack and Zero Copy, as the Tutorials page and Home list them);
 every other registered tutorial keeps its link. No dialog named
-"What do you want to build?" SHALL exist. The navigation's New project,
-Home's New project tile and the empty editor's Start a project SHALL open
-the page. Start SHALL make a project from the framework's starter and close the
-page; opening a card SHALL open its tutorial or import its program and
-close the page, and a failure SHALL stay on its card. On a phone every
-card, here and on the other pages, SHALL be one target that ends in a
-chevron.
+"What do you want to build?" SHALL exist. The `/new` route and the empty
+editor's Start a project SHALL open the page; the navigation's New project
+and Home's New project tile SHALL open the New project dialog instead. A
+project made in the dialog SHALL close the page; opening a card SHALL open
+its tutorial or import its program and close the page, and a failure SHALL
+stay on its card. On a phone every card, here and on the other pages, SHALL
+be one target. A tutorial card SHALL end in its corner square, and a program
+card SHALL end in a chevron.
 
 #### Scenario: Starting an Anchor project from New project
 
-- **WHEN** a user opens New project from the navigation, keeps Anchor,
-  names the project and presses Start
-- **THEN** the page closes and the new project is the current one
+- **WHEN** a user opens `/new`, presses "New project", keeps Anchor, names
+  the project and presses "Create Anchor project"
+- **THEN** the dialog and the page close and the new project is the current
+  one
 
 #### Scenario: New project lists only the ready tutorials
 
@@ -152,24 +154,26 @@ chevron.
 #### Scenario: New project's controls line up
 
 - **WHEN** a user opens New project at 1280 px
-- **THEN** the framework chips, the name field and Start share one height,
-  the name field and Start share a centre line under the framework row
+- **THEN** the "New project" button sits at the end of the Start from
+  scratch row, on its centre line, above Import from GitHub
 
 #### Scenario: New project on a phone is a page
 
 - **WHEN** a user on a 390 px wide screen opens New project
 - **THEN** the work page shows "New project" in its bar, with no sideways
-  scroll, and each card ends in a chevron
+  scroll, each tutorial card ends in its corner square, and each program
+  card ends in a chevron
 
 ### Requirement: A start with no project opens on Home
 
 A page load on `/` with no project SHALL show Home in place of the
 assistant and the work, with the navigation beside it (on a phone, its menu
 page), and SHALL NOT open the New project page. Home SHALL hold the question "Where
-should we begin?" and a composer that opens the assistant. From 768 px it
-SHALL hold three tiles, New project, Follow a tutorial and Open a program,
-and four tutorial cards; the three SHALL open the New project, Tutorials
-and Programs pages in Home's place. Below 768 px it SHALL hold quick starts for a new Anchor
+should we begin?" and a composer that opens the assistant. In the desktop and
+tablet layouts it SHALL hold three tiles, New project, Follow a tutorial and
+Open a program, and four tutorial cards; New project SHALL open the New project dialog,
+and the other two SHALL open the Tutorials and Programs pages in Home's
+place. In the phone layout it SHALL hold quick starts for a new Anchor
 project and a beginner tutorial, a Browse row that opens the Tutorials
 page, and the composer at its foot. Home SHALL give way to the work once a
 project is created or opened or a tutorial opens; projects listed
@@ -186,8 +190,8 @@ shows with no project open.
 
 #### Scenario: New project from Home
 
-- **WHEN** a user on Home clicks New project, then names the project on the
-  New project page and starts it
+- **WHEN** a user on Home clicks New project, then names the project in the
+  New project dialog and presses Create
 - **THEN** Home gives way to the work, with the new project's files in the
   files column and its default file in the editor
 

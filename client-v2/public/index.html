@@ -23,6 +23,13 @@
     <meta name="twitter:image" content="%SITE_URL%/og.png" />
     <meta name="twitter:image:alt" content="Solana Playground logo on a dark background with the line: Write, build and deploy Solana programs in your browser." />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Below 100% page zoom a 16px field renders under 16px, and iOS zooms into it on focus and stays zoomed.
+      // maximum-scale=1 stops that; iOS still allows pinch zoom, while Android would lose it, so iOS only.
+      if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+        document.querySelector('meta[name="viewport"]').content = "width=device-width, initial-scale=1, maximum-scale=1";
+      }
+    </script>
     <meta
       name="description"
       content="Easily Build, Deploy and Test Solana Programs and smart contracts from a browser IDE."

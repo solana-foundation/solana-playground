@@ -63,4 +63,29 @@ export class PgLanguage {
         return false;
     }
   }
+
+  /**
+   * Get whether the given language is Rust.
+   *
+   * @param lang language, `undefined` for none
+   * @returns whether the language is Rust
+   */
+  static isRust(lang: { name: string } | undefined) {
+    return lang?.name === "Rust";
+  }
+
+  /**
+   * Get whether the given path is a Rust file.
+   *
+   * @param path file path
+   * @returns whether the given file is a Rust file
+   */
+  static isPathRust(path: string) {
+    return PgLanguage.isRust(PgLanguage.getFromPath(path));
+  }
+
+  /** Seahorse's source, which its compiler turns into Rust before the build */
+  static isPathPython(path: string) {
+    return PgLanguage.getFromPath(path)?.name === "Python";
+  }
 }
