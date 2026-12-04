@@ -1,3 +1,4 @@
+import { isTestnet } from "@/entities/cluster";
 import { createLogger } from "@/shared/lib/logger";
 
 /**
@@ -8,7 +9,7 @@ import { createLogger } from "@/shared/lib/logger";
  * Mainnet's callers say no free SOL at all and never ask.
  */
 export const freeSolOn = (cluster: string | null | undefined): string =>
-  cluster === "testnet" ? "testnet SOL" : "devnet SOL";
+  isTestnet(cluster) ? "testnet SOL" : "devnet SOL";
 
 const airdropHelp = (cluster: string | null | undefined) =>
   `Top up your Playground wallet with ${freeSolOn(cluster)} when it runs low.`;

@@ -94,7 +94,7 @@ package as a devDependency for CI. The rules for contributors and agents are in
 
 `yarn run check` runs what CI runs, in CI's order, minus the production build
 and the steps "Check yarn.lock is current" and "Check db/schema.sql is current":
-`test-types`, `check-format`, `lint`, `spec:validate`, `spec:coverage`,
+`test-types`, `check-format`, `lint`, `spec:validate`, `gates:check`,
 `test-unit`, `test-api`. The `run` is required: yarn 1's built-in `check`,
 which compares `node_modules` with `yarn.lock`, shadows the script.
 `test-unit` runs the test files that `include` in `vitest.config.ts` matches

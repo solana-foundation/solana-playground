@@ -2,7 +2,7 @@
 
 ## Why
 
-A spec scenario is checked only by its title: `spec:coverage` finds a Playwright test named
+A spec scenario is checked only by its title: the scenario check of `yarn gates:check` finds a test named
 `<capability>: <scenario>` and never reads what the test does, so a test can keep the title after the scenario's
 WHEN or THEN is reworded and nothing reports the drift. A vitest test that checks a scenario is invisible to the
 checker (`BaseBuild.test.tsx`, `server.test.ts`, `IdlBuildGuide.test.tsx` and `agent.integration.spec.ts` cite
@@ -26,7 +26,7 @@ plan", lives only in `client-v2/CLAUDE.md`, so no spec states it and no requirem
   does") accepts "should" or a verb and sets nothing for a clause. GIVEN, WHEN, and an AND after them keep a subject.
   The rule applies to new scenarios, through the `config.yaml` line, and to every scenario not on the exclude list:
   a scenario's assertion clauses are rewritten when its line leaves the list. Other existing specs stay as they are.
-- `spec:coverage` reads the vitest files `vitest.config.ts` collects and the `node --test` files `yarn test-api`
+- The scenario check of `yarn gates:check` reads the vitest files `vitest.config.ts` collects and the `node --test` files `yarn test-api`
   runs, as well as `e2e/`, and reports per scenario: its tests, their level, missing clauses, and scenarios more than
   one test cites. A flat `it` or `test` titled with a scenario cites it with every clause missing, and a `(manual)`
   scenario a test cites is a conflict. A test skipped under a condition the checker cannot evaluate counts as
@@ -34,14 +34,14 @@ plan", lives only in `client-v2/CLAUDE.md`, so no spec states it and no requirem
 - Each capability under `openspec/specs/` gets a generated, committed `tests.md`: one row per clause naming the test
   file, test title, and level, "missing" for a clause the test has no step for, "manual", or "none". CI and `yarn run check`
   fail when a committed `tests.md` differs from the generator's output.
-- A committed exclude list, `.claude/skills/quality-spec-coverage/excluded.txt`, names the scenarios of
-  `openspec/specs/` not yet up to standard. CI fails on any other scenario that is uncovered, misses a clause, or has
-  an assertion clause whose first word is on a closed list of non-verbs; on a listed scenario that meets the standard
-  or no longer exists; and on a PR that adds a line its base branch lacks, so the list only shrinks. A new scenario
+- A committed exclude list, `.claude/skills/quality-gates/excluded.txt`, names the scenarios of `openspec/specs/`
+  not yet up to standard. CI fails on any other scenario that is uncovered, misses a clause, or has an assertion
+  clause whose first word is on a closed list of non-verbs. CI also fails on a listed scenario that meets the standard
+  or no longer exists, and on a PR that adds a line its base branch lacks, so the list only shrinks. A new scenario
   needs a test or the `(manual)` mark from the PR that adds it.
 - The quality tools share the `quality-` prefix and live in skill folders under `.claude/skills/`: the checker moves
-  to `quality-spec-coverage`, and a `quality-spec-tests` skill writes the test of a listed scenario from its clauses
-  and removes its line. A root `Makefile.quality` lists them in `make help`; only the gate stays a yarn script.
+  to `quality-spec-tests`, and the same skill writes the test of a listed scenario from its clauses and removes its
+  line. A root `Makefile.quality` lists them in `make help`; only the gate stays a yarn script.
 - `client-v2/CLAUDE.md` points at the spec instead of restating the rule, and so do the two places that cite the
   rule by title. `openspec/config.yaml` gains a `rules.specs` line on the clause format and the verb-first assertion
   clause, so every `/opsx:*` command writes new scenarios in it, and its archive guidance runs `yarn spec:tests`.
@@ -52,7 +52,7 @@ plan", lives only in `client-v2/CLAUDE.md`, so no spec states it and no requirem
   `client-v2-build-server-endpoint` for a THEN nested in its WHEN `describe`, where scenarios marked `(manual)` gain
   an integration test, the two flat `node --test` cases of `scripts/server-url-gate.test.mjs` take the clause form,
   and the scenario comments leave the in-source unit blocks.
-- Telemetry: no slice under `features/` or `widgets/` changes; the change adds, renames, and removes no telemetry
+- Telemetry: no slice under `features/` or `widgets/` changes. The change adds, renames, and removes no telemetry
   event, and touches no funnel step's code.
 
 User-visible consequence: none in the product. A contributor sees which clause of a scenario has no step, which
@@ -78,8 +78,8 @@ would leave the old clauses in `openspec/specs/`, which the gate reads, until ar
 
 ## Impact
 
-- Code: `.claude/skills/quality-spec-coverage/` (the checker `scripts/spec-coverage.mjs`, its tests, the exclude list
-  `excluded.txt`, and `SKILL.md`), `.claude/skills/quality-spec-tests/SKILL.md`, the root `Makefile` and
+- Code: `.claude/skills/quality-spec-tests/` (the checker `scripts/spec-tests.mjs`, its tests, and `SKILL.md`), the
+  exclude list `.claude/skills/quality-gates/excluded.txt`, the root `Makefile` and
   `Makefile.quality`, a `tests.md` generator under `client-v2/scripts/`, `client-v2/package.json` scripts, the
   `jest/valid-title` rule in `client-v2/eslint.config.mjs`, the `checks` job of
   `.github/workflows/reusable-client-v2.yml`, the tests of

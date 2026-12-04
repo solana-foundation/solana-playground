@@ -39,42 +39,13 @@ Two rules on top of the direction:
   they meet in a widget that imports both. One named exception holds until
   `ui-migration` task 1.4 breaks it: `auth` and `persistence` import each
   other (`auth`'s server module uses `persistence`'s pool; `persistence`
-  reads the session), as the `client-v2-layers` spec records. The pair's
-  existing imports, each marked `TODO(ui-migration 1.4)`, are warnings from
-  `layers/recorded-exception`, and only through the other slice's entry; the
-  same import from any file outside `RECORDED_EXCEPTION` (`eslint-layers.js`)
-  is an error. `scripts/eslint-layers.test.mjs` pins those imports, so CI
-  fails on a new one, or on one that is gone without the list shrinking.
+  reads the session), as the `client-v2-layers` spec records. Add no other.
 - **Entities do not import each other.** FSD's `@x` cross-imports are not
   enabled.
 
-**The boundary check** is `eslint-plugin-boundaries`, configured in
-`eslint-layers.js`, which `eslint.config.mjs` spreads in. It fails an import that
-points up a layer, one between two slices of a layer, one past a slice's
-public API, browser code importing a `server.mjs`, and a route in `api/`
-reaching a slice other than through its `server.mjs` (`shared` it may
-import by path), relative paths included, with an error from
-`boundaries/dependencies` that names the rule broken. `yarn lint` (CI, `yarn run check`) runs it, and so does the
-production build: CRA's in-build lint is dropped in every mode, so
-`build:bundle` and `build-fast` start with `yarn lint:layers`, ESLint with
-the whole config over the five layers and `api/`, which fails the build on
-any lint error there, not only this one. Tests get two allowances and no
-more: a test file may reach past a slice's entry, so a `vi.mock` can rebuild
-the entry from the modules behind it
-(`app/ConnectDialog/ConnectDialog.test.tsx`), and a slice's integration spec
-may import the route it drives. The layer direction holds for tests too, and
-production code gets neither. `scripts/eslint-layers.test.mjs`
-(`yarn test-api`) lints a probe of each kind against the real slices, so a
-check that stopped resolving imports, and so passed everything, fails there.
-
-**An import from one module of the layers into another is written
-`@/...`.** A module is a slice or a first-level folder of `app` or `shared`,
-and the files at the top of a layer form one module; inside a module,
-relative paths stay. Imports to or from the legacy roots are not checked.
-`layers/alias-across-modules` (`eslint-plugin-layers/`) fails, in a `.ts`,
-`.tsx` or `.mts` file, a relative path that leaves its module, and `--fix`
-rewrites it; `scripts/eslint-plugin-layers.test.mjs` tests it. `.mjs` files are
-exempt, because plain Node runs them and cannot resolve `@/`.
+The production build runs `yarn lint:layers` first, because CRA's in-build
+lint is dropped: any lint error in the layers or `api/` fails the build, not
+only a boundary one.
 
 A slice's segments: `ui/` for React, `model/` for logic, `lib/` for leaf
 helpers. Its public API is `index.ts` for browser code and `server.mjs` for
@@ -291,50 +262,36 @@ either a test titled `<capability>: <scenario name>` (for example
 or on the outer `describe` of a vitest or `node --test` test, or a line in a
 manual checklist marked `(manual)` in the spec. A manual gate (the React 19
 walk-through, a release check) is the list of scenarios, not a separate
-document. The `spec:coverage` script fails on a scenario of
+document. `yarn gates:check` fails on a scenario of
 `openspec/specs/` that has neither, unless the exclude list
-[`.claude/skills/quality-spec-coverage/excluded.txt`](../.claude/skills/quality-spec-coverage/excluded.txt)
+[`.claude/skills/quality-gates/excluded.txt`](../.claude/skills/quality-gates/excluded.txt)
 names it; CI and `yarn run check` run it. The list only shrinks: on a pull
 request, a line the base branch's list lacks fails the run, so a new
 scenario needs a test or the mark. A pull request that drops a scenario's
-`(manual)` mark may add the scenario's line. `make quality-spec-coverage-update`
+`(manual)` mark may add the scenario's line. A `(manual)` mark a pull request
+adds needs a line in
+[`manual.txt`](../.claude/skills/quality-spec-tests/manual.txt) that
+links the Linear issue or pull request and states why no automated test can
+check the scenario (the requirement "A manual scenario names its reason" of the
+spec). `make quality-gates-update`
 rewrites the list once tests catch up, and `/quality-spec-tests` writes the
 test of a listed scenario. The rules are the
 [`scenario-tests` spec](../openspec/changes/scenario-tests/specs/scenario-tests/spec.md).
 
 ## What review keeps finding
 
-Each rule here came back in review more than once. The first holds by
-review. The next three are
-ESLint errors (`eslint.config.mjs`, run by `yarn lint`, and by the
-build's `lint:layers` in the layers and `api/`) in the
-layers, `src/{app,widgets,features,entities,shared}/`; the legacy roots are
-exempt until code moves out of them, except that `crypto.randomUUID` is an
-error across all of `src/` and `e2e/`, and the id rule holds in `e2e/`. The
-lint catches the common spellings, not every one. The fifth is the boundary
-check's job (Layers, "The boundary check"); the rest hold by review, apart
-from the ESLint warnings an item names. The `lint` script's `--max-warnings`
-caps the total of every ESLint warning in the folders it lints, not only
-those, and a PR that pushes the total over the cap fails. A sanctioned
-exception, such as `null` on the wire or a signature a library defines,
-passes with `// eslint-disable-next-line <rule> -- <why>` on the line before
-it. Import order is an ESLint error in all of `src/`, `api/`, `e2e/`,
-`scripts/` and `eslint-plugin-layers/` (`simple-import-sort/imports`), legacy
-roots included; in the layers and `api/` it also fails the build's
-`lint:layers`. Unused variables and shadowing are ESLint errors across the
-same five folders, and so is any `console` method in `src/`, `api/` and
-`e2e/` outside the logger's two console providers,
-`shared/lib/logger/providers/console.ts` and `server-console.mjs`; in the
-layers and `api/` these fail `lint:layers` too. `scripts/` and `eslint-plugin-layers/` may call `console`:
-they run in Node, outside the app and its logger. A leading `_` does not exempt
-an unused name: drop the binding (`[, value]`) or disable the line with a
-reason.
-`yarn eslint --fix --quiet <files>` sorts the imports;
-`yarn lint --fix` would also apply every warning's autofix across the tree.
+Each rule here came back in review more than once, and no tool checks it.
+A rule ESLint enforces is not repeated here: its message says what is
+wrong, why, and the fix. A sanctioned exception, such as `null` on the wire
+or a signature a library defines, passes with
+`// eslint-disable-next-line <rule> -- <why>` on the line before it. A
+leading `_` does not exempt an unused name: drop the binding (`[, value]`)
+or disable the line with a reason. `yarn eslint --fix --quiet <files>`
+applies the error fixes, import order among them; `yarn lint --fix` would
+also apply every warning's autofix across the tree.
 
-- **The lint warnings are debt, not the normal state.** `yarn lint` reports
-  thousands of warnings, and `--max-warnings` in `package.json` records their
-  total. Fix the warnings on the lines a change touches, and in the function
+- **The lint warnings are debt, not the normal state.** `--max-warnings` in
+  `package.json` records their total. Fix the warnings on the lines a change touches, and in the function
   that holds them when the fix stays inside that function. A PR never adds
   a warning, and a PR that removes warnings lowers `--max-warnings` to the
   new total. Warnings in files the change does not otherwise touch are
@@ -342,12 +299,6 @@ reason.
   batch takes one rule, or one small group of warnings, across the tree
   (#95 fixed 17 one-off warnings), so the cap comes down step by step, not
   in one sweep.
-- **Ids come from `src/shared/lib/ids`.** `uuid()` mints one, `isUuid()`
-  checks one. Never `crypto.randomUUID()`, never a
-  copied UUID regex, never `import ... from "uuid"` anywhere else.
-  `api/` imports only `.mjs` from `src/`, and `ids.ts` is TypeScript that
-  plain Node cannot load, so `api/` uses the `uuid` package directly; it is
-  the one exception.
 - **A `catch` is never empty.** It rethrows, logs through `shared/lib/logger`
   (`shared/lib/logger/server.mjs` in `api/` and the server-side `.mjs`
   modules; with `report: true` when the team must hear of it in production), or tells
@@ -356,8 +307,6 @@ reason.
   forgotten.
 - **No nested ternaries.** Two or more branches is an `if` chain or a
   `Record` lookup.
-- **Imports go through a slice's public API**, never a deep path (see
-  Layers).
 - **Curried parameters.** Order a function's parameters by how often their
   values change between calls: what stays fixed (configuration, a
   dependency, a callback) comes first, and the data comes last. The
@@ -379,17 +328,8 @@ reason.
   const truncate = truncateWith(80); // after: truncate(text)
   ```
 
-  ESLint warns through `layers/curry-order` on an optional or defaulted
-  parameter, on a callback or a parameter named `options`, `opts`, `config`
-  or `settings` in the last of two or more places. `layers/curry-order`
-  exempts by structure: a React component (a PascalCase name, taking a
-  props object), a function written directly as an argument of a call,
-  whose caller defines its signature (`reduce`, an event listener), and
-  `api/*.mjs` handlers. `max-params` warns on more than two parameters
-  everywhere outside `api/`, without those exemptions, so a library-defined
-  callback with three or more parameters takes
-  `// eslint-disable-next-line max-params -- <why>`. Which argument is the
-  data, and the `<verb>For` or `<verb>With` name, hold by review.
+  `layers/curry-order` and `max-params` flag the shape; which argument is
+  the data, and the `<verb>For` or `<verb>With` name, hold by review.
 
 - **One concept, one name.** A function, type or variable reuses the name
   the codebase already has for its concept; a second name for an existing
@@ -404,11 +344,9 @@ reason.
   const id = uuid(); // after
   ```
 
-- **Internal code uses `undefined`, never `null`.** ESLint warns
-  (`unicorn/no-null`). At a boundary, a `===` or `!==` comparison with
-  `null` is allowed; `== null` and `!= null` warn, because a loose
-  comparison is not exact. Replace one with an exact `=== undefined` check,
-  not with the rule's autofix to `== undefined`. `null` stays
+- **Internal code uses `undefined`, never `null`.** Replace a loose
+  `== null` with an exact `=== undefined` check, not with the rule's
+  autofix to `== undefined`. `null` stays
   where a library or platform type requires it: React's `useRef<T>(null)`,
   DOM and `JSON.parse` returns, and wire payloads and Postgres rows where
   `null` means "cleared" and an absent key means "unchanged". Convert at
@@ -417,39 +355,21 @@ reason.
   memory, with no side effects; `fetch` goes over the network; `read` and
   `write` go to storage (IndexedDB, localStorage, the file system).
 - **A predicate starts with `is`, `has`, `can` or `should`**, functions and
-  booleans alike. Review only: the check needs a type-aware rule, and none
-  is configured for it, though type-aware ESLint runs over
-  `src/**/*.{ts,tsx}`.
+  booleans alike.
 - **Throw an `Error`, never a string or a plain object.** A thrown `Error`
   keeps its stack and its `message`; carry the original value in `cause`.
-  ESLint warns (`@typescript-eslint/only-throw-error` over
-  `src/**/*.{ts,tsx}`, which reads the thrown value's type, and
-  `prefer-promise-reject-errors` in `src/` and `e2e/`). A test that
-  simulates a non-`Error` throw disables the line with a reason.
 - **Handler props are `onX`; the functions that implement them are
-  `handleX`.** Review only. With its default options,
-  `react/jsx-handler-names` checks only `x.y` member expressions, so it
-  misses local handlers and flags the methods of hook results; with
-  `checkLocalVariables` it gave 469 warnings, mostly on props passed straight
-  through (`onClick={onBack}`).
+  `handleX`.** `react/jsx-handler-names` is off: it misses local handlers and
+  flags props passed straight through (`onClick={onBack}`).
 - **No non-null assertion (`value!`).** Narrow the type with a check, or
-  throw with a message that says what was missing. ESLint warns
-  (`@typescript-eslint/no-non-null-assertion`); whether the check or the
-  throw fits the case holds by review.
+  throw with a message that says what was missing; which of the two fits
+  holds by review.
 - **A test title says what the code does**, in one form per file: starting
   with "should" or with a verb (`removes the directory`), or in the scenario
-  format "Scenarios are the test plan" requires for a spec scenario. The form
-  holds by review. A `describe` title names what is tested, never the kind of
-  test, because the file name carries the kind. ESLint warns through
-  `jest/valid-title` on `describe`, `it` and `test` calls in
-  `src/**/*.{test,spec}.*`: a title that is not a string
-  (`titleMustBeString`), an empty title (`emptyTitle`), leading or trailing
-  spaces (`accidentalSpace`), a title that repeats the call's name
-  (`duplicatePrefix`), and "unit", "integration" or "e2e" in a `describe`
-  title. A title built from a loop variable (`it(label, …)`) is a
-  legitimate table test and takes
-  `// eslint-disable-next-line jest/valid-title -- <why>`. In-source blocks
-  and Playwright's `test.describe` are outside the rule and hold by review.
+  format "Scenarios are the test plan" requires for a spec scenario. A
+  `describe` title names what is tested, never the kind of test, because the
+  file name carries the kind. A title built from a loop variable is a table
+  test and takes `// eslint-disable-next-line jest/valid-title -- <why>`.
 - **A string that two places must agree on is declared once** and exported,
   preferably as a predicate (`isTruncationNotice`), not as a prefix that each
   caller compares by hand.

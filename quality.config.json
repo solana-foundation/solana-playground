@@ -1,0 +1,119 @@
+{
+  "layout": {
+    "client": "client-v2",
+    "gates": ".agents/gates",
+    "checks": ".claude/skills/quality-gates/checks",
+    "excludeList": ".claude/skills/quality-gates/excluded.txt",
+    "reviewer": ".claude/agents/gates-review.md",
+    "shrinkOnly": ["client-v2/cluster-name-baseline.json"],
+    "manualRegister": {
+      "path": ".claude/skills/quality-spec-tests/manual.txt",
+      "urlPatterns": [
+        "^https://linear\\.app/[^/\\s]+/issue/[A-Z][A-Z0-9]*-\\d+(?:/\\S*)?$",
+        "^https://github\\.com/(?:solana-foundation|hoodieshq)/solana-playground/pull/\\d+(?:[/#?]\\S*)?$"
+      ]
+    },
+    "specs": {
+      "main": "openspec/specs",
+      "changes": "openspec/changes",
+      "archive": "openspec/changes/archive"
+    },
+    "tests": [
+      {
+        "name": "playwright",
+        "dir": "client-v2",
+        "include": ["e2e/**/*.ts"]
+      },
+      {
+        "name": "vitest",
+        "dir": "client-v2",
+        "include": [
+          "src/**/__tests__/**/*.{js,jsx,ts,tsx,mts}",
+          "src/**/*.{spec,test}.{js,jsx,ts,tsx,mts}",
+          "e2e/**/*.test.mts"
+        ]
+      },
+      {
+        "name": "node",
+        "dir": "client-v2",
+        "include": [
+          "*.test.mjs",
+          "src/**/*.test.mjs",
+          "api/**/*.test.mjs",
+          "scripts/**/*.test.mjs"
+        ]
+      },
+      {
+        "name": "skills",
+        "dir": ".claude/skills",
+        "include": ["*/scripts/*.test.mjs"]
+      }
+    ],
+    "importGraph": {
+      "roots": ["src", "api"],
+      "layers": "client-v2/layers.json"
+    },
+    "legacy": {
+      "map": ".claude/skills/quality-gates/settled-by.json",
+      "lists": [
+        {
+          "check": "scenario-coverage",
+          "kind": "untested-scenario",
+          "path": ".claude/skills/quality-spec-coverage/excluded.txt"
+        }
+      ]
+    }
+  },
+  "limits": {
+    "coupling": 4
+  },
+  "bindings": [
+    {
+      "gate": "architecture/cohesive-module",
+      "check": "import-graph",
+      "kinds": ["cohesion"]
+    },
+    {
+      "gate": "architecture/narrow-coupling",
+      "check": "import-graph",
+      "kinds": ["coupling"]
+    },
+    {
+      "gate": "architecture/narrow-exports",
+      "check": "import-graph",
+      "kinds": ["unused-export"]
+    },
+    {
+      "gate": "architecture/one-owner-per-concept",
+      "eslint": "layers/owned-literal",
+      "partly": true
+    },
+    {
+      "gate": "architecture/shared-has-no-domain",
+      "eslint": "layers/owned-literal",
+      "partly": true
+    },
+    {
+      "gate": "architecture/ui-in-current-structure",
+      "check": "import-graph",
+      "kinds": ["legacy-ui"]
+    },
+    {
+      "gate": "specs/scenario-has-test",
+      "check": "scenario-coverage",
+      "kinds": [
+        "untested-scenario",
+        "unreasoned-manual",
+        "stale-reason",
+        "unlinked-reason",
+        "missing-reason",
+        "duplicate-reason"
+      ]
+    },
+    {
+      "gate": "specs/test-names-one-scenario",
+      "check": "scenario-coverage",
+      "kinds": ["shared-key", "orphan-title"]
+    }
+  ]
+}

@@ -113,5 +113,5 @@ the ones it depends on.
       against `yarn dev` with `MCP_EXPLORER_BYPASS` set and unset, signed in
       and out, and with a `SOURCES` of two servers and one skill (depends on
       2.3 and 3.2); verify the PR lists each scenario with its outcome and the
-      `spec:coverage` report names none of this change's scenarios as
+      `yarn gates:check` report names none of this change's scenarios as
       uncovered
