@@ -79,7 +79,8 @@ const hostedModel = () => {
  * What the caller can use, from the hosted model and their session.
  *
  * `unavailable` is not `signed-out`: signing in needs the same lookup that
- * just failed, so pointing the user at sign-in would not help.
+ * just failed, so pointing the user at sign-in would not help. A caller with
+ * no session cookie is `signed-out` even then (`readSession`).
  *
  * @param {string} model
  * @param {Awaited<ReturnType<typeof readSession>>} session

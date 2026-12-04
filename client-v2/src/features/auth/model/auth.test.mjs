@@ -4,6 +4,8 @@ import { parseAdditionalUserInputFromProviderProfile } from "better-auth/db";
 
 import {
   getAuth,
+  hasSessionCookie,
+  hasSessionDataCookie,
   isAllowedOrigin,
   mapGithubProfile,
   missingConfig,
@@ -31,6 +33,10 @@ const withEnv = (vars) => {
 };
 
 const req = (headers = {}) => ({ headers });
+
+/** A request carrying a session cookie, which only Better Auth can judge */
+const withCookie = () =>
+  req({ cookie: "__Secure-better-auth.session_token=token.signature" });
 
 describe("readSession", () => {
   let restore;
@@ -71,7 +77,111 @@ describe("readSession", () => {
     test(label, async () => {
       mock.method((await getAuth()).api, "getSession", getSession);
       mock.method(console, "error", () => {});
-      assert.deepEqual(await readSession(req()), expected);
+      assert.deepEqual(await readSession(withCookie()), expected);
+    });
+  }
+
+  // That it does not build the pool either is `read-session-cold.test.mjs`'s
+  test("answers signed-out with no session cookie, without asking Better Auth", async () => {
+    const getSession = mock.method((await getAuth()).api, "getSession");
+    assert.deepEqual(await readSession(req({ cookie: "theme=dark" })), {
+      status: "signed-out",
+    });
+    assert.deepEqual(await readSession(req()), { status: "signed-out" });
+    assert.equal(getSession.mock.callCount(), 0);
+  });
+});
+
+describe("getAuth", () => {
+  let restore;
+  beforeEach(() => {
+    restore = withEnv(SIGN_IN);
+  });
+  afterEach(() => restore());
+
+  // `api/auth-schema.test.mjs` runs the check in CI, against the migrated database
+  test("skips Better Auth's schema check on every new instance", async () => {
+    const auth = await getAuth();
+    assert.equal(auth.options.advanced?.database?.validateSchema, false);
+  });
+});
+
+describe("hasSessionCookie", () => {
+  let restore;
+  beforeEach(() => {
+    restore = withEnv(SIGN_IN);
+  });
+  afterEach(() => restore());
+
+  test("recognises the session cookie the instance issues, on HTTP and HTTPS", async () => {
+    const context = await (await getAuth()).$context;
+    const name = context.authCookies.sessionToken.name.replace(
+      /^__Secure-/,
+      ""
+    );
+    for (const issued of [name, `__Secure-${name}`]) {
+      assert.equal(
+        hasSessionCookie(req({ cookie: `${issued}=t` })),
+        true,
+        issued
+      );
+    }
+  });
+
+  for (const [cookie, expected] of [
+    [undefined, false],
+    ["", false],
+    ["theme=dark; other=1", false],
+    ["better-auth.session_data=cache", false],
+    ["better-auth.session_token=t", true],
+    ["__Secure-better-auth.session_token=t", true],
+    ["theme=dark; __Secure-better-auth.session_token=t", true],
+    ["better-auth.session_token=", false],
+  ]) {
+    test(`${expected ? "recognises" : "ignores"} ${JSON.stringify(
+      cookie
+    )}`, () => {
+      assert.equal(
+        hasSessionCookie(req(cookie === undefined ? {} : { cookie })),
+        expected
+      );
+    });
+  }
+});
+
+describe("hasSessionDataCookie", () => {
+  let restore;
+  beforeEach(() => {
+    restore = withEnv(SIGN_IN);
+  });
+  afterEach(() => restore());
+
+  test("recognises the session-data cookie the instance issues, on HTTP and HTTPS", async () => {
+    const context = await (await getAuth()).$context;
+    const name = context.authCookies.sessionData.name.replace(/^__Secure-/, "");
+    for (const issued of [name, `__Secure-${name}`, `${name}.0`]) {
+      assert.equal(
+        hasSessionDataCookie(req({ cookie: `${issued}=d` })),
+        true,
+        issued
+      );
+    }
+  });
+
+  for (const [cookie, expected] of [
+    [undefined, false],
+    ["theme=dark", false],
+    ["better-auth.session_token=t", false],
+    ["x-better-auth.session_data=d", false],
+    ["theme=dark; better-auth.session_data=d", true],
+  ]) {
+    test(`${expected ? "recognises" : "ignores"} ${JSON.stringify(
+      cookie
+    )}`, () => {
+      assert.equal(
+        hasSessionDataCookie(req(cookie === undefined ? {} : { cookie })),
+        expected
+      );
     });
   }
 });

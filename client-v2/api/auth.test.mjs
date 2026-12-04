@@ -140,6 +140,123 @@ describe("/api/auth", () => {
     );
   });
 
+  describe("a session read with no session cookie", () => {
+    /** Reads the session on a deployment whose pool the gate refuses */
+    const read = async ({ url, baseUrl, headers = {}, method = "GET" }) => {
+      Object.assign(process.env, CLOUD_SQL);
+      setGithub();
+      const logged = mock.method(console, "error", () => {});
+      const mod = await load();
+      const res = makeRes();
+      await mod.default({ method, url, baseUrl, headers }, res);
+      return { res, logged };
+    };
+
+    /** The route went on to build the pool, which the gate refused */
+    const builtPool = (res) =>
+      res.statusCode === 503 &&
+      JSON.parse(res.body).error ===
+        "Authentication is temporarily unavailable";
+
+    it("answers nobody on the dev server, which mounts the routes on /api", async () => {
+      const { res } = await read({ baseUrl: "/api", url: "/auth/get-session" });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body, "null");
+    });
+
+    it("answers nobody without building the pool", async () => {
+      const { res, logged } = await read({ url: "/api/auth/get-session" });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body, "null");
+      assert.equal(res.headers["content-type"], "application/json");
+      assert.equal(res.headers["cache-control"], "no-store");
+      assert.equal(res.headers.pragma, "no-cache");
+      assert.equal(logged.mock.callCount(), 0);
+    });
+
+    it("answers nobody when the rewrite carried the path", async () => {
+      const { res } = await read({
+        url: "/api/auth?authPath=get-session",
+        headers: { cookie: "theme=dark" },
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body, "null");
+    });
+
+    it("builds the pool when a session cookie is sent", async () => {
+      for (const cookie of [
+        "__Secure-better-auth.session_token=abc",
+        "better-auth.session_token=abc",
+      ]) {
+        const { res } = await read({
+          url: "/api/auth/get-session",
+          headers: { cookie },
+        });
+        assert.ok(builtPool(res), cookie);
+      }
+    });
+
+    it("answers nobody when the read carries a query", async () => {
+      const { res } = await read({
+        url: "/api/auth/get-session?disableCookieCache=true",
+      });
+      assert.equal(res.body, "null");
+    });
+
+    it("builds the pool when a session cookie comes through the rewrite", async () => {
+      const { res } = await read({
+        url: "/api/auth?authPath=get-session",
+        headers: { cookie: "__Secure-better-auth.session_token=abc" },
+      });
+      assert.ok(builtPool(res));
+    });
+
+    it("builds the pool for another method or a neighbouring route", async () => {
+      for (const url of [
+        "/api/auth/list-sessions",
+        "/api/auth/get-session/x",
+      ]) {
+        const { res } = await read({ url });
+        assert.ok(builtPool(res), url);
+      }
+      const { res } = await read({
+        url: "/api/auth/get-session",
+        method: "POST",
+      });
+      assert.ok(builtPool(res));
+    });
+
+    it("builds the pool when a session-data cookie is left over", async () => {
+      // Better Auth clears it on this read, which the shortcut cannot do
+      for (const cookie of [
+        "better-auth.session_data=cache",
+        "__Secure-better-auth.session_data.0=chunk",
+      ]) {
+        const { res } = await read({
+          url: "/api/auth/get-session",
+          headers: { cookie },
+        });
+        assert.ok(builtPool(res), cookie);
+      }
+    });
+
+    it("builds the pool for any other route", async () => {
+      const { res } = await read({ url: "/api/auth/sign-in/social" });
+      assert.ok(builtPool(res));
+    });
+
+    it("still says what is missing on a deployment without sign-in", async () => {
+      const mod = await load();
+      const res = makeRes();
+      await mod.default(
+        { method: "GET", url: "/api/auth/get-session", headers: {} },
+        res
+      );
+      assert.equal(res.statusCode, 503);
+      assert.equal(JSON.parse(res.body).error, AUTH_NOT_CONFIGURED);
+    });
+  });
+
   it("names DB_PROVIDER when it names no provider", async () => {
     process.env.DB_PROVIDER = "cloudsql";
     process.env.DATABASE_URL = "postgres://x/y";

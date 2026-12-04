@@ -14,7 +14,10 @@ export {
 export {
   ACCOUNT_OPTIONS,
   getAuth,
+  hasSessionCookie,
   isAllowedOrigin,
+  hasSessionDataCookie,
+  isKnownSignedOut,
   missingConfig,
   readSession,
   requireUser,
