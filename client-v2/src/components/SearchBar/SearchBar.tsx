@@ -1,16 +1,6 @@
 import { ArrowLeft, ChevronDown, X } from "lucide-react";
-import {
-  Dispatch,
-  FC,
-  type JSX,
-  ReactNode,
-  SetStateAction,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { Dispatch, FC, JSX, ReactNode, SetStateAction } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
@@ -33,7 +23,8 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/shared/ui/popover";
 import { Spinner } from "@/shared/ui/spinner";
 
 import { useKeybind, useOnClickOutside } from "../../hooks";
-import { Arrayable, Getable, PgCommon } from "../../utils";
+import type { Arrayable, Getable } from "../../utils";
+import { PgCommon } from "../../utils";
 import type { InputProps } from "../Input";
 
 const log = createLogger("components:search-bar");

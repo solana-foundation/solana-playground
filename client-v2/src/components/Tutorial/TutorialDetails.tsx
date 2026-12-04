@@ -1,8 +1,8 @@
-import { FC } from "react";
+import type { FC } from "react";
 
 import { DetailTag } from "@/entities/tutorial";
 
-import { Arrayable, TutorialDetailKey } from "../../utils";
+import type { Arrayable, TutorialDetailKey } from "../../utils";
 import Link from "../Link";
 
 interface TutorialDetailsProps {

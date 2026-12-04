@@ -12,8 +12,8 @@ import {
   isFaucetCluster,
 } from "../../shared/lib/faucet";
 import { createLogger } from "../../shared/lib/logger";
+import type { Cluster } from "../../utils";
 import {
-  Cluster,
   isTerminalUnmounted,
   PgCommand,
   PgCommon,

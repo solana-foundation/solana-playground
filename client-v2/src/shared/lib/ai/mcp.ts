@@ -94,6 +94,7 @@ const findUnreachable = (error: unknown): McpUnreachableError | undefined => {
   for (let e = error; e instanceof Error; e = e.cause) {
     if (e instanceof McpUnreachableError) return e;
   }
+  return undefined;
 };
 
 /** Whether the server no longer knew the session; a call's own rejection carries it only when the reopened session expired too */

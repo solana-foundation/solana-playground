@@ -1,20 +1,22 @@
-import { FC, useMemo, useRef, useState } from "react";
+import type { FC } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
 import { Button } from "@/shared/ui/button";
 import { Icon } from "@/shared/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
-import SearchBar, {
+import type {
   SearchBarDropdownProps,
   SearchBarProps,
 } from "../../../../../components/SearchBar";
+import SearchBar from "../../../../../components/SearchBar";
 import { useKeybind } from "../../../../../hooks";
-import {
+import type {
   IdlType,
-  PgProgramInteraction,
   Seed as SeedType,
 } from "../../../../../utils/program-interaction";
+import { PgProgramInteraction } from "../../../../../utils/program-interaction";
 import InputLabel from "../InputLabel";
 import InstructionInput from "./InstructionInput";
 import { useInstruction } from "./InstructionProvider";

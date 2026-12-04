@@ -731,7 +731,6 @@ const answerWrite = (ask: Ask, key: string | null, at: number): Effect[] =>
  * step passing elsewhere.
  */
 const pass = (
-  ctx: EngineContext,
   p: ConversationProgress,
   step: Step,
   at: number,
@@ -883,7 +882,7 @@ const passStep = (
   const reason: PassReason | undefined = existsOf(result)
     ? "exists"
     : undefined;
-  return withProgress(state, pass(ctx, p, step, at, via, reason), [
+  return withProgress(state, pass(p, step, at, via, reason), [
     {
       kind: "event",
       name: "tutorial_step_passed",

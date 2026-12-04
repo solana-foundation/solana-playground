@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import type { FC, JSX } from "react";
 /** Get the keys of `T` (strings) */
 export type KeyOf<T> = Extract<keyof T, string>;
 
@@ -142,7 +142,7 @@ export type Accessor = Arrayable<string>;
 export type Elementable<
   P extends Record<string, unknown> = Record<string, unknown>,
   R extends JSX.Element | null = JSX.Element | null
-> = R | ((props: P & { children?: R }) => R);
+> = R | ((props: P & { children?: R }) => ReturnType<FC>);
 
 /** Add optional `React.DependencyList` for parameters */
 export type WithOptionalDependencyList<T extends unknown[]> =

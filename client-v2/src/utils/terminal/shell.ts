@@ -157,6 +157,7 @@ export class PgShell {
 
     if (this._waitingForInput) {
       PgCommon.createAndDispatchCustomEvent(PgShell._TERMINAL_WAIT_FOR_INPUT);
+      return undefined;
     } else {
       const parsedInput = parseArgs(input).flatMap((token) =>
         token === "!!" ? parseArgs(this._history.getPrevious() ?? "") : [token]

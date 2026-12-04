@@ -1,4 +1,5 @@
-import { FC, useState } from "react";
+import type { FC } from "react";
+import { useState } from "react";
 
 import { AppLoading } from "../../components/Loading/App";
 import { GLOBALS } from "../../globals";

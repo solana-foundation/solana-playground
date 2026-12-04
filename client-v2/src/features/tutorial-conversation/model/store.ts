@@ -7,6 +7,7 @@ import { createLogger } from "@/shared/lib/logger";
 
 import { PgExplorer } from "../../../utils/explorer/explorer";
 import { writeWorkspaceFile } from "../../../utils/explorer/workspace-file";
+import { isFolderlessWrite } from "../../../utils/explorer/workspace-folderless";
 import { PgTutorial, storageDataPath } from "../../../utils/tutorial/tutorial";
 import type { Disposable } from "../../../utils/types";
 import { PgView } from "../../../utils/view";
@@ -1107,13 +1108,12 @@ export class PgConversation {
           );
         } else if (left.length) {
           // The workspace moved mid-restore: the file holds the old lesson
-          // and the save the new one, so the team hears of it
-          log.warn(
-            `The restore for ${name} stopped at the workspace switch; not restored: ${left.join(
-              ", "
-            )}`,
-            { report: true }
-          );
+          // and the save the new one, so the team hears of it. The text stays
+          // fixed: a reported message's text is what groups it in Sentry
+          log.warn("A restore stopped at the workspace switch", {
+            report: true,
+            context: { tutorial: name, notRestored: left },
+          });
         }
         break;
       }
@@ -1374,6 +1374,16 @@ export class PgConversation {
       // A later failing streak is told again
       PgConversation._told.delete(`save:${name}`);
     } catch (e) {
+      // The tutorial's workspace is being created or deleted, or was deleted
+      // while the write ran: it has no folder to save into on purpose, so
+      // nothing to report or tell. A workspace that lost its folder any other
+      // way (a rename, a sync rewriting it), or a save that only reached the
+      // write after its delete finished, is not named so and stays reported
+      // below (HOO-2985)
+      if (isFolderlessWrite(e)) {
+        log.warn(`not saved: ${e.message}`);
+        return;
+      }
       // The in-memory save is still right for this session; a reload loses
       // its tail. Reported every time, told to the learner once per tutorial.
       log.error(e, { report: true, context: { name, path } });

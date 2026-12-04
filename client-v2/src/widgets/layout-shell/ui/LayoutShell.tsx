@@ -556,6 +556,7 @@ const LayoutShell = ({
         showPage("work", "key");
         showView(view === "chat" ? "code" : "chat", "key");
       } else setAssistant(!assistantShown, "key");
+      return undefined;
     },
     [viewport, assistantShown, view]
   );
@@ -565,6 +566,7 @@ const LayoutShell = ({
       if (isCovered(screenNow.current)) return false;
       if (phone) setPhoneConsoleOpen(!phoneConsoleNow.current, "key");
       else setOpen("console", { open: !state.open.console, via: "key" });
+      return undefined;
     },
     [viewport, state.open.console]
   );
@@ -597,9 +599,10 @@ const LayoutShell = ({
         if (dialog && !dialog.matches("[data-files-sheet]")) return false;
         if (phone) {
           setPhoneFiles(!filesNow.current, "key");
-          return;
+          return undefined;
         }
         toggleFiles("key");
+        return undefined;
       },
       opts: { capture: true },
     },

@@ -1,4 +1,5 @@
-import { FC, useCallback, useEffect } from "react";
+import type { FC } from "react";
+import { useCallback, useEffect } from "react";
 
 import { useRenderOnChange } from "../../hooks";
 import { PgTutorial } from "../../utils";

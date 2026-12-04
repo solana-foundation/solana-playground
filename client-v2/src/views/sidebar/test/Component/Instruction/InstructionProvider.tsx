@@ -1,4 +1,5 @@
-import { createContext, Dispatch, FC, SetStateAction, useContext } from "react";
+import type { Dispatch, FC, SetStateAction } from "react";
+import { createContext, useContext } from "react";
 
 import type { GeneratableInstruction } from "../../../../../utils/program-interaction";
 

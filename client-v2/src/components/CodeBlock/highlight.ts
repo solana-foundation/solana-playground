@@ -1,17 +1,16 @@
+import type { Highlighter, Lang, Theme } from "shiki";
 import {
   BUNDLED_LANGUAGES,
   getHighlighter,
-  Highlighter,
-  Lang,
   renderToHtml,
   setCDN,
   setWasm,
-  Theme,
   toShikiTheme,
 } from "shiki";
 import type { IRawTheme } from "vscode-textmate";
 
-import { OrString, PgCommon } from "../../utils";
+import type { OrString } from "../../utils";
+import { PgCommon } from "../../utils";
 
 /**
  * Convert the given code to HTML.

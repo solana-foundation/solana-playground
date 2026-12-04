@@ -1,13 +1,8 @@
 import { createLogger } from "@/shared/lib/logger";
 
 import { Endpoint } from "../../constants";
-import {
-  PgCommon,
-  PgConnection,
-  PgView,
-  PgWallet,
-  SyncOrAsync,
-} from "../../utils";
+import type { SyncOrAsync } from "../../utils";
+import { PgCommon, PgConnection, PgView, PgWallet } from "../../utils";
 
 const log = createLogger("connection:helper");
 

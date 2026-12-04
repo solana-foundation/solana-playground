@@ -1,4 +1,5 @@
-import { createContext, FC, useContext } from "react";
+import type { FC } from "react";
+import { createContext, useContext } from "react";
 
 import type { Idl } from "../../../../utils/program-interaction";
 

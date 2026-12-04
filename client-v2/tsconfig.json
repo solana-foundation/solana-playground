@@ -9,10 +9,22 @@
     "strict": true,
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    // "noUncheckedIndexedAccess": true, // may be enabled later: the existing index reads need guards first
+    // "exactOptionalPropertyTypes": true, // may be enabled later: code passes `undefined` into optional library props
+    // "noPropertyAccessFromIndexSignature": true, // may be enabled later: it enforces bracket access only, a style change
+    "noUncheckedSideEffectImports": true,
     "module": "esnext",
     "moduleResolution": "node",
+    // "moduleResolution": "bundler", // may be enabled later: some packages' `exports` maps resolve to other types
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "verbatimModuleSyntax": true,
     "noEmit": true,
     "jsx": "react-jsx",
     "experimentalDecorators": true,

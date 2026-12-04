@@ -5,7 +5,8 @@ import type {
   InstructionValueGenerator,
 } from "./generator";
 import { getPrograms } from "./generators";
-import { getIdlType, Idl, IdlAccount, IdlInstruction } from "./idl-types";
+import type { Idl, IdlAccount, IdlInstruction } from "./idl-types";
+import { getIdlType } from "./idl-types";
 
 /**
  * Create a generatable instruction from the given IDL instruction.

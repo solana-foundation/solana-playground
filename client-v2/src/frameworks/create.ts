@@ -1,4 +1,5 @@
-import { Framework, FrameworkParam, PgCommon } from "../utils";
+import type { Framework, FrameworkParam } from "../utils";
+import { PgCommon } from "../utils";
 
 /**
  * Create a framework with inferred types.

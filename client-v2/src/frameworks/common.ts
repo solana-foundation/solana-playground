@@ -1,17 +1,19 @@
 import { z } from "zod";
 
 import { createLogger } from "../shared/lib/logger";
-import {
+import type {
   JsRuntimePackageName,
   MergeUnion,
+  TupleFiles,
+  ValueOf,
+} from "../utils";
+import {
   PgCommon,
   PgExplorer,
   PgLanguage,
   PgProgramInfo,
   PgView,
   PgWeb3,
-  TupleFiles,
-  ValueOf,
 } from "../utils";
 import { SelectProgram } from "./SelectProgram";
 

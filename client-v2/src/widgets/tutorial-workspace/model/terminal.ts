@@ -1,5 +1,12 @@
 /* eslint-disable layers/curry-order, max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
-import type { StageStatus } from "@/views/flow/state/stage";
+// The predicate comes from its own module: `stage.ts` loads `PgFlow` and the
+// app's settings, which this model and its tests must not
+import { isBuildRefusal } from "@/views/flow/state/sign-in-refusal";
+import type {
+  BuildFailure,
+  RunKind,
+  StageStatus,
+} from "@/views/flow/state/stage";
 
 import type { TerminalReason } from "./telemetry";
 
@@ -84,10 +91,14 @@ export const terminalStatus = ({
   return lastText(last);
 };
 
-/** The two stage statuses the bar and the auto-open read, as `PgFlow` has them */
+/** What the bar and the auto-open read of `PgFlow`'s state */
 export interface RunStates {
   build: StageStatus;
   deploy: StageStatus;
+  /** Why the last build never reached the compiler, if it did not */
+  buildFailure: BuildFailure | null;
+  /** Which run the person stopped last */
+  stopped: RunKind | null;
 }
 
 /** Nothing has run in this workspace, or `PgFlow` was reset for another one */
@@ -102,18 +113,35 @@ export interface Verdicts {
   instructions: string[];
 }
 
+/**
+ * Whether `run` ended between two states with a verdict of its own: it
+ * landed on "done" or "failed", the person did not stop it, and it was not
+ * refused for sign-in or a busy service. A stopped or refused run goes back
+ * to the status it had before, which may be "done" or "failed" too, so the
+ * status alone cannot tell. A stop of the build a deploy runs first is
+ * recorded as the build's, and it ends that deploy as well. `build-start`
+ * clears a refusal, so one still there when a run ends is that run's, the
+ * refused build of a Build & deploy included: its deploy then ends "failed"
+ * with no refusal of its own.
+ */
+const hasVerdict = (prev: RunStates, next: RunStates, run: RunKind) => {
+  if (prev[run] !== "running") return false;
+  if (next[run] !== "done" && next[run] !== "failed") return false;
+  return next.stopped === null && !isBuildRefusal(next.buildFailure);
+};
+
 /** What finished between two states, or null when nothing did */
 const finished = (
   prev: RunStates,
   next: RunStates,
   read: Verdicts
 ): LastRun | null => {
-  if (prev.build === "running" && next.build !== "running") {
+  if (hasVerdict(prev, next, "build")) {
     return next.build === "failed"
       ? { kind: "build", ok: false, line: read.failedLine }
       : { kind: "build", ok: true, instructions: read.instructions };
   }
-  if (prev.deploy === "running" && next.deploy !== "running") {
+  if (hasVerdict(prev, next, "deploy")) {
     return { kind: "deploy", ok: next.deploy === "done" };
   }
   return null;
@@ -197,10 +225,14 @@ export const autoOpenReason = ({
   next,
   deployedBefore,
 }: AutoOpen): TerminalReason | null => {
-  if (prev.build === "running" && next.build === "failed") {
+  if (hasVerdict(prev, next, "build") && next.build === "failed") {
     return "build_failed";
   }
-  if (prev.deploy === "running" && next.deploy === "done" && !deployedBefore) {
+  if (
+    hasVerdict(prev, next, "deploy") &&
+    next.deploy === "done" &&
+    !deployedBefore
+  ) {
     return "first_deploy";
   }
   return null;
@@ -272,10 +304,12 @@ if (import.meta.vitest) {
       ).toBe("Deploy failed");
     });
 
-    const at = (build: StageStatus, deploy: StageStatus): RunStates => ({
-      build,
-      deploy,
-    });
+    const at = (
+      build: StageStatus,
+      deploy: StageStatus,
+      buildFailure: BuildFailure | null = null,
+      stopped: RunKind | null = null
+    ): RunStates => ({ build, deploy, buildFailure, stopped });
 
     it("opens on a failed build and on the first deploy only", () => {
       const open = (prev: RunStates, next: RunStates, deployedBefore = false) =>
@@ -365,6 +399,154 @@ if (import.meta.vitest) {
         dirty
       );
       expect(reset).toEqual({ facts: READY, deployed: "drop" });
+    });
+
+    const DEPLOYED: TerminalFacts = {
+      running: null,
+      last: { kind: "deploy", ok: true },
+      changed: null,
+    };
+
+    it("leaves the bar where it was when a build is refused", () => {
+      const refusals: BuildFailure[] = [
+        { kind: "signed-out", message: "401" },
+        { kind: "busy", message: "429", retryAfterSeconds: 30, refusedAt: 0 },
+      ];
+      for (const buildFailure of refusals) {
+        const [, refused] = walk([
+          at("upcoming", "upcoming"),
+          at("running", "upcoming"),
+          at("upcoming", "upcoming", buildFailure),
+        ]);
+        expect(terminalStatus(refused.facts)).toEqual({
+          text: "Ready",
+          tone: "idle",
+        });
+        // After a deploy the bar keeps "Deployed", not a build verdict
+        const [, afterDeploy] = walk(
+          [
+            at("done", "done"),
+            at("running", "done"),
+            at("done", "done", buildFailure),
+          ],
+          DEPLOYED
+        );
+        expect(afterDeploy.facts.last).toEqual(DEPLOYED.last);
+      }
+    });
+
+    it("leaves the bar where it was when a run is stopped", () => {
+      const [, build] = walk([
+        at("upcoming", "upcoming"),
+        at("running", "upcoming"),
+        at("upcoming", "upcoming", null, "build"),
+      ]);
+      expect(terminalStatus(build.facts).text).toBe("Ready");
+      const [, deploy] = walk(
+        [
+          at("done", "done"),
+          at("done", "running"),
+          at("done", "done", null, "deploy"),
+        ],
+        DEPLOYED
+      );
+      expect(deploy).toEqual({ facts: DEPLOYED, deployed: "keep" });
+      // Stop pressed while a deploy runs its build: `deploy-stop` keeps
+      // `stopped: "build"`, and the deploy is no verdict either
+      const [, , deployBuild] = walk(
+        [
+          at("done", "done"),
+          at("running", "running"),
+          at("done", "running", null, "build"),
+          at("done", "done", null, "build"),
+        ],
+        DEPLOYED
+      );
+      expect(deployBuild).toEqual({ facts: DEPLOYED, deployed: "keep" });
+    });
+
+    it("leaves the bar where it was when a deploy is refused", () => {
+      const signedOut: BuildFailure = { kind: "signed-out", message: "401" };
+      // Refused for sign-in: `deploy-finish` with a refusal
+      const [, signIn] = walk(
+        [
+          at("done", "done"),
+          at("done", "running"),
+          at("done", "done", signedOut),
+        ],
+        DEPLOYED
+      );
+      expect(signIn).toEqual({ facts: DEPLOYED, deployed: "keep" });
+      // Refused before it started (no network): `deploy-refused`
+      const [, network] = walk([
+        at("done", "active"),
+        at("done", "running"),
+        at("done", "active"),
+      ]);
+      expect(terminalStatus(network.facts).text).toBe("Ready");
+    });
+
+    it("gives no verdict to a Build & deploy whose build was refused", () => {
+      // The tutorial's Build & deploy: the nested build is refused for
+      // sign-in (`build-finish`), then the deploy ends as failed with no
+      // refusal of its own (`deployFinished(false)`)
+      const signedOut: BuildFailure = { kind: "signed-out", message: "401" };
+      const steps = walk(
+        [
+          at("done", "done"),
+          at("done", "running"),
+          at("running", "running"),
+          at("done", "running", signedOut),
+          at("done", "failed", signedOut),
+        ],
+        DEPLOYED
+      );
+      expect(steps.at(-1)).toEqual({ facts: DEPLOYED, deployed: "keep" });
+    });
+
+    it("gives a verdict to a build after a refusal it answered", () => {
+      const busy: BuildFailure = {
+        kind: "busy",
+        message: "429",
+        retryAfterSeconds: 0,
+        refusedAt: 0,
+      };
+      // `build-start` clears the refusal, so the next build speaks for itself
+      const [, build] = walk([
+        at("upcoming", "upcoming", busy),
+        at("running", "upcoming"),
+        at("failed", "upcoming"),
+      ]);
+      expect(build.facts.last).toEqual({ kind: "build", ok: false, line: 7 });
+    });
+
+    it("gives no verdict to a build a workspace switch cut off", () => {
+      const [, cut] = walk([
+        at("done", "active"),
+        at("running", "active"),
+        at("upcoming", "upcoming"),
+      ]);
+      expect(cut).toEqual({ facts: READY, deployed: "drop" });
+    });
+
+    it("opens the drawer for no refused or stopped run", () => {
+      const signedOut: BuildFailure = { kind: "signed-out", message: "401" };
+      const open = (prev: RunStates, next: RunStates) =>
+        autoOpenReason({ prev, next, deployedBefore: false });
+      // The settled build had failed: a refused or stopped rebuild goes back to it
+      expect(
+        open(at("running", "upcoming"), at("failed", "upcoming", signedOut))
+      ).toBeNull();
+      expect(
+        open(at("running", "upcoming"), at("failed", "upcoming", null, "build"))
+      ).toBeNull();
+      // The deploy before had landed: a stopped or refused one goes back to it
+      expect(
+        open(at("done", "running"), at("done", "done", null, "deploy"))
+      ).toBeNull();
+      expect(
+        open(at("done", "running"), at("done", "done", signedOut))
+      ).toBeNull();
     });
 
     it("lets a run in flight win over a stale deploy", () => {

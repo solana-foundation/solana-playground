@@ -1,4 +1,5 @@
-import { FC, useRef } from "react";
+import type { FC } from "react";
+import { useRef } from "react";
 
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import {

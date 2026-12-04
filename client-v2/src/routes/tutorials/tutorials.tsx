@@ -1,11 +1,10 @@
+import type { Disposable, TutorialFullData } from "../../utils";
 import {
-  Disposable,
   PgCommon,
   PgExplorer,
   PgRouter,
   PgTutorial,
   PgView,
-  TutorialFullData,
 } from "../../utils";
 import { handleRoute } from "../common";
 import { openPageFromLink } from "../open-page-from-link";

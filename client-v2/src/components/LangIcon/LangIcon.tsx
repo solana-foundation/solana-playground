@@ -1,4 +1,5 @@
-import { FC, useId, useMemo } from "react";
+import type { FC } from "react";
+import { useId, useMemo } from "react";
 
 import { PgLanguage, PgView } from "../../utils";
 import { QuestionMark } from "../Icons";

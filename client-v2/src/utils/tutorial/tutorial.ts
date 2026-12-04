@@ -8,9 +8,11 @@ import {
   initable,
   updatable,
 } from "../decorators";
-import { PgExplorer, TupleFiles } from "../explorer";
+import type { TupleFiles } from "../explorer";
+import { PgExplorer } from "../explorer";
 import { PgWorkspace } from "../explorer/workspace";
 import { writeWorkspaceFile } from "../explorer/workspace-file";
+import { logSaveFailure } from "../explorer/workspace-folderless";
 import { PgRouter } from "../router";
 import type {
   TutorialData,
@@ -68,11 +70,13 @@ const storage = {
     // tree would lose it.
     //
     // `updatable` calls this without awaiting it, so a failure is logged
-    // here; rethrown, it would be an unhandled rejection naming nothing
+    // here; rethrown, it would be an unhandled rejection naming nothing. A
+    // workspace being created, being deleted, or deleted while the save
+    // waited has no folder to save into (HOO-2985)
     try {
       await writeWorkspaceFile(this.PATH, JSON.stringify(state));
     } catch (e) {
-      storageLog.error(e, { report: true });
+      logSaveFailure(storageLog, e);
     }
   },
 };

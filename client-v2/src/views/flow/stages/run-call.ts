@@ -14,10 +14,8 @@ import {
   PgTerminal,
   PgTx,
 } from "../../../utils";
-import {
-  GeneratableInstruction,
-  PgProgramInteraction,
-} from "../../../utils/program-interaction";
+import type { GeneratableInstruction } from "../../../utils/program-interaction";
+import { PgProgramInteraction } from "../../../utils/program-interaction";
 import { PgCallHistory } from "../state/call-history";
 import {
   type IdlError,

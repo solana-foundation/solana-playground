@@ -89,6 +89,29 @@ const init = (config: ReporterConfig) => {
   Sentry.init(sentryOptions(config));
 };
 
+/**
+ * Whether the error's stack holds a frame Sentry can parse. Chrome's
+ * DOMExceptions (a fetch's TimeoutError, IndexedDB's UnknownError) come with
+ * no `stack` or with only their header line; Sentry then attaches frames made
+ * at the capture, which are the logger's and the same for every caller, so
+ * every such report grouped into one issue titled "withScope"
+ */
+const hasOwnFrames = (error: Error) =>
+  Sentry.defaultStackParser(error.stack ?? "").length > 0;
+
+/**
+ * The same name, message and cause as a plain `Error` with an empty stack:
+ * Sentry sends a plain error's name and message as the exception's type and
+ * value, and attaches no capture-site frames to it, which would name the
+ * reporter as the source
+ */
+const asFramelessError = (error: Error) => {
+  const plain = new Error(error.message, { cause: error.cause });
+  plain.name = error.name;
+  plain.stack = "";
+  return plain;
+};
+
 const capture = (entry: LogEntry) =>
   Sentry.withScope((scope) => {
     scope.setLevel(SEVERITY[entry.level]);
@@ -97,14 +120,22 @@ const capture = (entry: LogEntry) =>
     if (entry.context) scope.setExtras(entry.context);
 
     if (entry.error) {
+      const { error } = entry;
+      const isFrameless = !hasOwnFrames(error);
+      // With no frames to group by, the namespace is what tells causes apart
+      if (isFrameless)
+        scope.setFingerprint([entry.ns, error.name, error.message]);
       Sentry.captureException(
-        entry.error,
+        isFrameless ? asFramelessError(error) : error,
         entry.unhandled
           ? { mechanism: { handled: false, type: "auto.logger.global" } }
           : undefined
       );
     } else {
-      Sentry.captureMessage(`[${entry.ns}] ${entry.message ?? ""}`);
+      const message = entry.message ?? "";
+      // A message's frames are the capture's too; its text groups it, so a reported message keeps variable parts in `context`
+      scope.setFingerprint([entry.ns, "message", message]);
+      Sentry.captureMessage(`[${entry.ns}] ${message}`);
     }
   });
 

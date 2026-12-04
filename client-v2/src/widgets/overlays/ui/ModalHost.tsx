@@ -31,13 +31,13 @@ class ModalBoundary extends Component<
   { id: string; children: ReactNode },
   { failed: boolean }
 > {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: Error, info: ErrorInfo) {
     log.error(error, {
       report: true,
       context: { componentStack: info.componentStack },
@@ -53,7 +53,7 @@ class ModalBoundary extends Component<
     PgView.closeModal(null, this.props.id);
   }
 
-  render() {
+  override render() {
     return this.state.failed ? null : this.props.children;
   }
 }

@@ -1,5 +1,7 @@
-import { UniqueIdentifier, useDroppable } from "@dnd-kit/core";
-import { CSSProperties, FC, useEffect } from "react";
+import type { UniqueIdentifier } from "@dnd-kit/core";
+import { useDroppable } from "@dnd-kit/core";
+import type { CSSProperties, FC } from "react";
+import { useEffect } from "react";
 
 interface DroppableProps {
   id: UniqueIdentifier;

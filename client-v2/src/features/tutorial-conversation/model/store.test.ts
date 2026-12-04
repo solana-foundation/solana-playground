@@ -38,6 +38,7 @@ import {
 import hello from "../../../tutorials/hello-anchor/tutorial.json";
 import { PgExplorer } from "../../../utils/explorer/explorer";
 import { writeWorkspaceFile } from "../../../utils/explorer/workspace-file";
+import { WorkspaceFolderlessError } from "../../../utils/explorer/workspace-folderless";
 import { PgTutorial } from "../../../utils/tutorial/tutorial";
 import type { Disposable } from "../../../utils/types";
 import { PgView } from "../../../utils/view";
@@ -1361,6 +1362,26 @@ describe("PgConversation", () => {
     expect(
       logged.entries.filter((e) => e.level === "error").length
     ).toBeGreaterThanOrEqual(1);
+  });
+  it("neither reports nor tells the learner when the workspace has no folder on purpose", async () => {
+    vi.mocked(writeWorkspaceFile).mockImplementation(async (path) => {
+      throw new WorkspaceFolderlessError(path, new Error("ENOENT"));
+    });
+    open(NAME);
+    await settle();
+    PgConversation.start();
+    await settle();
+    PgConversation.pick("s1.q1", 1);
+    await settle();
+    await vi.waitFor(() =>
+      expect(
+        logged.entries.some(
+          (e) => e.level === "warn" && !!e.message?.includes("not saved")
+        )
+      ).toBe(true)
+    );
+    expect(vi.mocked(PgView.setToast)).not.toHaveBeenCalled();
+    expect(logged.entries.filter((e) => e.report)).toEqual([]);
   });
 });
 

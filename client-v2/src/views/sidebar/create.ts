@@ -1,4 +1,5 @@
-import { PgCommon, SidebarPage, SidebarPageParam } from "../../utils";
+import type { SidebarPage, SidebarPageParam } from "../../utils";
+import { PgCommon } from "../../utils";
 
 /**
  * Create a sidebar page.

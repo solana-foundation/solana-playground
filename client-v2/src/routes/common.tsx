@@ -1,13 +1,10 @@
-import {
+import type {
   Disposable,
   Elementable,
-  PgCommon,
-  PgExplorer,
-  PgRouter,
-  PgView,
   Promisable,
   SyncOrAsync,
 } from "../utils";
+import { PgCommon, PgExplorer, PgRouter, PgView } from "../utils";
 import { DEFAULT_SIDEBAR_PAGE } from "../views";
 
 type ComponentName =

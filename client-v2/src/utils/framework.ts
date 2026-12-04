@@ -1,7 +1,8 @@
 import { LINE_BREAK } from "@/shared/lib/line-break";
 
 import { PgCommon } from "./common";
-import { PgExplorer, TupleFiles } from "./explorer";
+import type { TupleFiles } from "./explorer";
+import { PgExplorer } from "./explorer";
 import { PgWorkspace } from "./explorer/workspace";
 import { ConversionError, ConversionFailedError } from "./import-error";
 import { isSeahorse, SEAHORSE_REFUSED } from "./seahorse";
@@ -363,6 +364,7 @@ export class PgFramework {
       const isCurrent = await framework.getIsCurrent(files);
       if (isCurrent) return framework;
     }
+    return undefined;
   }
 
   /**

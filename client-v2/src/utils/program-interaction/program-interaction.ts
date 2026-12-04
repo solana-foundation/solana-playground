@@ -3,14 +3,15 @@ import { PgTx } from "../tx";
 import { PgWallet } from "../wallet";
 import { PgWeb3 } from "../web3";
 import { fetchAccount, fetchAllAccounts } from "./account";
+import type { GeneratableInstruction } from "./generator";
 import {
   createGenerator,
-  GeneratableInstruction,
   generateProgramAddressFromSeeds,
   generateValue,
 } from "./generator";
 import { getMintAccounts, getPrograms, getTokenAccounts } from "./generators";
-import { getIdlType, IdlInstruction } from "./idl-types";
+import type { IdlInstruction } from "./idl-types";
+import { getIdlType } from "./idl-types";
 import { createGeneratableInstruction, fillRandom } from "./instruction";
 import { getAnchorProgram } from "./program";
 import {
