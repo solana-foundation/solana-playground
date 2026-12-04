@@ -1,4 +1,5 @@
-import { Dispatch, FC, SetStateAction, useCallback, useMemo } from "react";
+import type { Dispatch, FC, SetStateAction } from "react";
+import { useCallback, useMemo } from "react";
 
 import { Checkbox } from "@/shared/ui/checkbox";
 import { Label } from "@/shared/ui/label";

@@ -1,4 +1,5 @@
-import { FC, useEffect, useState } from "react";
+import type { FC } from "react";
+import { useEffect, useState } from "react";
 import styled, {
   css,
   ThemeProvider as StyledThemeProvider,
@@ -6,7 +7,8 @@ import styled, {
 
 import { FONTS, THEMES } from "../../themes";
 import { PgCommon } from "../../utils/common";
-import { PgTheme, Theme } from "../../utils/theme";
+import type { Theme } from "../../utils/theme";
+import { PgTheme } from "../../utils/theme";
 
 export const ThemeProvider: FC<React.PropsWithChildren<unknown>> = ({
   children,

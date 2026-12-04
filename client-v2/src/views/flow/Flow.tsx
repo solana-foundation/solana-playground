@@ -315,6 +315,7 @@ const FlowFrame = () => {
         : fallbackFocus();
     refocus.current = null;
     if (target) return focusWhenShown(target);
+    return undefined;
   }, [settings.open]);
   const closeSettings = (via: SettingsExit) => {
     if (!settings.open) return;

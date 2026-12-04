@@ -1,11 +1,5 @@
-import {
-  ChangeEvent,
-  ComponentProps,
-  FC,
-  PropsWithChildren,
-  useRef,
-  useState,
-} from "react";
+import type { ChangeEvent, ComponentProps, FC, PropsWithChildren } from "react";
+import { useRef, useState } from "react";
 
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { Button } from "@/shared/ui/button";

@@ -24,7 +24,7 @@ export const MAINNET_DEPLOY_BLOCKED = `${MAINNET_DEPLOY_BLOCKED_LINE} Deploy fro
  * deploy, so the stage sends no `deploy_failed` for it
  */
 export class MainnetDeployRefusedError extends TerminalLineError {
-  name = "MainnetDeployRefusedError";
+  override name = "MainnetDeployRefusedError";
 
   constructor() {
     super(MAINNET_DEPLOY_BLOCKED);

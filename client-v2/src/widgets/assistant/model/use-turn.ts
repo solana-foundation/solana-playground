@@ -748,8 +748,7 @@ export const useTurn = ({ open, draftKey }: TurnOptions): Turn => {
       ) {
         // The key-based backend refused the key: say whose, as the head does;
         // the error's buttons say what to do (`Thread`)
-        const { id } = current;
-        const name = id === "default" ? id : KEY_OWNER[id];
+        const name = KEY_OWNER[current.id];
         PgAssistant.addErrorWith(paramsOf(current))(
           `${name} did not accept this key.`
         );

@@ -1,5 +1,6 @@
-import { FC } from "react";
-import { DropzoneOptions, DropzoneState, useDropzone } from "react-dropzone";
+import type { FC } from "react";
+import type { DropzoneOptions, DropzoneState } from "react-dropzone";
+import { useDropzone } from "react-dropzone";
 
 import { cn } from "@/shared/lib/utils";
 import { Icon } from "@/shared/ui/icon";

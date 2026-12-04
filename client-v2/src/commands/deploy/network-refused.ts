@@ -6,5 +6,5 @@ import { TerminalLineError } from "../../utils/terminal/line-error";
  * and the assistant does not report a deployment that failed.
  */
 export class NetworkRefusedError extends TerminalLineError {
-  name = "NetworkRefusedError";
+  override name = "NetworkRefusedError";
 }

@@ -1,4 +1,8 @@
-import { DragEndEvent, DragStartEvent, UniqueIdentifier } from "@dnd-kit/core";
+import type {
+  DragEndEvent,
+  DragStartEvent,
+  UniqueIdentifier,
+} from "@dnd-kit/core";
 import {
   arrayMove,
   horizontalListSortingStrategy,
@@ -9,12 +13,12 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
+import type {
   Dispatch,
   ForwardRefExoticComponent,
   SetStateAction,
-  useState,
 } from "react";
+import { useState } from "react";
 
 import DndContext from "../Context";
 

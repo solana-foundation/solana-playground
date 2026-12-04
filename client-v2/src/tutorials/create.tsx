@@ -1,9 +1,5 @@
-import {
-  PgCommon,
-  TupleString,
-  TutorialData,
-  TutorialDataParam,
-} from "../utils";
+import type { TupleString, TutorialData, TutorialDataParam } from "../utils";
+import { PgCommon } from "../utils";
 
 /** Create tutorials with defaults. */
 export const createTutorial = (tutorial: TutorialDataParam) => {

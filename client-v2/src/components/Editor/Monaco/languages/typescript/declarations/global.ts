@@ -1,6 +1,7 @@
 import * as monaco from "monaco-editor";
 
-import { Disposable, MergeUnion, PgCommon } from "../../../../../../utils";
+import type { Disposable, MergeUnion } from "../../../../../../utils";
+import { PgCommon } from "../../../../../../utils";
 import { declarePackage } from "./helper";
 
 /** Global packages */

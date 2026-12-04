@@ -96,7 +96,7 @@ export const initAll = async (initables: Initable[]): Promise<Disposable> => {
  * @param opts decorator options
  * @returns the static class with correct types
  */
-export const declareDecorator = <C, D, U, R>(
+export const declareDecorator: <C, D, U, R>(
   sClass: C,
   opts?: {
     /** {@link derivable} decorator */
@@ -112,15 +112,15 @@ export const declareDecorator = <C, D, U, R>(
     /** {@link updatable} decorator */
     updatable?: { defaultState: U; recursive?: R };
   }
-) => {
-  return sClass as unknown as Omit<C, "prototype"> &
-    Initable &
-    DerivableState<D> &
-    U &
-    Updatable<U> &
-    OnDidChangeDefault<DerivableState<D> & U> &
-    OnDidChangeProperty<DerivableState<D>> &
-    (R extends boolean
-      ? OnDidChangePropertyRecursive<U>
-      : OnDidChangeProperty<U>);
-};
+) => Omit<C, "prototype"> &
+  Initable &
+  DerivableState<D> &
+  U &
+  Updatable<U> &
+  OnDidChangeDefault<DerivableState<D> & U> &
+  OnDidChangeProperty<DerivableState<D>> &
+  (R extends boolean
+    ? OnDidChangePropertyRecursive<U>
+    : OnDidChangeProperty<U>) =
+  // `opts` exists in the type only, to infer the decorated members
+  (sClass) => sClass as never;

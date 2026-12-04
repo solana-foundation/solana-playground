@@ -1,4 +1,5 @@
-import { BN, DecodeType } from "@coral-xyz/anchor";
+import type { DecodeType } from "@coral-xyz/anchor";
+import { BN } from "@coral-xyz/anchor";
 import type {
   Idl,
   IdlEnumFieldsNamed,

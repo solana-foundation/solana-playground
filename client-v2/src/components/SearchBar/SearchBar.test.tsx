@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import SearchBar, { SearchBarProps } from "./SearchBar";
+import type { SearchBarProps } from "./SearchBar";
+import SearchBar from "./SearchBar";
 
 // `utils` reads the settings the build injects, which only exist once the
 // app has booted

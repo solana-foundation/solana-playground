@@ -3,6 +3,7 @@ import { createLogger, toError } from "@/shared/lib/logger";
 import { networkHold } from "@/widgets/status";
 
 import { PgSession } from "../../features/auth";
+import type { SyncOrAsync, Wallet } from "../../utils";
 import {
   PgCommand,
   PgCommon,
@@ -16,8 +17,6 @@ import {
   PgView,
   PgWallet,
   PgWeb3,
-  SyncOrAsync,
-  Wallet,
 } from "../../utils";
 import { StoppedError, throwIfStopped } from "../../utils/stopped";
 import { TerminalLineError } from "../../utils/terminal/line-error";

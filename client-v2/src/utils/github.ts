@@ -1,6 +1,7 @@
 import { isNetworkFailure } from "@/shared/lib/ai";
 
-import { PgExplorer, TupleFiles } from "./explorer";
+import type { TupleFiles } from "./explorer";
+import { PgExplorer } from "./explorer";
 import { noProgramCode, PgFramework } from "./framework";
 import {
   GithubFileError,

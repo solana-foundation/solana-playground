@@ -1,11 +1,6 @@
 import { FileCode2, FileJson } from "lucide-react";
-import {
-  ComponentPropsWithoutRef,
-  forwardRef,
-  useCallback,
-  useMemo,
-  useState,
-} from "react";
+import type { ComponentPropsWithoutRef } from "react";
+import { forwardRef, useCallback, useMemo, useState } from "react";
 
 import {
   ContextMenu,
@@ -18,7 +13,8 @@ import { MenuItemText } from "@/shared/ui/menu-extras";
 
 import { PgExplorer } from "../../utils";
 import type { SortableItemCommonProps } from "../Dnd/Sortable";
-import { BaseEditorTab, EditorTabDrag } from "./BaseEditorTab";
+import type { EditorTabDrag } from "./BaseEditorTab";
+import { BaseEditorTab } from "./BaseEditorTab";
 
 /** A tab draws the design system's line icons, as its Editor tabs block
  * does: a config file gets the braces, everything else the code file */

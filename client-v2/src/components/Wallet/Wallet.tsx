@@ -1,5 +1,5 @@
+import type { FC } from "react";
 import {
-  FC,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -27,14 +27,8 @@ import {
   useRenderOnChange,
   useWallet,
 } from "../../hooks";
-import {
-  Fn,
-  PgCommon,
-  PgTheme,
-  PgView,
-  PgWallet,
-  Wallet as WalletType,
-} from "../../utils";
+import type { Fn, Wallet as WalletType } from "../../utils";
+import { PgCommon, PgTheme, PgView, PgWallet } from "../../utils";
 import ErrorBoundary from "../ErrorBoundary";
 import FadeIn from "../FadeIn";
 import Img from "../Img";

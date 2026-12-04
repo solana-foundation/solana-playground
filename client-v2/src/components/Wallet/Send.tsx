@@ -109,6 +109,7 @@ const SendExpanded = () => {
           // The button's `onError` does not see a send started by a key
           return send().catch(reportButtonFailure("send SOL"));
       }
+      return undefined;
     },
     // Make `Enter` usable elsewhere (e.g. editor new line)
     opts: { noPreventDefault: true },

@@ -1,4 +1,4 @@
-import { FC } from "react";
+import type { FC } from "react";
 
 import { Icon } from "@/shared/ui/icon";
 import { ModalFrame } from "@/widgets/overlays";

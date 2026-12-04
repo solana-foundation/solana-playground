@@ -1,4 +1,5 @@
-import { ComponentPropsWithoutRef, forwardRef } from "react";
+import type { ComponentPropsWithoutRef } from "react";
+import { forwardRef } from "react";
 
 interface ImgProps extends ComponentPropsWithoutRef<"img"> {
   /** Whether to block cross origin source */

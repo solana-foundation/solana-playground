@@ -1,4 +1,5 @@
-import { FC, useRef } from "react";
+import type { FC } from "react";
+import { useRef } from "react";
 import styled from "styled-components";
 
 import { faucetLink } from "@/shared/lib/faucet";
@@ -29,7 +30,8 @@ import { isSignInFailure } from "../../features/auth";
 import { FaucetRefusedToast } from "../../features/fund-wallet";
 import { useCopy, useRenderOnChange } from "../../hooks";
 import { NETWORK_UNREACHABLE } from "../../shared/lib/faucet-limit";
-import { Fn, PgConnection, PgView, PgWallet } from "../../utils";
+import type { Fn } from "../../utils";
+import { PgConnection, PgView, PgWallet } from "../../utils";
 import { AccountsHeldError } from "../../utils/wallet/accounts-held";
 import { KeypairFileError } from "../../utils/wallet/keypair-file";
 import Img from "../Img";

@@ -1,5 +1,6 @@
 import { InfoIcon } from "lucide-react";
-import { FC, useState } from "react";
+import type { FC } from "react";
+import { useState } from "react";
 
 import { trackImport, trackImportFailure } from "@/features/project-files";
 import { Callout, CalloutDescription } from "@/shared/ui/callout";
@@ -9,13 +10,8 @@ import { ModalFrame } from "@/widgets/overlays";
 import Input from "../../../../../components/Input";
 import UploadArea from "../../../../../components/UploadArea";
 import { useMounted } from "../../../../../hooks";
-import {
-  ImportedFile,
-  PgExplorer,
-  PgFramework,
-  PgView,
-  TupleFiles,
-} from "../../../../../utils";
+import type { ImportedFile, TupleFiles } from "../../../../../utils";
+import { PgExplorer, PgFramework, PgView } from "../../../../../utils";
 import { IMPORTED } from "./imported";
 import { useLimitRefusal } from "./useLimitRefusal";
 

@@ -1,8 +1,10 @@
-import { ComponentPropsWithoutRef, forwardRef } from "react";
+import type { ComponentPropsWithoutRef } from "react";
+import { forwardRef } from "react";
 
 import { cn } from "@/shared/lib/utils";
 
-import { PgTheme, ThemeColor } from "../../utils";
+import type { ThemeColor } from "../../utils";
+import { PgTheme } from "../../utils";
 
 export interface SvgProps extends ComponentPropsWithoutRef<"svg"> {
   color?: ThemeColor;

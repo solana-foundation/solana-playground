@@ -4,15 +4,11 @@ import {
   createOnigString,
   loadWASM,
 } from "vscode-oniguruma";
-import {
-  INITIAL,
-  IRawTheme,
-  parseRawGrammar,
-  Registry,
-  StateStack,
-} from "vscode-textmate";
+import type { IRawTheme, StateStack } from "vscode-textmate";
+import { INITIAL, parseRawGrammar, Registry } from "vscode-textmate";
 
-import { PgCommon, PgExplorer, RequiredKey } from "../../../../utils";
+import type { RequiredKey } from "../../../../utils";
+import { PgCommon, PgExplorer } from "../../../../utils";
 
 // Remove defaults https://github.com/Microsoft/monaco-editor/issues/252#issuecomment-482786867
 monaco.languages.getLanguages().forEach((lang) => {

@@ -1,4 +1,5 @@
-import { PgCommon, PgExplorer, TupleFiles } from "../../utils";
+import type { TupleFiles } from "../../utils";
+import { PgCommon, PgExplorer } from "../../utils";
 import { convertFromPlayground as convertToAnchor } from "../anchor/export";
 import { addAfter } from "../common";
 

@@ -1,9 +1,6 @@
-import {
-  UniqueIdentifier,
-  useDraggable,
-  UseDraggableArguments,
-} from "@dnd-kit/core";
-import { ForwardRefExoticComponent, KeyboardEvent } from "react";
+import type { UniqueIdentifier, UseDraggableArguments } from "@dnd-kit/core";
+import { useDraggable } from "@dnd-kit/core";
+import type { ForwardRefExoticComponent, KeyboardEvent } from "react";
 
 interface DraggableProps<P> {
   Item: ForwardRefExoticComponent<P>;

@@ -1,4 +1,5 @@
-import { MouseEvent, useCallback, useState } from "react";
+import type { MouseEvent } from "react";
+import { useCallback, useState } from "react";
 
 import { PgClientRun } from "@/features/docs-link";
 import { createLogger } from "@/shared/lib/logger";

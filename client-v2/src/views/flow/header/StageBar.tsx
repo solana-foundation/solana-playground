@@ -43,6 +43,7 @@ const StageBar: FC = () => {
         // Focus follows the shortcut, so the keyboard user lands on the tab
         // they just selected rather than being left wherever they were
         document.getElementById(`flow-stage-tab-${stage}`)?.focus();
+        return undefined;
       },
     })),
     []

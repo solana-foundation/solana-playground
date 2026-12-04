@@ -1,4 +1,5 @@
-import { KeyboardEvent, ReactNode, useEffect, useRef } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef } from "react";
 
 import { EditorTabs } from "@/shared/ui/editor-tabs";
 

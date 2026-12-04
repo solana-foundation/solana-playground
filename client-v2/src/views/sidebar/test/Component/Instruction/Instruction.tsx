@@ -1,12 +1,5 @@
-import {
-  FC,
-  ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useReducer,
-  useState,
-} from "react";
+import type { FC, ReactNode } from "react";
+import { useCallback, useEffect, useId, useReducer, useState } from "react";
 
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
@@ -16,11 +9,11 @@ import { useNetworkHold } from "@/widgets/status";
 
 import { useWallet } from "../../../../../hooks";
 import { PgCommon } from "../../../../../utils";
-import {
+import type {
   GeneratableInstruction,
   IdlInstruction,
-  PgProgramInteraction,
 } from "../../.././../../utils/program-interaction";
+import { PgProgramInteraction } from "../../.././../../utils/program-interaction";
 import { useIdl } from "../IdlProvider";
 import Interaction from "../Interaction";
 import { hasInstructionErrors } from "./instruction-errors";

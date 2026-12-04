@@ -1,10 +1,10 @@
-import {
+import type {
   ComponentPropsWithoutRef,
   Dispatch,
   FocusEvent,
-  forwardRef,
   SetStateAction,
 } from "react";
+import { forwardRef } from "react";
 
 import { cn } from "@/shared/lib/utils";
 
