@@ -1,7 +1,12 @@
 import type { Page } from "@playwright/test";
 
+import {
+  DESK,
+  PHONE,
+  TABLET,
+  WIDE_DESK,
+} from "../src/test-utils/fixtures/viewports";
 import { expect, LONG, seedWorkspace, test } from "./fixtures";
-import { DESK, PHONE, TABLET, WIDE_DESK } from "./viewports";
 
 /**
  * A load raises no ResizeObserver loop notice. The browser raises one when an

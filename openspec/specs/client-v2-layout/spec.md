@@ -12,7 +12,8 @@ The New project dialog SHALL be a short form: its title, the "Start" radio
 list, then a "Name" row with its label, and Create in the footer. A
 message about the project name SHALL show under the name field, linked to it
 with `aria-describedby`, and SHALL name the rule ("Use letters, numbers,
-spaces, - or \_."); showing it SHALL move nothing above it. The field SHALL be
+spaces, - or \_."). The dialog SHALL keep one line for the message under the
+field. Showing the message SHALL neither move nor resize anything. The field SHALL be
 marked invalid with a red edge while the message shows. A valid name SHALL
 get no edge of its own: the field stays quiet while the name is fine.
 Whether a name is taken SHALL still be checked on Create only, and typing
@@ -24,6 +25,12 @@ SHALL clear the message.
 - **THEN** the message "Use letters, numbers, spaces, - or \_." shows under the
   name field, the field is `aria-invalid` and described by the message, and
   no project is created
+
+#### Scenario: The message moves nothing
+
+- **WHEN** a user types `my.project` and presses Create on a 1920 px wide
+  window
+- **THEN** the message shows and the dialog keeps its place and its size
 
 #### Scenario: A valid name (manual)
 
@@ -144,6 +151,53 @@ create nothing.
 - **WHEN** a user opens the dialog and presses Escape
 - **THEN** the dialog closes and no project is created
 
+### Requirement: The New project dialog fits a short window
+
+From 768 px the dialog SHALL be no taller than the window. Its title, its
+close button and Create SHALL stay in view. The part above the Name field
+SHALL scroll.
+
+#### Scenario: The dialog fits a short window
+
+- **WHEN** a user opens the dialog in a 1280 by 400 px window
+- **THEN** the title, the close button and Create lie inside the window
+- **AND** nothing covers Create
+
+### Requirement: The New project dialog keeps Name and Create above a phone's keyboard
+
+Below 768 px the dialog SHALL fill the part of the screen the user sees, in
+height and in width. The dialog SHALL keep filling that part after an
+on-screen keyboard opens and after a zoom. The Name field SHALL sit at the
+foot of the dialog, with Create directly under it. The "Start" label, the
+list, the version, and "Follow a tutorial" SHALL scroll together in one area
+above the field. The field and Create SHALL stay in view while that area
+scrolls.
+
+#### Scenario: Name and Create above the keyboard
+
+- **WHEN** the visible part of a 390 by 844 px screen shrinks to 480 px tall,
+  120 px from its top, while the Name field has focus
+- **THEN** the dialog fills that part, and the field and Create lie inside it,
+  Create directly under the field
+
+#### Scenario: Name and Create in a zoomed view
+
+- **WHEN** the visible part of a 390 by 844 px screen becomes 300 by 400 px,
+  50 px from its left and 120 px from its top, while the Name field has focus
+- **THEN** the dialog fills that part, and the field and Create lie inside it
+
+#### Scenario: The starts scroll above Name and Create
+
+- **WHEN** the visible part of a 390 by 844 px screen shrinks to 400 px tall,
+  and the user scrolls to "Follow a tutorial", then back to Anchor
+- **THEN** Anchor shows whole, and the field and Create stay inside the
+  visible part
+
+#### Scenario: The keyboard on a phone (manual)
+
+- **WHEN** a user taps the Name field in iOS Safari or Android Chrome
+- **THEN** the keyboard opens and the field and Create show right above it
+
 ### Requirement: The New project dialog offers three starts
 
 The dialog SHALL offer a radio group named "Start" with the radios Anchor,
@@ -176,6 +230,17 @@ radio group, outside it. Pressing it SHALL close the dialog and open
 
 - **WHEN** a user presses "Follow a tutorial"
 - **THEN** the dialog closes and `/tutorials` opens
+
+### Requirement: Follow a tutorial waits for a project being made
+
+"Follow a tutorial" SHALL be disabled while Create makes a project. A
+press on it then SHALL do nothing.
+
+#### Scenario: Follow a tutorial while a project is being made
+
+- **WHEN** a user presses Create, then "Follow a tutorial" before the project
+  is made
+- **THEN** `/tutorials` does not open and the project opens once it is made
 
 ### Requirement: The New project dialog names the framework's version
 

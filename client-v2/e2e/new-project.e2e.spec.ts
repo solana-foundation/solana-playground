@@ -1,5 +1,13 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
+import {
+  DOCK_DESK,
+  KEYBOARD_OPEN,
+  PHONE,
+  SHORT_DESK,
+  SHORT_PHONE,
+  ZOOMED_VIEW,
+} from "../src/test-utils/fixtures/viewports";
 import {
   currentProject,
   expect,
@@ -15,7 +23,6 @@ import {
   test,
 } from "./fixtures";
 import { lineOf, linesOn, linesRead } from "./telemetry";
-import { DOCK_DESK, PHONE } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
@@ -114,6 +121,52 @@ test("client-v2-layout: Following a tutorial", async ({ seededPage: page }) => {
   await expect(
     page.getByRole("searchbox", { name: "Search tutorials" })
   ).toBeVisible();
+});
+
+test("client-v2-layout: The message moves nothing", async ({
+  seededPage: page,
+}) => {
+  await openNewProjectDialog(page);
+  const dialog = newProjectDialog(page);
+  // The opening zoom scales the box until it ends
+  await dialog.evaluate((el) =>
+    Promise.all(el.getAnimations().map((a) => a.finished))
+  );
+  const before = await dialog.boundingBox();
+
+  await dialog
+    .getByRole("textbox", { name: "Project name" })
+    .fill("my.project");
+  await dialog.getByRole("button", { name: "Create Anchor project" }).click();
+
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  expect(await dialog.boundingBox()).toEqual(before);
+});
+
+test("client-v2-layout: The dialog fits a short window", async ({
+  seededPage: page,
+}) => {
+  await page.setViewportSize(SHORT_DESK);
+  await openNewProjectDialog(page);
+  const dialog = newProjectDialog(page);
+  // The opening zoom scales the box until it ends
+  await dialog.evaluate((el) =>
+    Promise.all(el.getAnimations().map((a) => a.finished))
+  );
+
+  const create = dialog.getByRole("button", { name: "Create Anchor project" });
+  for (const part of [
+    dialog.getByRole("heading", { name: "New project" }),
+    dialog.getByRole("button", { name: "Close" }),
+    create,
+  ]) {
+    const box = await part.boundingBox();
+    if (!box) throw new Error(`${part} is hidden`);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(SHORT_DESK.height);
+  }
+  // A trial click fails when another element covers Create
+  await create.click({ trial: true });
 });
 
 test("client-v2-layout: Closing without a project", async ({
@@ -215,6 +268,132 @@ test.describe("on a phone", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
     ).toBeLessThanOrEqual(PHONE.width);
+  });
+
+  /** The part of the screen the user sees, as a `boundingBox` reports it */
+  interface Visible {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }
+
+  // Desktop Chromium has no on-screen keyboard and no focus zoom: a stand-in
+  // visual viewport moves as iOS Safari's does while the layout viewport stays
+  const openWithStandInViewport = async (page: Page) => {
+    await openNewProjectPage(page);
+    await page.evaluate(({ width, height }) => {
+      const visual = Object.assign(new EventTarget(), {
+        width,
+        height,
+        offsetLeft: 0,
+        offsetTop: 0,
+      });
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: visual,
+      });
+    }, PHONE);
+    await newProjectPage(page)
+      .getByRole("button", { name: "New project", exact: true })
+      .click();
+    return newProjectDialog(page);
+  };
+
+  const showOnly = (page: Page, visible: Visible) =>
+    page.evaluate(({ x, y, width, height }) => {
+      const visual = window.visualViewport;
+      if (!visual) throw new Error("no stand-in visual viewport");
+      Object.assign(visual, { width, height, offsetLeft: x, offsetTop: y });
+      visual.dispatchEvent(new Event("resize"));
+    }, visible);
+
+  const boxOf = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error(`${locator} is hidden`);
+    return box;
+  };
+
+  const expectInside = (visible: Visible, box: Visible) => {
+    expect(box.x).toBeGreaterThanOrEqual(visible.x);
+    expect(box.y).toBeGreaterThanOrEqual(visible.y);
+    expect(box.x + box.width).toBeLessThanOrEqual(visible.x + visible.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(visible.y + visible.height);
+  };
+
+  test("client-v2-layout: Name and Create above the keyboard", async ({
+    page,
+  }) => {
+    const dialog = await openWithStandInViewport(page);
+    const field = dialog.getByRole("textbox", { name: "Project name" });
+    const create = dialog.getByRole("button", {
+      name: "Create Anchor project",
+    });
+    await field.focus();
+    const visible = {
+      x: 0,
+      y: 120,
+      width: KEYBOARD_OPEN.width,
+      height: KEYBOARD_OPEN.height,
+    };
+    await showOnly(page, visible);
+
+    await expect.poll(() => dialog.boundingBox()).toEqual(visible);
+    const fieldBox = await boxOf(field);
+    const createBox = await boxOf(create);
+    expectInside(visible, fieldBox);
+    expectInside(visible, createBox);
+    const fieldBottom = fieldBox.y + fieldBox.height;
+    // Directly under: only the message's line and the gaps lie between
+    expect(createBox.y).toBeGreaterThan(fieldBottom);
+    expect(createBox.y - fieldBottom).toBeLessThan(createBox.height);
+  });
+
+  test("client-v2-layout: Name and Create in a zoomed view", async ({
+    page,
+  }) => {
+    const dialog = await openWithStandInViewport(page);
+    const field = dialog.getByRole("textbox", { name: "Project name" });
+    await field.focus();
+    const visible = ZOOMED_VIEW;
+    await showOnly(page, visible);
+
+    await expect.poll(() => dialog.boundingBox()).toEqual(visible);
+    expectInside(visible, await boxOf(field));
+    expectInside(
+      visible,
+      await boxOf(dialog.getByRole("button", { name: "Create Anchor project" }))
+    );
+  });
+
+  test("client-v2-layout: The starts scroll above Name and Create", async ({
+    page,
+  }) => {
+    const dialog = await openWithStandInViewport(page);
+    const visible = {
+      x: 0,
+      y: 0,
+      width: SHORT_PHONE.width,
+      height: SHORT_PHONE.height,
+    };
+    await showOnly(page, visible);
+    await expect.poll(() => dialog.boundingBox()).toEqual(visible);
+
+    const tutorial = dialog.getByRole("button", { name: /^Follow a tutorial/ });
+    await tutorial.scrollIntoViewIfNeeded();
+    await expect(tutorial).toBeInViewport();
+    const anchor = start(page, "Anchor");
+    await anchor.scrollIntoViewIfNeeded();
+    // In view through every clipping ancestor, so a list squeezed to no height fails
+    await expect(anchor).toBeInViewport({ ratio: 1 });
+    expectInside(
+      visible,
+      await boxOf(dialog.getByRole("textbox", { name: "Project name" }))
+    );
+    expectInside(
+      visible,
+      await boxOf(dialog.getByRole("button", { name: "Create Anchor project" }))
+    );
   });
 
   test("client-v2-layout: New project on a phone is a page", async ({

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { DOCK_DESK } from "../src/test-utils/fixtures/viewports";
 import { expect, LONG, startProject, test } from "./fixtures";
-import { DOCK_DESK } from "./viewports";
 
 // HOO-3023: Safari users lost every file write once the browser closed the
 // app's IndexedDB connection under it. The files backend

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { deflateRaw } from "pako";
 
+import { DESK } from "../src/test-utils/fixtures/viewports";
 import {
   currentProject,
   expect,
@@ -11,7 +12,6 @@ import {
   stubPrograms,
   test,
 } from "./fixtures";
-import { DESK } from "./viewports";
 
 /**
  * The URL follows what the page shows: Home, a page and the work each have

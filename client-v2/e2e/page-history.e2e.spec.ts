@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { DESK } from "../src/test-utils/fixtures/viewports";
 import { expect, home, LONG, projectRow, stubPrograms, test } from "./fixtures";
-import { DESK } from "./viewports";
 
 /**
  * Tutorials and Programs are history entries of their own (the navigation's

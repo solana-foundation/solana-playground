@@ -1,7 +1,7 @@
 import type { ConsoleMessage } from "@playwright/test";
 
+import { WIDE_DESK } from "../src/test-utils/fixtures/viewports";
 import { expect, homeRegion, test } from "./fixtures";
-import { WIDE_DESK } from "./viewports";
 
 // Firefox 159 panicked in the analyzer's `loadDependency` while Chromium never did
 test.use({ viewport: WIDE_DESK });

@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
 
 import type { Ask } from "../src/entities/tutorial";
+import { PHONE } from "../src/test-utils/fixtures/viewports";
 import { routeBuildServer, type TestBuildServer } from "./fakes/build-server";
 import { type TestChain, testChain } from "./fakes/chain";
 import { DEVNET, routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, test } from "./fixtures";
 import { beat, cardsFor, lesson, step, words } from "./hello-anchor";
-import { PHONE } from "./viewports";
 
 /**
  * Hello Anchor from the intro card to the finish card at 390 px, on the same

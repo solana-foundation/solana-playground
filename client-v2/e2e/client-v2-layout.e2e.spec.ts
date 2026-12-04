@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 
 import { Endpoint } from "../src/entities/cluster/model/endpoint";
+import {
+  DESK,
+  DOCK_DESK,
+  PHONE,
+  TABLET,
+  WIDE_DESK,
+} from "../src/test-utils/fixtures/viewports";
 import { requireFor } from "../src/test-utils/require-for";
 import {
   consoleTrigger,
@@ -22,16 +29,7 @@ import {
   test,
 } from "./fixtures";
 import { lineOf, linesOn, linesRead } from "./telemetry";
-import {
-  DESK,
-  DOCK_DESK,
-  openPhoneMenu,
-  openPhonePreview,
-  PHONE,
-  TABLET,
-  waitForPhonePage,
-  WIDE_DESK,
-} from "./viewports";
+import { openPhoneMenu, openPhonePreview, waitForPhonePage } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the

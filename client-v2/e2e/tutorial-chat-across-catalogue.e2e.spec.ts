@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { PHONE, WIDE_DESK } from "../src/test-utils/fixtures/viewports";
 import { expect, LONG, stubAiStatus, stubSession, test } from "./fixtures";
-import { PHONE, WIDE_DESK } from "./viewports";
 
 // HOO-2739: Back to tutorials closes the tutorial and unmounts its chat; the
 // composer's draft and a running reply's Stop are still there on the way back

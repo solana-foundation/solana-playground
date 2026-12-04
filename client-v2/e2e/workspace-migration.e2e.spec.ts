@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { DOCK_DESK } from "../src/test-utils/fixtures/viewports";
 import { expect, LONG, newProjectPage, test } from "./fixtures";
 import {
   createInDialog,
@@ -11,7 +12,6 @@ import {
   projectRow,
   seedWorkspace,
 } from "./fixtures";
-import { DOCK_DESK } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
