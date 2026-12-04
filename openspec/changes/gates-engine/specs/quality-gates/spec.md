@@ -175,10 +175,7 @@ With `--base <ref>`, `yarn gates:check` SHALL compare the list with its copy at 
 It SHALL exit with an error on a line whose finding's kind and key that copy lacks. A line is exempt when the merge
 base does not compare its finding's kind, or when the kind's check accepts the line as new. The merge base compares a
 kind that its `quality.config.json`, read with `git show`, binds to a check. A line of its copy holds each kind its
-bindings give the line's gate there. Until `master` holds the configuration, a merge base without it compares the
-kinds the head binds to a gate that its map, `.claude/skills/quality-gates/settled-by.json`, settles by a check. Until
-the reader of the old lists is removed, the merge base also compares the kind whose old list it holds, one key per
-line.
+bindings give the line's gate there. A merge base without the configuration compares no kind.
 
 #### Scenario: A line the base branch removed after the head branched
 
@@ -200,24 +197,15 @@ line.
 
 #### Scenario: The pull request that adds a scripted gate
 
-- **GIVEN** a base branch whose configuration binds none of the kinds of a gate and that holds no old list of it
+- **GIVEN** a base branch whose configuration binds none of the kinds of a gate
 - **WHEN** `yarn gates:check --base <ref>` runs over lines for that gate
 - **THEN** passes the comparison
 
-#### Scenario: A base branch with only the map
+#### Scenario: A base branch without the configuration
 
-- **GIVEN** a base branch with no configuration, whose map settles a gate by a check and whose list lacks a line of
-  that gate
+- **GIVEN** a base branch with no `quality.config.json`, whose list lacks a line the head's list has
 - **WHEN** `yarn gates:check --base <ref>` runs
-- **THEN** exits with an error, naming the line
-
-#### Scenario: A base branch with only the old scenario list
-
-- **GIVEN** a base branch with no configuration, no map, and no shared list, whose old scenario list lacks a
-  scenario's line
-- **WHEN** `yarn gates:check --base <ref>` runs over the shared list holding that scenario's line under
-  `specs/scenario-has-test`
-- **THEN** exits with an error, naming the line
+- **THEN** passes the comparison
 
 ### Requirement: A shrink-only list only shrinks
 

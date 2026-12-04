@@ -34,7 +34,6 @@ import {
   splitGate,
 } from "./lint-gates.mjs";
 
-const EMPTY_MAP = "{}";
 const ENCODING = "utf8";
 const PACKAGE_JSON = "package.json";
 const ESLINT = "eslint";
@@ -129,29 +128,12 @@ const parseArgs = (args) => {
 
 const entryOf = (id, key) => `${id}${ENTRY_SEPARATOR}${key}`;
 
-/** The kinds the merge base compares, and its listed findings as kind and key entries */
-const baseView = async (root, base, layout, bindings) => {
+/** A base without `quality.config.json` binds no kind, so each line of the head's list counts as allowed (gates-engine design.md, decision 3) */
+const baseView = async (root, base, layout) => {
   const config = await readConfigAt(root, base);
-  let compared;
-  let kindIdsOf;
-  if (config) {
-    const atBase = readBindings(config, new Map());
-    compared = atBase.kindIds();
-    kindIdsOf = atBase.kindIdsOf;
-  } else {
-    // The map names gates only, so the head's bindings supply their kinds
-    const mapPath = layout.legacy?.map;
-    const text = mapPath && (await readAt(root, base, mapPath));
-    const map = parseJson(text ?? EMPTY_MAP, mapPath, base);
-    const mapped = new Set(
-      Object.entries(map)
-        .filter(([, entry]) => entry.check)
-        .map(([gate]) => gate)
-    );
-    kindIdsOf = (gate) => (mapped.has(gate) ? bindings.kindIdsOf(gate) : []);
-    compared = new Set([...mapped].flatMap(kindIdsOf));
-  }
   const entries = new Set();
+  if (!config) return { compared: new Set(), entries };
+  const { kindIds, kindIdsOf } = readBindings(config, new Map());
   for (const line of (await readListAt(root, base, layout.excludeList)) ?? []) {
     const parsed = parseLine(line);
     if (!parsed) continue;
@@ -159,14 +141,7 @@ const baseView = async (root, base, layout, bindings) => {
       entries.add(entryOf(id, parsed.key));
     }
   }
-  for (const old of layout.legacy?.lists ?? []) {
-    const keys = await readListAt(root, base, old.path);
-    if (keys === undefined) continue;
-    const id = kindId(old.check, old.kind);
-    compared.add(id);
-    for (const key of keys) entries.add(entryOf(id, key));
-  }
-  return { compared, entries };
+  return { compared: kindIds(), entries };
 };
 
 // The linter's parser, so a weight the linter accepts is the weight that decides failing
@@ -393,7 +368,7 @@ export const runWith = (ruleIsOn) => async (root, args) => {
   let grown = [];
   if (base) {
     grown = await grownEntries(root, base, layout);
-    const { compared, entries } = await baseView(root, base, layout, bindings);
+    const { compared, entries } = await baseView(root, base, layout);
     // A line naming no finding is stale, which its own section reports
     added = [...listedSet].filter((l) => {
       const f = byLine.get(l);

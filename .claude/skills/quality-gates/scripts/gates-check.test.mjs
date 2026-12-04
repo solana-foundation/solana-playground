@@ -20,15 +20,11 @@ import { REPORT, run, runWith } from "./gates-check.mjs";
 import { INDEX, LEFT_TO_REVIEW } from "./lint-gates.mjs";
 
 const SHRINK_LIST = "client-v2/baseline.json";
-const LEGACY = {
-  map: ".claude/skills/quality-gates/settled-by.json",
-  lists: [
-    {
-      check: "scenario-coverage",
-      kind: "untested-scenario",
-      path: ".claude/skills/quality-spec-coverage/excluded.txt",
-    },
-  ],
+// Spelled out, not built with REPORT, so a formatter that drops a part fails the test
+const REPORTED_LINE = {
+  ruleOff: "architecture/owner: layers/owned-literal",
+  grown: "client-v2/baseline.json: src/added.ts",
+  kept: "client-v2/baseline.json: src/kept.ts",
 };
 const LAYOUT = {
   client: "client-v2",
@@ -36,7 +32,6 @@ const LAYOUT = {
   checks: ".claude/skills/quality-gates/checks",
   excludeList: ".claude/skills/quality-gates/excluded.txt",
   shrinkOnly: [SHRINK_LIST],
-  legacy: LEGACY,
 };
 const LIST_PATH = LAYOUT.excludeList;
 const { sections } = REPORT;
@@ -239,7 +234,6 @@ describe("quality-gates: A rule nothing turns on", () => {
     `{ files: ["**/*.js"], rules: { "${RULE_ID}": "off" } }`,
     `{}`,
   ];
-  const OFF = REPORT.ruleOff(GATE.owner, RULE_ID);
 
   describe("WHEN a gate is bound to an ESLint rule that is off, or absent, for every linted file", () => {
     const results = actedBy(async () => {
@@ -253,7 +247,7 @@ describe("quality-gates: A rule nothing turns on", () => {
     it("THEN exits with an error, naming the gate and the rule", () => {
       for (const result of results()) {
         assert.equal(result.code, 1, result.output);
-        sectionHas(result.output, sections.rulesOff, OFF);
+        sectionHas(result.output, sections.rulesOff, REPORTED_LINE.ruleOff);
       }
     });
   });
@@ -698,7 +692,7 @@ describe("quality-gates: A line the base list lacks", () => {
 });
 
 describe("quality-gates: The pull request that adds a scripted gate", () => {
-  describe("GIVEN a base branch whose configuration binds none of the kinds of a gate and that holds no old list of it", () => {
+  describe("GIVEN a base branch whose configuration binds none of the kinds of a gate", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over lines for that gate", () => {
       const result = actedBy(async () => {
         const root = await checkFixture({
@@ -725,77 +719,20 @@ describe("quality-gates: The pull request that adds a scripted gate", () => {
   });
 });
 
-describe("quality-gates: A base branch with only the map", () => {
-  describe("GIVEN a base branch with no configuration, whose map settles a gate by a check and whose list lacks a line of that gate", () => {
+describe("quality-gates: A base branch without the configuration", () => {
+  describe("GIVEN a base branch with no `quality.config.json`, whose list lacks a line the head's list has", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs", () => {
       const result = actedBy(async () =>
-        againstBase(
-          await nextRoot(),
-          {
-            [LEGACY.map]: JSON.stringify({ [GATE.heavy]: { check: FAKE } }),
-            ...listOf(HEAVY_LINE.x),
-          },
-          {
-            ...gatesAndConfig(HEAVY, [fake(GATE.heavy)]),
-            [FAKE_CHECK_PATH]: fakeCheck([kindOf(GATE.heavy)]),
-            ...findingsOf(
-              finding(GATE.heavy, KEY.x),
-              finding(GATE.heavy, KEY.y)
-            ),
-            ...listOf(HEAVY_LINE.x, HEAVY_LINE.y),
-          }
-        )
+        againstBase(await nextRoot(), listOf(HEAVY_LINE.x), {
+          ...gatesAndConfig(HEAVY, [fake(GATE.heavy)]),
+          [FAKE_CHECK_PATH]: fakeCheck([kindOf(GATE.heavy)]),
+          ...findingsOf(finding(GATE.heavy, KEY.x), finding(GATE.heavy, KEY.y)),
+          ...listOf(HEAVY_LINE.x, HEAVY_LINE.y),
+        })
       );
 
-      it("THEN exits with an error, naming the line", () => {
-        assert.equal(result().code, 1);
-        sectionHas(
-          result().output,
-          sections.added(LIST_PATH, BASE),
-          HEAVY_LINE.y
-        );
-      });
-    });
-  });
-});
-
-describe("quality-gates: A base branch with only the old scenario list", () => {
-  // The old list's check and kind, bound to a gate of the fixture
-  const [OLD] = LEGACY.lists;
-  const SCENARIO_GATE = "specs/scenario-has-test";
-  const SCENARIO = { a: "cap: A", b: "cap: B" };
-  const scenarioFinding = (key, where) => ({ kind: OLD.kind, key, where });
-  const LINE = {
-    a: line(SCENARIO_GATE, SCENARIO.a),
-    b: line(SCENARIO_GATE, SCENARIO.b),
-  };
-
-  describe("GIVEN a base branch with no configuration, no map, and no shared list, whose old scenario list lacks a scenario's line", () => {
-    describe("WHEN `yarn gates:check --base <ref>` runs over the shared list holding that scenario's line under `specs/scenario-has-test`", () => {
-      const result = actedBy(async () =>
-        againstBase(
-          await nextRoot(),
-          { [OLD.path]: `# old\n${SCENARIO.a}\n` },
-          {
-            ...gatesAndConfig({ [SCENARIO_GATE]: 0.8 }, [
-              { gate: SCENARIO_GATE, check: OLD.check, kinds: [OLD.kind] },
-            ]),
-            [path.posix.join(LAYOUT.checks, `${OLD.check}.mjs`)]: fakeCheck([
-              OLD.kind,
-            ]),
-            ...findingsOf(
-              scenarioFinding(SCENARIO.a, "s:1"),
-              scenarioFinding(SCENARIO.b, "s:2")
-            ),
-            ...listOf(LINE.a, LINE.b),
-          }
-        )
-      );
-
-      it("THEN exits with an error, naming the line", () => {
-        assert.equal(result().code, 1);
-        sectionHas(result().output, sections.added(LIST_PATH, BASE), LINE.b);
-        assert.ok(!linesOf(result().output).includes(listed(LINE.a)));
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -805,7 +742,6 @@ const ENTRY = { kept: "src/kept.ts", added: "src/added.ts" };
 const shrinkListOf = (...entries) => ({
   [SHRINK_LIST]: JSON.stringify(entries),
 });
-const GROWN = REPORT.listEntry(SHRINK_LIST, ENTRY.added);
 
 describe("quality-gates: An entry the base copy lacks", () => {
   describe("GIVEN a base branch whose copy of a shrink-only list lacks an entry the head's copy has", () => {
@@ -820,11 +756,9 @@ describe("quality-gates: An entry the base copy lacks", () => {
 
       it("THEN exits with an error, naming the list and the entry", () => {
         assert.equal(result().code, 1, result().output);
-        sectionHas(result().output, sections.grown(BASE), GROWN);
+        sectionHas(result().output, sections.grown(BASE), REPORTED_LINE.grown);
         assert.ok(
-          !result().output.includes(
-            listed(REPORT.listEntry(SHRINK_LIST, ENTRY.kept))
-          ),
+          !result().output.includes(listed(REPORTED_LINE.kept)),
           result().output
         );
       });
@@ -850,7 +784,7 @@ describe("quality-gates: A list the head no longer declares", () => {
 
       it("THEN exits with an error, naming the list and the entry", () => {
         assert.equal(result().code, 1, result().output);
-        sectionHas(result().output, sections.grown(BASE), GROWN);
+        sectionHas(result().output, sections.grown(BASE), REPORTED_LINE.grown);
       });
     });
   });

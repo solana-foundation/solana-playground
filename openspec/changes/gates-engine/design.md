@@ -92,9 +92,9 @@ so a line splits at its first one. A line whose gate no check settles is stale.
 A line for a gate the base branch does not compare is an allowed addition. The pull request that adds a scripted gate
 lists the violations the code already has, and the base comparison would otherwise fail it. From the next pull request
 on, the gate's lines only shrink. The base branch compares a finding kind when its `quality.config.json`, read with
-`git show`, binds the kind to a check. Until task 4.1, a base branch without the configuration compares the kinds of a
-gate its `settled-by.json` maps to a check. Until then, a base branch that holds a gate's old list also compares that
-gate's kind (Migration Plan). The base's configuration is JSON, so no code of the base branch runs.
+`git show`, binds the kind to a check. A base branch without the configuration compares no kind. Task 4.1 removed the
+readers of the first map and the old scenario list once `master` held the configuration (Migration Plan). The base's
+configuration is JSON, so no code of the base branch runs.
 
 The comparison is keyed on the kind, not the gate. A gate key let a pull request re-bind a kind to a gate the base
 did not compare and list any number of its findings. Every comparison reads the merge base of `<ref>` and `HEAD`. The
@@ -230,18 +230,36 @@ the source with TypeScript's parser. `Cluster` is derived from that array, so th
   `Cluster` would become a second copy.
 - A test that fails when the lint list and `Cluster` differ: rejected, because it keeps two lists.
 
+### 15. Two judgement gates land with the engine
+
+`architecture/record-with-operations` and `tests/mock-what-cannot-load` weigh 0.6 and are tested by judgement. No
+binding settles either, so `INDEX.md` lists both as left to `gates-review`. From the merge on, `gates-review` reports
+a violation of either as `important` on every pull request it reviews.
+
+### 16. Cognitive complexity is a warning absorbed once
+
+`yarn lint` warns on a function whose cognitive complexity passes 25 (`sonarjs/cognitive-complexity`). The functions
+already over the limit raise `--max-warnings` once, in this change, to the rebased tree's total. That raise is the one
+exception to the `client-v2/CLAUDE.md` rule that a pull request never adds a warning. From the next pull request on, the
+total only falls. Decided on 2026-12-03.
+
+- An exclude list of the functions over the limit: rejected, because `--max-warnings` already counts the same debt.
+- A disable comment on each function over the limit: rejected, because it takes the debt out of the warning total.
+- The rule at `error`: rejected, because `yarn lint` would fail until every function over the limit is rewritten.
+
 ## Risks / Trade-offs
 
 - [The pull request's base, foundation `master`, has the scenario list
   (`.claude/skills/quality-spec-coverage/excluded.txt`) but no map, no shared list, and no architecture list, so a
   comparison that reads only the shared list skips, and one that allows every gate the base map lacks allows every
-  line] → Until task 4.1, the engine also reads the base branch's scenario list, translates each line to
-  `specs/scenario-has-test: <key>`, and counts that gate as compared on the base branch. The scenario lines keep
-  shrinking through this pull request, with the check's "`(manual)` on the base branch" rule still applied. The
-  import-graph gates have no list on the base branch, so their lines enter as allowed additions, as they would for
+  line] → Until task 4.1, the engine also read the base branch's scenario list, translated each line to
+  `specs/scenario-has-test: <key>`, and counted that gate as compared on the base branch. The scenario lines kept
+  shrinking through that pull request, with the check's "`(manual)` on the base branch" rule still applied. The
+  import-graph gates had no list on the base branch, so their lines entered as allowed additions, as they would for
   any new scripted gate.
 - [A finding key changes format between the old lists and the new one, so every line looks new] → The translation in
-  the compatibility reader is the only one, and its test pins a scenario line read from a base branch.
+  the compatibility reader was the only one, and its test pinned a scenario line read from a base branch. Task 4.1
+  removed both.
 - [Checking ESLint entries reads the configuration of every linted file and slows the run] → The configuration is
   computed, never applied. If the cost shows, the engine caches it per file pattern.
 - [Two tools can claim one gate, or two gates one kind] → A gate two bindings settle in full and a kind two bindings

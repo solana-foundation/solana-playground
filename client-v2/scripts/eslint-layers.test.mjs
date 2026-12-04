@@ -287,7 +287,6 @@ const DEVNET = 'export const c = "devnet";\n';
 const OUTSIDE_OWNER = ["src/widgets/home/model/probe.ts", "api/probe.mjs"];
 
 // Scenario titles stay literal: the coverage check reads only literal titles
-// Scenario titles stay literal: the coverage check reads only literal titles
 describe("client-v2-layers: A cluster name outside its owner", () => {
   describe('WHEN a production file under `src/` or `api/` outside `src/entities/cluster/` holds the string `"devnet"`', () => {
     const errorsOf = OUTSIDE_OWNER.map((file) => lintedBefore(file, DEVNET));
@@ -380,46 +379,9 @@ const readOnDisk = (file) =>
     .readFile(path.join(cwd, file), ENCODING)
     .catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
 
-describe("the owned-literal baseline", () => {
-  it("lists, sorted, only files that still spell a cluster name", async () => {
-    const files =
-      layersConfig.find((o) => o.rules?.[OWNED_LITERAL] === "off")?.files ?? [];
-    assert.deepEqual(await staleEntriesWith(readOnDisk)(files), []);
-    assert.deepEqual(files, files.toSorted());
-  });
-});
-
-const PROBE = "src/widgets/home/model/probe.ts";
-const MISSING = "src/widgets/home/model/missing.ts";
-const probeHolding = (text) => async (file) =>
-  file === PROBE ? text : undefined;
-
-/** The stale entries of `files` as `read` finds them, read in the enclosing describe's `before` hook */
-const staleBefore = (read, files) => {
-  let stale;
-  before(async () => {
-    stale = await staleEntriesWith(read)(files);
-  });
-  return () => stale;
-};
-
-describe("client-v2-layers: A listed file that no longer spells a cluster name", () => {
-  describe("WHEN a file on the rule's baseline list holds no cluster name", () => {
-    const stale = staleBefore(probeHolding("export const c = 1;\n"), [PROBE]);
-
-    it("THEN fails `scripts/eslint-layers.test.mjs`, naming the file", () =>
-      assert.deepEqual(stale(), [STALE.clean(PROBE)]));
-  });
-});
-
-describe("client-v2-layers: A listed file that no longer exists", () => {
-  describe("WHEN the rule's baseline list names a file that does not exist", () => {
-    const stale = staleBefore(probeHolding(DEVNET), [PROBE, MISSING]);
-
-    it("THEN fails `scripts/eslint-layers.test.mjs`, naming the file", () =>
-      assert.deepEqual(stale(), [STALE.missing(MISSING)]));
-  });
-});
+/** The loaded config exposes the baseline only as the `files` of the entry that turns the owned-literal rule off */
+const baselineOf = (config) =>
+  config.find((o) => o.rules?.[OWNED_LITERAL] === "off")?.files ?? [];
 
 /** eslint-layers.js loaded again with `baseline` in place of its JSON file */
 const layersConfigWith = (baseline) => {
@@ -438,6 +400,48 @@ const layersConfigWith = (baseline) => {
     for (const [id, cached] of saved) requireHere.cache[id] = cached;
   }
 };
+
+describe("the owned-literal baseline", () => {
+  it("lists, sorted, only files that still spell a cluster name", async () => {
+    const files = baselineOf(layersConfig);
+    assert.deepEqual(await staleEntriesWith(readOnDisk)(files), []);
+    assert.deepEqual(files, files.toSorted());
+  });
+});
+
+const PROBE = "src/widgets/home/model/probe.ts";
+const MISSING = "src/widgets/home/model/missing.ts";
+const probeHolding = (text) => async (file) =>
+  file === PROBE ? text : undefined;
+
+/** The stale entries of the baseline list `listed` loads into eslint-layers.js, read in the enclosing describe's `before` hook */
+const staleOfBaseline = (read, listed) => {
+  let stale;
+  before(async () => {
+    stale = await staleEntriesWith(read)(baselineOf(layersConfigWith(listed)));
+  });
+  return () => stale;
+};
+
+describe("client-v2-layers: A listed file that no longer spells a cluster name", () => {
+  describe("WHEN a file on the rule's baseline list holds no cluster name", () => {
+    const stale = staleOfBaseline(probeHolding("export const c = 1;\n"), [
+      PROBE,
+    ]);
+
+    it("THEN fails `scripts/eslint-layers.test.mjs`, naming the file", () =>
+      assert.deepEqual(stale(), [STALE.clean(PROBE)]));
+  });
+});
+
+describe("client-v2-layers: A listed file that no longer exists", () => {
+  describe("WHEN the rule's baseline list names a file that does not exist", () => {
+    const stale = staleOfBaseline(readOnDisk, [MISSING]);
+
+    it("THEN fails `scripts/eslint-layers.test.mjs`, naming the file", () =>
+      assert.deepEqual(stale(), [STALE.missing(MISSING)]));
+  });
+});
 
 describe("an empty owned-literal baseline", () => {
   it("still lints, the rule on every file", async () => {

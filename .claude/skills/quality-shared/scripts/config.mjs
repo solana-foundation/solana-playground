@@ -45,17 +45,6 @@ const EXPECTED = {
       Array.isArray(v) && v.every((g) => isText(g?.dir) && isTexts(g?.include)),
     "an array of { dir, include } with include an array of globs",
   ],
-  // Read only while a base branch predates the configuration
-  legacy: [
-    (v) =>
-      v === undefined ||
-      (isText(v.map) &&
-        Array.isArray(v.lists) &&
-        v.lists.every(
-          (l) => isText(l?.check) && isText(l?.kind) && isText(l?.path)
-        )),
-    "absent, or { map, lists } with each list { check, kind, path }",
-  ],
 };
 
 // Every key a reader of the configuration takes without a fallback
@@ -74,7 +63,6 @@ const SHAPE = {
   "layout.tests": EXPECTED.testGroups,
   "layout.importGraph.roots": EXPECTED.texts,
   "layout.importGraph.layers": EXPECTED.text,
-  "layout.legacy": EXPECTED.legacy,
   "limits.coupling": EXPECTED.positiveInteger,
   bindings: EXPECTED.array,
 };
