@@ -27,8 +27,8 @@ icon set.
   files do: no build refusal, no import refusal, and Anchor's
   `getIsCurrent` has no Seahorse exception. Accepted cost: a Seahorse
   repository with Anchor's placeholder `lib.rs` imports as an Anchor program
-  without its Python, and Build on a Seahorse project fails as any project
-  with no Rust does, without naming Seahorse. Rejected alternative: a
+  without its Python, and Build sends a Seahorse project's Python to the
+  build server, which fails it without naming Seahorse. Rejected alternative: a
   detector with its own refusals in import and Build, which gated a framework
   nobody is expected to use since launch.
 - **The `framework` values lose `seahorse`**; `reason` keeps `compile`, which

@@ -140,10 +140,12 @@ A project holding Seahorse's Python (a `.py` file under `src/` that imports
 `seahorse.prelude`), whether the user already had it, it came from a shared
 link, or it is a started Hello Seahorse tutorial, SHALL open with its files
 unchanged, as any project does. The Playground SHALL give Seahorse no handling
-of its own: Build treats it as any project with no Rust under `src/`, and
-Export downloads it as is (`project-export`).
+of its own: Build sends its `src/` files to the build server as for any
+project, and Export downloads it as is (`project-export`).
 
-#### Scenario: Opening a shared Seahorse project (manual)
+#### Scenario: Building a Seahorse project
 
-- **WHEN** a user opens a shared link to a project whose program is Seahorse
-- **THEN** the project opens with its `.py` files in the explorer, unchanged
+- **WHEN** a user builds a project whose only file under `src/` is
+  `fizzbuzz.py`, importing `seahorse.prelude`
+- **THEN** Build sends `src/fizzbuzz.py` to the build server, as it sends
+  any project's `src/` files, and shows the server's answer
