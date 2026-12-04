@@ -1,6 +1,7 @@
 // The whole ESLint configuration. The first objects rebuild `eslint-config-react-app` 7 from its plugins, the
 // rest are the project's own; a later object wins on a rule both set.
 
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sdl from "@microsoft/eslint-plugin-sdl";
@@ -81,7 +82,8 @@ const UNUSED_VARS = {
   caughtErrors: "none",
 };
 
-const LAYERS = "src/{app,features,shared,entities,widgets}/**";
+const LAYER_MODEL = createRequire(import.meta.url)("./layers.json");
+const LAYERS = `${LAYER_MODEL.root}/{${LAYER_MODEL.layers.join(",")}}/**`;
 
 /** `eslint-config-react-app` 7, `index.js` and `base.js` */
 const reactApp = [

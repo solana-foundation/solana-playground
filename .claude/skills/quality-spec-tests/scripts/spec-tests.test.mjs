@@ -9,12 +9,15 @@ import {
   rootAbove,
 } from "../../quality-shared/scripts/config.mjs";
 import {
+  actedBy,
   commitBase,
   fixtureConfig,
   gitIn,
+  linkClientModules,
   tempRoots,
   writeAll,
 } from "../../quality-shared/scripts/fixture.mjs";
+import { typescriptIn } from "../../quality-shared/scripts/typescript.mjs";
 import {
   extractScenarios,
   extractTestSites,
@@ -51,7 +54,18 @@ const testLine = (name, body = "") =>
   `it("${CAPABILITY}: ${name}", () => {${body}});\n`;
 const key = (name) => keyOf({ capability: CAPABILITY, name });
 
+const REAL_ROOT = await rootAbove(path.dirname(fileURLToPath(import.meta.url)));
+const REAL_CONFIG = await readConfig(REAL_ROOT);
+const TS = typescriptIn(path.join(REAL_ROOT, REAL_CONFIG.layout.client));
+
 const nextRoot = tempRoots("spec-tests-");
+
+/** A folder whose client links the real client's packages, for a run that parses test files */
+const nextRepo = async () => {
+  const dir = await nextRoot();
+  await linkClientModules(dir, CONFIG.layout.client);
+  return dir;
+};
 
 const layout = (dir, { spec, titles }) =>
   writeAll(dir, {
@@ -99,7 +113,7 @@ describe("spec:coverage under a git hook", () => {
     Object.assign(process.env, hook);
     let result;
     try {
-      const dir = await nextRoot();
+      const dir = await nextRepo();
       await layout(dir, { spec: SPEC, titles: [TITLE] });
       await commitBase(dir);
       await layout(dir, { spec: SPEC, titles: [TITLE, TITLE] });
@@ -128,12 +142,15 @@ describe("scenario-tests: Every pair", () => {
   ];
 
   describe("WHEN `yarn spec:coverage --pairs` runs without `--base`", () => {
-    it("THEN prints a row for every scenario that has a test", async () => {
-      const dir = await nextRoot();
+    const result = actedBy(async () => {
+      const dir = await nextRepo();
       await layout(dir, FIXTURE);
-      const result = await run(dir, ARGS.pairs);
-      assert.equal(result.code, 0);
-      assert.deepEqual(result.output.split("\n"), ROWS);
+      return run(dir, ARGS.pairs);
+    });
+
+    it("THEN prints a row for every scenario that has a test", () => {
+      assert.equal(result().code, 0);
+      assert.deepEqual(result().output.split("\n"), ROWS);
     });
   });
 });
@@ -171,8 +188,8 @@ describe("scenario-tests: A rewritten copy of a scenario", () => {
   };
 
   describe("WHEN `yarn spec:coverage --pairs --base <ref>` runs on a branch that rewrites one copy of a scenario that `openspec/specs/` and an active change both hold", () => {
-    it("THEN prints the row with the rewritten copy's spec file and line", async () => {
-      const dir = await nextRoot();
+    const result = actedBy(async () => {
+      const dir = await nextRepo();
       await writeAll(dir, {
         ...CONFIG_TEXT,
         [TEST_FILE]: testLine(FIXTURE.inChange) + testLine(FIXTURE.inMain),
@@ -180,9 +197,12 @@ describe("scenario-tests: A rewritten copy of a scenario", () => {
       });
       await commitBase(dir);
       await writeAll(dir, specs(FIXTURE.clauseAfter, FIXTURE.clauseAfter));
-      const result = await run(dir, ARGS.pairsAgainstBase);
-      assert.equal(result.code, 0);
-      assert.deepEqual(specColumn(result.output), EXPECTED);
+      return run(dir, ARGS.pairsAgainstBase);
+    });
+
+    it("THEN prints the row with the rewritten copy's spec file and line", () => {
+      assert.equal(result().code, 0);
+      assert.deepEqual(specColumn(result().output), EXPECTED);
     });
   });
 });
@@ -192,13 +212,16 @@ describe("scenario-tests: A scenario an active change holds", () => {
   const BLOCK = scenarioBlock(NAME, NAME);
 
   describe("WHEN `yarn spec:coverage --pairs` runs without `--base` over a scenario that `openspec/specs/` and an active change both hold", () => {
-    it("THEN prints the row with the active change's spec file and line", async () => {
-      const dir = await nextRoot();
+    const result = actedBy(async () => {
+      const dir = await nextRepo();
       await layout(dir, { spec: BLOCK, titles: [NAME] });
       await writeAll(dir, { [CHANGE_SPEC_FILE]: DELTA_HEADING + BLOCK });
-      const result = await run(dir, ARGS.pairs);
-      assert.equal(result.code, 0);
-      assert.deepEqual(specColumn(result.output), {
+      return run(dir, ARGS.pairs);
+    });
+
+    it("THEN prints the row with the active change's spec file and line", () => {
+      assert.equal(result().code, 0);
+      assert.deepEqual(specColumn(result().output), {
         [key(NAME)]: `${CHANGE_SPEC_FILE}:2`,
       });
     });
@@ -209,18 +232,19 @@ describe("scenario-tests: The pairs of a branch", () => {
   const FIXTURE = {
     reworded: "Reworded",
     retested: "Retested",
+    untracked: "Untracked",
     unchanged: "Unchanged",
     newBody: " assert.ok(true); ",
   };
   const spec = (clause) =>
-    `#### Scenario: Reworded\n- **WHEN** ${clause}\n#### Scenario: Retested\n#### Scenario: Unchanged\n`;
+    `#### Scenario: Reworded\n- **WHEN** ${clause}\n#### Scenario: Retested\n#### Scenario: Untracked\n#### Scenario: Unchanged\n`;
   const test = (name, body) => ({
     [`${TEST_DIR}/${name.toLowerCase()}.test.mjs`]: testLine(name, body),
   });
 
-  describe("WHEN `yarn spec:coverage --pairs --base <ref>` runs on a branch that changes one scenario's text and the test file of one other scenario", () => {
-    it("THEN prints a row for each of the two scenarios and no other row", async () => {
-      const dir = await nextRoot();
+  describe("WHEN `yarn spec:coverage --pairs --base <ref>` runs on a branch that changes one scenario's text, changes the test file of a second, and adds an untracked test file for a third", () => {
+    const result = actedBy(async () => {
+      const dir = await nextRepo();
       await writeAll(dir, {
         ...CONFIG_TEXT,
         [SPEC_FILE]: spec("before"),
@@ -232,12 +256,18 @@ describe("scenario-tests: The pairs of a branch", () => {
       await writeAll(dir, {
         [SPEC_FILE]: spec("after"),
         ...test(FIXTURE.retested, FIXTURE.newBody),
+        ...test(FIXTURE.untracked),
       });
-      const result = await run(dir, ARGS.pairsAgainstBase);
-      assert.equal(result.code, 0);
+      return run(dir, ARGS.pairsAgainstBase);
+    });
+
+    it("THEN prints a row for each of the three scenarios and no other row", () => {
+      assert.equal(result().code, 0);
       assert.deepEqual(
-        result.output.split("\n").map((row) => row.split("\t")[0]),
-        [key(FIXTURE.retested), key(FIXTURE.reworded)]
+        result()
+          .output.split("\n")
+          .map((row) => row.split("\t")[0]),
+        [key(FIXTURE.retested), key(FIXTURE.reworded), key(FIXTURE.untracked)]
       );
     });
   });
@@ -268,25 +298,41 @@ describe("spec:coverage", () => {
     );
   });
 
+  const titlesIn = (source) =>
+    extractTestSites(TS, "probe.test.ts", source)
+      .map((s) => s.title)
+      .sort();
+
   const SOURCE = `
       describe("${CAPABILITY}: Kept", () => {});
       test.describe("${CAPABILITY}: Grouped", () => {});
       it("${CAPABILITY}: Flat", () => {});
       test.only("${CAPABILITY}: Only", () => {});
+      it.skipIf(process.env.CI)("${CAPABILITY}: Conditional", () => {});
       describe.skip("${CAPABILITY}: Parked", () => {});
       it.todo("${CAPABILITY}: Later");
       test.fixme("${CAPABILITY}: Broken", () => {});
       test.describe.skip("${CAPABILITY}: Off", () => {});
     `;
-  const COUNTED = ["Flat", "Grouped", "Kept", "Only"];
+  const COUNTED = ["Conditional", "Flat", "Grouped", "Kept", "Only"];
 
-  it("counts it, describe, and test.describe titles, not their skip, fixme, or todo forms", () => {
-    assert.deepEqual(
-      extractTestSites(SOURCE)
-        .map((s) => s.title)
-        .sort(),
-      COUNTED.map(key)
-    );
+  it("counts it, describe, test.describe, and conditional skipIf titles, not their skip, fixme, or todo forms", () => {
+    assert.deepEqual(titlesIn(SOURCE), COUNTED.map(key));
+  });
+
+  const HIDDEN = `
+      // it("${CAPABILITY}: Commented", () => {});
+      /* test("${CAPABILITY}: Blocked", () => {}); */
+      describe.skip("${CAPABILITY}: Parked", () => {
+        it("${CAPABILITY}: Inside skip", () => {});
+      });
+      test.describe.fixme("${CAPABILITY}: Broken", () => {
+        test("${CAPABILITY}: Inside fixme", () => {});
+      });
+    `;
+
+  it("counts no title in a comment or inside a skipped or fixme describe", () => {
+    assert.deepEqual(titlesIn(HIDDEN), []);
   });
 
   const titled = (letter) =>
@@ -312,7 +358,7 @@ describe("spec:coverage", () => {
     const dir = await nextRoot();
     await writeAll(dir, TITLE_FILES);
     assert.deepEqual(
-      (await readTestSites(dir, GROUPS)).map((s) => s.title).sort(),
+      (await readTestSites(TS, dir, GROUPS)).map((s) => s.title).sort(),
       ["a", "b", "e", "f"].map(key)
     );
   });
@@ -343,7 +389,7 @@ describe("spec:coverage", () => {
   });
 
   it("fails the run on a --base ref git cannot read", async () => {
-    const dir = await nextRoot();
+    const dir = await nextRepo();
     await layout(dir, { spec: "#### Scenario: A\n", titles: [] });
     await gitIn(dir)("init", "--quiet");
     await assert.rejects(run(dir, ["--pairs", "--base", "no-such-ref"]));
@@ -368,11 +414,7 @@ describe("a line of manual.txt", () => {
   });
 });
 
-const { urlPatterns } = (
-  await readConfig(
-    await rootAbove(path.dirname(fileURLToPath(import.meta.url)))
-  )
-).layout.manualRegister;
+const { urlPatterns } = REAL_CONFIG.layout.manualRegister;
 
 // One URL per branch of the patterns: each host and repository accepted, and each near miss refused
 const REASON_URLS = [

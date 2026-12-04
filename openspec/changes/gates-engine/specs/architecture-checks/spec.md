@@ -8,7 +8,10 @@ The import-graph check of `yarn gates:check` SHALL report `cohesion: <layer>/<sl
 `architecture/cohesive-module` for a slice under `features/`, `entities/`, or `widgets/` whose production files, with
 the entry files `index.ts` and `server.mjs` left out, form more than one weakly connected component of the graph of
 imports between them. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, `__fixtures__/`) and the
-`if (import.meta.vitest)` block of a production file SHALL NOT count, in this and every other finding.
+`if (import.meta.vitest)` block of a production file SHALL NOT count, in this and every other finding. The layered
+root, the layers, the slice layers, the entry files, and the test-file names SHALL be the ones of the file
+`layout.importGraph.layers` of `quality.config.json` names, `client-v2/layers.json`, which the ESLint configuration
+reads too.
 
 #### Scenario: A slice whose files import each other
 
@@ -65,8 +68,9 @@ slice with Ca, the other modules that import it, and Ce, the other slices it imp
 The import-graph check of `yarn gates:check` SHALL report `unused-export: <layer>/<slice>#<name>` under the gate
 `architecture/narrow-exports` for each export of a slice's `index.ts`, `export *` resolved to its names, that no
 production file outside the slice imports. A namespace import, a dynamic import, or an `export *` of the entry SHALL
-count as importing every export. An import inside the `if (import.meta.vitest)` block of a production file SHALL NOT
-count. An import in the block's `else` branch SHALL count.
+count as importing every export. The `--report` run SHALL name each slice such an import exempts. An import inside
+the `if (import.meta.vitest)` block of a production file SHALL NOT count. An import in the block's `else` branch SHALL
+count.
 
 #### Scenario: An export only a test imports
 

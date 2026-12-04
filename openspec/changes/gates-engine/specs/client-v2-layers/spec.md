@@ -5,13 +5,14 @@
 ### Requirement: A domain value stays in its owner
 
 `yarn lint` SHALL fail, through `layers/owned-literal`, on a production file under `client-v2/src/` or `client-v2/api/`
-outside `src/entities/cluster/` that spells one of `CLUSTER_NAMES` in `client-v2/eslint-layers.js` as a string literal
-or as a template without expressions, with a message that names `entities/cluster` as the owner. Test files and a
-string inside the `if (import.meta.vitest)` block SHALL NOT count. A string in the block's `else` branch SHALL count.
-The files `client-v2/cluster-name-baseline.json` lists SHALL be exempt. `scripts/eslint-layers.test.mjs` SHALL fail
-on a listed file that no longer spells a cluster name. The `layout.shrinkOnly` of `quality.config.json` SHALL name
-`client-v2/cluster-name-baseline.json`. `yarn gates:check --base <ref>` SHALL fail on a listed file that the list at
-`<ref>` lacks.
+outside `src/entities/cluster/` that spells one of the monikers in `MONIKERS` of
+`src/entities/cluster/model/clusters.ts` as a string literal, as a template without expressions, or as JSX text, with
+a message that names `entities/cluster` as the owner. Test files and a string inside the `if (import.meta.vitest)`
+block SHALL NOT count. A string in the block's `else` branch SHALL count. The files
+`client-v2/cluster-name-baseline.json` lists SHALL be exempt. `scripts/eslint-layers.test.mjs` SHALL fail on a listed
+file that no longer spells a cluster name or no longer exists. The `layout.shrinkOnly` of `quality.config.json` SHALL
+name `client-v2/cluster-name-baseline.json`. `yarn gates:check --base <ref>` SHALL fail on a listed file that the list
+at `<ref>` lacks.
 
 #### Scenario: A cluster name outside its owner
 
@@ -47,4 +48,9 @@ on a listed file that no longer spells a cluster name. The `layout.shrinkOnly` o
 #### Scenario: A listed file that no longer spells a cluster name
 
 - **WHEN** a file on the rule's baseline list holds no cluster name
+- **THEN** fails `scripts/eslint-layers.test.mjs`, naming the file
+
+#### Scenario: A listed file that no longer exists
+
+- **WHEN** the rule's baseline list names a file that does not exist
 - **THEN** fails `scripts/eslint-layers.test.mjs`, naming the file

@@ -73,7 +73,7 @@ const SHAPE = {
   "layout.specs.archive": EXPECTED.text,
   "layout.tests": EXPECTED.testGroups,
   "layout.importGraph.roots": EXPECTED.texts,
-  "layout.importGraph.layered": EXPECTED.text,
+  "layout.importGraph.layers": EXPECTED.text,
   "layout.legacy": EXPECTED.legacy,
   "limits.coupling": EXPECTED.positiveInteger,
   bindings: EXPECTED.array,

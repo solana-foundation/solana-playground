@@ -6,7 +6,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const LAYERS = new Set(["app", "widgets", "features", "entities", "shared"]);
+const MODEL = require("../layers.json");
+
+const LAYERS = new Set(MODEL.layers);
 
 /** `.mjs` is exempt: plain Node runs it and cannot resolve `@/` */
 const CHECKED_FILE = /\.(tsx?|mts)$/;
@@ -151,7 +153,9 @@ const aliasAcrossModules = {
 };
 
 /** Test files by the names vitest, `node --test` and Playwright collect */
-const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const TEST_FILE = new RegExp(
+  `\\.(${MODEL.testFile.names.join("|")})\\.[cm]?[jt]sx?$`
+);
 
 /** Playwright's folder: its helpers are test code without a test file name */
 const E2E_DIR = path.join(__dirname, "..", "e2e") + path.sep;
@@ -241,6 +245,8 @@ const ownedLiteral = {
     };
     return {
       Literal: (node) => check(node, node.value),
+      // JSX text carries the line breaks and indentation around it, so it is compared trimmed
+      JSXText: (node) => check(node, node.value.trim()),
       TemplateLiteral: (node) => {
         if (node.expressions.length === 0) {
           check(node, node.quasis[0].value.cooked);

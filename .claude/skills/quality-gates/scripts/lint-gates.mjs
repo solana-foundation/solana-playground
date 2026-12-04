@@ -6,7 +6,7 @@ import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
 import { SEPARATOR } from "./exclude-list.mjs";
 
 const WEIGHTS = ["0.2", "0.4", "0.6", "0.8", "1.0"];
-// The README's scale: a 0.2 or 0.4 break is worth fixing, here or in a follow-up pull request, and never blocks the merge
+// The README's scale: a keyed finding of a 0.2 or 0.4 gate is worth fixing, here or in a follow-up pull request, and never blocks the merge
 export const FAILING_WEIGHT = 0.6;
 const HEAVIEST = WEIGHTS.at(-1);
 const JUDGEMENT = "judgement";

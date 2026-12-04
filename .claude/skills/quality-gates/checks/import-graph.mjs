@@ -1,21 +1,18 @@
 /** The import-graph check of `yarn gates:check`, by the `architecture-checks` spec; run with `--report`, it prints Ca and Ce. */
 import fs from "fs/promises";
-import { createRequire } from "module";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
 import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
 import { git, GIT_ARGS, readAt } from "../../quality-shared/scripts/git.mjs";
+import { typescriptIn } from "../../quality-shared/scripts/typescript.mjs";
 import { walk } from "../../quality-shared/scripts/walk.mjs";
 import { parseExcluded, parseLine } from "../scripts/exclude-list.mjs";
 
 const ENCODING = "utf8";
-const PACKAGE_JSON = "package.json";
 const TSCONFIG = "tsconfig.json";
-const NODE_MODULES = "node_modules";
-const TYPESCRIPT = "typescript";
-// The guard `if (import.meta.vitest)` and the call `require(...)` the scan recognises
 const IN_SOURCE_TEST = "vitest";
+const LIST_SEPARATOR = ", ";
 const REQUIRE = "require";
 const DEFAULT_IMPORT = "default";
 const UI_FILE = ".tsx";
@@ -50,42 +47,59 @@ const FORMAT = {
     ).padStart(2)}`,
   reportFooter: (limit) =>
     `Ce counts other slices; coupling fails above ${limit}. Ca counts other modules, legacy roots included.`,
+  usesAll: (slices) =>
+    `No unused-export check for ${slices.join(
+      LIST_SEPARATOR
+    )}: a namespace import, a dynamic import, or an export * reaches every export of the entry.`,
   usage: `usage: node ${SELF} ${FLAGS.report}`,
-  noTypescript: (clientDir) =>
-    `${TYPESCRIPT} was not found under ${path.join(
-      clientDir,
-      NODE_MODULES
-    )}: run \`yarn install\` in ${clientDir}.`,
+  tsconfig: (file, message) => `${file}: ${message}`,
 };
 
-/** The typescript module of `clientDir`; throws naming `yarn install` when it is not installed */
-const typescriptIn = (clientDir) => {
-  try {
-    return createRequire(path.join(clientDir, PACKAGE_JSON))(TYPESCRIPT);
-  } catch (cause) {
-    throw new Error(FORMAT.noTypescript(clientDir), { cause });
-  }
-};
-
-const SLICE_LAYERS = new Set(["widgets", "features", "entities"]);
-const LAYERS = new Set(["app", ...SLICE_LAYERS, "shared"]);
-const INDEX_ENTRY = "index.ts";
-const ENTRY_FILES = new Set([INDEX_ENTRY, "server.mjs"]);
 const CODE_FILE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/;
-const TEST_FILE =
-  /\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:__tests__|__fixtures__)\//;
+// A slice's entry sits at `<layer>/<slice>/<file>` under the layered root
+const ENTRY_DEPTH = 3;
 
-const isTest = (rel) => TEST_FILE.test(rel);
 const isCode = (file) => CODE_FILE.test(file);
 
+/** The layer model `layout.importGraph.layers` names, its root made relative to the client */
+const readLayers = async (root, config) => {
+  const { client, importGraph } = config.layout;
+  const file = path.join(root, importGraph.layers);
+  const model = JSON.parse(await fs.readFile(file, ENCODING));
+  const { names, folders } = model.testFile;
+  const testFile = new RegExp(
+    `\\.(?:${names.join("|")})\\.[^/]+$|(?:^|/)(?:${folders.join("|")})/`
+  );
+  return {
+    layered: path
+      .relative(
+        path.join(root, client),
+        path.join(path.dirname(file), model.root)
+      )
+      .split(path.sep)
+      .join("/"),
+    layers: new Set(model.layers),
+    slices: new Set(model.slices),
+    browserEntry: model.entries.browser,
+    entries: new Set(Object.values(model.entries)),
+    isTest: (rel) => testFile.test(rel),
+  };
+};
+
+/** The path of `clientRel` under the layered root as segments, or `undefined` outside it */
+const layeredParts = (layers, clientRel) =>
+  clientRel.startsWith(`${layers.layered}/`)
+    ? clientRel.slice(layers.layered.length + 1).split("/")
+    : undefined;
+
 // A root other than the layered one is a module of its own
-const moduleOf = (layered) => (clientRel) => {
-  const parts = clientRel.split("/");
-  if (parts[0] !== layered) return parts[0];
-  if (parts.length > 3 && SLICE_LAYERS.has(parts[1])) {
-    return `${parts[1]}/${parts[2]}`;
+const moduleOf = (layers) => (clientRel) => {
+  const parts = layeredParts(layers, clientRel);
+  if (!parts) return clientRel.split("/")[0];
+  if (parts.length >= ENTRY_DEPTH && layers.slices.has(parts[0])) {
+    return `${parts[0]}/${parts[1]}`;
   }
-  return parts.length > 2 ? parts[1] : layered;
+  return parts.length > 1 ? parts[0] : layers.layered;
 };
 
 const isSlice = (module) => module.includes("/");
@@ -183,19 +197,29 @@ const scan = (ts, sourceFile) => {
 };
 
 // The aliases come from the client's tsconfig.json, so the graph resolves them as the build does
-const compilerOptions = (ts, clientDir) => ({
-  allowJs: true,
-  jsx: ts.JsxEmit.Preserve,
-  module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.NodeJs,
-  noEmit: true,
-  noLib: true,
-  types: [],
-  paths:
-    ts.readConfigFile(path.join(clientDir, TSCONFIG), ts.sys.readFile).config
-      ?.compilerOptions?.paths ?? {},
-  pathsBasePath: clientDir,
-});
+const compilerOptions = (ts, clientDir) => {
+  const file = path.join(clientDir, TSCONFIG);
+  const { config, error } = ts.readConfigFile(file, ts.sys.readFile);
+  if (error) {
+    throw new Error(
+      FORMAT.tsconfig(
+        file,
+        ts.flattenDiagnosticMessageText(error.messageText, "\n")
+      )
+    );
+  }
+  return {
+    allowJs: true,
+    jsx: ts.JsxEmit.Preserve,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeJs,
+    noEmit: true,
+    noLib: true,
+    types: [],
+    paths: config?.compilerOptions?.paths ?? {},
+    pathsBasePath: clientDir,
+  };
+};
 
 /** A resolver for local specifiers only: package imports never place a file in a slice */
 const localResolver = (ts, clientDir, options, host) => {
@@ -249,9 +273,10 @@ export const analyse = async (root, config) => {
   for (const dir of importGraph.roots) {
     walked.push(...(await walk(path.join(clientDir, dir), isCode)));
   }
-  const moduleOfFile = moduleOf(importGraph.layered);
+  const layers = await readLayers(root, config);
+  const moduleOfFile = moduleOf(layers);
   const files = walked.filter(
-    (f) => !isTest(path.relative(clientDir, f).split(path.sep).join("/"))
+    (f) => !layers.isTest(path.relative(clientDir, f).split(path.sep).join("/"))
   );
   const options = compilerOptions(ts, clientDir);
   const host = ts.createCompilerHost(options);
@@ -269,8 +294,8 @@ export const analyse = async (root, config) => {
     info.set(file, {
       module: moduleOfFile(clientRel),
       entry:
-        clientRel.split("/").length === 4 &&
-        ENTRY_FILES.has(path.basename(file)),
+        layeredParts(layers, clientRel)?.length === ENTRY_DEPTH &&
+        layers.entries.has(path.basename(file)),
       imports: imports
         .map(({ spec, names }) => ({ target: resolve(spec, file), names }))
         .filter((i) => i.target && i.target !== file),
@@ -288,7 +313,7 @@ export const analyse = async (root, config) => {
         (f) =>
           info.get(f).module === slice &&
           info.get(f).entry &&
-          f.endsWith(INDEX_ENTRY)
+          path.basename(f) === layers.browserEntry
       ),
     ])
   );
@@ -301,6 +326,7 @@ export const analyse = async (root, config) => {
   );
 
   const metrics = [];
+  const readByAll = [];
   for (const slice of slices) {
     const own = [...info.entries()].filter(([, i]) => i.module === slice);
     const inner = own.filter(([, i]) => !i.entry).map(([f]) => f);
@@ -356,7 +382,10 @@ export const analyse = async (root, config) => {
         else x.names.forEach((n) => used.add(n));
       }
     }
-    if (usesAll) continue;
+    if (usesAll) {
+      readByAll.push(slice);
+      continue;
+    }
     for (const name of exportsOf.get(entry)) {
       if (!used.has(name)) {
         findings.push(finding(KINDS.unusedExport, FORMAT.export(slice, name)));
@@ -368,26 +397,28 @@ export const analyse = async (root, config) => {
       a.key < b.key ? -1 : a.key > b.key ? 1 : 0
     ),
     metrics,
+    readByAll,
   };
 };
 
 // Against the working tree, so a local run sees a file before it is committed
 const addedLegacyTsx = async (root, config, base) => {
-  const { client, importGraph } = config.layout;
-  const layeredPrefix = `${client}/${importGraph.layered}/`;
+  const clientPrefix = `${config.layout.client}/`;
+  const layers = await readLayers(root, config);
   const { stdout: added } = await git(root, ...GIT_ADDED(base));
   const { stdout: untracked } = await git(root, ...GIT_ARGS.untracked);
   return [added, untracked]
     .join("")
     .split("\n")
     .filter((file) => {
-      const parts = file.slice(layeredPrefix.length).split("/");
+      if (!file.startsWith(clientPrefix)) return false;
+      const parts = layeredParts(layers, file.slice(clientPrefix.length));
       return (
-        file.startsWith(layeredPrefix) &&
+        parts !== undefined &&
         parts.length > 1 &&
-        !LAYERS.has(parts[0]) &&
+        !layers.layers.has(parts[0]) &&
         file.endsWith(UI_FILE) &&
-        !isTest(file)
+        !layers.isTest(file)
       );
     });
 };
@@ -424,7 +455,7 @@ export const allowAdded = async ({ root, base, config }) => {
 
 /** Ca and Ce per slice, one row each */
 const report = async (root, config) => {
-  const { metrics } = await analyse(root, config);
+  const { metrics, readByAll } = await analyse(root, config);
   const width = Math.max(
     ...metrics.map((m) => m.slice.length),
     SLICE_COLUMN.length
@@ -433,6 +464,7 @@ const report = async (root, config) => {
     FORMAT.reportHeader(width),
     ...metrics.map((m) => FORMAT.reportRow(m, width)),
     FORMAT.reportFooter(config.limits.coupling),
+    ...(readByAll.length ? [FORMAT.usesAll(readByAll)] : []),
   ];
 };
 

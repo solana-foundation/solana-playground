@@ -4,49 +4,60 @@
  * `eslint.config.mjs` spreads in, so `yarn lint` reads it, and so does
  * `yarn lint:layers`, the first step of the production build.
  *
- * The five layers under `src/` are checked, and `api/`, whose routes reach
+ * The layers `layers.json` names are checked, and `api/`, whose routes reach
  * `src/` only through a slice's `server.mjs` (or `shared`). The legacy roots
  * (`components/`, `views/`, `utils/` and the rest) sit outside
  * `boundaries/include`: a layer may import them, and what they import is not
  * checked.
  */
 
+const fs = require("fs");
 const path = require("path");
 const boundaries = require("eslint-plugin-boundaries");
 const layers = require("eslint-plugin-layers");
+const ts = require("typescript");
 
-const SLICE_LAYERS = ["widgets", "features", "entities"];
+const MODEL = require("./layers.json");
+
+const ROOT = MODEL.root;
+const SLICE_LAYERS = MODEL.slices;
+const { browser: BROWSER_ENTRY, server: SERVER_ENTRY } = MODEL.entries;
+
+// `api` is no layer: a route sits beside the widgets and imports what they may
+const API = "api";
+const API_SIBLING = "widgets";
+
+/** The layers below `layer` in the model's order */
+const belowOf = (layer) => MODEL.layers.slice(MODEL.layers.indexOf(layer) + 1);
 
 /**
  * What a file may import outside its own element (its slice, or all of `app`
  * or `shared`): the layers below its own
  */
 const BELOW = {
-  app: ["widgets", "features", "entities", "shared"],
-  widgets: ["features", "entities", "shared"],
-  features: ["entities", "shared"],
-  entities: ["shared"],
-  shared: [],
-  api: ["features", "entities", "shared"],
+  ...Object.fromEntries(MODEL.layers.map((layer) => [layer, belowOf(layer)])),
+  [API]: belowOf(API_SIBLING),
 };
 
-/** A slice's doors: `index.ts` for the browser, `server.mjs` for server code */
-const ENTRY_POINT = "{index.ts,server.mjs}";
+/** A slice's doors: one for the browser, one for server code */
+const ENTRY_POINT = `{${BROWSER_ENTRY},${SERVER_ENTRY}}`;
+
+const TEST_NAMES = `{${MODEL.testFile.names.join(",")}}`;
 
 /** Test files, by the names vitest and `node --test` collect */
-const TEST_FILE = "**/*.{test,spec}.{ts,tsx,mts,mjs}";
+const TEST_FILE = `**/*.${TEST_NAMES}.*`;
 
-const LAYER_MESSAGE =
-  "{{from.element.type}} may import only the layers below it (app -> widgets -> features -> entities -> shared), and no other slice of its own layer: {{to.element.type}}/{{to.element.captured.slice}} is not allowed here. An import up a layer or across slices ties together code that must change apart: move what both need down a layer, or compose the two in the layer above.";
+const TEST_FOLDERS = MODEL.testFile.folders.map((folder) => `**/${folder}/**`);
 
-const ENTRY_MESSAGE =
-  "Import {{to.element.type}}/{{to.element.captured.slice}} through its public entry (index.ts; server.mjs from server code), not {{to.element.fileInternalPath}}: the entry is the slice's API, and its internals move without notice. Export what you need from the entry.";
+const LAYER_MESSAGE = `{{from.element.type}} may import only the layers below it (${MODEL.layers.join(
+  " -> "
+)}), and no other slice of its own layer: {{to.element.type}}/{{to.element.captured.slice}} is not allowed here. An import up a layer or across slices ties together code that must change apart: move what both need down a layer, or compose the two in the layer above.`;
 
-const SERVER_MESSAGE =
-  "{{to.element.type}}/{{to.element.captured.slice}}/server.mjs is the door for server code (.mjs); browser code that imports it pulls Node-only code into the bundle. Import index.ts instead.";
+const ENTRY_MESSAGE = `Import {{to.element.type}}/{{to.element.captured.slice}} through its public entry (${BROWSER_ENTRY}; ${SERVER_ENTRY} from server code), not {{to.element.fileInternalPath}}: the entry is the slice's API, and its internals move without notice. Export what you need from the entry.`;
 
-const API_MESSAGE =
-  "api/ reaches {{to.element.type}}/{{to.element.captured.slice}} only through its server.mjs, not {{to.element.fileInternalPath}}: a route that reaches past it breaks when the slice's internals move. Export what the route needs from server.mjs.";
+const SERVER_MESSAGE = `{{to.element.type}}/{{to.element.captured.slice}}/${SERVER_ENTRY} is the door for server code (.mjs); browser code that imports it pulls Node-only code into the bundle. Import ${BROWSER_ENTRY} instead.`;
+
+const API_MESSAGE = `${API}/ reaches {{to.element.type}}/{{to.element.captured.slice}} only through its ${SERVER_ENTRY}, not {{to.element.fileInternalPath}}: a route that reaches past it breaks when the slice's internals move. Export what the route needs from ${SERVER_ENTRY}.`;
 
 const RECORDED_EXCEPTION_MESSAGE =
   'features/{{from.element.captured.slice}} imports "{{dependency.source}}", another feature: the recorded auth <-> persistence exception, tolerated in these files only until ui-migration task 1.4 breaks the cycle. Add no other. See client-v2/CLAUDE.md, Layers';
@@ -57,14 +68,14 @@ const PAIR_ENTRIES = [
     element: {
       type: "features",
       captured: { slice: "auth" },
-      fileInternalPath: "index.ts",
+      fileInternalPath: BROWSER_ENTRY,
     },
   },
   {
     element: {
       type: "features",
       captured: { slice: "persistence" },
-      fileInternalPath: "server.mjs",
+      fileInternalPath: SERVER_ENTRY,
     },
   },
 ];
@@ -80,9 +91,42 @@ const RECORDED_EXCEPTION = [
   "src/features/persistence/model/{project-restore,project-sync,two-devices}.test.ts",
 ];
 
+const CLUSTER_OWNER = "entities/cluster";
+const CLUSTER_MODULE = path.join(
+  __dirname,
+  ROOT,
+  CLUSTER_OWNER,
+  "model/clusters.ts"
+);
+const CLUSTER_LIST = "MONIKERS";
+
+/** The strings of the array literal `const <name> = [...]` declares in `file`; throws when there is none */
+const stringsIn = (file, name) => {
+  const source = ts.createSourceFile(
+    file,
+    fs.readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest
+  );
+  const declaration = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => statement.declarationList.declarations)
+    .find((d) => ts.isIdentifier(d.name) && d.name.text === name);
+  let list = declaration?.initializer;
+  if (list && ts.isAsExpression(list)) list = list.expression;
+  if (
+    !list ||
+    !ts.isArrayLiteralExpression(list) ||
+    !list.elements.every(ts.isStringLiteral)
+  ) {
+    throw new Error(`${file} declares no array of strings named ${name}`);
+  }
+  return list.elements.map((element) => element.text);
+};
+
+// Read from the owner's source, since a TypeScript module cannot be required here
 const CLUSTER_NAMES = {
-  owner: "entities/cluster",
-  literals: ["devnet", "testnet", "mainnet", "localnet"],
+  owner: CLUSTER_OWNER,
+  literals: stringsIn(CLUSTER_MODULE, CLUSTER_LIST),
 };
 
 /** Files that spelled a cluster name before `layers/owned-literal`; JSON, so `yarn gates:check --base` can keep it shrinking */
@@ -104,27 +148,25 @@ module.exports = [
         node: { extensions: [".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts"] },
       },
       "boundaries/include": [
-        "src/{app,widgets,features,entities,shared}/**",
-        "api/**",
+        `${ROOT}/{${MODEL.layers.join(",")}}/**`,
+        `${API}/**`,
       ],
       // `api` matches from the root only: as a partial match it would also
       // claim `src/features/api`
       "boundaries/elements": [
-        { type: "app", pattern: "src/app" },
-        ...SLICE_LAYERS.map((type) => ({
-          type,
-          pattern: `src/${type}/*`,
-          capture: ["slice"],
-        })),
-        { type: "shared", pattern: "src/shared" },
-        { type: "api", pattern: "api", partialMatch: false },
+        ...MODEL.layers.map((type) =>
+          SLICE_LAYERS.includes(type)
+            ? { type, pattern: `${ROOT}/${type}/*`, capture: ["slice"] }
+            : { type, pattern: `${ROOT}/${type}` }
+        ),
+        { type: API, pattern: API, partialMatch: false },
       ],
     },
     rules: {
       // Scoped inside `eslint-plugin-layers`, so no `files` of its own
       "layers/alias-across-modules": [
         "error",
-        { src: path.join(__dirname, "src") },
+        { src: path.join(__dirname, ROOT) },
       ],
       // Imports inside one element (the app, a slice, shared) are not checked.
       // Two slices of one layer are two elements, so a widget importing a
@@ -146,7 +188,7 @@ module.exports = [
             // (`features/agent/agent.integration.spec.ts`); code never does
             {
               from: { file: { path: "**/*.integration.spec.{ts,tsx,mjs}" } },
-              allow: { to: { element: { type: "api" } } },
+              allow: { to: { element: { type: API } } },
             },
             // `layers/recorded-exception` reports these as warnings instead
             {
@@ -171,14 +213,14 @@ module.exports = [
             {
               from: { file: { path: "!**/*.mjs" } },
               to: { element: { type: SLICE_LAYERS } },
-              disallow: { to: { element: { fileInternalPath: "server.mjs" } } },
+              disallow: { to: { element: { fileInternalPath: SERVER_ENTRY } } },
               message: SERVER_MESSAGE,
             },
             {
-              from: { element: { type: "api" } },
+              from: { element: { type: API } },
               to: { element: { type: SLICE_LAYERS } },
               disallow: {
-                to: { element: { fileInternalPath: "!server.mjs" } },
+                to: { element: { fileInternalPath: `!${SERVER_ENTRY}` } },
               },
               message: API_MESSAGE,
             },
@@ -203,17 +245,17 @@ module.exports = [
     },
   },
   {
-    files: ["src/**", "api/**"],
-    ignores: [
-      "src/entities/cluster/**",
-      TEST_FILE,
-      "**/__tests__/**",
-      "**/__fixtures__/**",
-    ],
+    files: [`${ROOT}/**`, `${API}/**`],
+    ignores: [`${ROOT}/${CLUSTER_NAMES.owner}/**`, TEST_FILE, ...TEST_FOLDERS],
     rules: { "layers/owned-literal": ["error", CLUSTER_NAMES] },
   },
-  {
-    files: CLUSTER_NAME_BASELINE,
-    rules: { "layers/owned-literal": "off" },
-  },
+  // ESLint rejects an empty `files`, so the last entry's removal drops the block
+  ...(CLUSTER_NAME_BASELINE.length > 0
+    ? [
+        {
+          files: CLUSTER_NAME_BASELINE,
+          rules: { "layers/owned-literal": "off" },
+        },
+      ]
+    : []),
 ];

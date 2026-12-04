@@ -10,15 +10,17 @@ const TYPED_RULES_OFF = Object.fromEntries(
 );
 
 /**
- * ESLint with `eslint.config.mjs`, minus type information, for tests of
+ * ESLint with `eslint.config.mjs` and `extraRules` on top, minus type information, for tests of
  * import rules: typed parsing refuses a probe path outside `tsconfig.json`
  * and builds the whole program for a real file.
  */
-export const untypedEslintAt = (cwd) =>
+export const untypedEslintWith = (extraRules) => (cwd) =>
   new ESLint({
     cwd,
     overrideConfig: {
       languageOptions: { parserOptions: { project: null } },
-      rules: TYPED_RULES_OFF,
+      rules: { ...TYPED_RULES_OFF, ...extraRules },
     },
   });
+
+export const untypedEslintAt = untypedEslintWith({});

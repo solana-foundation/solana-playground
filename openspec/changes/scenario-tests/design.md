@@ -6,9 +6,10 @@ See [proposal.md](proposal.md), "Why". The facts below were read at `de036c4a6`,
 pull request that adds this change. The first two were read again at `ff96996b2`.
 
 - `.claude/skills/quality-spec-tests/scripts/spec-tests.mjs` reads scenarios from `openspec/specs/` and from active
-  changes. It reads test titles from the `tests` groups of `quality.config.json` with a regular expression
-  (`TEST_TITLE`, the first double-quoted argument of `test(`, `test.describe(`, `it(`, or `describe(`, with or without
-  `.only`). `yarn spec:coverage --pairs` prints its scenario-test pairs. The scenario check of `yarn gates:check`,
+  changes. It reads test titles from the `tests` groups of `quality.config.json` with `ts.createSourceFile`: the
+  literal first argument of `test`, `test.describe`, `it`, or `describe`, with or without `.only`, and of vitest's
+  `skipIf` and `runIf` forms. It skips comments and every call of a `.skip`, `.fixme`, or `.todo` form with the calls
+  inside it, and keeps no nesting. `yarn spec:coverage --pairs` prints its scenario-test pairs. The scenario check of `yarn gates:check`,
   `.claude/skills/quality-gates/checks/scenario-coverage.mjs`, imports these readers and gates every scenario on the
   exclude list (decision 8).
 - The `checks` job of `.github/workflows/reusable-client-v2.yml` checks out with `fetch-depth: 2`. On `pull_request`
@@ -107,9 +108,9 @@ ignored, so a test can keep its helper steps.
 The checker parses each source file with `ts.createSourceFile` (`typescript` is a dependency of `client-v2`) and
 walks the calls of `test`, `test.describe`, `test.step`, `describe`, and `it`, keeping their nesting.
 
-Why: the regular expression `TEST_TITLE` reads one title per call and loses which `it` sits in which `describe`,
-which decision 1 depends on. It also reads only double-quoted titles, while Prettier writes a title that contains a
-double quote in single quotes.
+Why: decision 1 depends on which `it` sits in which `describe`, and a regular expression over the source reads one
+title per call and loses that nesting. It also reads only the quote style it names, while Prettier writes a title
+that contains a double quote in single quotes.
 
 Alternative: run each suite with a listing reporter (`vitest list`, `playwright test --list`). Rejected: Playwright's
 list mode does not report `test.step` titles, the listing needs the real wasm packages and a configured environment,

@@ -9,8 +9,11 @@ import { Endpoint } from "./endpoint";
 
 export { Endpoint };
 
+/** Every cluster's moniker; `client-v2/eslint-layers.js` reads this array literal from the source */
+const MONIKERS = ["devnet", "testnet", "mainnet", "localnet"] as const;
+
 /** Solana public clusters or "localnet" */
-export type Cluster = "devnet" | "testnet" | "mainnet" | "localnet";
+export type Cluster = typeof MONIKERS[number];
 
 /**
  * What a connection endpoint of ours is stored under: its cluster, or
@@ -126,16 +129,11 @@ export const CLUSTERS = clustersFor({
 export const offeredOf = (clusters: Clusters): ReadonlyArray<ClusterInfo> =>
   Object.values(clusters);
 
-const MONIKERS: ReadonlySet<string> = new Set<Cluster>([
-  "devnet",
-  "testnet",
-  "mainnet",
-  "localnet",
-]);
+const MONIKER_SET: ReadonlySet<string> = new Set(MONIKERS);
 
 /** Whether `value` is one of our clusters' monikers; `surfpool` is a key, not a cluster */
 export const isCluster = (value: string): value is Cluster =>
-  MONIKERS.has(value);
+  MONIKER_SET.has(value);
 
 const TESTNET: Cluster = "testnet";
 

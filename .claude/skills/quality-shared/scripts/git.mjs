@@ -2,8 +2,8 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 
-// `git rev-parse --local-env-vars` (git 2.39 adds GIT_INTERNAL_SUPER_PREFIX): a hook's GIT_DIR outranks a child's cwd,
-// so under pre-push a temporary repository's git acted on the pushing one
+// `git rev-parse --local-env-vars`, plus GIT_INTERNAL_SUPER_PREFIX for older git, which newer git dropped
+// A hook's GIT_DIR outranks a child's cwd, so under pre-push a temporary repository's git acted on the pushing one
 const REPO_VARS = new Set([
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
   "GIT_CONFIG",

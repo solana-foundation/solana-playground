@@ -3,17 +3,15 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { CONFIG_FILE } from "../../quality-shared/scripts/config.mjs";
 import {
-  CONFIG_FILE,
-  readConfig,
-  rootAbove,
-} from "../../quality-shared/scripts/config.mjs";
-import {
+  actedBy,
   BASE,
   commit,
   commitBase,
   fixtureConfig,
   gitIn,
+  linkClientModules,
   tempRoots,
   writeAll,
 } from "../../quality-shared/scripts/fixture.mjs";
@@ -128,40 +126,49 @@ const HEAVY = { [GATE.heavy]: 0.6 };
 
 describe("quality-gates: A binding that names no gate", () => {
   describe("WHEN `yarn gates:check` runs over a binding whose gate file does not exist", () => {
-    it("THEN exits with an error, naming the gate id", async () => {
+    const result = actedBy(async () => {
       const root = await fixture({ [GATE.a]: 0.8 }, [
         { gate: GATE.gone, eslint: ESLINT_RULE.y, partly: true },
       ]);
-      const result = await runIn(root, [], new Set([ESLINT_RULE.y]));
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.noGate, GATE.gone);
+      return runIn(root, [], new Set([ESLINT_RULE.y]));
+    });
+
+    it("THEN exits with an error, naming the gate id", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.noGate, GATE.gone);
     });
   });
 });
 
 describe("quality-gates: A gate bound in full twice", () => {
   describe("WHEN two bindings without `partly` name one gate", () => {
-    it("THEN exits with an error, naming the gate", async () => {
+    const result = actedBy(async () => {
       const root = await fixture({ [GATE.a]: 0.8 }, [
         { gate: GATE.a, eslint: ESLINT_RULE.y },
         { gate: GATE.a, eslint: ESLINT_RULE.z },
       ]);
-      const result = await runIn(root, [], new Set(Object.values(ESLINT_RULE)));
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.twiceInFull, GATE.a);
+      return runIn(root, [], new Set(Object.values(ESLINT_RULE)));
+    });
+
+    it("THEN exits with an error, naming the gate", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.twiceInFull, GATE.a);
     });
   });
 });
 
 describe("quality-gates: A 1.0 gate nothing binds", () => {
   describe("WHEN `yarn gates:check` runs over a gate of weight 1.0 that only a `partly` binding names", () => {
-    it("THEN exits with an error, naming the gate", async () => {
+    const result = actedBy(async () => {
       const root = await fixture({ [GATE.a]: "1.0" }, [
         { gate: GATE.a, eslint: ESLINT_RULE.y, partly: true },
       ]);
-      const result = await runIn(root, [], new Set([ESLINT_RULE.y]));
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.heavyUnbound, GATE.a);
+      return runIn(root, [], new Set([ESLINT_RULE.y]));
+    });
+
+    it("THEN exits with an error, naming the gate", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.heavyUnbound, GATE.a);
     });
   });
 });
@@ -170,32 +177,23 @@ describe("quality-gates: A gate file the linter rejects", () => {
   describe("WHEN `yarn gates:check` runs over a gate file whose weight is off the scale", () => {
     const OFF_SCALE = 8;
     const ERROR = `${GATE.a}: weight is ${OFF_SCALE}`;
-    // A gate the linter rejects needs no index change on top
+    // The fixture's index matches its files, so the weight is the only linter error
     const STALE_INDEX = `${INDEX} is stale`;
+    const result = actedBy(async () =>
+      runIn(await fixture({ [GATE.a]: OFF_SCALE }, []), [])
+    );
 
-    it("THEN exits with an error, naming the gate", async () => {
-      const result = await runIn(
-        await fixture({ [GATE.a]: OFF_SCALE }, []),
-        []
-      );
-      assert.equal(result.code, 1);
+    it("THEN exits with an error, naming the gate", () => {
+      assert.equal(result().code, 1);
       assert.ok(
-        linesOf(result.output).some((l) => l.startsWith(listed(ERROR))),
-        result.output
+        linesOf(result().output).some((l) => l.startsWith(listed(ERROR))),
+        result().output
       );
-      assert.ok(!result.output.includes(STALE_INDEX), result.output);
+      assert.ok(!result().output.includes(STALE_INDEX), result().output);
     });
   });
 });
 
-// The fixture client links the real client's packages, so eslint resolves from it
-const NODE_MODULES = "node_modules";
-const REAL_ROOT = await rootAbove(import.meta.dirname);
-const CLIENT_NODE_MODULES = path.join(
-  REAL_ROOT,
-  (await readConfig(REAL_ROOT)).layout.client,
-  NODE_MODULES
-);
 const lintConfig = (block) =>
   `const layers = { rules: { "owned-literal": { create: () => ({}) } } };\nexport default [{ plugins: { layers } }, ${block}];\n`;
 const clientFile = (rel) => path.posix.join(LAYOUT.client, rel);
@@ -215,10 +213,7 @@ const lintFixture = async (config) => {
   ]);
   await writeAll(root, { ...LINTED_FILES, [ESLINT_CONFIG]: config });
   // The fixture sits outside the repository, so eslint resolves through this link
-  await fs.symlink(
-    CLIENT_NODE_MODULES,
-    path.join(root, LAYOUT.client, NODE_MODULES)
-  );
+  await linkClientModules(root, LAYOUT.client);
   return root;
 };
 
@@ -228,29 +223,39 @@ describe("quality-gates: A rule the configuration turns on", () => {
   const HEADING = `${GATE.owner} (weight 0.8) settled by yarn lint (${RULE_ID})`;
 
   describe("WHEN a gate is bound to an ESLint rule that is `error` for one linted file", () => {
-    it("THEN prints the gate as settled by `yarn lint` with the rule id", async () => {
-      const result = await run(await lintFixture(lintConfig(BLOCK)), []);
-      assert.equal(result.code, 0, result.output);
-      assert.equal(headingOf(result.output, GATE.owner), HEADING);
+    const result = actedBy(async () =>
+      run(await lintFixture(lintConfig(BLOCK)), [])
+    );
+
+    it("THEN prints the gate as settled by `yarn lint` with the rule id", () => {
+      assert.equal(result().code, 0, result().output);
+      assert.equal(headingOf(result().output, GATE.owner), HEADING);
     });
   });
 });
 
 describe("quality-gates: A rule nothing turns on", () => {
   const BLOCKS = [
-    ["off", `{ files: ["**/*.js"], rules: { "${RULE_ID}": "off" } }`],
-    ["absent", `{}`],
+    `{ files: ["**/*.js"], rules: { "${RULE_ID}": "off" } }`,
+    `{}`,
   ];
   const OFF = REPORT.ruleOff(GATE.owner, RULE_ID);
 
   describe("WHEN a gate is bound to an ESLint rule that is off, or absent, for every linted file", () => {
-    for (const [label, block] of BLOCKS) {
-      it(`THEN exits with an error, naming the gate and the rule (${label})`, async () => {
-        const result = await run(await lintFixture(lintConfig(block)), []);
-        assert.equal(result.code, 1);
+    const results = actedBy(async () => {
+      const out = [];
+      for (const block of BLOCKS) {
+        out.push(await run(await lintFixture(lintConfig(block)), []));
+      }
+      return out;
+    });
+
+    it("THEN exits with an error, naming the gate and the rule", () => {
+      for (const result of results()) {
+        assert.equal(result.code, 1, result.output);
         sectionHas(result.output, sections.rulesOff, OFF);
-      });
-    }
+      }
+    });
   });
 });
 
@@ -284,7 +289,6 @@ const finding = (gate, key) => ({
   where: `src/${key ?? "file"}.ts`,
 });
 
-/** A binding of `gate` to the fake check's kind for it */
 const fake = (gate) => ({ gate, check: FAKE, kinds: [kindOf(gate)] });
 
 const findingsOf = (...found) => ({ [FINDINGS_FILE]: JSON.stringify(found) });
@@ -315,6 +319,12 @@ const checkFixture = async ({
   return root;
 };
 
+/** The run over a fresh {@link checkFixture} of `options` with `args`, and its root */
+const checkRun = async (options, args = []) => {
+  const root = await checkFixture(options);
+  return { root, ...(await runIn(root, args)) };
+};
+
 const KEY = { x: "x", y: "y", z: "z", a: "a", gone: "gone" };
 const HEAVY_LINE = Object.fromEntries(
   Object.values(KEY).map((k) => [k, line(GATE.heavy, k)])
@@ -323,17 +333,17 @@ const HEAVY_LINE = Object.fromEntries(
 describe("quality-gates: A gate nothing binds", () => {
   describe("WHEN `yarn gates:check` runs over a gate that no binding names", () => {
     const HEADING = `${GATE.a} (weight 0.8) ${LEFT_TO_REVIEW}`;
+    const result = actedBy(() =>
+      checkRun({ gates: { [GATE.a]: 0.8 }, bindings: [], findings: [] })
+    );
 
     it("THEN prints the gate as left to `gates-review`, and runs no check", async () => {
-      const root = await checkFixture({
-        gates: { [GATE.a]: 0.8 },
-        bindings: [],
-        findings: [],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 0, result.output);
-      assert.equal(headingOf(result.output, GATE.a), HEADING);
-      await assert.rejects(fs.access(path.join(root, RUNS_LOG)), MISSING);
+      assert.equal(result().code, 0, result().output);
+      assert.equal(headingOf(result().output, GATE.a), HEADING);
+      await assert.rejects(
+        fs.access(path.join(result().root, RUNS_LOG)),
+        MISSING
+      );
     });
   });
 });
@@ -342,28 +352,30 @@ describe("quality-gates: A rule that settles part of a gate", () => {
   const HEADING = `${GATE.a} (weight 0.8) ${LEFT_TO_REVIEW}, partly settled by yarn lint (${RULE_ID})`;
 
   describe("WHEN a gate's only binding is an ESLint rule marked `partly`", () => {
-    it("THEN prints the gate as left to `gates-review`, partly settled by `yarn lint` with the rule id", async () => {
+    const result = actedBy(async () => {
       const root = await fixture({ [GATE.a]: 0.8 }, [
         { gate: GATE.a, eslint: RULE_ID, partly: true },
       ]);
-      const result = await runIn(root, [], new Set([RULE_ID]));
-      assert.equal(result.code, 0, result.output);
-      assert.equal(headingOf(result.output, GATE.a), HEADING);
+      return runIn(root, [], new Set([RULE_ID]));
+    });
+
+    it("THEN prints the gate as left to `gates-review`, partly settled by `yarn lint` with the rule id", () => {
+      assert.equal(result().code, 0, result().output);
+      assert.equal(headingOf(result().output, GATE.a), HEADING);
     });
   });
 });
 
 describe("quality-gates: A finding kind with no binding", () => {
   describe("WHEN a check returns a finding of a kind no binding names", () => {
-    it("THEN exits with an error, naming the check and the kind", async () => {
-      const root = await checkFixture({
-        gates: HEAVY,
-        findings: [finding(GATE.stray, KEY.x)],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1);
+    const result = actedBy(() =>
+      checkRun({ gates: HEAVY, findings: [finding(GATE.stray, KEY.x)] })
+    );
+
+    it("THEN exits with an error, naming the check and the kind", () => {
+      assert.equal(result().code, 1);
       sectionHas(
-        result.output,
+        result().output,
         sections.unbound,
         line(FAKE, kindOf(GATE.stray))
       );
@@ -375,35 +387,41 @@ describe("quality-gates: A finding kind bound to two gates", () => {
   describe("WHEN two bindings name one kind of one check", () => {
     const KIND = "a";
     const BOTH = `${line(FAKE, KIND)} (${GATE.a}, ${GATE.b})`;
-
-    it("THEN exits with an error, naming the kind and both gates", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: { [GATE.a]: 0.6, [GATE.b]: 0.6 },
         bindings: [
           { gate: GATE.a, check: FAKE, kinds: [KIND] },
           { gate: GATE.b, check: FAKE, kinds: [KIND] },
         ],
         findings: [],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.kindTwice, BOTH);
+      })
+    );
+
+    it("THEN exits with an error, naming the kind and both gates", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.kindTwice, BOTH);
     });
   });
 });
 
 describe("quality-gates: Two gates settled by one check", () => {
   describe("WHEN two gates are bound to kinds of one check", () => {
-    it("THEN runs the check once and reports each finding under its own gate", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: { [GATE.a]: 0.6, [GATE.b]: 0.6 },
         findings: [finding(GATE.a, KEY.x), finding(GATE.b, KEY.y)],
-      });
-      const result = await runIn(root, []);
-      const runs = await fs.readFile(path.join(root, RUNS_LOG), ENCODING);
+      })
+    );
+
+    it("THEN runs the check once and reports each finding under its own gate", async () => {
+      const runs = await fs.readFile(
+        path.join(result().root, RUNS_LOG),
+        ENCODING
+      );
       assert.equal(runs, ONE_RUN);
-      assert.ok(headingAbove(result.output, KEY.x).startsWith(GATE.a + " "));
-      assert.ok(headingAbove(result.output, KEY.y).startsWith(GATE.b + " "));
+      assert.ok(headingAbove(result().output, KEY.x).startsWith(GATE.a + " "));
+      assert.ok(headingAbove(result().output, KEY.y).startsWith(GATE.b + " "));
     });
   });
 });
@@ -411,31 +429,34 @@ describe("quality-gates: Two gates settled by one check", () => {
 describe("quality-gates: A finding the list lacks", () => {
   describe("WHEN a check returns a finding of a gate of weight 0.6 that has no line in the exclude list", () => {
     const FINDING_LINE = `  ${KEY.x}    (src/${KEY.x}.ts)`;
+    const result = actedBy(() =>
+      checkRun({ gates: HEAVY, findings: [finding(GATE.heavy, KEY.x)] })
+    );
 
-    it("THEN exits with an error, printing the finding's place under its gate", async () => {
-      const root = await checkFixture({
-        gates: HEAVY,
-        findings: [finding(GATE.heavy, KEY.x)],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1);
+    it("THEN exits with an error, printing the finding's place under its gate", () => {
+      assert.equal(result().code, 1);
       assert.ok(
-        headingAbove(result.output, KEY.x).startsWith(GATE.heavy + " ")
+        headingAbove(result().output, KEY.x).startsWith(GATE.heavy + " ")
       );
-      assert.ok(linesOf(result.output).includes(FINDING_LINE), result.output);
+      assert.ok(
+        linesOf(result().output).includes(FINDING_LINE),
+        result().output
+      );
     });
   });
 });
 
 describe("quality-gates: A quoted weight", () => {
   describe("WHEN a check returns an unlisted finding of a gate whose weight is written `'0.8'`", () => {
-    it("THEN exits with an error", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: { [GATE.quoted]: "'0.8'" },
         findings: [finding(GATE.quoted, KEY.x)],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1, result.output);
+      })
+    );
+
+    it("THEN exits with an error", () => {
+      assert.equal(result().code, 1, result().output);
     });
   });
 });
@@ -451,15 +472,18 @@ describe("quality-gates: A failing gate's block", () => {
   ];
 
   describe("WHEN a check returns an unlisted finding for a gate of weight 0.8", () => {
-    it("THEN prints the gate id with `(weight 0.8)`, then the rule and the fix of its gate file, above the finding's place", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: {
           [GATE.light]: 0.6,
           [GATE.top]: { weight: 0.8, fix: WRAPPED_FIX },
         },
         findings: [finding(GATE.top, KEY.x), finding(GATE.light, KEY.y)],
-      });
-      const lines = linesOf((await runIn(root, [])).output);
+      })
+    );
+
+    it("THEN prints the gate id with `(weight 0.8)`, then the rule and the fix of its gate file, above the finding's place", () => {
+      const lines = linesOf(result().output);
       assert.ok(lines[0].startsWith(TOP_HEADING), lines[0]);
       assert.deepEqual(lines.slice(1, 4), BLOCK);
     });
@@ -468,14 +492,16 @@ describe("quality-gates: A failing gate's block", () => {
 
 describe("quality-gates: A checked gate without a fix", () => {
   describe("WHEN a check settles a gate whose file has no `Fix:` line", () => {
-    it("THEN exits with an error, naming the gate", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: { [GATE.bare]: { weight: 0.6, fix: "" } },
         findings: [],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.noFix, GATE.bare);
+      })
+    );
+
+    it("THEN exits with an error, naming the gate", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.noFix, GATE.bare);
     });
   });
 });
@@ -484,15 +510,18 @@ describe("quality-gates: A finding of a 0.4 gate", () => {
   describe("WHEN a check returns a finding of a gate of weight 0.4 that has no line in the exclude list", () => {
     const WARNING = `warning: ${KEY.x}`;
     const LIGHT_HEADING = `${GATE.light} (weight 0.4)`;
-
-    it("THEN prints the finding as a warning under its gate and exits without an error", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: { [GATE.light]: 0.4 },
         findings: [finding(GATE.light, KEY.x)],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 0);
-      assert.ok(headingAbove(result.output, WARNING).startsWith(LIGHT_HEADING));
+      })
+    );
+
+    it("THEN prints the finding as a warning under its gate and exits without an error", () => {
+      assert.equal(result().code, 0);
+      assert.ok(
+        headingAbove(result().output, WARNING).startsWith(LIGHT_HEADING)
+      );
     });
   });
 });
@@ -500,75 +529,76 @@ describe("quality-gates: A finding of a 0.4 gate", () => {
 describe("quality-gates: A stale line of a 0.4 gate", () => {
   describe("WHEN a line of the exclude list names a finding of a gate of weight 0.4 that no check returns", () => {
     const GONE = line(GATE.light, KEY.gone);
-
-    it("THEN exits with an error, naming the line", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: { [GATE.light]: 0.4 },
         findings: [],
         lines: [GONE],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.stale(LIST_PATH), GONE);
+      })
+    );
+
+    it("THEN exits with an error, naming the line", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.stale(LIST_PATH), GONE);
     });
   });
 });
 
 describe("quality-gates: A stale line", () => {
   describe("WHEN a line names a finding no check returns", () => {
-    it("THEN exits with an error, naming the line to remove", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: HEAVY,
         findings: [finding(GATE.heavy, KEY.x)],
         lines: [HEAVY_LINE.x, HEAVY_LINE.gone],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.stale(LIST_PATH), HEAVY_LINE.gone);
+      })
+    );
+
+    it("THEN exits with an error, naming the line to remove", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.stale(LIST_PATH), HEAVY_LINE.gone);
     });
   });
 });
 
 describe("quality-gates: A duplicate line", () => {
   describe("WHEN the list holds one line twice", () => {
-    it("THEN exits with an error, naming the line", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: HEAVY,
         findings: [finding(GATE.heavy, KEY.x)],
         lines: [HEAVY_LINE.x, HEAVY_LINE.x],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1);
-      sectionHas(result.output, sections.duplicate(LIST_PATH), HEAVY_LINE.x);
+      })
+    );
+
+    it("THEN exits with an error, naming the line", () => {
+      assert.equal(result().code, 1);
+      sectionHas(result().output, sections.duplicate(LIST_PATH), HEAVY_LINE.x);
     });
   });
 });
 
 describe("quality-gates: A finding no line can hold", () => {
-  // A light gate's keyed finding only warns, so the 0.4 row fails only if keyless findings ignore weight
-  const WEIGHTS = [
-    [GATE.heavy, 0.6],
-    [GATE.light, 0.4],
-  ];
-
   describe("WHEN a check returns a finding without a key", () => {
-    for (const [gate, weight] of WEIGHTS) {
-      it(`THEN exits with an error whatever the list holds (weight ${weight})`, async () => {
-        const root = await checkFixture({
-          gates: { [gate]: weight },
-          findings: [finding(gate, undefined)],
-        });
-        await runIn(root, UPDATE);
-        const result = await runIn(root, []);
-        assert.equal(result.code, 1, result.output);
+    // A 0.4 gate's keyed finding only warns, so this fails only if a keyless finding is weighed like one
+    const result = actedBy(async () => {
+      const root = await checkFixture({
+        gates: { [GATE.light]: 0.4 },
+        findings: [finding(GATE.light, undefined)],
       });
-    }
+      await runIn(root, UPDATE);
+      return runIn(root, []);
+    });
+
+    it("THEN exits with an error whatever the list holds", () => {
+      assert.equal(result().code, 1, result().output);
+    });
   });
 });
 
 describe("quality-gates: Rewriting the list", () => {
   describe("WHEN `yarn gates:check --update-excluded` runs", () => {
-    it("THEN writes every current finding with a key to the list, sorted, under a header comment", async () => {
+    const list = actedBy(async () => {
       const root = await checkFixture({
         gates: HEAVY,
         findings: [
@@ -579,8 +609,11 @@ describe("quality-gates: Rewriting the list", () => {
         lines: [HEAVY_LINE.gone],
       });
       await runIn(root, UPDATE);
-      const list = await fs.readFile(path.join(root, LIST_PATH), ENCODING);
-      const [first, ...rest] = linesOf(list.trimEnd());
+      return fs.readFile(path.join(root, LIST_PATH), ENCODING);
+    });
+
+    it("THEN writes every current finding with a key to the list, sorted, under a header comment", () => {
+      const [first, ...rest] = linesOf(list().trimEnd());
       assert.match(first, /^# /);
       assert.deepEqual(
         rest.filter((l) => !l.startsWith("#")),
@@ -592,7 +625,7 @@ describe("quality-gates: Rewriting the list", () => {
 
 describe("quality-gates: Rewriting the list over an unbound kind", () => {
   describe("WHEN `yarn gates:check --update-excluded` runs while a check returns a finding of a kind no binding names", () => {
-    it("THEN exits with an error naming the check and the kind, and leaves the list unchanged", async () => {
+    const outcome = actedBy(async () => {
       const root = await checkFixture({
         gates: HEAVY,
         findings: [finding(GATE.heavy, KEY.x), finding(GATE.stray, KEY.y)],
@@ -601,13 +634,22 @@ describe("quality-gates: Rewriting the list over an unbound kind", () => {
       const listFile = path.join(root, LIST_PATH);
       const listBefore = await fs.readFile(listFile, ENCODING);
       const result = await runIn(root, UPDATE);
+      return {
+        result,
+        listBefore,
+        listAfter: await fs.readFile(listFile, ENCODING),
+      };
+    });
+
+    it("THEN exits with an error naming the check and the kind, and leaves the list unchanged", () => {
+      const { result, listBefore, listAfter } = outcome();
       assert.equal(result.code, 1, result.output);
       sectionHas(
         result.output,
         sections.unbound,
         line(FAKE, kindOf(GATE.stray))
       );
-      assert.equal(await fs.readFile(listFile, ENCODING), listBefore);
+      assert.equal(listAfter, listBefore);
     });
   });
 });
@@ -624,13 +666,13 @@ const againstBase = async (root, baseFiles, headFiles) => {
 describe("quality-gates: A line the base list lacks", () => {
   describe("GIVEN a base branch whose list lacks a line the head's list has, for a gate its configuration binds to a check", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs", () => {
-      it("THEN exits with an error, naming the line", async () => {
+      const result = actedBy(async () => {
         const root = await checkFixture({
           gates: HEAVY,
           findings: [finding(GATE.heavy, KEY.x)],
           lines: [HEAVY_LINE.x],
         });
-        const result = await againstBase(
+        return againstBase(
           root,
           {},
           {
@@ -641,9 +683,12 @@ describe("quality-gates: A line the base list lacks", () => {
             ...listOf(HEAVY_LINE.x, HEAVY_LINE.y),
           }
         );
-        assert.equal(result.code, 1);
+      });
+
+      it("THEN exits with an error, naming the line", () => {
+        assert.equal(result().code, 1);
         sectionHas(
-          result.output,
+          result().output,
           sections.added(LIST_PATH, BASE),
           HEAVY_LINE.y
         );
@@ -655,13 +700,13 @@ describe("quality-gates: A line the base list lacks", () => {
 describe("quality-gates: The pull request that adds a scripted gate", () => {
   describe("GIVEN a base branch whose configuration binds none of the kinds of a gate and that holds no old list of it", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over lines for that gate", () => {
-      it("THEN passes the comparison", async () => {
+      const result = actedBy(async () => {
         const root = await checkFixture({
           gates: { [GATE.a]: 0.6 },
           bindings: [],
           findings: [],
         });
-        const result = await againstBase(
+        return againstBase(
           root,
           {},
           {
@@ -671,7 +716,10 @@ describe("quality-gates: The pull request that adds a scripted gate", () => {
             ...listOf(HEAVY_LINE.x),
           }
         );
-        assert.equal(result.code, 0, result.output);
+      });
+
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -680,8 +728,8 @@ describe("quality-gates: The pull request that adds a scripted gate", () => {
 describe("quality-gates: A base branch with only the map", () => {
   describe("GIVEN a base branch with no configuration, whose map settles a gate by a check and whose list lacks a line of that gate", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs", () => {
-      it("THEN exits with an error, naming the line", async () => {
-        const result = await againstBase(
+      const result = actedBy(async () =>
+        againstBase(
           await nextRoot(),
           {
             [LEGACY.map]: JSON.stringify({ [GATE.heavy]: { check: FAKE } }),
@@ -696,10 +744,13 @@ describe("quality-gates: A base branch with only the map", () => {
             ),
             ...listOf(HEAVY_LINE.x, HEAVY_LINE.y),
           }
-        );
-        assert.equal(result.code, 1);
+        )
+      );
+
+      it("THEN exits with an error, naming the line", () => {
+        assert.equal(result().code, 1);
         sectionHas(
-          result.output,
+          result().output,
           sections.added(LIST_PATH, BASE),
           HEAVY_LINE.y
         );
@@ -721,8 +772,8 @@ describe("quality-gates: A base branch with only the old scenario list", () => {
 
   describe("GIVEN a base branch with no configuration, no map, and no shared list, whose old scenario list lacks a scenario's line", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over the shared list holding that scenario's line under `specs/scenario-has-test`", () => {
-      it("THEN exits with an error, naming the line", async () => {
-        const result = await againstBase(
+      const result = actedBy(async () =>
+        againstBase(
           await nextRoot(),
           { [OLD.path]: `# old\n${SCENARIO.a}\n` },
           {
@@ -738,10 +789,13 @@ describe("quality-gates: A base branch with only the old scenario list", () => {
             ),
             ...listOf(LINE.a, LINE.b),
           }
-        );
-        assert.equal(result.code, 1);
-        sectionHas(result.output, sections.added(LIST_PATH, BASE), LINE.b);
-        assert.ok(!linesOf(result.output).includes(listed(LINE.a)));
+        )
+      );
+
+      it("THEN exits with an error, naming the line", () => {
+        assert.equal(result().code, 1);
+        sectionHas(result().output, sections.added(LIST_PATH, BASE), LINE.b);
+        assert.ok(!linesOf(result().output).includes(listed(LINE.a)));
       });
     });
   });
@@ -756,19 +810,22 @@ const GROWN = REPORT.listEntry(SHRINK_LIST, ENTRY.added);
 describe("quality-gates: An entry the base copy lacks", () => {
   describe("GIVEN a base branch whose copy of a shrink-only list lacks an entry the head's copy has", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs", () => {
-      it("THEN exits with an error, naming the list and the entry", async () => {
-        const result = await againstBase(
+      const result = actedBy(async () =>
+        againstBase(
           await fixture({ [GATE.a]: 0.8 }, []),
           shrinkListOf(ENTRY.kept),
           shrinkListOf(ENTRY.kept, ENTRY.added)
-        );
-        assert.equal(result.code, 1, result.output);
-        sectionHas(result.output, sections.grown(BASE), GROWN);
+        )
+      );
+
+      it("THEN exits with an error, naming the list and the entry", () => {
+        assert.equal(result().code, 1, result().output);
+        sectionHas(result().output, sections.grown(BASE), GROWN);
         assert.ok(
-          !result.output.includes(
+          !result().output.includes(
             listed(REPORT.listEntry(SHRINK_LIST, ENTRY.kept))
           ),
-          result.output
+          result().output
         );
       });
     });
@@ -780,17 +837,20 @@ describe("quality-gates: A list the head no longer declares", () => {
 
   describe("GIVEN a base branch whose configuration declares a shrink-only list that the head's configuration drops", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over an entry the base's copy lacks", () => {
-      it("THEN exits with an error, naming the list and the entry", async () => {
-        const result = await againstBase(
+      const result = actedBy(async () =>
+        againstBase(
           await fixture({ [GATE.a]: 0.8 }, []),
           shrinkListOf(ENTRY.kept),
           {
             [CONFIG_FILE]: JSON.stringify(UNDECLARED),
             ...shrinkListOf(ENTRY.kept, ENTRY.added),
           }
-        );
-        assert.equal(result.code, 1, result.output);
-        sectionHas(result.output, sections.grown(BASE), GROWN);
+        )
+      );
+
+      it("THEN exits with an error, naming the list and the entry", () => {
+        assert.equal(result().code, 1, result().output);
+        sectionHas(result().output, sections.grown(BASE), GROWN);
       });
     });
   });
@@ -799,13 +859,16 @@ describe("quality-gates: A list the head no longer declares", () => {
 describe("quality-gates: A base without the list", () => {
   describe("GIVEN a base branch that holds no copy of a shrink-only list", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs", () => {
-      it("THEN passes the comparison", async () => {
-        const result = await againstBase(
+      const result = actedBy(async () =>
+        againstBase(
           await fixture({ [GATE.a]: 0.8 }, []),
           {},
           shrinkListOf(ENTRY.kept, ENTRY.added)
-        );
-        assert.equal(result.code, 0, result.output);
+        )
+      );
+
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -818,7 +881,7 @@ describe("quality-gates: A line the base branch removed after the head branched"
 
   describe("GIVEN a base branch that removed a line of the list after the head branched from it", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over a head that still lists the line", () => {
-      it("THEN passes the comparison", async () => {
+      const result = actedBy(async () => {
         const root = await checkFixture({
           gates: HEAVY,
           findings: [finding(GATE.heavy, KEY.x), finding(GATE.heavy, KEY.y)],
@@ -832,8 +895,11 @@ describe("quality-gates: A line the base branch removed after the head branched"
         await commit(root, TIP);
         await gitIn(root)(...MOVE_TAG);
         await gitIn(root)(...BRANCH);
-        const result = await runIn(root, AGAINST_BASE);
-        assert.equal(result.code, 0, result.output);
+        return runIn(root, AGAINST_BASE);
+      });
+
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -847,13 +913,13 @@ describe("quality-gates: A kind re-bound to a gate the base does not compare", (
 
   describe("GIVEN a base branch whose configuration binds a check's kind to one gate", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over a new line for that kind, bound to another gate", () => {
-      it("THEN exits with an error, naming the line", async () => {
+      const result = actedBy(async () => {
         const root = await checkFixture({
           gates: GATES,
           bindings: bound(GATE.a),
           findings: [],
         });
-        const result = await againstBase(
+        return againstBase(
           root,
           {},
           {
@@ -862,8 +928,11 @@ describe("quality-gates: A kind re-bound to a gate the base does not compare", (
             ...listOf(ADDED),
           }
         );
-        assert.equal(result.code, 1, result.output);
-        sectionHas(result.output, sections.added(LIST_PATH, BASE), ADDED);
+      });
+
+      it("THEN exits with an error, naming the line", () => {
+        assert.equal(result().code, 1, result().output);
+        sectionHas(result().output, sections.added(LIST_PATH, BASE), ADDED);
       });
     });
   });
@@ -871,16 +940,14 @@ describe("quality-gates: A kind re-bound to a gate the base does not compare", (
 
 describe("quality-gates: A bound kind the check does not export", () => {
   describe("WHEN a binding names a kind its check does not export", () => {
-    it("THEN exits with an error, naming the check and the kind", async () => {
-      const root = await checkFixture({
-        gates: HEAVY,
-        kinds: [],
-        findings: [],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1, result.output);
+    const result = actedBy(() =>
+      checkRun({ gates: HEAVY, kinds: [], findings: [] })
+    );
+
+    it("THEN exits with an error, naming the check and the kind", () => {
+      assert.equal(result().code, 1, result().output);
       sectionHas(
-        result.output,
+        result().output,
         sections.unexported,
         line(FAKE, kindOf(GATE.heavy))
       );
@@ -892,15 +959,17 @@ describe("quality-gates: An exported kind nothing binds", () => {
   const STRAY = kindOf(GATE.stray);
 
   describe("WHEN a check exports a kind no binding names", () => {
-    it("THEN exits with an error, naming the check and the kind", async () => {
-      const root = await checkFixture({
+    const result = actedBy(() =>
+      checkRun({
         gates: HEAVY,
         kinds: [kindOf(GATE.heavy), STRAY],
         findings: [],
-      });
-      const result = await runIn(root, []);
-      assert.equal(result.code, 1, result.output);
-      sectionHas(result.output, sections.unbound, line(FAKE, STRAY));
+      })
+    );
+
+    it("THEN exits with an error, naming the check and the kind", () => {
+      assert.equal(result().code, 1, result().output);
+      sectionHas(result().output, sections.unbound, line(FAKE, STRAY));
     });
   });
 });
@@ -916,12 +985,11 @@ describe("gates-check", () => {
 
   it("reports a list line without a separator in its own section", async () => {
     const BARE = "writing/heavy";
-    const root = await checkFixture({
+    const result = await checkRun({
       gates: HEAVY,
       findings: [],
       lines: [BARE],
     });
-    const result = await runIn(root, []);
     assert.equal(result.code, 1, result.output);
     sectionHas(result.output, sections.malformedLines(LIST_PATH), BARE);
   });

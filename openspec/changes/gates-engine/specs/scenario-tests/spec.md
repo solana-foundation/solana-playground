@@ -18,9 +18,9 @@ rather than the scenario text, or asserts internal calls or mocks the code under
 
 #### Scenario: The pairs of a branch
 
-- **WHEN** `yarn spec:coverage --pairs --base <ref>` runs on a branch that changes one scenario's text and the test
-  file of one other scenario
-- **THEN** prints a row for each of the two scenarios and no other row
+- **WHEN** `yarn spec:coverage --pairs --base <ref>` runs on a branch that changes one scenario's text, changes the
+  test file of a second, and adds an untracked test file for a third
+- **THEN** prints a row for each of the three scenarios and no other row
 
 #### Scenario: Every pair
 

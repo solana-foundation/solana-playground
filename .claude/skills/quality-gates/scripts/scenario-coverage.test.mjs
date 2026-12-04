@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import { keyOf } from "../../quality-spec-tests/scripts/spec-tests.mjs";
 import { KINDS } from "../checks/scenario-coverage.mjs";
 import {
+  actedBy,
   BASE,
   commitBase,
+  linkClientModules,
   tempRoots,
   writeAll,
 } from "../../quality-shared/scripts/fixture.mjs";
@@ -127,6 +129,7 @@ const gatesCheck = runWith(async () => false);
 
 const runIn = async (options) => {
   const root = await nextRoot();
+  await linkClientModules(root, layout.client);
   await writeAll(root, repository(options));
   return gatesCheck(root, []);
 };
@@ -134,6 +137,7 @@ const runIn = async (options) => {
 /** A repository whose commit tagged `base` holds `baseOptions` and whose working tree holds `headOptions` */
 const runAgainstBase = async (baseOptions, headOptions) => {
   const root = await nextRoot();
+  await linkClientModules(root, layout.client);
   await writeAll(root, repository(baseOptions));
   await commitBase(root);
   await writeAll(root, repository(headOptions));
@@ -169,68 +173,76 @@ const COVERED = { excluded: [OPEN], titles: [TESTED] };
 
 describe("scenario-tests: An uncovered scenario not on the exclude list", () => {
   describe("WHEN a scenario of `openspec/specs/` has no test, no `(manual)` mark, and no line in the exclude list", () => {
-    it("THEN exits with an error, naming the scenario", async () => {
-      failsWith(await runIn({ titles: [TESTED] }), key(OPEN));
+    const result = actedBy(() => runIn({ titles: [TESTED] }));
+
+    it("THEN exits with an error, naming the scenario", () => {
+      failsWith(result(), key(OPEN));
     });
   });
 });
 
 describe("scenario-tests: A proposal adds a scenario", () => {
   describe("WHEN an active change's delta adds a scenario and no test cites it", () => {
-    it("THEN exits without an error", async () => {
-      const result = await runIn({ ...COVERED, change: SPEC_TEXT.proposed });
-      assert.equal(result.code, 0, result.output);
+    const result = actedBy(() =>
+      runIn({ ...COVERED, change: SPEC_TEXT.proposed })
+    );
+
+    it("THEN exits without an error", () => {
+      assert.equal(result().code, 0, result().output);
     });
   });
 });
 
 describe("scenario-tests: A reason for a scenario that is not manual", () => {
   describe("WHEN `yarn gates:check` runs over a line of `manual.txt` whose key is no `(manual)` scenario", () => {
-    it("THEN exits with an error, naming the line to remove", async () => {
-      const result = await runIn({
-        ...COVERED,
-        reasons: [reasonLine(TESTED, LINEAR_URL, REASON)],
-      });
-      failsWith(result, registerFinding(key(TESTED)));
+    const result = actedBy(() =>
+      runIn({ ...COVERED, reasons: [reasonLine(TESTED, LINEAR_URL, REASON)] })
+    );
+
+    it("THEN exits with an error, naming the line to remove", () => {
+      failsWith(result(), registerFinding(key(TESTED)));
     });
   });
 });
 
 describe("scenario-tests: A reason without an accepted link", () => {
   describe("WHEN `yarn gates:check` runs over a line of `manual.txt` whose URL is no accepted URL", () => {
-    it("THEN exits with an error, naming the line", async () => {
-      const result = await runIn({
-        ...COVERED,
-        reasons: [reasonLine(BY_HAND, OTHER_URL, REASON)],
-      });
-      failsWith(result, registerFinding(reasonLine(BY_HAND, OTHER_URL)));
+    const result = actedBy(() =>
+      runIn({ ...COVERED, reasons: [reasonLine(BY_HAND, OTHER_URL, REASON)] })
+    );
+
+    it("THEN exits with an error, naming the line", () => {
+      failsWith(result(), registerFinding(reasonLine(BY_HAND, OTHER_URL)));
     });
   });
 });
 
 describe("scenario-tests: A duplicate reason", () => {
   describe("WHEN `yarn gates:check` runs over `manual.txt` holding two lines with one key", () => {
-    it("THEN exits with an error, naming the key", async () => {
-      const result = await runIn({
+    const result = actedBy(() =>
+      runIn({
         ...COVERED,
         reasons: [
           reasonLine(BY_HAND, LINEAR_URL, REASON),
           reasonLine(BY_HAND, OTHER_LINEAR_URL, REASON),
         ],
-      });
-      failsWith(result, registerFinding(key(BY_HAND)));
+      })
+    );
+
+    it("THEN exits with an error, naming the key", () => {
+      failsWith(result(), registerFinding(key(BY_HAND)));
     });
   });
 });
 
 describe("scenario-tests: A register line without a reason", () => {
   describe("WHEN `yarn gates:check` runs over a line of `manual.txt` holding an accepted URL and nothing after it", () => {
-    it("THEN exits with an error, naming the line", async () => {
-      const result = await runIn({
-        ...COVERED,
-        reasons: [reasonLine(BY_HAND, LINEAR_URL)],
-      });
-      failsWith(result, registerFinding(reasonLine(BY_HAND, LINEAR_URL)));
+    const result = actedBy(() =>
+      runIn({ ...COVERED, reasons: [reasonLine(BY_HAND, LINEAR_URL)] })
+    );
+
+    it("THEN exits with an error, naming the line", () => {
+      failsWith(result(), registerFinding(reasonLine(BY_HAND, LINEAR_URL)));
     });
   });
 });
@@ -238,12 +250,12 @@ describe("scenario-tests: A register line without a reason", () => {
 describe("scenario-tests: A line added for a scenario manual on the base branch", () => {
   describe("GIVEN a base branch whose exclude list lacks a line and whose `openspec/specs/` marks the line's scenario `(manual)`", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over an exclude list that holds the line", () => {
-      it("THEN passes the comparison", async () => {
-        const result = await runAgainstBase(
-          { spec: OPEN_MANUAL_SPEC, titles: [TESTED] },
-          COVERED
-        );
-        assert.equal(result.code, 0, result.output);
+      const result = actedBy(() =>
+        runAgainstBase({ spec: OPEN_MANUAL_SPEC, titles: [TESTED] }, COVERED)
+      );
+
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -252,13 +264,16 @@ describe("scenario-tests: A line added for a scenario manual on the base branch"
 describe("scenario-tests: A new manual scenario without a reason", () => {
   describe("GIVEN a base branch on which a scenario is not `(manual)`", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over the scenario marked `(manual)` with no line in `manual.txt`", () => {
-      it("THEN exits with an error, naming the scenario with its spec file and line", async () => {
-        const result = await runAgainstBase(
+      const result = actedBy(() =>
+        runAgainstBase(
           { titles: [TESTED] },
           { spec: OPEN_MANUAL_SPEC, titles: [TESTED] }
-        );
-        assert.equal(result.code, 1);
-        outputHas(result, reportLine(key(OPEN), at(SPEC_FILE, 1)));
+        )
+      );
+
+      it("THEN exits with an error, naming the scenario with its spec file and line", () => {
+        assert.equal(result().code, 1);
+        outputHas(result(), reportLine(key(OPEN), at(SPEC_FILE, 1)));
       });
     });
   });
@@ -267,16 +282,19 @@ describe("scenario-tests: A new manual scenario without a reason", () => {
 describe("scenario-tests: A new manual scenario with a reason", () => {
   describe("GIVEN a base branch on which a scenario is not `(manual)`", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over the scenario marked `(manual)` with a line in `manual.txt` holding an accepted URL and a reason", () => {
-      it("THEN passes the comparison", async () => {
-        const result = await runAgainstBase(
+      const result = actedBy(() =>
+        runAgainstBase(
           { titles: [TESTED] },
           {
             spec: OPEN_MANUAL_SPEC,
             titles: [TESTED],
             reasons: [reasonLine(OPEN, LINEAR_URL, REASON)],
           }
-        );
-        assert.equal(result.code, 0, result.output);
+        )
+      );
+
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -285,10 +303,11 @@ describe("scenario-tests: A new manual scenario with a reason", () => {
 describe("scenario-tests: A manual scenario of the base branch", () => {
   describe("GIVEN a base branch on which a scenario is `(manual)`", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over the scenario marked `(manual)` with no line in `manual.txt`", () => {
-      it("THEN passes the comparison", async () => {
-        const manual = { spec: OPEN_MANUAL_SPEC, titles: [TESTED] };
-        const result = await runAgainstBase(manual, manual);
-        assert.equal(result.code, 0, result.output);
+      const MANUAL = { spec: OPEN_MANUAL_SPEC, titles: [TESTED] };
+      const result = actedBy(() => runAgainstBase(MANUAL, MANUAL));
+
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -297,12 +316,15 @@ describe("scenario-tests: A manual scenario of the base branch", () => {
 describe("scenario-tests: A new manual scenario in an active change", () => {
   describe("GIVEN a base branch on which a scenario is not `(manual)`", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over the scenario marked `(manual)` only in an active change's delta, with no line in `manual.txt`", () => {
-      it("THEN exits with an error, naming the scenario", async () => {
-        const result = await runAgainstBase(COVERED, {
+      const result = actedBy(() =>
+        runAgainstBase(COVERED, {
           ...COVERED,
           change: SPEC_TEXT.proposedManual,
-        });
-        failsWith(result, key(PROPOSED));
+        })
+      );
+
+      it("THEN exits with an error, naming the scenario", () => {
+        failsWith(result(), key(PROPOSED));
       });
     });
   });
@@ -311,13 +333,13 @@ describe("scenario-tests: A new manual scenario in an active change", () => {
 describe("scenario-tests: A delta marks a specified scenario manual", () => {
   describe("GIVEN a base branch on which a scenario of `openspec/specs/` is not `(manual)`", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over an active change's delta that marks the scenario `(manual)`, with no line in `manual.txt`", () => {
-      it("THEN exits with an error, naming the scenario with the delta's file and line", async () => {
-        const result = await runAgainstBase(COVERED, {
-          ...COVERED,
-          change: SPEC_TEXT.openManual,
-        });
-        assert.equal(result.code, 1);
-        outputHas(result, reportLine(key(OPEN), at(CHANGE_FILE, 1)));
+      const result = actedBy(() =>
+        runAgainstBase(COVERED, { ...COVERED, change: SPEC_TEXT.openManual })
+      );
+
+      it("THEN exits with an error, naming the scenario with the delta's file and line", () => {
+        assert.equal(result().code, 1);
+        outputHas(result(), reportLine(key(OPEN), at(CHANGE_FILE, 1)));
       });
     });
   });
@@ -326,16 +348,19 @@ describe("scenario-tests: A delta marks a specified scenario manual", () => {
 describe("scenario-tests: A manual scenario the archive moves", () => {
   describe("GIVEN a base branch on which an active change marks a scenario `(manual)`", () => {
     describe("WHEN `yarn gates:check --base <ref>` runs over the scenario marked `(manual)` in `openspec/specs/` and no longer in the change", () => {
-      it("THEN passes the comparison", async () => {
-        const result = await runAgainstBase(
+      const result = actedBy(() =>
+        runAgainstBase(
           { ...COVERED, change: SPEC_TEXT.movedManual },
           {
             ...COVERED,
             spec: GATED_SPEC + SPEC_TEXT.movedManual,
             change: "",
           }
-        );
-        assert.equal(result.code, 0, result.output);
+        )
+      );
+
+      it("THEN passes the comparison", () => {
+        assert.equal(result().code, 0, result().output);
       });
     });
   });
@@ -343,16 +368,19 @@ describe("scenario-tests: A manual scenario the archive moves", () => {
 
 describe("scenario-tests: Two scenarios with one key", () => {
   describe("WHEN two scenarios of `openspec/specs/` share one capability and name", () => {
-    it("THEN reports a finding, naming the key and both spec files and lines", async () => {
-      const result = await runIn({
+    const result = actedBy(() =>
+      runIn({
         spec: GATED_SPEC + SPEC_TEXT.testedManual,
         titles: [OPEN, TESTED],
-      });
-      assert.deepEqual(findingsUnder(result.output, BINDING_GATE), [
+      })
+    );
+
+    it("THEN reports a finding, naming the key and both spec files and lines", () => {
+      assert.deepEqual(findingsUnder(result().output, BINDING_GATE), [
         key(TESTED),
       ]);
       outputHas(
-        result,
+        result(),
         reportLine(key(TESTED), `${at(SPEC_FILE, 2)}, ${at(SPEC_FILE, 4)}`)
       );
     });
@@ -361,24 +389,36 @@ describe("scenario-tests: Two scenarios with one key", () => {
 
 describe("scenario-tests: A delta that modifies a scenario", () => {
   describe("WHEN an active change's delta repeats the key of a scenario of `openspec/specs/`", () => {
-    it("THEN reports no finding", async () => {
-      const result = await runIn({
-        titles: [OPEN, TESTED],
-        change: SPEC_TEXT.modifiedTested,
-      });
-      assert.deepEqual(findingsUnder(result.output, BINDING_GATE), []);
+    const result = actedBy(() =>
+      runIn({ titles: [OPEN, TESTED], change: SPEC_TEXT.modifiedTested })
+    );
+
+    it("THEN reports no finding", () => {
+      assert.deepEqual(findingsUnder(result().output, BINDING_GATE), []);
     });
   });
 });
 
 describe("scenario-tests: A test that names no scenario", () => {
   describe("WHEN a test is titled with a known capability and a name no scenario has", () => {
-    it("THEN reports a finding, naming the title and its test file and line", async () => {
-      const result = await runIn({ titles: [OPEN, TESTED, RENAMED] });
-      assert.deepEqual(findingsUnder(result.output, BINDING_GATE), [
+    const result = actedBy(() => runIn({ titles: [OPEN, TESTED, RENAMED] }));
+
+    it("THEN reports a finding, naming the title and its test file and line", () => {
+      assert.deepEqual(findingsUnder(result().output, BINDING_GATE), [
         key(RENAMED),
       ]);
-      outputHas(result, reportLine(key(RENAMED), at(TEST_FILE, 3)));
+      outputHas(result(), reportLine(key(RENAMED), at(TEST_FILE, 3)));
     });
+  });
+});
+
+describe("scenario-coverage", () => {
+  it("fails the run when the configured manual register is missing", async () => {
+    const root = await nextRoot();
+    await linkClientModules(root, layout.client);
+    const files = repository(COVERED);
+    delete files[REGISTER];
+    await writeAll(root, files);
+    await assert.rejects(gatesCheck(root, []), { code: "ENOENT" });
   });
 });

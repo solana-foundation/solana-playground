@@ -3,12 +3,14 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { after } from "node:test";
+import { after, before } from "node:test";
 import { promisify } from "node:util";
 
+import { readConfig, rootAbove } from "./config.mjs";
 import { gitEnv } from "./git.mjs";
 
 export const BASE = "base";
+const NODE_MODULES = "node_modules";
 
 // Every key readConfig requires, so a fixture names only the keys its case reads
 const FIXTURE_CONFIG = {
@@ -29,7 +31,7 @@ const FIXTURE_CONFIG = {
       archive: "openspec/changes/archive",
     },
     tests: [],
-    importGraph: { roots: ["src"], layered: "src" },
+    importGraph: { roots: ["src"], layers: "client-v2/layers.json" },
   },
   limits: { coupling: 4 },
   bindings: [],
@@ -56,6 +58,15 @@ const STEPS = {
   addAll: ["add", "."],
   commit: (message) => ["commit", "--quiet", "--allow-empty", "-m", message],
   tag: (name) => ["tag", name],
+};
+
+/** Runs `act` in the enclosing describe's `before` hook, so a scenario's THEN asserts only; the getter returns its result */
+export const actedBy = (act) => {
+  let result;
+  before(async () => {
+    result = await act();
+  });
+  return () => result;
 };
 
 /** A maker of empty folders under one temporary folder, which `after` removes */
@@ -92,7 +103,17 @@ export const commit = async (root, message) => {
   await gitIn(root)(...STEPS.commit(message));
 };
 
-/** Makes `root` a repository whose one commit, tagged {@link BASE}, holds its files */
+/** Links the real client's packages into the client of `root`, so a check finds typescript there */
+export const linkClientModules = async (root, client) => {
+  const real = await rootAbove(import.meta.dirname);
+  const link = path.join(root, client, NODE_MODULES);
+  await fs.mkdir(path.dirname(link), { recursive: true });
+  await fs.symlink(
+    path.join(real, (await readConfig(real)).layout.client, NODE_MODULES),
+    link
+  );
+};
+
 export const commitBase = async (root) => {
   await gitIn(root)(...STEPS.init);
   await commit(root, BASE);

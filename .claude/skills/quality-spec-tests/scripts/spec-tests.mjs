@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
 import { git, GIT_ARGS, mergeBase } from "../../quality-shared/scripts/git.mjs";
 import { parseExcluded } from "../../quality-shared/scripts/line-list.mjs";
+import { typescriptIn } from "../../quality-shared/scripts/typescript.mjs";
 import { walk } from "../../quality-shared/scripts/walk.mjs";
 
 const ENCODING = "utf8";
@@ -33,9 +34,13 @@ const MANUAL = / \(manual\)$/i;
 const REMOVED = /^## REMOVED\b/;
 const SECTION = /^## /;
 const HEADING = /^#{1,6} /;
-// `.skip`, `.fixme`, and `.todo` never match: a quarantined scenario is still uncovered
-const TEST_TITLE =
-  /(?<![\w.$])(?:test\.describe|test|it|describe)(?:\.only)?\(\s*"([^"]*)"/g;
+const TITLED_CALLS = new Set(["test", "it", "describe", "test.describe"]);
+const ONLY = "only";
+// A quarantined scenario is still uncovered, so these calls and everything inside them hold no title
+const SKIPPING = new Set(["skip", "fixme", "todo"]);
+// Vitest's conditional forms, `it.skipIf(cond)("title", ...)`, which still run somewhere
+const CONDITIONAL = new Set(["skipIf", "runIf"]);
+const NAME_SEPARATOR = ".";
 
 const isSpecFile = (file) => path.basename(file) === SPEC_FILE;
 
@@ -68,12 +73,59 @@ export const extractScenarios = (markdown, capability, file = "") => {
   return out;
 };
 
+/** The dotted name of a callee such as `test.describe.only`, or `undefined` for any other expression */
+const calleeName = (ts, node) => {
+  if (ts.isIdentifier(node)) return node.text;
+  if (!ts.isPropertyAccessExpression(node)) return undefined;
+  const left = calleeName(ts, node.expression);
+  return left && `${left}${NAME_SEPARATOR}${node.name.text}`;
+};
+
+/** The name of the call that takes the title: a conditional form's inner callee, or the callee itself */
+const titledName = (ts, callee) => {
+  if (ts.isCallExpression(callee)) {
+    const parts = calleeName(ts, callee.expression)?.split(NAME_SEPARATOR);
+    return parts && CONDITIONAL.has(parts.at(-1))
+      ? parts.slice(0, -1).join(NAME_SEPARATOR)
+      : undefined;
+  }
+  return calleeName(ts, callee);
+};
+
+const literalText = (ts, node) =>
+  node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    ? node.text
+    : undefined;
+
 // A title built at run time cannot be read without running the tests, so only a literal title cites a scenario
-export const extractTestSites = (source) =>
-  Array.from(source.matchAll(TEST_TITLE), (m) => ({
-    title: m[1],
-    line: source.slice(0, m.index).split("\n").length,
-  }));
+export const extractTestSites = (ts, file, source) => {
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const sites = [];
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const parts = titledName(ts, node.expression)?.split(NAME_SEPARATOR);
+      const title = literalText(ts, node.arguments[0]);
+      // An in-body `test.skip(cond, why)` takes no title, so the test around it still counts
+      if (parts && SKIPPING.has(parts.at(-1)) && title !== undefined) return;
+      const base = parts?.at(-1) === ONLY ? parts.slice(0, -1) : parts;
+      if (
+        base &&
+        TITLED_CALLS.has(base.join(NAME_SEPARATOR)) &&
+        title !== undefined
+      ) {
+        sites.push({
+          title,
+          line:
+            sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+              .line + 1,
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return sites;
+};
 
 export const keyOf = (s) => `${s.capability}${KEY_SEPARATOR}${s.name}`;
 
@@ -145,8 +197,8 @@ const globFiles = async (dir, glob) => {
   );
 };
 
-/** The test files of every group in `groups`, each `{ dir, include }` with `include` globs relative to `dir` */
-export const readTestSites = async (root, groups) => {
+/** The test files of every group in `groups`, each `{ dir, include }` with `include` globs relative to `dir`, parsed with `ts` */
+export const readTestSites = async (ts, root, groups) => {
   const files = new Set();
   for (const { dir, include } of groups) {
     for (const glob of include) {
@@ -156,7 +208,9 @@ export const readTestSites = async (root, groups) => {
   const sites = [];
   for (const file of files) {
     const source = await fs.readFile(file, ENCODING);
-    for (const s of extractTestSites(source)) sites.push({ ...s, file });
+    for (const s of extractTestSites(ts, file, source)) {
+      sites.push({ ...s, file });
+    }
   }
   return sites;
 };
@@ -200,15 +254,9 @@ export const parseReasons = (text) =>
       : { key: line, url: undefined, reason: undefined };
   });
 
-/** The lines of the register at `file`, as `{ key, url, reason }`; a missing file is an empty register */
-export const readReasons = async (file) => {
-  try {
-    return parseReasons(await fs.readFile(file, ENCODING));
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-    return [];
-  }
-};
+/** The lines of the register at `file`, as `{ key, url, reason }`; throws when the file is missing */
+export const readReasons = async (file) =>
+  parseReasons(await fs.readFile(file, ENCODING));
 
 const copiesByKey = (scenarios) => {
   const byKey = new Map();
@@ -308,7 +356,8 @@ export const run = async (root, args) => {
   const base = ref === undefined ? undefined : await mergeBase(root, ref);
   const { layout } = await readConfig(root);
   const copies = await readScenarioCopies(root, layout.specs);
-  const sites = await readTestSites(root, layout.tests);
+  const ts = typescriptIn(path.join(root, layout.client));
+  const sites = await readTestSites(ts, root, layout.tests);
   const rows = await pairs(root, layout.specs, copies, sites, base);
   return { code: 0, output: rows.join("\n") };
 };

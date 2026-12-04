@@ -17,8 +17,8 @@ import {
 } from "../../quality-shared/scripts/fixture.mjs";
 
 const ENCODING = "utf8";
-// vitest's own configuration file, in the folder of the config's vitest test group
 const VITEST_GROUP = "vitest";
+// vitest's own configuration file, in the folder of the config's vitest test group
 const VITEST_CONFIG_FILE = "vitest.config.ts";
 const FORMAT = {
   noInclude: (file) => `no include array in ${file}`,
@@ -56,6 +56,7 @@ describe("quality.config.json", () => {
         g.include.map((glob) => path.posix.join(g.dir, globBase(glob)))
       ),
       ...layout.importGraph.roots.map((r) => path.posix.join(layout.client, r)),
+      layout.importGraph.layers,
     ];
     const missing = [];
     for (const p of paths) {

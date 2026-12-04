@@ -395,3 +395,47 @@ concrete production failure. It SHALL judge only added lines. It SHALL skip a ga
 
 - **WHEN** no added line breaks a gate
 - **THEN** prints exactly `no violations`
+
+### Requirement: Review is routed to the gates
+
+The `## Review` section of the root `AGENTS.md` SHALL name `gates-review`, run on every pull request except on paths
+under `server/` and `wasm/` and on `chore(upstream): sync` pull requests. It SHALL name `.agents/gates/INDEX.md` as
+the contract of `gates-review` and SHALL hold the sentence `A violation of a gate of weight 1.0 blocks the merge.` Its
+`## Blast radius` section SHALL rate `.agents/gates/**` and `quality.config.json` tier L, SHALL list the repository's
+modules on a `Modules:` line, and SHALL rate a pull request that changes more than three of them at least M on a
+`Spread:` line.
+`greptile.json` SHALL give Greptile `AGENTS.md`, `.agents/gates/README.md`, and `.agents/gates/INDEX.md` as context.
+
+#### Scenario: A pull request into client-v2 (manual)
+
+- **WHEN** a review tool that reads `AGENTS.md` reviews a pull request that changes `client-v2/`
+- **THEN** runs `gates-review` on the changed lines
+
+#### Scenario: A 1.0 violation in a review tool
+
+- **WHEN** a review tool looks in the `## Review` section of the root `AGENTS.md` for the sentence a `gates-review`
+  finding quotes in its `blocks:` field
+- **THEN** finds `A violation of a gate of weight 1.0 blocks the merge.`
+
+#### Scenario: A review tool holds the merge on a 1.0 violation (manual)
+
+- **WHEN** `/sx:review-pr` gets a `gates-review` finding whose `blocks:` field quotes
+  `A violation of a gate of weight 1.0 blocks the merge.`
+- **THEN** holds the merge
+
+#### Scenario: The blast radius of a gate change (manual)
+
+- **WHEN** a review tool that reads `AGENTS.md` rates a pull request that changes a file under `.agents/gates/`
+- **THEN** rates its blast radius L or higher
+
+#### Scenario: A pull request across modules
+
+- **WHEN** the `Spread:` line of the root `AGENTS.md` rates a pull request that changes four modules of its `Modules:`
+  line, each module an existing folder
+- **THEN** parses its `Modules:` and `Spread:` lines, finds every module an existing folder, and finds four modules over
+  the `Spread:` threshold at a tier of M or higher
+
+#### Scenario: Greptile reviews a pull request (manual)
+
+- **WHEN** Greptile reviews a pull request into `master`
+- **THEN** reads the gate format and every gate from `.agents/gates/README.md` and `.agents/gates/INDEX.md`

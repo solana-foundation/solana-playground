@@ -215,6 +215,21 @@ declaration to grow its list.
 - A test that compares the list with the base branch: rejected, because it needs a base ref that `yarn lint` and
   `yarn test-api` do not have.
 
+### 14. The layer model and the cluster monikers have one owner each
+
+The layered root, the layers, the slice layers, the entry files, and the test-file names live in
+`client-v2/layers.json`. `eslint-layers.js`, `eslint-plugin-layers`, and `eslint.config.mjs` read it with `require`.
+The import-graph check reads it through `layout.importGraph.layers`, because the lint configuration cannot import
+from `.claude/`. The `lint:layers` script cannot read JSON, so it keeps a copy that `scripts/eslint-layers.test.mjs`
+compares with the model.
+
+`layers/owned-literal` takes its literals from `MONIKERS` in `src/entities/cluster/model/clusters.ts`, read from
+the source with TypeScript's parser. `Cluster` is derived from that array, so the type and the rule share one list.
+
+- A JSON list of monikers that `clusters.ts` imports: rejected, because a JSON import types as `string[]`, and
+  `Cluster` would become a second copy.
+- A test that fails when the lint list and `Cluster` differ: rejected, because it keeps two lists.
+
 ## Risks / Trade-offs
 
 - [The pull request's base, foundation `master`, has the scenario list

@@ -17,6 +17,11 @@ const FORMAT = {
   noUrl: "manual-section: needs a pull request URL",
   noLine: (register, pr) =>
     `manual-section: no line of ${register} links ${pr}`,
+  malformed: (register, lines) =>
+    [
+      `manual-section: these lines of ${register} need a \`<capability>: <scenario>\` key and a reason:`,
+      ...lines,
+    ].join("\n"),
 };
 
 // `<pr>/pull/1` must not take the lines of `<pr>/pull/12`
@@ -31,7 +36,7 @@ const listOf = (names) =>
         -1
       )}`;
 
-/** Code 0 with the section; 1 when no register line links `pr`; 2 without `pr` */
+/** Code 0 with the section; 1 when no register line links `pr` or a linking line lacks a key or a reason; 2 without `pr` */
 export const run = async (root, [pr]) => {
   if (!pr) return { code: 2, output: FORMAT.noUrl };
   const register = (await readConfig(root)).layout.manualRegister.path;
@@ -40,6 +45,16 @@ export const run = async (root, [pr]) => {
   );
   if (!lines.length) {
     return { code: 1, output: FORMAT.noLine(register, pr) };
+  }
+  const malformed = lines.filter((r) => !splitKey(r.key) || !r.reason);
+  if (malformed.length) {
+    return {
+      code: 1,
+      output: FORMAT.malformed(
+        register,
+        malformed.map((r) => `${r.key} ${r.url}`)
+      ),
+    };
   }
   const split = lines.map((r) => ({ ...splitKey(r.key), reason: r.reason }));
   const capabilities = [

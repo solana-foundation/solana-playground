@@ -407,8 +407,8 @@ A committed register, at `layout.manualRegister.path` of `quality.config.json`, 
 `(manual)` scenario a PR adds, one `<capability>: <scenario> <url> <reason>` per line. The key omits the `(manual)`
 suffix and the space before it. The URL is the first whitespace-separated field holding `://`. The reason is the rest
 of the line, and it is required. `#` starts a comment line. An accepted URL matches one of the `urlPatterns` beside
-that path. Specs SHALL hold no issue id or Linear URL. A renamed `(manual)` scenario is a new key and needs a line,
-which may link the old reason.
+that path. A missing register file SHALL fail the run. Specs SHALL hold no issue id or Linear URL. A renamed
+`(manual)` scenario is a new key and needs a line, which may link the old reason.
 
 On every run, `yarn gates:check` SHALL exit with an error on a line whose key is no `(manual)` scenario of
 `openspec/specs/` or an active change. It SHALL exit with an error on a line with no accepted URL, on a line with no
@@ -418,7 +418,9 @@ of the register with an accepted URL lists. Without `--base`, it SHALL compare n
 
 `.claude/skills/quality-spec-tests/scripts/manual-section.mjs <url>` SHALL print the `## Manual scenarios` section of
 the pull request at `<url>`. The section holds one line naming the capabilities, then one bullet per register line
-whose URL is `<url>` or continues it with `#`, `/`, or `?`. Each bullet names the scenario and gives its reason.
+whose URL is `<url>` or continues it with `#`, `/`, or `?`. Each bullet names the scenario and gives its reason. The
+script SHALL exit 1 when no line links `<url>`, and SHALL exit 1 naming each linking line that lacks a reason or a
+`<capability>: <scenario>` key.
 
 #### Scenario: A new manual scenario without a reason
 

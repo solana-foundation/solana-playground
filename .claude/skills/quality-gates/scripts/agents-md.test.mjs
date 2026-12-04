@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { readConfig, rootAbove } from "../../quality-shared/scripts/config.mjs";
+import { actedBy } from "../../quality-shared/scripts/fixture.mjs";
 
 const AGENTS_MD = "AGENTS.md";
 const ENCODING = "utf8";
@@ -131,10 +132,13 @@ const filesOfModules = (modules, count) => {
 
 describe("quality-gates: A pull request across modules", () => {
   describe("WHEN the `Spread:` line of the root `AGENTS.md` rates a pull request that changes four modules of its `Modules:` line, each module an existing folder", () => {
-    it("THEN rates the pull request M or higher", () => {
-      const changed = filesOfModules(readModules(), CHANGED_MODULES);
+    const changed = actedBy(() =>
+      filesOfModules(readModules(), CHANGED_MODULES)
+    );
+
+    it("THEN parses its `Modules:` and `Spread:` lines, finds every module an existing folder, and finds four modules over the `Spread:` threshold at a tier of M or higher", () => {
       assert.equal(
-        changed.length,
+        changed().length,
         CHANGED_MODULES,
         MESSAGES.fewModules(lineOf(PREFIX.modules))
       );
@@ -148,7 +152,7 @@ describe("quality-gates: A pull request across modules", () => {
   });
 });
 
-// Base branches still hold an old list at its path, so the readers and their tests keep naming it
+// A base branch that predates the shared list holds an old list at its path, so the readers and their tests keep naming it
 const FOLDED = (layout.legacy?.lists ?? []).map((old) => ({
   path: old.path,
   skill: path.posix.basename(path.posix.dirname(old.path)),
@@ -175,12 +179,12 @@ describe("The folded skill name", () => {
 
 describe("quality-gates: A 1.0 violation in a review tool", () => {
   describe("WHEN a review tool looks in the `## Review` section of the root `AGENTS.md` for the sentence a `gates-review` finding quotes in its `blocks:` field", () => {
+    const reviewer = actedBy(() =>
+      fs.readFileSync(path.join(root, layout.reviewer), ENCODING)
+    );
+
     it("THEN finds `A violation of a gate of weight 1.0 blocks the merge.`", () => {
-      const reviewer = fs.readFileSync(
-        path.join(root, layout.reviewer),
-        ENCODING
-      );
-      const quoted = QUOTED_BLOCKS.exec(reviewer)?.[1];
+      const quoted = QUOTED_BLOCKS.exec(reviewer())?.[1];
       assert.ok(quoted, MESSAGES.noQuote(layout.reviewer));
       assert.ok(sectionOf(agentsMd, HEADINGS.review).includes(quoted));
     });

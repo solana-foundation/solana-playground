@@ -2,6 +2,7 @@
 import path from "path";
 
 import { duplicateLines } from "../../quality-shared/scripts/line-list.mjs";
+import { typescriptIn } from "../../quality-shared/scripts/typescript.mjs";
 import {
   firstPerKey,
   isReasonUrl,
@@ -91,7 +92,11 @@ const orphanSites = (copies, sites) => {
 export const run = async ({ root, base, config }) => {
   const { specs, tests, manualRegister } = config.layout;
   const copies = await readScenarioCopies(root, specs);
-  const sites = await readTestSites(root, tests);
+  const sites = await readTestSites(
+    typescriptIn(path.join(root, config.layout.client)),
+    root,
+    tests
+  );
   const reasons = await readReasons(path.join(root, manualRegister.path));
   const linked = (r) => isReasonUrl(manualRegister.urlPatterns, r.url);
   const register = checkReasons(copies, reasons, linked);
@@ -146,7 +151,7 @@ export const run = async ({ root, base, config }) => {
   ];
 };
 
-// A scenario `(manual)` on the base branch may gain a line: the PR that drops a wrong mark must be able to list the gap
+// A scenario `(manual)` in the base's main specs may gain a line: the PR that drops a wrong mark must be able to list the gap
 export const allowAdded = async ({ root, base, config }) =>
   [
     ...(await readBaseManualKeys(
