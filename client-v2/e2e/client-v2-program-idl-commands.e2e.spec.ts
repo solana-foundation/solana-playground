@@ -7,30 +7,30 @@ import {
   getBufferDecoder,
 } from "@solana-program/program-metadata";
 
-import { clusterOf } from "../src/commands/anchor/__fixtures__/cluster";
 import { ANCHOR_VERSION } from "../src/shared/config/build-server";
-import { expect, json, LONG, openFiles, test } from "./fixtures";
+import { type TestChain, testChain } from "./fakes/chain";
+import {
+  DEVNET,
+  LOCALNET,
+  MAINNET,
+  type Network,
+  routeChainFor,
+} from "./fakes/chain-playwright";
+import { expect, json, LONG, openFiles, openTerminal, test } from "./fixtures";
 import {
   BASE58,
-  type Cluster,
   connectedWallet,
-  DEVNET,
   disconnectedWallet,
   feeOf,
   idlText,
   idlTextFor,
   incompressible,
   keypairOf,
-  LOCALNET,
-  MAINNET,
-  type Network,
-  openTerminal,
   printedBy,
   PROGRAM,
   recordClipboardWrites,
   runAndWaitFor,
   selectNetworkAndWalletFor,
-  serveFor,
   type StoredWallet,
   terminalOf,
   writeFileWith,
@@ -164,15 +164,13 @@ const commandsIn = (usage: string) => {
 };
 
 test.describe("client-v2-program-idl", () => {
-  let cluster: Cluster;
+  let chain: TestChain;
   let metadata: Address;
-  // Set before any hook runs, so a setup that fails before `serveFor` reports its own error here
-  let unanswered = new Set<string>();
 
-  /** Serves `network` from the test's cluster, selects it and `wallet`, and opens the terminal */
+  /** Serves `network` from the test's chain, selects it and `wallet`, and opens the terminal */
   const openFor =
     (network: Network) => async (page: Page, wallet: StoredWallet) => {
-      unanswered = await serveFor(network)(cluster)(page);
+      await routeChainFor(network)(chain)(page);
       await recordClipboardWrites(page);
       await selectNetworkAndWalletFor(network)(page, wallet);
       await openTerminal(page);
@@ -185,15 +183,9 @@ test.describe("client-v2-program-idl", () => {
     await openTerminal(page);
   };
 
-  /** The lamports `at` holds, or none for an account that does not exist */
-  const lamportsAt = (at: Address) => {
-    const account = cluster.svm.getAccount(at);
-    return account.exists ? account.lamports : 0n;
-  };
-  const balanceOf = (at: Address) => cluster.svm.getBalance(at) ?? 0n;
   /** The fee of the last transaction the cluster received */
   const lastFee = () => {
-    const last = cluster.sent.at(-1);
+    const last = chain.sent.at(-1);
     if (!last) throw new Error("The cluster received no transaction");
     return feeOf(last);
   };
@@ -208,22 +200,20 @@ test.describe("client-v2-program-idl", () => {
   };
 
   test.beforeEach(async () => {
-    cluster = clusterOf();
+    chain = testChain();
     for (const wallet of [AUTHORITY, OTHER]) {
-      cluster.svm.airdrop(
+      await chain.airdrop(
         address(wallet.publicKey.toBase58()),
         lamports(10_000_000_000n)
       );
     }
-    await cluster.deploy(PROGRAM, AUTHORITY.publicKey.toBase58());
+    await chain.deploy(PROGRAM, AUTHORITY_ADDRESS);
     metadata = await canonicalOf(PROGRAM);
   });
 
-  // A method nobody answered is a request the browser path makes and this file does not serve
+  // A request the chain does not model is one the browser path makes and this file does not serve
   test.afterEach(() => {
-    const seen = Array.from(unanswered);
-    unanswered = new Set();
-    expect(seen).toEqual([]);
+    expect(chain.unhandled).toEqual([]);
   });
 
   test("client-v2-program-idl: Help lists the subcommands", async ({
@@ -268,7 +258,7 @@ test.describe("client-v2-program-idl", () => {
 
     expect(printed).toContain("Usage: anchor idl <COMMAND>");
     expect(printed).not.toContain(WALLET_QUESTION);
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: anchor --version", async ({
@@ -293,7 +283,7 @@ test.describe("client-v2-program-idl", () => {
       `anchor idl fetch ${PROGRAM} --provider.cluster devnet`
     );
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: An output option writes a project file", async ({
@@ -345,14 +335,14 @@ test.describe("client-v2-program-idl", () => {
       "large.json"
     );
     // The first transaction turns the canonical account into a buffer; the RPC drops the second
-    cluster.dropSendAt(1);
+    chain.dropSendAt(1);
 
     await runAndWaitFor("Run the same `anchor idl init` again to finish it.")(
       page,
       `anchor idl init --filepath ${path}`
     );
 
-    const sol = Number(lamportsAt(metadata)) / 1e9;
+    const sol = Number(await chain.balance(metadata)) / 1e9;
     const unfinished = `An unfinished upload holds ${sol} SOL at ${metadata}. Run the same \`anchor idl init\` again to finish it.`;
     const printed = (await terminalOf(page).textContent()) ?? "";
     expect(printed).toContain(unfinished);
@@ -371,7 +361,7 @@ test.describe("client-v2-program-idl", () => {
     test.beforeEach(async ({ seededPage: page }) => {
       await openOnDevnet(page, connectedWallet(AUTHORITY));
       const path = await writeFileWith(text)(page, "large.json");
-      cluster.dropSendAt(1);
+      chain.dropSendAt(1);
       await runAndWaitFor("Run the same `anchor idl init` again to finish it.")(
         page,
         `anchor idl init --filepath ${path}`
@@ -394,39 +384,41 @@ test.describe("client-v2-program-idl", () => {
     test("client-v2-program-idl: Close recovers the rent of an unfinished upload", async ({
       seededPage: page,
     }) => {
-      const rent = lamportsAt(metadata);
-      const before = balanceOf(AUTHORITY_ADDRESS);
+      const rent = await chain.balance(metadata);
+      const before = await chain.balance(AUTHORITY_ADDRESS);
 
       await runAndWaitFor("Metadata account closed successfully.")(
         page,
         `anchor idl close ${PROGRAM}`
       );
 
-      expect(cluster.svm.getAccount(metadata).exists).toBe(false);
-      expect(balanceOf(AUTHORITY_ADDRESS)).toBe(before + rent - lastFee());
+      expect((await chain.account(metadata)).exists).toBe(false);
+      expect(await chain.balance(AUTHORITY_ADDRESS)).toBe(
+        before + rent - lastFee()
+      );
     });
   });
 
   test("client-v2-program-idl: A program id argument", async ({
     seededPage: page,
   }) => {
-    await cluster.deploy(SECOND, AUTHORITY.publicKey.toBase58());
+    await chain.deploy(SECOND, AUTHORITY_ADDRESS);
     await openOnDevnet(page, connectedWallet(AUTHORITY));
     await buildProjectWith(PROJECT_IDL)(page, keypairOf(2));
 
     await runAndWaitFor("IDL initialized.")(page, `anchor idl init ${SECOND}`);
 
-    const written = cluster.svm.getAccount(await canonicalOf(SECOND));
+    const written = await chain.account(await canonicalOf(SECOND));
     expect(written.exists && written.data[0]).toBe(
       AccountDiscriminator.Metadata
     );
-    expect(cluster.svm.getAccount(metadata).exists).toBe(false);
+    expect((await chain.account(metadata)).exists).toBe(false);
   });
 
   test("client-v2-program-idl: The address of an IDL file", async ({
     seededPage: page,
   }) => {
-    await cluster.deploy(SECOND, AUTHORITY.publicKey.toBase58());
+    await chain.deploy(SECOND, AUTHORITY_ADDRESS);
     await openOnDevnet(page, connectedWallet(AUTHORITY));
     // Written before the Deploy stage opens, since a file the Files column creates opens in the editor
     const path = await writeFileWith(idlTextFor(SECOND)("0.1.0", []))(
@@ -441,11 +433,11 @@ test.describe("client-v2-program-idl", () => {
       `anchor idl init --filepath ${path}`
     );
 
-    const written = cluster.svm.getAccount(await canonicalOf(SECOND));
+    const written = await chain.account(await canonicalOf(SECOND));
     expect(written.exists && written.data[0]).toBe(
       AccountDiscriminator.Metadata
     );
-    expect(cluster.svm.getAccount(metadata).exists).toBe(false);
+    expect((await chain.account(metadata)).exists).toBe(false);
   });
 
   test("client-v2-program-idl: No program id to write for", async ({
@@ -458,7 +450,7 @@ test.describe("client-v2-program-idl", () => {
       "The project has no program ID. Build the program first, or pass a program ID."
     )(page, "anchor idl init");
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
     await linesRead(lines);
     expect(lineOf(lines, "idl_upload_started")).toBeUndefined();
   });
@@ -491,7 +483,7 @@ test.describe("client-v2-program-idl", () => {
       `anchor idl init --non-canonical ${PROGRAM}`
     );
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: Init on Localnet", async ({
@@ -504,7 +496,7 @@ test.describe("client-v2-program-idl", () => {
       "anchor idl init"
     );
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: No IDL in the project", async ({
@@ -519,7 +511,7 @@ test.describe("client-v2-program-idl", () => {
       "anchor idl init"
     );
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: A missing IDL file", async ({
@@ -532,7 +524,7 @@ test.describe("client-v2-program-idl", () => {
       "anchor idl init --filepath idl/none.json"
     );
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: An Anchor 0.29 IDL", async ({
@@ -546,7 +538,7 @@ test.describe("client-v2-program-idl", () => {
       "anchor idl init"
     );
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: A wallet that is not the authority", async ({
@@ -559,7 +551,7 @@ test.describe("client-v2-program-idl", () => {
       `The program's upgrade authority is ${AUTHORITY_ADDRESS}.`
     )(page, "anchor idl upgrade");
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: A program that is not deployed", async ({
@@ -572,7 +564,7 @@ test.describe("client-v2-program-idl", () => {
       `Program ${UNDEPLOYED.publicKey.toBase58()} is not deployed on the selected network.`
     )(page, "anchor idl init");
 
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: Fetch after an upload", async ({
@@ -594,15 +586,17 @@ test.describe("client-v2-program-idl", () => {
   }) => {
     await openOnDevnet(page, connectedWallet(AUTHORITY));
     await publish(page, idlText("0.1.0", []));
-    const rent = lamportsAt(metadata);
-    const before = balanceOf(AUTHORITY_ADDRESS);
+    const rent = await chain.balance(metadata);
+    const before = await chain.balance(AUTHORITY_ADDRESS);
 
     await runAndWaitFor("Metadata account closed successfully.")(
       page,
       `anchor idl close ${PROGRAM}`
     );
 
-    expect(balanceOf(AUTHORITY_ADDRESS)).toBe(before + rent - lastFee());
+    expect(await chain.balance(AUTHORITY_ADDRESS)).toBe(
+      before + rent - lastFee()
+    );
     await runAndWaitFor(
       `Program ${PROGRAM} has no published IDL on the selected network.`
     )(page, `anchor idl fetch ${PROGRAM}`);
@@ -614,14 +608,14 @@ test.describe("client-v2-program-idl", () => {
     await openOnDevnet(page, connectedWallet(AUTHORITY));
     await publish(page, idlText("0.1.0", []));
     await switchWallet(page, connectedWallet(OTHER));
-    const sent = cluster.sent.length;
+    const sent = chain.sent.length;
 
     await runAndWaitFor(
       `The program's upgrade authority is ${AUTHORITY_ADDRESS}.`
     )(page, `anchor idl close ${PROGRAM}`);
 
-    expect(cluster.sent).toHaveLength(sent);
-    expect(cluster.svm.getAccount(metadata).exists).toBe(true);
+    expect(chain.sent).toHaveLength(sent);
+    expect((await chain.account(metadata)).exists).toBe(true);
   });
 
   test("client-v2-program-idl: A buffer from the project's IDL", async ({
@@ -635,7 +629,7 @@ test.describe("client-v2-program-idl", () => {
       "anchor idl create-buffer"
     );
 
-    const account = cluster.svm.getAccount(await createdBuffer(page));
+    const account = await chain.account(await createdBuffer(page));
     if (!account.exists) throw new Error("The buffer does not exist");
     expect(account.data[0]).toBe(AccountDiscriminator.Buffer);
     expect(getBufferDecoder().decode(account.data).authority).toEqual({
@@ -663,7 +657,7 @@ test.describe("client-v2-program-idl", () => {
       `anchor idl set-buffer-authority ${buffer} --new-authority ${NEW_AUTHORITY}`
     );
 
-    const account = cluster.svm.getAccount(buffer);
+    const account = await chain.account(buffer);
     if (!account.exists) throw new Error("The buffer does not exist");
     expect(getBufferDecoder().decode(account.data).authority).toEqual({
       __option: "Some",
@@ -682,7 +676,7 @@ test.describe("client-v2-program-idl", () => {
       "The Playground terminal does not support `anchor idl build` yet."
     );
     expect(printed).not.toContain(WALLET_QUESTION);
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: anchor idl convert and type", async ({
@@ -716,7 +710,7 @@ test.describe("client-v2-program-idl", () => {
       ]);
     await linesRead(lines);
     expect(lineOf(lines, "idl_command_started")).toBeUndefined();
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: anchor legacy-idl", async ({
@@ -736,7 +730,7 @@ test.describe("client-v2-program-idl", () => {
       .toContain("{command: legacy-idl, cluster: devnet, reason: unsupported}");
     await linesRead(lines);
     expect(lineOf(lines, "idl_command_started")).toBeUndefined();
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: A successful upload is tracked", async ({
@@ -777,7 +771,7 @@ test.describe("client-v2-program-idl", () => {
     expect(
       lines.indexOf(lineOf(lines, "idl_upload_started") ?? "")
     ).toBeLessThan(lines.indexOf(lineOf(lines, "idl_upload_failed") ?? ""));
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: A wrong wallet is tracked", async ({
@@ -834,7 +828,7 @@ test.describe("client-v2-program-idl", () => {
     expect(
       lines.indexOf(lineOf(lines, "idl_command_started") ?? "")
     ).toBeLessThan(lines.indexOf(lineOf(lines, "idl_command_failed") ?? ""));
-    expect(cluster.sent).toEqual([]);
+    expect(chain.sent).toEqual([]);
   });
 
   test("client-v2-program-idl: A fetch without a published IDL is tracked", async ({

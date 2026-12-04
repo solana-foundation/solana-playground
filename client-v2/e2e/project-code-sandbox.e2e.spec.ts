@@ -218,7 +218,7 @@ test.describe("project-code-sandbox", () => {
     context,
     page,
   }) => {
-    const { writeClient, unanswered } = await seedSandboxProject(context, page);
+    const { writeClient, unhandled } = await seedSandboxProject(context, page);
     await writeClient(
       [
         "const start = await pg.connection.getBalance(pg.wallet.publicKey);",
@@ -234,8 +234,8 @@ test.describe("project-code-sandbox", () => {
     );
 
     await runFor(page)("run", /airdropped: 2000000000 received: 1000000/);
-    // Every request reached the cluster, none fell through to an error
-    expect(Array.from(unanswered)).toEqual([]);
+    // Every request reached the chain, none fell through to an error
+    expect(unhandled).toEqual([]);
   });
 
   test("project-code-sandbox: A sandboxed script cannot read the page's storage", async ({

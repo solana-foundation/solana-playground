@@ -211,12 +211,16 @@ export const clusterOf = () => {
               : WIRE_NULL
           ),
         };
+      // JSON-RPC's "Method not found", so a caller tells an unmodelled method from a fixture that threw
       default:
-        throw new Error(`The test cluster has no answer for ${method}`);
+        throw new RpcError(
+          -32601,
+          `The test cluster has no answer for ${method}`
+        );
     }
   };
 
-  /** The response body to one JSON-RPC request body, from the LiteSVM state at that moment; throws for a method it has no answer for */
+  /** The response body to one JSON-RPC request body, from the LiteSVM state at that moment; an unmodelled method answers -32601 */
   const respond = (body: string) => {
     const { id, method, params } = JSON.parse(body);
     try {

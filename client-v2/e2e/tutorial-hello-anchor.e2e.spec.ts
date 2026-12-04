@@ -1,9 +1,8 @@
 import type { Page } from "@playwright/test";
 
-import type { FakeBuildServer } from "./fake-build-server";
-import { fakeBuildServer } from "./fake-build-server";
-import type { FakeDevnet } from "./fake-devnet";
-import { fakeDevnet } from "./fake-devnet";
+import { routeBuildServer, type TestBuildServer } from "./fakes/build-server";
+import { type TestChain, testChain } from "./fakes/chain";
+import { DEVNET, routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, test } from "./fixtures";
 import {
   beat,
@@ -18,16 +17,16 @@ import { hasSavedText } from "./saved-files";
 
 /**
  * Hello Anchor from the intro card to the finish card on the desktop, with
- * the build server and devnet answered in the test (`fake-build-server.ts`,
- * `fake-devnet.ts`): the scenarios of `tutorial-conversation` and
+ * the build server and devnet answered in the test (`fakes/build-server.ts`,
+ * `fakes/chain.ts`): the scenarios of `tutorial-conversation` and
  * `tutorial-runs` in `tutorial-flow-v2` that need a whole run. The copy is
  * read from the definition, so tuning the lesson's words breaks nothing here;
- * the cards' own strings are the spec's. Every test that runs on the fakes
- * ends with both fakes' `unhandled` empty: a request they do not model fails
- * the test that made it.
+ * the cards' own strings are the spec's. Every test that runs on them ends
+ * with both `unhandled` lists empty: a request they do not model fails the
+ * test that made it.
  *
  * `E2E_LIVE=1` runs the first test on the real build server and devnet
- * instead (`docs/testing.md`, T-1) and skips the rest, which steer the fakes.
+ * instead (`docs/testing.md`, T-1) and skips the rest, which steer the test chain and build server.
  */
 const isLive = Boolean(process.env.E2E_LIVE);
 
@@ -83,8 +82,8 @@ const passStepTwo = async (page: Page) => {
 };
 
 test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () => {
-  let devnet: FakeDevnet;
-  let builds: FakeBuildServer;
+  let devnet: TestChain;
+  let builds: TestBuildServer;
 
   test.beforeEach(async ({ page }) => {
     // No default backend, whatever the dev server is configured with
@@ -93,8 +92,9 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
       route.fulfill({ json: { configured: false, model: null } })
     );
     if (isLive) return;
-    builds = await fakeBuildServer(page);
-    devnet = await fakeDevnet(page);
+    builds = await routeBuildServer(page);
+    devnet = testChain();
+    await routeChainFor(DEVNET)(devnet)(page);
   });
 
   test.afterEach(() => {
@@ -127,7 +127,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
       (await program.getAttribute("href")) ?? ""
     )?.[1];
     expect(programId).toBeDefined();
-    if (!isLive) expect(devnet.programs()).toEqual([programId]);
+    if (!isLive) expect(await devnet.programs()).toEqual([programId]);
     await next(page).click();
 
     // Step 3 creates client.ts, then asks; a wrong pick, then a reload, which
@@ -181,7 +181,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
         .locator(`a[href*='explorer.solana.com/address/${programId}']`)
         .last()
     ).toBeVisible();
-    if (!isLive) expect(devnet.programs()).toEqual([programId]);
+    if (!isLive) expect(await devnet.programs()).toEqual([programId]);
     await feed(page).getByRole("textbox", { name: "name" }).fill("Alex");
     await act(page, "s4.call").click(LONG);
     await won(page, "greet-by-name");
@@ -210,7 +210,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
   test("tutorial-conversation: A wrong pick, then the right one", async ({
     page,
   }) => {
-    test.skip(isLive, "steers the fakes");
+    test.skip(isLive, "steers the test chain and build server");
     test.setTimeout(120_000);
     const q1 = beat("s1.q1", "ask");
     const wrong = q1.why.findIndex((why) => why !== null);
@@ -305,7 +305,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
   });
 
   test("tutorial-conversation: The planned failure", async ({ page }) => {
-    test.skip(isLive, "steers the fakes");
+    test.skip(isLive, "steers the test chain and build server");
     test.setTimeout(120_000);
     await start(page);
     await answer(page, beat("s1.q1", "ask"));
@@ -335,7 +335,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
   });
 
   test("tutorial-runs: The faucet is at its limit", async ({ page }) => {
-    test.skip(isLive, "steers the fakes");
+    test.skip(isLive, "steers the test chain and build server");
     test.setTimeout(240_000);
     await start(page);
     await passStepOne(page);
@@ -351,7 +351,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
       feed(page).getByRole("link", { name: /Open the web faucet/ })
     ).toBeVisible();
     await expect(feed(page).getByText("Asks the faucet again")).toBeVisible();
-    expect(devnet.programs()).toEqual([]);
+    expect(await devnet.programs()).toEqual([]);
 
     // A wallet of one's own is the other way round: the card opens the Fund
     // dialog, which says so when this browser has no wallet extension
@@ -372,11 +372,11 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
     await expect(feed(page).getByText(/Added [\d.]+ SOL/)).toBeVisible(LONG);
     await act(page, "s2.deploy").click(LONG);
     await won(page, "deploy");
-    expect(devnet.programs()).toHaveLength(1);
+    expect(await devnet.programs()).toHaveLength(1);
   });
 
   test("tutorial-runs: A slow devnet confirms late", async ({ page }) => {
-    test.skip(isLive, "steers the fakes");
+    test.skip(isLive, "steers the test chain and build server");
     test.setTimeout(300_000);
     await start(page);
     await passStepOne(page);
@@ -432,7 +432,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
   test("keeps the Build button after a reload at a Build card", async ({
     page,
   }) => {
-    test.skip(isLive, "steers the fakes");
+    test.skip(isLive, "steers the test chain and build server");
     test.setTimeout(120_000);
     await start(page);
     await answer(page, beat("s1.q1", "ask"));
@@ -446,7 +446,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
   test("leaves the card interrupted after a reload during a build, and builds again", async ({
     page,
   }) => {
-    test.skip(isLive, "steers the fakes");
+    test.skip(isLive, "steers the test chain and build server");
     test.setTimeout(120_000);
     await start(page);
     await answer(page, beat("s1.q1", "ask"));
@@ -481,7 +481,7 @@ test.describe("tutorial: Hello Anchor on a stubbed build server and devnet", () 
   test("keeps the Build button after a reload at the fix's Build", async ({
     page,
   }) => {
-    test.skip(isLive, "steers the fakes");
+    test.skip(isLive, "steers the test chain and build server");
     test.setTimeout(120_000);
     await start(page);
     await reachFixBuild(page);
