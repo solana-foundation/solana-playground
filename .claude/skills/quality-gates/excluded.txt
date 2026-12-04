@@ -155,10 +155,7 @@ architecture/narrow-exports: unused-export: features/program-keypair#BaseProgram
 architecture/narrow-exports: unused-export: features/program-keypair#KeypairNote
 architecture/narrow-exports: unused-export: features/program-keypair#programKeypairTelemetry
 architecture/narrow-exports: unused-export: features/project-export#ConvertProfile
-architecture/narrow-exports: unused-export: features/project-export#ConvertedProfile
-architecture/narrow-exports: unused-export: features/project-export#ExportProfile
 architecture/narrow-exports: unused-export: features/project-export#projectExportTelemetry
-architecture/narrow-exports: unused-export: features/project-files#ExportProfile
 architecture/narrow-exports: unused-export: features/project-files#ExportVia
 architecture/narrow-exports: unused-export: features/project-files#Exported
 architecture/narrow-exports: unused-export: features/project-files#ImportReason

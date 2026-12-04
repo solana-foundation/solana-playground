@@ -11,9 +11,4 @@ export { trackImport, trackImportFailure } from "./model/import";
 export { importReasonOf, isExpectedImportFailure } from "./model/reason";
 export { trackView } from "./model/view";
 export { projectFilesTelemetry } from "./model/telemetry";
-export type {
-  ExportProfile,
-  ExportVia,
-  ImportReason,
-  ImportVia,
-} from "./model/telemetry";
+export type { ExportVia, ImportReason, ImportVia } from "./model/telemetry";
