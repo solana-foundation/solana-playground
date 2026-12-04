@@ -111,6 +111,15 @@ A test imports the real module and replaces only what cannot load in the test ru
 Fails: the test replaces the module `lib` with an object holding only `Store`, copied from the real `lib/store`, so `Panel` reads `undefined` once it imports `lib`'s `formatDate`.
 Passes: the test imports the real `lib`, stubs only the build-time global that `lib` reads at load, and makes `Store.save` reject inside the test.
 
+## writing/copies-owned-facts
+
+weight: 0.8 · test: judgement · left to gates-review
+
+A text names the place that owns a fact, such as a constant, a config key, or a spec, and never copies the fact: no count of a set, no list of its members, no default, limit, or version the code holds.
+
+Fails: `` `yarn install` needs the three real packages: `core`, `cli`, and `lsp`. ``
+Passes: `` `yarn install` needs every package `REAL_PACKAGES` names. ``
+
 ## writing/restates-code
 
 weight: 0.8 · test: judgement · left to gates-review
