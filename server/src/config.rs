@@ -31,6 +31,8 @@ pub struct Config {
     pub api_keys: Option<ApiKeys>,
     /// Unstable build configuration
     pub unstable_build: BuildConfig,
+    /// Unstable build configuration
+    pub unstable_deploy: DeployConfig,
     /// Unstable bundle configuration
     pub unstable_bundle: BundleConfig,
 }
@@ -65,42 +67,78 @@ impl Config {
             },
             api_keys: api_keys_from(read_env)?,
             unstable_build: BuildConfig {
-                limits: Limits {
+                limits: SandboxedRouteLimits {
                     route: RouteLimits {
-                        concurrency: get_env("UNSTABLE_BUILD_CONCURRENCY_LIMIT", 16usize),
+                        concurrency: get_env("UNSTABLE_BUILD_LIMITS_ROUTE_CONCURRENCY", 16usize),
+                        response_size: get_env(
+                            "UNSTABLE_BUILD_LIMITS_ROUTE_RESPONSE_SIZE",
+                            1024usize * 1024, // 1 MiB
+                        ),
                     },
                     sandbox: SandboxLimits {
-                        cpu: Some(get_env("UNSTABLE_BUILD_CPU_LIMIT", 1usize)),
+                        timeout: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_TIMEOUT", 30u64)),
+                        cpu: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_CPU", 1usize)),
                         memory: Some(get_env(
-                            "UNSTABLE_BUILD_MEMORY_LIMIT",
+                            "UNSTABLE_BUILD_LIMITS_SANDBOX_MEMORY",
                             2usize * 1024 * 1024 * 1024, // 2 GiB
                         )),
-                        process: Some(get_env("UNSTABLE_BUILD_PROCESS_LIMIT", 64usize)),
-                        storage: get_env_raw("UNSTABLE_BUILD_STORAGE_LIMIT")
+                        swap: get_env_raw("UNSTABLE_BUILD_LIMITS_SANDBOX_SWAP")
                             .map(|v| v.parse())
                             .transpose()?,
-                        timeout: Some(get_env("UNSTABLE_BUILD_TIMEOUT_LIMIT", 30u64)),
+                        process: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_PROCESS", 64usize)),
+                        storage: get_env_raw("UNSTABLE_BUILD_LIMITS_SANDBOX_STORAGE")
+                            .map(|v| v.parse())
+                            .transpose()?,
+                        ..Default::default()
+                    },
+                },
+            },
+            unstable_deploy: DeployConfig {
+                limits: DeployLimits {
+                    route: RouteLimits {
+                        concurrency: get_env("UNSTABLE_DEPLOY_LIMITS_ROUTE_CONCURRENCY", 64usize),
+                        response_size: get_env(
+                            "UNSTABLE_DEPLOY_LIMITS_ROUTE_RESPONSE_SIZE",
+                            8usize * 1024 * 1024, // 8 MiB
+                        ),
                     },
                 },
             },
             unstable_bundle: BundleConfig {
                 // TODO: Re-evaulate defaults before stabilization
-                limits: Limits {
+                limits: SandboxedRouteLimits {
                     route: RouteLimits {
-                        concurrency: get_env("UNSTABLE_BUNDLE_CONCURRENCY_LIMIT", 16usize),
+                        concurrency: get_env("UNSTABLE_BUNDLE_LIMITS_ROUTE_CONCURRENCY", 4usize),
+                        response_size: get_env(
+                            "UNSTABLE_BUNDLE_LIMITS_ROUTE_RESPONSE_SIZE",
+                            64usize * 1024 * 1024, // 64 MiB
+                        ),
                     },
                     sandbox: SandboxLimits {
+                        timeout: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_TIMEOUT", 120u64)),
                         // Diminishing returns after 4
-                        cpu: Some(get_env("UNSTABLE_BUNDLE_CPU_LIMIT", 4usize)),
+                        cpu: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_CPU", 4usize)),
                         memory: Some(get_env(
-                            "UNSTABLE_BUNDLE_MEMORY_LIMIT",
+                            "UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY",
                             4usize * 1024 * 1024 * 1024, // 4 GiB (also affects speed)
                         )),
-                        process: Some(get_env("UNSTABLE_BUNDLE_PROCESS_LIMIT", 64usize)),
-                        storage: get_env_raw("UNSTABLE_BUNDLE_STORAGE_LIMIT")
+                        swap: get_env_raw("UNSTABLE_BUNDLE_LIMITS_SANDBOX_SWAP")
                             .map(|v| v.parse())
                             .transpose()?,
-                        timeout: Some(get_env("UNSTABLE_BUNDLE_TIMEOUT_LIMIT", 180u64)),
+                        process: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_PROCESS", 64usize)),
+                        storage: get_env_raw("UNSTABLE_BUNDLE_LIMITS_SANDBOX_STORAGE")
+                            .map(|v| v.parse())
+                            .transpose()?,
+                        // For reference, the legacy template uses ~54MiB
+                        download: Some(get_env(
+                            "UNSTABLE_BUNDLE_LIMITS_SANDBOX_DOWNLOAD",
+                            128usize * 1024 * 1024, // 128 MiB
+                        )),
+                        // For reference, the legacy template uses ~1MiB
+                        upload: Some(get_env(
+                            "UNSTABLE_BUNDLE_LIMITS_SANDBOX_UPLOAD",
+                            4usize * 1024 * 1024, // 4 MiB
+                        )),
                     },
                 },
             },
@@ -112,19 +150,26 @@ impl Config {
 #[derive(Debug)]
 pub struct BuildConfig {
     /// Build limits
-    pub limits: Limits,
+    pub limits: SandboxedRouteLimits,
+}
+
+/// Deploy route configuration
+#[derive(Debug)]
+pub struct DeployConfig {
+    /// Deploy limits
+    pub limits: DeployLimits,
 }
 
 /// Bundle route configuration
 #[derive(Debug)]
 pub struct BundleConfig {
     /// Bundle limits
-    pub limits: Limits,
+    pub limits: SandboxedRouteLimits,
 }
 
 /// General limits
 #[derive(Debug)]
-pub struct Limits {
+pub struct SandboxedRouteLimits {
     /// Route-based limits
     pub route: RouteLimits,
     /// Sandbox-only limits
@@ -136,6 +181,15 @@ pub struct Limits {
 pub struct RouteLimits {
     // Maximum amount of concurrent requests
     pub concurrency: usize,
+    // Maximum amount of response size in bytes (uncompressed)
+    pub response_size: usize,
+}
+
+/// Deploy limits
+#[derive(Debug)]
+pub struct DeployLimits {
+    /// Route-based limits
+    pub route: RouteLimits,
 }
 
 /// Get and parse the environment variable or return the given `default`.

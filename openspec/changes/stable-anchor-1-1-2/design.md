@@ -9,7 +9,7 @@ See [proposal.md](proposal.md), section "Why". State this design depends on, rea
   contains `anchor_lang`.
 - `server/Dockerfile` installs Solana through `release.anza.xyz` with the `SOLANA_VERSION` argument and warms the
   cargo cache with `cargo-build-sbf --manifest-path programs/Cargo.toml`.
-- `server/templates/anchor-1.1.2/Cargo.lock` already resolves `anchor-lang` and `anchor-spl` 1.1.2 against
+- `server/templates/anchor-1.1.2/Cargo.lock` at `4ded9979` already resolves `anchor-lang` and `anchor-spl` 1.1.2 against
   `solana-program` 3.0.0. `anchor-spl` 1.1.2 depends on the `*-interface` token crates, not on `spl-token` and
   `spl-token-2022`.
 - `client-v2/scripts/generate-crates.mjs` reads `server/programs/Cargo.lock` to produce the editor crates and
@@ -33,7 +33,7 @@ See [proposal.md](proposal.md), section "Why". State this design depends on, rea
 
 **Seed the lockfile from the template's resolution.** `server/programs/Cargo.toml` lists the crates of the
 `stable-build-server` requirement "A program may depend only on the pinned crate set", and its `Cargo.lock` is generated with the Solana 3.1.10 toolchain, then checked so that
-`anchor-lang`, `anchor-spl`, and `solana-program` match `server/templates/anchor-1.1.2/Cargo.lock`. Alternative:
+`anchor-lang`, `anchor-spl`, and `solana-program` match `server/templates/anchor-1.1.2/Cargo.lock` at `4ded9979`. Alternative:
 copy the template's lockfile. Rejected: the stable set adds `borsh`, `solana-program`, and the interface crates as
 direct dependencies, so the lock differs. `solana-program` is direct because native programs import it.
 

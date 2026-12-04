@@ -4,7 +4,8 @@
 // Usage:
 //   sync-upstream.mjs message <from> <to>   print the commit message for from..to
 //   sync-upstream.mjs synced-to <subject>   print the <to> hash a sync commit subject names
-//   sync-upstream.mjs prepare               fetch, merge into a sync worktree, commit when nothing conflicts
+//   sync-upstream.mjs prepare [<upstream commit>]
+//                                           fetch, merge into a sync worktree, commit when nothing conflicts
 //   sync-upstream.mjs commit [<worktree>]   commit the merge after conflicts were resolved by hand
 //   sync-upstream.mjs publish [<worktree>]  push the sync branch and open or update the PR
 //   sync-upstream.mjs assets <worktree> [<upstream commit>]
@@ -305,27 +306,63 @@ const restoreClient = (wt, target) => {
   git(wt, "clean", "-fdq", "--", "client");
 };
 
-/** Merges `to` into `wt` without committing and drops upstream's client/ changes; conflicts stay for commitMerge to report. */
-export const mergeUpstream = (wt, to, target) => {
-  spawn(
+/**
+ * Merges `to` into `wt` from `base` without committing, leaving a merge in progress that `git commit` records with
+ * parents HEAD and `to`, and drops upstream's client/ changes; conflicts stay for commitMerge to report.
+ */
+export const mergeUpstream = (wt, base, to, target, msg) => {
+  // `git merge` always takes git's own merge base, which predates the last squash sync
+  const { status } = spawn(
     "git",
     [
       "-C",
       wt,
-      "merge",
-      "--quiet",
-      "--no-commit",
-      "--no-ff",
-      "-X",
-      "theirs",
+      "merge-recursive",
       // With renames on, git reads the fork's client/ deletion as a rename to client-v2/ and merges upstream's client/ changes there.
-      "-X",
-      "no-renames",
+      "--no-renames",
+      base,
+      "--",
+      "HEAD",
       to,
     ],
-    "inherit"
+    ["ignore", "ignore", "inherit"]
   );
+  // 1 is a merge with conflicts; anything else is a merge that never started
+  if (status !== 0 && status !== 1) process.exit(status ?? 1);
+  const gitPath = (name) =>
+    git(wt, "rev-parse", "--path-format=absolute", "--git-path", name);
+  writeFileSync(gitPath("MERGE_HEAD"), `${to}\n`);
+  writeFileSync(gitPath("MERGE_MODE"), "no-ff");
+  writeFileSync(gitPath("MERGE_MSG"), msg);
   restoreClient(wt, target);
+};
+
+/** The upstream commit to merge: `arg` when given, which must be in the upstream branch, else the branch's tip. */
+export const upstreamCommit = (repo, arg) => {
+  const ref = `${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`;
+  const tip = git(repo, "rev-parse", ref);
+  if (arg === undefined) return tip;
+  const sha = tryRead("git", [
+    "-C",
+    repo,
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${arg}^{commit}`,
+  ]);
+  if (sha === undefined) die(`${arg} is not a commit`);
+  if (
+    !succeeds("git", [
+      "-C",
+      repo,
+      "merge-base",
+      "--is-ancestor",
+      sha.trim(),
+      tip,
+    ])
+  )
+    die(`${arg} is not an ancestor of ${ref}`);
+  return sha.trim();
 };
 
 const guard = (wt, target) => {
@@ -395,6 +432,8 @@ const commitMerge = (repo, wt) => {
       )}; remove it with: git -C ${wt} rm -r --cached -q -- client`
     );
   guard(wt, target);
+  if (git(wt, "rev-parse", "HEAD") !== target)
+    die(`${wt} moved off ${short(repo, target)} since prepare; run prepare`);
 
   show("git", [
     "-C",
@@ -417,12 +456,12 @@ const commitMerge = (repo, wt) => {
   console.log(`next, after the user's go-ahead: ${self()} publish ${wt}`);
 };
 
-const prepare = (repo) => {
+const prepare = (repo, toArg) => {
   git(repo, "fetch", "--quiet", UPSTREAM_REMOTE, UPSTREAM_BRANCH);
   git(repo, "fetch", "--quiet", TARGET_REMOTE, TARGET_BRANCH);
 
   const target = git(repo, "rev-parse", `${TARGET_REMOTE}/${TARGET_BRANCH}`);
-  const to = git(repo, "rev-parse", `${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`);
+  const to = upstreamCommit(repo, toArg);
   const from = syncedTipOf(repo, `${TARGET_REMOTE}/${TARGET_BRANCH}`);
   if (from === to)
     die(
@@ -433,10 +472,10 @@ const prepare = (repo) => {
     );
   if (!succeeds("git", ["-C", repo, "merge-base", "--is-ancestor", from, to]))
     die(
-      `previous sync point ${short(
+      `previous sync point ${short(repo, from)} is not an ancestor of ${short(
         repo,
-        from
-      )} is not an ancestor of ${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`
+        to
+      )}`
     );
   const to8 = short(repo, to);
 
@@ -502,7 +541,7 @@ const prepare = (repo) => {
       target
     )}; branch ${branch} in ${wt}`
   );
-  mergeUpstream(wt, to, target);
+  mergeUpstream(wt, from, to, target, text);
   process.stdout.write(`\n${text}\n`);
   commitMerge(repo, wt);
 };
@@ -824,7 +863,7 @@ const assets = async (wt, toArg) => {
 const worktreeArg = (arg) => topLevel(arg || process.cwd());
 
 const main = async (args) => {
-  const usage = `usage: ${self()} message <from> <to> | synced-to <subject> | prepare | commit [<worktree>] | publish [<worktree>] | assets <worktree> [<upstream commit>]`;
+  const usage = `usage: ${self()} message <from> <to> | synced-to <subject> | prepare [<upstream commit>] | commit [<worktree>] | publish [<worktree>] | assets <worktree> [<upstream commit>]`;
   const repo = () => topLevel(process.cwd());
   switch (args[0]) {
     case "message":
@@ -839,7 +878,8 @@ const main = async (args) => {
       break;
     }
     case "prepare":
-      prepare(repo());
+      if (args.length > 2) die(`usage: ${self()} prepare [<upstream commit>]`);
+      prepare(repo(), args[1]);
       break;
     case "commit":
       commitMerge(repo(), worktreeArg(args[1]));

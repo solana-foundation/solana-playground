@@ -253,7 +253,7 @@ mod concurrent {
         fn enter(state: &BuildState) -> Result<Self> {
             state
                 .waiting
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |waiting| {
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |waiting| {
                     (waiting < state.queue.max_waiting).then_some(waiting + 1)
                 })
                 .map_err(|_| Error::busy())?;

@@ -15,6 +15,10 @@ on:
       wasm:
         type: boolean
         default: true
+      # `true` builds the template images' tool stage, which downloads a Solana toolchain for each pinned version, so only the callers that need it pass it.
+      template_images:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,7 +86,7 @@ jobs:
         run: rustup component add clippy
 
       - name: Check clippy warnings
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-features --all-targets -- -D warnings
 
   test_server:
     name: Test server
@@ -100,8 +104,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # `--all-features` runs the tests behind `unstable`, such as the API-key check on its routes
       - name: Run tests
-        run: cargo test --locked
+        run: cargo test --locked --all-features
 
   # Builds the image App Engine deploys, so a download whose pinned checksum
   # no longer matches fails here before it fails a deploy. The last step
@@ -126,8 +131,9 @@ jobs:
       # feature: the stage that installs rustup, Solana, the platform tools and
       # Criterion, for each Solana version a template pins.
       - name: Build the template images' tool stage
+        if: inputs.template_images
         run: |
-          for version in 1.17.25 3.1.10; do
+          for version in 1.17.25 1.18.17 2.1.0 2.3.0 3.1.10; do
             docker build --file server/images/Dockerfile.program --target solana \
               --output type=cacheonly --build-arg "SOLANA_VERSION=$version" server
           done

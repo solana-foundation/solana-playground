@@ -7,18 +7,28 @@ description: Use when foundation/master is behind solpg/master and the upstream 
 
 ## Overview
 
-foundation/master holds the fork's tree, so upstream arrives as a real merge of solpg/master on a sync branch,
-resolved in favour of upstream (`-X theirs`). The foundation repository merges PRs only by squash or rebase, so
-the merge parent does not survive on master: the next sync finds its start point by parsing the subject of the
-last upstream sync commit on foundation/master. Both subject forms are read:
+foundation/master holds the fork's tree, so upstream arrives as a real merge of solpg/master on a sync branch. The
+foundation repository merges PRs only by squash or rebase, so the merge parent does not survive on master: the
+next sync finds its start point by parsing the subject of the last upstream sync commit on foundation/master. Both
+subject forms are read:
 
 - `chore(upstream): sync to <to8> (<from8>..<to8>)`, the squash syncs up to ae29b59c1;
 - `chore(upstream): merge solpg/master to <to8> (<from8>..<to8>)`, the merge syncs.
 
+The `<to8>` of that subject is the merge base of the next sync, called `<from>` below. `git merge` always computes
+its own base, and with no merge parent on master that base predates every squash sync (86460da5 for the sync to
+c112101b, where `<from>` is 1bfdfabc). From that older base git reads upstream's changes up to `<from>` as the
+fork's, and brings back what the fork removed since. So `prepare` runs `git merge-recursive --no-renames <from>
+-- HEAD <to>` and writes `MERGE_HEAD`, which leaves a merge in progress that `git commit` records with the parents
+foundation/master and `<to>`.
+
+The merge takes no side on a conflict. Upstream's changes that do not conflict apply as they are; a conflict
+outside `client/` stops `prepare` for resolution by hand (step 2).
+
 `client/` is upstream's client, which the fork deleted. The script drops upstream's changes there after the merge
-and refuses to commit while `client/` differs from foundation/master. The merge runs with `-X no-renames`: with
-renames on, git reads the deletion as a rename of `client/` to `client-v2/` and merges upstream's `client/`
-changes into the fork's files.
+and refuses to commit while `client/` differs from foundation/master. Renames stay off: with renames on, git reads
+the deletion as a rename of `client/` to `client-v2/` and merges upstream's `client/` changes into the fork's
+files.
 
 Run every command from a checkout of this repository, with Node 22 or later. The script is
 [scripts/sync-upstream.mjs](scripts/sync-upstream.mjs) and needs no dependencies; `S` below stands for
@@ -26,24 +36,32 @@ Run every command from a checkout of this repository, with Node 22 or later. The
 
 ## Steps
 
-1. **Prepare.** Run `S prepare`. It fetches `solpg` and `foundation`, picks the sync branch, rebuilds it from
-   the newest foundation/master in its worktree, merges solpg/master with `-X theirs`, drops `client/`,
-   checks the guard list, and commits the merge signed when nothing conflicts. The sync branch is the head
+1. **Prepare.** Run `S prepare [<upstream commit>]`. It fetches `solpg` and `foundation`, picks the sync branch,
+   rebuilds it from the newest foundation/master in its worktree, merges `<to>` from `<from>`, drops `client/`,
+   checks the guard list, and commits the merge signed when nothing conflicts. `<to>` is the tip of solpg/master,
+   or the upstream commit given, which must be an ancestor of solpg/master; the subject names `solpg/master`
+   either way, because the next sync parses it. The sync branch is the head
    branch of an open sync PR from hoodieshq when one exists (so a rerun refreshes that PR, as foundation PR #85
    on `sync/merge-1693239d` needs), and `sync/merge-<to8>` otherwise. Its worktree is the one that already
    holds the branch, or `.worktrees/<branch>` in the main checkout.
 2. **Resolve conflicts.** When `prepare` stops on unmerged paths, resolve them in the worktree it names.
    A conflict on a fork-owned path (`client-v2/`, `docs/`, `openspec/`) keeps foundation/master's version:
-   `git -C <worktree> checkout <foundation/master sha> -- <path>`. Stage the result, then run
-   `S commit <worktree>`.
+   `git -C <worktree> checkout <foundation/master sha> -- <path>`. In `server/` and `wasm/`, keep every
+   fork-owned change that the root `CLAUDE.md` lists under "Gotchas" and take upstream's other changes; where a
+   hunk is unclear, keep the fork's behaviour and ask the user. Stage the result, then run
+   `S commit <worktree>`. `commit` refuses unless `HEAD` is still the foundation/master commit `prepare` merged
+   into, so the commit has the parents foundation/master and `<to>`.
 3. **Read the stop reasons.** `commit` refuses while `client/` differs from foundation/master, and while the merge
    brings back a path or content in `GUARDS` that foundation/master lacks (the upstream client services in
    `compose.yaml`, `update-static.mjs`, `server/src/routes/share.rs`, `.gitmodules`, and a `client/` job in
    `reusable-checks.yml`). Never edit `GUARDS` to get past a hit: remove what came back.
-4. **Check what the merge deleted.** `-X theirs` also takes upstream's deletions of files the fork still needs.
-   List them with `git -C <worktree> diff --no-renames --diff-filter=D --name-only <foundation/master sha> HEAD`
-   and show the list to the user. A dry run to 8cbb3b73 deleted the fork's `server/templates/anchor-1.1.2/`,
-   which the stable backend needs. Fixes go on the polish branch (step 7), never into the merge commit.
+4. **Check what the merge deleted.** The merge takes upstream's deletion of every file the fork left unchanged
+   since `<from>`. List them with
+   `git -C <worktree> diff --no-renames --diff-filter=D --name-only <foundation/master sha> HEAD`
+   and show the list to the user. A deletion under `server/templates/` is upstream retiring an unstable-backend
+   template, such as `anchor-1.1.2` for `anchor-1.2.1` in 0a267c78. The stable image copies only
+   `server/programs/`, so such a deletion leaves the stable backend unchanged. Fixes go on the polish branch
+   (step 7), never into the merge commit.
 5. **Wait for the go-ahead.** Show the user the printed message and the findings of step 4. `publish` pushes to
    hoodieshq and opens or edits a PR on the foundation repository. Run it only after the user's explicit
    go-ahead for this publish; an earlier approval does not carry over.
@@ -52,7 +70,7 @@ Run every command from a checkout of this repository, with Node 22 or later. The
    the open PR's title and body (`gh pr edit`) or opens one: `--repo solana-foundation/solana-playground
    --base master --head hoodieshq:<branch>`. The title is the commit subject; the body is the commit list.
    Report the PR link.
-7. **Polish branch.** The fork's fixes after `-X theirs` (restored fork files, adaptations to upstream's
+7. **Polish branch.** The fork's fixes after the merge (restored fork files, adaptations to upstream's
    changes, the assets step) go on `sync/polish-<suffix>`, branched from the merge branch with the same suffix,
    one commit per fix. A rerun of `prepare` replaces the merge commit, so rebase the polish branch onto the new
    merge commit afterwards. Open its PR only when the user asks.
@@ -119,8 +137,8 @@ nothing. Then decide with the user:
 
 | Item | Value |
 | --- | --- |
-| Range | `<to>` parsed from the last upstream sync subject on foundation/master .. solpg/master |
-| Merge | `git merge --no-commit --no-ff -X theirs -X no-renames <to>` on the newest foundation/master; `client/` dropped |
+| Range | `<from>`, the `<to>` parsed from the last upstream sync subject on foundation/master .. solpg/master or the pinned commit |
+| Merge | `git merge-recursive --no-renames <from> -- HEAD <to>` on the newest foundation/master, then `MERGE_HEAD`; no side taken on a conflict; `client/` dropped |
 | Subject | `chore(upstream): merge solpg/master to <to8> (<from8>..<to8>)` |
 | Body line | `- <hash8> <subject>`, oldest first; commit body lines become `  * ` sub-bullets. The PR body is the same list |
 | Signature | `git commit -S`. `publish` refuses an unsigned commit |
@@ -135,9 +153,11 @@ dry run's worktree and branch afterwards.
 `yarn test-api` in `client-v2/` runs `scripts/sync-upstream.test.mjs`, in CI too;
 `node --test .claude/skills/sync-upstream/scripts/sync-upstream.test.mjs` runs it alone. It checks the message
 format against the merged commit a7a8a1f9 (skipped where upstream's commits are absent, as on a shallow checkout),
-the subject parser against both subject forms, the `GUARDS` matching, the import list matcher, the report a file of
-a tutorial imported whole goes to, the order a whole import writes its files in, that a command which could not
-start is named, and that the import list or `FORK_OWNED` covers every file in `client-v2/public/`.
+the subject parser against both subject forms, that the merge runs from `<from>` and records both parents, that
+a conflict stays unmerged, that a pinned commit outside solpg/master is refused, the `GUARDS` matching, the
+import list matcher, the report a file of a tutorial imported whole goes to, the order a whole import writes its
+files in, that a command which could not start is named, and that the import list or `FORK_OWNED` covers every
+file in `client-v2/public/`.
 
 ## Common mistakes
 
