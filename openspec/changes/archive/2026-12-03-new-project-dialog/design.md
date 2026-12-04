@@ -52,8 +52,11 @@ for its other callers (Home's quick start, `example.ts`,
 now (user, 2026-12-02): Anchor has one template, and the port changes which
 files a new Anchor project gets.
 
-**The sort is upstream's.** The dialog sorts with `PgCommon.compareVersion`
-newest first; a framework may declare its versions in any order.
+**The sort is semver's.** The dialog sorts with `semver/functions/rcompare`,
+newest first. A framework may declare its versions in any order. Each version
+must be valid semver, since `rcompare` throws on any other string.
+Alternative: upstream's hand-written `PgCommon.compareVersion`. Rejected: it
+sorted `rc.10` before `rc.2`.
 
 **The dialog is a `Base` pair in `features/new-project`.**
 `BaseNewProjectDialog` takes the starts, the versions and callbacks;

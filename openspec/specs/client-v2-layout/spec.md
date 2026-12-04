@@ -16,8 +16,9 @@ spaces, - or \_."). The dialog SHALL keep one line for the message under the
 field. Showing the message SHALL neither move nor resize anything. The field SHALL be
 marked invalid with a red edge while the message shows. A valid name SHALL
 get no edge of its own: the field stays quiet while the name is fine.
-Whether a name is taken SHALL still be checked on Create only, and typing
-SHALL clear the message.
+Whether a name is taken SHALL be checked as the user types. The message about
+a taken name SHALL stay when another start is picked. Typing a name no
+project has SHALL clear the message.
 
 #### Scenario: An invalid name (manual)
 

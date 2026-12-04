@@ -20,41 +20,42 @@ import {
   memoryProvider,
   resetTelemetry,
 } from "@/shared/lib/telemetry";
+import {
+  PgExplorer,
+  PgFramework,
+  WORKSPACE_NAME_RULE,
+  WORKSPACE_NAME_TAKEN,
+  WorkspaceNameTakenError,
+} from "@/utils";
 
-const utils = vi.hoisted(() => {
-  const framework = (name: string) => ({
-    name,
-    icon: `/${name}.svg`,
-    versions: [] as string[],
-    defaultOpenFile: "src/lib.rs",
-    getDefaultFiles: vi.fn(),
-    getTemplateFiles: vi.fn(),
-  });
-  const anchor = framework("Anchor");
-  const native = framework("Native");
-  const seahorse = framework("Seahorse");
-  return {
-    anchor,
-    native,
-    seahorse,
-    ExplorerLimitError: class ExplorerLimitError extends Error {},
-    WORKSPACE_NAME_TAKEN: "A project already has that name.",
-    WorkspaceNameTakenError: class WorkspaceNameTakenError extends Error {},
-    PgExplorer: {
-      isWorkspaceNameValid: (name: string) => !name.includes("."),
-      createWorkspace: vi.fn(),
-      storedWorkspaceNames: [] as string[] | undefined,
-    },
-    PgFramework: {
-      all: [seahorse, anchor, native], // Seahorse first: a dialog that offered it would start on it
-      get: (name: string) => (name === "Anchor" ? anchor : native),
-    },
-  };
+// `utils/settings.ts` reads this boot-time global as the barrel loads
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
 });
-vi.mock("@/utils", () => utils);
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
 
 import { closeNewProject, openNewProject } from "../model/dialog";
+import { NOT_OFFERED } from "../model/not-offered";
 import NewProjectDialog from "./NewProjectDialog";
+
+const frameworkOf = (name: FrameworkName) => ({
+  name,
+  icon: `/${name}.svg`,
+  versions: [] as string[],
+  defaultOpenFile: "src/lib.rs",
+  getDefaultFiles: vi.fn(),
+  getTemplateFiles: vi.fn(),
+});
+const stubs = {
+  anchor: frameworkOf("Anchor"),
+  native: frameworkOf("Native"),
+  notOffered: frameworkOf(NOT_OFFERED[0]),
+  PgExplorer: {
+    createWorkspace: vi.fn(),
+    storedWorkspaceNames: [] as string[],
+  },
+};
 
 // Radix Select calls these while opening; jsdom implements none of them
 beforeAll(() => {
@@ -70,13 +71,21 @@ let sent: ReturnType<typeof memoryProvider>;
 let logged: ReturnType<typeof memoryLogs>;
 const on = { created: vi.fn(), tutorials: vi.fn() };
 beforeEach(() => {
-  utils.anchor.versions = ["1.1.2"];
-  utils.anchor.getTemplateFiles.mockReset().mockResolvedValue(ANCHOR_FILES);
-  utils.native.getDefaultFiles
+  // Not offered first: a dialog that offered it would start on it
+  PgFramework.all = [stubs.notOffered, stubs.anchor, stubs.native] as never;
+  vi.spyOn(PgExplorer, "createWorkspace").mockImplementation(
+    stubs.PgExplorer.createWorkspace
+  );
+  vi.spyOn(PgExplorer, "storedWorkspaceNames", "get").mockImplementation(
+    () => stubs.PgExplorer.storedWorkspaceNames
+  );
+  stubs.anchor.versions = ["1.1.2"];
+  stubs.anchor.getTemplateFiles.mockReset().mockResolvedValue(ANCHOR_FILES);
+  stubs.native.getDefaultFiles
     .mockReset()
     .mockResolvedValue({ files: NATIVE_FILES });
-  utils.PgExplorer.createWorkspace.mockReset().mockResolvedValue(undefined);
-  utils.PgExplorer.storedWorkspaceNames = [];
+  stubs.PgExplorer.createWorkspace.mockReset().mockResolvedValue(undefined);
+  stubs.PgExplorer.storedWorkspaceNames = [];
   on.created.mockReset();
   on.tutorials.mockReset();
   sent = memoryProvider();
@@ -86,6 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => closeNewProject());
+  vi.restoreAllMocks();
   resetTelemetry();
   resetLogger();
 });
@@ -113,8 +123,8 @@ describe("client-v2-layout: Creating an Anchor project is measured", () => {
 
     await press();
 
-    expect(utils.anchor.getTemplateFiles).toHaveBeenCalledWith("1.1.2");
-    expect(utils.PgExplorer.createWorkspace).toHaveBeenCalledWith(
+    expect(stubs.anchor.getTemplateFiles).toHaveBeenCalledWith("1.1.2");
+    expect(stubs.PgExplorer.createWorkspace).toHaveBeenCalledWith(
       "anchor-project",
       { files: ANCHOR_FILES, defaultOpenFile: "src/lib.rs" }
     );
@@ -134,7 +144,7 @@ describe("client-v2-layout: Creating a Native project", () => {
 
     await press();
 
-    expect(utils.PgExplorer.createWorkspace).toHaveBeenCalledWith(
+    expect(stubs.PgExplorer.createWorkspace).toHaveBeenCalledWith(
       "native-project",
       { files: NATIVE_FILES, defaultOpenFile: "src/lib.rs" }
     );
@@ -150,7 +160,7 @@ describe("client-v2-layout: A client project is measured", () => {
     await press();
 
     const [projectName, { files, defaultOpenFile }] =
-      utils.PgExplorer.createWorkspace.mock.calls[0];
+      stubs.PgExplorer.createWorkspace.mock.calls[0];
     expect(projectName).toBe("typescript-client-project");
     expect(files.map(([path]: [string]) => path)).toEqual(["client/client.ts"]);
     expect(defaultOpenFile).toBe("client/client.ts");
@@ -168,14 +178,14 @@ describe("client-v2-layout: Following a tutorial is measured", () => {
 
     expect(named("new_project_tutorial_chosen")).toEqual([{}]);
     expect(on.tutorials).toHaveBeenCalledTimes(1);
-    expect(utils.PgExplorer.createWorkspace).not.toHaveBeenCalled();
+    expect(stubs.PgExplorer.createWorkspace).not.toHaveBeenCalled();
     expect(dialog()).toBeNull();
   });
 });
 
 describe("client-v2-layout: A framework with two versions", () => {
   it("offers the newest first, chosen, and makes the project from the one picked", async () => {
-    utils.anchor.versions = ["1.0.0", "1.1.2", "1.1.2-rc.1"];
+    stubs.anchor.versions = ["1.0.0", "1.1.2", "1.1.2-rc.1"];
     const user = userEvent.setup();
     draw("nav");
 
@@ -191,7 +201,7 @@ describe("client-v2-layout: A framework with two versions", () => {
     await user.click(options[2]);
     await press();
 
-    expect(utils.anchor.getTemplateFiles).toHaveBeenCalledWith("1.0.0");
+    expect(stubs.anchor.getTemplateFiles).toHaveBeenCalledWith("1.0.0");
   });
 });
 
@@ -202,15 +212,19 @@ describe("client-v2-layout: Closing without a project", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
 
     expect(dialog()).toBeNull();
-    expect(utils.PgExplorer.createWorkspace).not.toHaveBeenCalled();
+    expect(stubs.PgExplorer.createWorkspace).not.toHaveBeenCalled();
   });
 });
 
-it("offers every framework but Seahorse, then the client, and starts on Anchor", () => {
+it("offers every framework but the ones not offered, then the client, and starts on Anchor", () => {
   draw("nav");
 
   expect(screen.getAllByRole("radio")).toHaveLength(3);
-  expect(screen.queryByRole("radio", { name: /Seahorse/ })).toBeNull();
+  expect(
+    screen.queryByRole("radio", {
+      name: (name) => name.includes(stubs.notOffered.name),
+    })
+  ).toBeNull();
   expect(
     screen.getByRole("radio", { name: /Anchor/ }).getAttribute("aria-checked")
   ).toBe("true");
@@ -224,15 +238,13 @@ it("refuses an invalid name, makes nothing and counts no failure", async () => {
 
   await press();
 
-  expect(screen.getByRole("alert").textContent).toBe(
-    "Use letters, numbers, spaces, - or _."
-  );
-  expect(utils.PgExplorer.createWorkspace).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toBe(WORKSPACE_NAME_RULE);
+  expect(stubs.PgExplorer.createWorkspace).not.toHaveBeenCalled();
   expect(named("new_project_start_failed")).toEqual([]);
 });
 
 it("keeps a taken name refused after another start is picked", () => {
-  utils.PgExplorer.storedWorkspaceNames = ["mine"];
+  stubs.PgExplorer.storedWorkspaceNames = ["mine"];
   draw("nav");
   fireEvent.change(screen.getByLabelText("Project name"), {
     target: { value: "mine" },
@@ -241,23 +253,19 @@ it("keeps a taken name refused after another start is picked", () => {
 
   pick("TypeScript client");
 
-  expect(screen.getByRole("alert").textContent).toBe(
-    "A project already has that name."
-  );
+  expect(screen.getByRole("alert").textContent).toBe(WORKSPACE_NAME_TAKEN);
   expect(create()).toHaveProperty("disabled", true);
 });
 
 it("says a name taken meanwhile in the field and does not report it", async () => {
-  utils.PgExplorer.createWorkspace.mockRejectedValueOnce(
-    new utils.WorkspaceNameTakenError()
+  stubs.PgExplorer.createWorkspace.mockRejectedValueOnce(
+    new WorkspaceNameTakenError()
   );
   draw("nav");
 
   await press();
 
-  expect(screen.getByRole("alert").textContent).toBe(
-    "A project already has that name."
-  );
+  expect(screen.getByRole("alert").textContent).toBe(WORKSPACE_NAME_TAKEN);
   expect(logged.entries.filter((e) => e.report)).toEqual([]);
   expect(named("new_project_start_failed")).toEqual([
     { framework: "Anchor", version: "1.1.2" },
@@ -265,7 +273,7 @@ it("says a name taken meanwhile in the field and does not report it", async () =
 });
 
 it("shows a failed start, reports it and accepts a retry", async () => {
-  utils.PgExplorer.createWorkspace.mockRejectedValueOnce(
+  stubs.PgExplorer.createWorkspace.mockRejectedValueOnce(
     new Error("disk full")
   );
   draw("nav");
@@ -281,13 +289,13 @@ it("shows a failed start, reports it and accepts a retry", async () => {
 
   await press();
 
-  expect(utils.PgExplorer.createWorkspace).toHaveBeenCalledTimes(2);
+  expect(stubs.PgExplorer.createWorkspace).toHaveBeenCalledTimes(2);
   expect(named("new_project_started")).toHaveLength(1);
 });
 
 it("makes one project for a double press", async () => {
   let release = () => {};
-  utils.anchor.getTemplateFiles.mockReturnValue(
+  stubs.anchor.getTemplateFiles.mockReturnValue(
     new Promise((resolve) => (release = () => resolve([])))
   );
   draw("nav");
@@ -296,14 +304,14 @@ it("makes one project for a double press", async () => {
   fireEvent.click(create());
   await act(async () => release());
 
-  expect(utils.anchor.getTemplateFiles).toHaveBeenCalledTimes(1);
-  expect(utils.PgExplorer.createWorkspace).toHaveBeenCalledTimes(1);
+  expect(stubs.anchor.getTemplateFiles).toHaveBeenCalledTimes(1);
+  expect(stubs.PgExplorer.createWorkspace).toHaveBeenCalledTimes(1);
 });
 
 describe("client-v2-layout: Follow a tutorial while a project is being made", () => {
   it("ignores the press and leaves the created project as the one outcome", async () => {
     let release = () => {};
-    utils.anchor.getTemplateFiles.mockReturnValue(
+    stubs.anchor.getTemplateFiles.mockReturnValue(
       new Promise((resolve) => (release = () => resolve([])))
     );
     draw("nav");

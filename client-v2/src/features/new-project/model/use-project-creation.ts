@@ -7,6 +7,7 @@ import {
   ExplorerLimitError,
   PgExplorer,
   PgFramework,
+  WORKSPACE_NAME_RULE,
   WORKSPACE_NAME_TAKEN,
   WorkspaceNameTakenError,
 } from "@/utils";
@@ -18,9 +19,6 @@ import type { OfferedFramework, ProjectStart, StartParams } from "./telemetry";
 import { newProjectTelemetry } from "./telemetry";
 
 const log = createLogger("new-project:start");
-
-/** What `PgExplorer.isWorkspaceNameValid` lets through, as the field says it */
-const NAME_RULE = "Use letters, numbers, spaces, - or _.";
 
 /** What a Create press makes a project from */
 export interface ProjectChoice {
@@ -99,7 +97,7 @@ export const useProjectCreation = (onCreated: () => void) => {
     const projectName = name.trim() || defaultName(start);
     if (!PgExplorer.isWorkspaceNameValid(projectName)) {
       // The rule itself, so the message says how to fix the name
-      setCreation({ state: "invalid", error: NAME_RULE });
+      setCreation({ state: "invalid", error: WORKSPACE_NAME_RULE });
       return;
     }
     if (isTaken(projectName)) {

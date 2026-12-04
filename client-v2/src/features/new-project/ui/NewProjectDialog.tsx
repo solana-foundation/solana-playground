@@ -5,6 +5,7 @@ import rcompare from "semver/functions/rcompare";
 import { PgFramework } from "@/utils";
 
 import { closeNewProject, useNewProjectOpen } from "../model/dialog";
+import { NOT_OFFERED } from "../model/not-offered";
 import type { OfferedFramework, ProjectStart } from "../model/telemetry";
 import { newProjectTelemetry } from "../model/telemetry";
 import {
@@ -34,7 +35,7 @@ const iconOf = (framework: typeof PgFramework.all[number]) =>
   );
 
 const isOffered = (name: FrameworkName): name is OfferedFramework =>
-  name !== "Seahorse";
+  !NOT_OFFERED.some((n) => n === name);
 
 /** The offered frameworks, then the client, as the spec orders them */
 const startsOf = (): StartChoice[] => [
@@ -46,7 +47,7 @@ const startsOf = (): StartChoice[] => [
   { name: CLIENT, description: DESCRIPTIONS[CLIENT], icon: <FileCode /> },
 ];
 
-/** A start's versions, newest first, as upstream's `CreateWorkspace` sorts them */
+/** A start's versions, newest first; `rcompare` throws on a version that is not semver */
 const versionsOf = (start: ProjectStart) =>
   isFramework(start) ? [...PgFramework.get(start).versions].sort(rcompare) : [];
 

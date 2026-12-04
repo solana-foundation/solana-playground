@@ -88,12 +88,8 @@ const VersionPick = ({
 };
 
 /**
- * New project as a dialog: the "Start" list, the name, and Create in the
- * footer beside the chosen framework's version. The list, the phone's
- * version, and "Follow a tutorial" scroll above the name and Create, which
- * stay in view: below `md` the dialog fills the visual viewport, above an
- * on-screen keyboard, and from `md` it stops at the window's height. "Follow a tutorial" sits outside the list: it makes no project,
- * so the name and Create never change shape.
+ * "Follow a tutorial" sits outside the "Start" list because it makes no
+ * project, so the name and Create never change shape.
  */
 const BaseNewProjectDialog = ({
   open,

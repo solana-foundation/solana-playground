@@ -137,9 +137,6 @@ architecture/narrow-exports: unused-export: features/idl-build-guide#IdlBuildGui
 architecture/narrow-exports: unused-export: features/idl-build-guide#idlBuildGuideTelemetry
 architecture/narrow-exports: unused-export: features/new-project#ImportFromUrlProps
 architecture/narrow-exports: unused-export: features/new-project#newProjectTelemetry
-architecture/narrow-exports: unused-export: features/program-build#BuildFailedReason
-architecture/narrow-exports: unused-export: features/program-build#BuildFramework
-architecture/narrow-exports: unused-export: features/program-build#buildTelemetry
 architecture/narrow-exports: unused-export: features/program-idl#IdlCommandRefusalReason
 architecture/narrow-exports: unused-export: features/program-idl#IdlSendFailedError
 architecture/narrow-exports: unused-export: features/program-idl#IdlUploadResult

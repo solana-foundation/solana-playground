@@ -24,9 +24,10 @@ import { TooltipProvider } from "@/shared/ui/tooltip";
 
 // The `@/utils` barrel needs a booted app, and the nav uses none of it
 vi.mock("@/utils", () => ({}));
-// The dialog's own open state and event are the feature's; the nav only asks for it
-const newProject = vi.hoisted(() => ({ openNewProject: vi.fn() }));
-vi.mock("@/features/new-project", () => newProject);
+// The real feature, its exports spied on: the nav only asks for the dialog
+vi.mock("@/features/new-project", { spy: true });
+
+import { openNewProject } from "@/features/new-project";
 
 import type { NavPage } from "./AppNav";
 import AppNav from "./AppNav";
@@ -56,7 +57,7 @@ beforeEach(() => {
   onHome.mockReset();
   pages.open.mockReset();
   pages.newProject.mockReset();
-  newProject.openNewProject.mockReset();
+  vi.mocked(openNewProject).mockClear();
   sent = memoryProvider();
   initTelemetry({ providers: [sent] });
   logged = memoryLogs();
@@ -99,7 +100,7 @@ it("opens the New project dialog, not a page", () => {
   draw();
   fireEvent.click(screen.getByRole("button", { name: "New project" }));
   expect(opened()).toEqual([{ item: "new-project" }]);
-  expect(newProject.openNewProject).toHaveBeenCalledWith("nav");
+  expect(openNewProject).toHaveBeenCalledWith("nav");
   expect(pages.newProject).toHaveBeenCalledTimes(1);
   expect(pages.open).not.toHaveBeenCalled();
 });

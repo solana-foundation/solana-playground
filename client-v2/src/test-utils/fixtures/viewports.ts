@@ -9,7 +9,7 @@ export const DESK = { width: 1280, height: 800 };
 export const WIDE_DESK = { width: 1440, height: 900 };
 /**
  * The narrowest common window whose code area, beside the open navigation
- * and assistant, is wide enough (1100 px) to dock the project tree; a spec
+ * and assistant, reaches `DOCK_MIN_PX` and docks the project tree; a spec
  * that drives the docked tree's column sets it with `test.use`
  */
 export const DOCK_DESK = { width: 1920, height: 1080 };

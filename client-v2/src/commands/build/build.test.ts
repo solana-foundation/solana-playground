@@ -117,18 +117,20 @@ describe("commands/build/build", () => {
   });
 
   // The build server refuses the whole request over one path it does not take
-  it("sends only the Rust sources of src/", async () => {
-    utils.PgExplorer.getFileContent.mockReturnValue(PROGRAM);
-    utils.PgExplorer.files = {
-      "/p/src/lib.rs": { content: PROGRAM },
-      "/p/src/notes.txt": { content: "hi" },
-    };
-    utils.PgServer.build.mockResolvedValue({ stderr: "", idl: undefined });
+  describe("client-v2-program-build: A file in src/ that is not a source", () => {
+    it("sends only the Rust sources of src/", async () => {
+      utils.PgExplorer.getFileContent.mockReturnValue(PROGRAM);
+      utils.PgExplorer.files = {
+        "/p/src/lib.rs": { content: PROGRAM },
+        "/p/src/notes.txt": { content: "hi" },
+      };
+      utils.PgServer.build.mockResolvedValue({ stderr: "", idl: undefined });
 
-    await run();
+      await run();
 
-    const [{ files }] = utils.PgServer.build.mock.calls[0];
-    expect(files.map(([path]: [string]) => path)).toEqual(["/src/lib.rs"]);
+      const [{ files }] = utils.PgServer.build.mock.calls[0];
+      expect(files.map(([path]: [string]) => path)).toEqual(["/src/lib.rs"]);
+    });
   });
 
   it("refuses a src/ with no Rust source without asking the server", async () => {

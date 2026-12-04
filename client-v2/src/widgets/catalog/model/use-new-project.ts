@@ -15,8 +15,11 @@ import { useTutorialList } from "./use-tutorial-list";
 
 /** New project's state, held by its page and drawn by `NewProject` */
 export interface NewProjectState {
-  /** Everything `BaseNewProject` takes but the actions above the lists */
-  view: Omit<BaseNewProjectProps, "actions">;
+  /** Everything `BaseNewProject` takes but the New project button and Import from GitHub */
+  view: Omit<
+    BaseNewProjectProps,
+    "onNewProject" | "disabled" | "importFromUrl"
+  >;
   /** An Open or an import runs: the New project button waits */
   busy: boolean;
   /** An Open runs: Import from GitHub waits */
