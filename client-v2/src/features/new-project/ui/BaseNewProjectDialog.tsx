@@ -54,7 +54,7 @@ export interface BaseNewProjectDialogProps {
   onFollowTutorial: () => void;
 }
 
-/** "Anchor 1.1.2" for one version, a "Version" select for more; no "latest", as the newest offered may trail the framework's releases */
+/** No "latest" label: the newest offered version may trail the framework's releases */
 const VersionPick = ({
   start,
   versions,

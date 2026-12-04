@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import {
+  DESK,
   DOCK_DESK,
   KEYBOARD_OPEN,
   PHONE,
@@ -8,6 +9,7 @@ import {
   SHORT_PHONE,
   ZOOMED_VIEW,
 } from "../src/test-utils/fixtures/viewports";
+import { requireFor } from "../src/test-utils/require-for";
 import {
   currentProject,
   expect,
@@ -44,11 +46,19 @@ test("client-v2-layout: Opening from the navigation", async ({
   await openNewProjectDialog(page);
 
   await expect(newProjectDialog(page)).toBeVisible();
-  // A dialog over the work: no page opens behind it
-  await expect(newProjectPage(page)).toHaveCount(0);
   await expect
     .poll(() => lineOf(lines, "new_project_dialog_opened"))
     .toContain("nav");
+});
+
+test("client-v2-layout: New project from the navigation", async ({
+  seededPage: page,
+}) => {
+  await openNewProjectDialog(page);
+
+  await expect(newProjectDialog(page)).toBeVisible();
+  // Not by role: the open dialog hides the page behind it from the role tree
+  await expect(page.locator("[data-new-project]")).toHaveCount(0);
 });
 
 test("client-v2-layout: The three starts", async ({ seededPage: page }) => {
@@ -195,6 +205,56 @@ test("client-v2-layout: The /new page", async ({ seededPage: page }) => {
 
   await shown.getByRole("button", { name: "New project", exact: true }).click();
   await expect(newProjectDialog(page)).toBeVisible();
+});
+
+test("client-v2-layout: Starting an Anchor project from New project", async ({
+  seededPage: page,
+}) => {
+  await openNewProjectPage(page);
+  await newProjectPage(page)
+    .getByRole("button", { name: "New project", exact: true })
+    .click();
+  await expect(start(page, "Anchor")).toHaveAttribute("aria-checked", "true");
+  const dialog = newProjectDialog(page);
+  await dialog.getByLabel("Project name").fill("from-scratch");
+  await dialog.getByRole("button", { name: "Create Anchor project" }).click();
+
+  await expect(dialog).toBeHidden(LONG);
+  await expect(newProjectPage(page)).toBeHidden(LONG);
+  await expect(currentProject(page)).toHaveText("from-scratch", LONG);
+});
+
+test("client-v2-layout: New project's controls line up", async ({
+  seededPage: page,
+}) => {
+  await page.setViewportSize(DESK);
+  await openNewProjectPage(page);
+
+  const shown = newProjectPage(page);
+  const button = shown.getByRole("button", {
+    name: "New project",
+    exact: true,
+  });
+  // The button's own parent is the Start from scratch row
+  const [row, title, newProject, importLabel] = await Promise.all(
+    [
+      button.locator(".."),
+      shown.getByText("Start from scratch", { exact: true }),
+      button,
+      shown.getByText("Import from GitHub", { exact: true }),
+    ].map(async (l) =>
+      requireFor("a control's bounding box")(await l.boundingBox())
+    )
+  );
+  await expect(button.locator("..")).toContainText("Start from scratch");
+  const leftInset = title.x - row.x;
+  const rightInset = row.x + row.width - (newProject.x + newProject.width);
+  // At the end: the row's padding is the same on both sides
+  expect(Math.abs(rightInset - leftInset)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(newProject.y + newProject.height / 2 - (row.y + row.height / 2))
+  ).toBeLessThanOrEqual(1);
+  expect(newProject.y + newProject.height).toBeLessThan(importLabel.y);
 });
 
 test("client-v2-layout: New project lists only the ready tutorials", async ({
