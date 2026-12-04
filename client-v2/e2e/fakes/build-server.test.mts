@@ -10,8 +10,8 @@ import { createHash } from "crypto";
 import { TransactionMetadata } from "litesvm";
 import { describe, expect, it } from "vitest";
 
-import { clusterOf } from "../src/commands/anchor/__fixtures__/cluster";
-import { type HelloAnchor, helloAnchorFor } from "./fake-build-server";
+import { clusterOf } from "../../src/commands/anchor/__fixtures__/cluster";
+import { type HelloAnchor, helloAnchorFor } from "./build-server";
 
 const HELLO = createHash("sha256")
   .update("global:hello")
@@ -26,7 +26,7 @@ const borshString = (text: string) => {
   return Buffer.concat([length, bytes]);
 };
 
-describe("e2e/fake-build-server", () => {
+describe("e2e/fakes/build-server", () => {
   it.each<{ program: HelloAnchor; args: Buffer; logged: string }>([
     {
       program: "world",

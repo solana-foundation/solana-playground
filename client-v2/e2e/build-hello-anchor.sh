@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes hello-anchor-world.so and hello-anchor-name.so, Hello Anchor's two `hello`s as the stable build server builds them (Anchor 1.1.2), for the fake build server.
+# Writes hello-anchor-world.so and hello-anchor-name.so, Hello Anchor's two `hello`s as the stable build server builds them (Anchor 1.1.2), for `routeBuildServer` (fakes/build-server.ts).
 # Usage: bash build-hello-anchor.sh   (needs cargo-build-sbf; BUILD_DIR=<path> for the scratch folder, TOOLS=<platform-tools version>)
 set -euo pipefail
 
@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATE="$HERE/../../server/templates/anchor-1.1.2"
 # The server's PLATFORM_TOOLS_VERSION (server/Dockerfile)
 TOOLS="${TOOLS:-v1.52}"
-# `BUILT_PROGRAM_ID` in fake-build-server.ts, the key of `Keypair.fromSeed` over 32 bytes of 0x48
+# `BUILT_PROGRAM_ID` in fakes/build-server.ts, the key of `Keypair.fromSeed` over 32 bytes of 0x48
 PROGRAM_ID=FLCbA5rPHLmgEeQSg1CiewVizRGw6Gy5MXc1m17HyxUG
 mkdir -p "${BUILD_DIR:-$HOME/.cache/solana-playground}"
 WORK="$(mktemp -d "${BUILD_DIR:-$HOME/.cache/solana-playground}/hello-anchor.XXXX")"

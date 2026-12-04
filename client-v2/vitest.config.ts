@@ -32,7 +32,7 @@ export default defineConfig({
     setupFiles: ["src/setupTests.ts"],
     // CRA's `testMatch`, so the same files are collected: not `e2e/`
     // (Playwright), not `*.test.mjs` (`node --test`). The one exception is
-    // `e2e/**/*.test.mts`, the test fakes' own tests, which Playwright ignores.
+    // `e2e/**/*.test.mts`, the e2e helpers' own tests, which Playwright ignores.
     include: [
       "src/**/__tests__/**/*.{js,jsx,ts,tsx,mts}",
       "src/**/*.{spec,test}.{js,jsx,ts,tsx,mts}",

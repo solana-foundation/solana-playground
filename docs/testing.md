@@ -1219,7 +1219,7 @@ Expect: the same answers as locally, and `429` once a loop passes the `/api/agen
 
 CI walks Hello Anchor from the intro card to the finish card in
 [tutorial-hello-anchor.e2e.spec.ts](../client-v2/e2e/tutorial-hello-anchor.e2e.spec.ts), with the build server and
-devnet answered in the test ([fake-build-server.ts](../client-v2/e2e/fake-build-server.ts),
+devnet answered in the test ([fakes/build-server.ts](../client-v2/e2e/fakes/build-server.ts),
 [fakes/chain.ts](../client-v2/e2e/fakes/chain.ts)). The build server serves real Hello Anchor programs and the chain
 runs them in LiteSVM: T-1 is the same walk against the real ones, which only a real network shows (the server's logs, devnet's answers and its faucet).
 Specs and adapters see only the `TestChain` interface in `fakes/chain.ts`. `testChainOver` builds a `TestChain` over
@@ -1235,13 +1235,13 @@ Precondition: a network that reaches the build server and `api.devnet.solana.com
 its daily limit for this machine. Like the rest of the browser suite it takes no slot: leave `PORT` unset.
 
 ```sh
-PG_AI_API_KEY= E2E_LIVE=1 yarn --cwd client-v2 test-e2e:with-stubs e2e/tutorial-hello-anchor.e2e.spec.ts
+PG_AI_API_KEY= E2E_LIVE=1 yarn --cwd client-v2 test-e2e e2e/tutorial-hello-anchor.e2e.spec.ts
 ```
 
 Expect:
 
-- [ ] `1 passed` and `4 skipped`: the walk passes; the cases that steer the fakes skip, and so does the Call panel
-      case while it is a `fixme`.
+- [ ] `1 passed` and `10 skipped`: the walk passes; the cases that steer the test's build server and chain or need
+      no build skip, and so does the Call panel case while it is a `fixme`.
 - [ ] the run took under five minutes. A deploy that waits on the faucet longer is the faucet, not the flow: run again
       later.
 

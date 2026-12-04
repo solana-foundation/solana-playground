@@ -3,9 +3,9 @@ import { address, getAddressEncoder, isAddress } from "@solana/kit";
 import { readFileSync } from "fs";
 import { join } from "path";
 
-import type { TutorialDefinition } from "../src/entities/tutorial";
-import { PLANNED_1_1_2 } from "../src/features/tutorial-conversation/model/build-logs.fixture";
-import hello from "../src/tutorials/hello-anchor/tutorial.json";
+import type { TutorialDefinition } from "../../src/entities/tutorial";
+import { PLANNED_1_1_2 } from "../../src/features/tutorial-conversation/model/build-logs.fixture";
+import hello from "../../src/tutorials/hello-anchor/tutorial.json";
 
 /**
  * The build server for the tutorial specs, answered in the test. A build of
@@ -15,10 +15,10 @@ import hello from "../src/tutorials/hello-anchor/tutorial.json";
  * ships. A deploy downloads the real program of the `hello` that was built,
  * under the program id the build's `declare_id!` named, so the chain runs it.
  */
-export interface FakeBuildServer {
+export interface TestBuildServer {
   /** The `lib.rs` of every build, in order */
   readonly builds: string[];
-  /** Requests the fake could not answer as the tutorial expects, and every deploy that threw */
+  /** Requests the build server could not answer as the tutorial expects, and every deploy that threw */
   readonly unhandled: string[];
 }
 
@@ -29,8 +29,8 @@ export type HelloAnchor = "world" | "name";
  * from `server/templates/anchor-1.1.2`: `hello()` and `hello(name: String)`
  */
 const PROGRAM_FILES: Record<HelloAnchor, string> = {
-  world: join(__dirname, "hello-anchor-world.so"),
-  name: join(__dirname, "hello-anchor-name.so"),
+  world: join(__dirname, "..", "hello-anchor-world.so"),
+  name: join(__dirname, "..", "hello-anchor-name.so"),
 };
 
 /** The `declare_id!` both programs were built with; `build-hello-anchor.sh` holds the same */
@@ -117,7 +117,9 @@ const SKELETON = shapeOf(
     .join("\n")
 );
 
-export const fakeBuildServer = async (page: Page): Promise<FakeBuildServer> => {
+export const routeBuildServer = async (
+  page: Page
+): Promise<TestBuildServer> => {
   const builds: string[] = [];
   const unhandled: string[] = [];
   /** The program id each build declared, by build id */

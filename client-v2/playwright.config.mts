@@ -177,10 +177,10 @@ const decision = devServerDecision();
 // for the one spec compiled cold inside a shard's `globalTimeout` (HOO-2680).
 const KEY_ORIGIN_SPEC = "**/wallet-key-origin.e2e.spec.ts";
 const keyOriginRun = !!process.env.REACT_APP_WALLET_KEY_ORIGIN;
-// The test fakes' own tests, which vitest runs (`vitest.config.ts`)
-const FAKE_TESTS = "**/*.test.mts";
+// The e2e helpers' own tests, which vitest runs (`vitest.config.ts`)
+const VITEST_FILES = "**/*.test.mts";
 // A project's own `testIgnore` replaces this one, so `chromium` repeats it.
-const IGNORED_SPECS = keyOriginRun ? [] : [KEY_ORIGIN_SPEC, FAKE_TESTS];
+const IGNORED_SPECS = keyOriginRun ? [] : [KEY_ORIGIN_SPEC, VITEST_FILES];
 
 /**
  * Browser-level tests. Kept out of `src` so vitest never collects them -

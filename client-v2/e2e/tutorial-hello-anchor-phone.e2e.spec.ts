@@ -1,8 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { Ask } from "../src/entities/tutorial";
-import type { FakeBuildServer } from "./fake-build-server";
-import { fakeBuildServer } from "./fake-build-server";
+import { routeBuildServer, type TestBuildServer } from "./fakes/build-server";
 import { type TestChain, testChain } from "./fakes/chain";
 import { DEVNET, routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, test } from "./fixtures";
@@ -58,7 +57,7 @@ const wonOnThePhone = async (page: Page, id: string) => {
 
 test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and devnet", () => {
   let devnet: TestChain;
-  let builds: FakeBuildServer;
+  let builds: TestBuildServer;
 
   test.beforeEach(async ({ page }) => {
     // No default backend, whatever the dev server is configured with
@@ -66,7 +65,7 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
       // eslint-disable-next-line unicorn/no-null -- the endpoint's JSON says null
       route.fulfill({ json: { configured: false, model: null } })
     );
-    builds = await fakeBuildServer(page);
+    builds = await routeBuildServer(page);
     devnet = testChain();
     await routeChainFor(DEVNET)(devnet)(page);
   });
