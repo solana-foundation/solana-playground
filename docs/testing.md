@@ -189,9 +189,12 @@ Precondition: B-7, or `yarn --cwd client-v2 setup:with-stubs` and `test-e2e:with
 leaves out the `@real-wasm` specs as [client-v2-with-stubs.yml](../.github/workflows/client-v2-with-stubs.yml) does; a
 free slot port from "Slots" in
 [Parallel runs](#8-parallel-runs), with no dev server on it, so the run starts its own. The suite needs no build
-server, no Postgres, and no default backend: every spec answers the account and model endpoints with `page.route`.
-`PG_AI_API_KEY=` on the command empties what `client-v2/.env` would set, so the dev server reports no default
-backend, as CI's does. With one configured, the panel opens with "Bring your own key" collapsed, and the specs that
+server, no Postgres, and no default backend: the specs answer the model endpoint and most account endpoints with
+`page.route`, and the `first-run` tests that do not stub `/api/auth/get-session` expect the dev server's own answer to
+an unconfigured sign-in. `AUTH_SECRET=` on the command empties sign-in, so that route answers the not-configured 503,
+as CI's does; with sign-in set in `client-v2/.env` and no Postgres on 5432, the route fails, Home cannot tell a first
+visit, and four `first-run` tests fail. `PG_AI_API_KEY=` on the command empties what `client-v2/.env` would set, so
+the dev server reports no default backend, as CI's does. With one configured, the panel opens with "Bring your own key" collapsed, and the specs that
 fill that form without expanding it fail. The platform RPC variables in `client-v2/.env`
 (`REACT_APP_DEVNET_RPC_URL`, `REACT_APP_MAINNET_RPC_URL` and `REACT_APP_TESTNET_RPC_URL`) can stay set: the suite's
 dev server blanks them ([playwright.config.mts](../client-v2/playwright.config.mts)), so Mainnet, Devnet and Testnet
@@ -201,7 +204,7 @@ Devnet.
 
 ```sh
 k=5
-PORT=$((13000 + 10 * k)) PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e
+PORT=$((13000 + 10 * k)) AUTH_SECRET= PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e
 grep -c '^\[chromium\] \|^[^#[]' client-v2/e2e/known-skips.txt
 ```
 
@@ -225,7 +228,7 @@ Firefox variant: a run without `--project` declares only the `chromium` project,
 ```sh
 k=5
 yarn --cwd client-v2 playwright install firefox
-PORT=$((13000 + 10 * k)) PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e --project=firefox
+PORT=$((13000 + 10 * k)) AUTH_SECRET= PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e --project=firefox
 grep -c '^\[firefox\] \|^[^#[]' client-v2/e2e/known-skips.txt
 ```
 
