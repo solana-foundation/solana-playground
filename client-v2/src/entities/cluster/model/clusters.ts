@@ -137,7 +137,8 @@ export const isCluster = (value: string): value is Cluster =>
 
 const TESTNET: Cluster = "testnet";
 
-export const isTestnet = (moniker: string | null | undefined): boolean =>
+/** Whether `moniker` is Testnet's moniker */
+export const isTestnet = (moniker: string | undefined): boolean =>
   moniker === TESTNET;
 
 /** Monikers a stored record may hold from before a cluster was renamed, under the current one */

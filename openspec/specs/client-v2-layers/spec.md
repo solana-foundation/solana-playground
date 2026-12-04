@@ -10,12 +10,12 @@ same way without asking.
 ### Requirement: A domain value stays in its owner
 
 `yarn lint` SHALL fail, through `layers/owned-literal`, on a production file under `client-v2/src/` or `client-v2/api/`
-outside `src/entities/cluster/` that spells one of `CLUSTER_NAMES` in `client-v2/eslint-layers.js` as a string literal
-or as a template without expressions, with a message that names `entities/cluster` as the owner. Test files and a
-string inside the `if (import.meta.vitest)` block SHALL NOT count, because the production build drops them; a string
-in the block's `else` branch SHALL. The files of `CLUSTER_NAME_BASELINE` in `client-v2/eslint-layers.js` SHALL be
-exempt, and `scripts/eslint-layers.test.mjs` SHALL fail on a listed file that no longer spells a cluster name, so the
-list only shrinks.
+outside `src/entities/cluster/` that spells one of the monikers in `MONIKERS` of
+`src/entities/cluster/model/clusters.ts` as a string literal or as a template without expressions, with a message that
+names `entities/cluster` as the owner. Test files and a string inside the `if (import.meta.vitest)` block SHALL NOT
+count, because the production build drops them; a string in the block's `else` branch SHALL. The files
+`client-v2/cluster-name-baseline.json` lists SHALL be exempt, and `scripts/eslint-layers.test.mjs` SHALL fail on a
+listed file that no longer spells a cluster name, so the list only shrinks.
 
 #### Scenario: A cluster name outside its owner
 

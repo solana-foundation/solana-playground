@@ -29,6 +29,10 @@ cares about most, so adding one must cost a gate file, a binding, and, for a scr
   Its manual register stays its own file.
 - The scenario check also settles a new gate, `specs/test-names-one-scenario` (weight 0.8). It reports a scenario
   key two scenarios share, and a test titled with a known capability and a name no scenario has.
+- Two judgement gates join `.agents/gates/`: `architecture/record-with-operations` (weight 0.6) and
+  `tests/mock-what-cannot-load` (weight 0.6). No binding settles either, so `gates-review` judges both.
+- `yarn lint` gains `sonarjs/cognitive-complexity` from `eslint-plugin-sonarjs`, at a limit of 25, as a warning.
+  `--max-warnings` rises once to hold the functions already over the limit.
 - `yarn spec:coverage --pairs` prints each scenario with the test titled with it. The `spec-tests-review` agent
   judges whether each test arranges the WHEN, asserts every THEN and AND, and takes its expected values from the
   scenario text. A script can pair a test with its scenario, and only judgement can tell whether the test follows it.
@@ -61,11 +65,14 @@ None.
 
 - Code: `quality.config.json` (bindings), `.claude/skills/quality-gates/` (engine, `checks/`, shared list),
   `.claude/skills/quality-architecture/` (removed), `.claude/skills/quality-spec-tests/` (its script becomes a check),
-  `.claude/skills/quality-shared/`, `.agents/gates/` (four new gates, a `Fix:` line in each gate a check settles, and
-  `INDEX.md`), `.claude/agents/spec-tests-review.md`, `client-v2/package.json`, `Makefile.quality`,
+  `.claude/skills/quality-shared/`, `.agents/gates/` (six new gates, a `Fix:` line in each gate a check settles, and
+  `INDEX.md`), `.claude/agents/spec-tests-review.md`, `client-v2/package.json` (`eslint-plugin-sonarjs` and
+  `--max-warnings`), `client-v2/eslint.config.mjs` (`sonarjs/cognitive-complexity`), `Makefile.quality`,
   `.github/workflows/reusable-client-v2.yml`, `AGENTS.md`, and `client-v2/CLAUDE.md`.
 - CI: one "Gates" step replaces "Architecture". "Scenario coverage" folds into it in the task that moves the check.
-- Out of scope: new gates other than the two the migration needs, `specs/test-names-one-scenario`, and
-  `architecture/narrow-exports`; ESLint rules themselves, which stay in `client-v2/eslint*.js`; `gates-review` and
+- Out of scope: new gates other than the two the migration needs, `specs/test-names-one-scenario`,
+  `architecture/narrow-exports`, `architecture/record-with-operations`, and `tests/mock-what-cannot-load`; ESLint
+  rules themselves, which stay in `client-v2/eslint*.js`, except the `sonarjs/cognitive-complexity` warning;
+  `gates-review` and
   `/quality-gates`, which keep judging changed lines; the `scenario-tests` change's open tasks, which keep their own
   plan.

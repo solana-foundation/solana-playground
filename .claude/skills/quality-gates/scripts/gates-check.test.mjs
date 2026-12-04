@@ -20,6 +20,12 @@ import { REPORT, run, runWith } from "./gates-check.mjs";
 import { INDEX, LEFT_TO_REVIEW } from "./lint-gates.mjs";
 
 const SHRINK_LIST = "client-v2/baseline.json";
+// Spelled out, not built with REPORT, so a formatter that drops a part fails the test
+const REPORTED_LINE = {
+  ruleOff: "architecture/owner: layers/owned-literal",
+  grown: "client-v2/baseline.json: src/added.ts",
+  kept: "client-v2/baseline.json: src/kept.ts",
+};
 const LEGACY = {
   map: ".claude/skills/quality-gates/settled-by.json",
   lists: [
@@ -239,7 +245,6 @@ describe("quality-gates: A rule nothing turns on", () => {
     `{ files: ["**/*.js"], rules: { "${RULE_ID}": "off" } }`,
     `{}`,
   ];
-  const OFF = REPORT.ruleOff(GATE.owner, RULE_ID);
 
   describe("WHEN a gate is bound to an ESLint rule that is off, or absent, for every linted file", () => {
     const results = actedBy(async () => {
@@ -253,7 +258,7 @@ describe("quality-gates: A rule nothing turns on", () => {
     it("THEN exits with an error, naming the gate and the rule", () => {
       for (const result of results()) {
         assert.equal(result.code, 1, result.output);
-        sectionHas(result.output, sections.rulesOff, OFF);
+        sectionHas(result.output, sections.rulesOff, REPORTED_LINE.ruleOff);
       }
     });
   });
@@ -805,7 +810,6 @@ const ENTRY = { kept: "src/kept.ts", added: "src/added.ts" };
 const shrinkListOf = (...entries) => ({
   [SHRINK_LIST]: JSON.stringify(entries),
 });
-const GROWN = REPORT.listEntry(SHRINK_LIST, ENTRY.added);
 
 describe("quality-gates: An entry the base copy lacks", () => {
   describe("GIVEN a base branch whose copy of a shrink-only list lacks an entry the head's copy has", () => {
@@ -820,11 +824,9 @@ describe("quality-gates: An entry the base copy lacks", () => {
 
       it("THEN exits with an error, naming the list and the entry", () => {
         assert.equal(result().code, 1, result().output);
-        sectionHas(result().output, sections.grown(BASE), GROWN);
+        sectionHas(result().output, sections.grown(BASE), REPORTED_LINE.grown);
         assert.ok(
-          !result().output.includes(
-            listed(REPORT.listEntry(SHRINK_LIST, ENTRY.kept))
-          ),
+          !result().output.includes(listed(REPORTED_LINE.kept)),
           result().output
         );
       });
@@ -850,7 +852,7 @@ describe("quality-gates: A list the head no longer declares", () => {
 
       it("THEN exits with an error, naming the list and the entry", () => {
         assert.equal(result().code, 1, result().output);
-        sectionHas(result().output, sections.grown(BASE), GROWN);
+        sectionHas(result().output, sections.grown(BASE), REPORTED_LINE.grown);
       });
     });
   });

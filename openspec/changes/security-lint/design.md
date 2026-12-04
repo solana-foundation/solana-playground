@@ -80,7 +80,8 @@ covers the same sinks. `detect-object-injection` reports nearly every computed m
 `no-unsanitized/method` skips `import()` only in `**/*.test.mjs` and the `create.*` factories listed in
 `eslint.config.mjs`, which import their own folder's modules by name.
 `scripts/` is excluded from `security/*`: it is build tooling that reads paths and spawns processes by design.
-Every new warning is fixed or disabled on the line with a reason, and `--max-warnings` does not rise. Errors the
+Every new warning of these three plugins is fixed or disabled on the line with a reason, so they do not raise
+`--max-warnings`. Errors the
 new rules raise are fixed in the same PR, or disabled on the line with the reason. A fixture of probe values, such as
 `src/test-utils/endpoints.mjs`, disables the rule on each line that holds a probe, not over a block: a block disable
 would also hide a later line that is not a probe.

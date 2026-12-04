@@ -89,9 +89,10 @@ const others = Array.from({ length: COUPLING_LIMIT + 1 }, (_, i) => `e${i}`);
 const importsOf = (names) =>
   names.map((n) => `import "@/entities/${n}";\n`).join("");
 const finding = (kind, subject) => `${kind}: ${subject}`;
-// The key of a slice one import over the limit
-const overByOne = (slice) =>
-  finding(KINDS.coupling, `${slice}, 1 over the limit`);
+// The key of a slice `count` imports over the limit
+const overBy = (count, slice) =>
+  finding(KINDS.coupling, `${slice}, ${count} over the limit`);
+const overByOne = (slice) => overBy(1, slice);
 
 const splitSlice = (slice) => ({
   [`${slice}/model/a.ts`]: `export const a = 1;\n`,
@@ -322,7 +323,6 @@ const TWIN = line(GATE.cohesion, finding(KINDS.cohesion, SLICE.twin));
 const listOf = (lines) => ({
   [LIST_PATH]: `# header\n${lines.map((l) => `${l}\n`).join("")}`,
 });
-// A report line of the engine: two spaces, then the finding or the file
 const reported = (text) => `  ${text}`;
 const outputHas = (output, text) =>
   assert.ok(output.split("\n").includes(reported(text)), output);
@@ -718,8 +718,9 @@ const couplingAgainstBase = async (baseOver, headOver) => {
 
 describe("architecture-checks: A listed slice that gains an import", () => {
   const ADDED = REPORT.sections.added(LIST_PATH, BASE);
+  // The head's slice is two over the limit, the base's line one over
   const COUPLING_LINE = reported(
-    line(GATE.coupling, finding(KINDS.coupling, SLICE.overLimit))
+    line(GATE.coupling, overBy(2, SLICE.overLimit))
   );
 
   describe("GIVEN a base branch whose exclude list holds the coupling line of a slice over the limit", () => {
@@ -732,7 +733,7 @@ describe("architecture-checks: A listed slice that gains an import", () => {
         const lines = output.split("\n");
         const at = lines.indexOf(ADDED);
         assert.notEqual(at, -1, output);
-        assert.ok(lines[at + 1].startsWith(COUPLING_LINE), output);
+        assert.equal(lines[at + 1], COUPLING_LINE, output);
       });
     });
   });

@@ -27,7 +27,6 @@ const { browser: BROWSER_ENTRY, server: SERVER_ENTRY } = MODEL.entries;
 const API = "api";
 const API_SIBLING = "widgets";
 
-/** The layers below `layer` in the model's order */
 const belowOf = (layer) => MODEL.layers.slice(MODEL.layers.indexOf(layer) + 1);
 
 /**

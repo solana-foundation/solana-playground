@@ -1,8 +1,8 @@
 # architecture-checks Specification
 
 ## Purpose
-**Area:** the architecture check over the slices of `client-v2/src`, which `yarn run check` and the `checks` job of
-`client-v2` run (CI).
+**Area:** the import-graph check of `yarn gates:check` over the slices of `client-v2/src`, which `yarn run check` and
+the `checks` job of `client-v2` run (CI).
 
 Reports the import-graph findings the layer lint cannot see, one line per finding, and holds the findings the code has
 today in an exclude list that only shrinks.
@@ -11,29 +11,29 @@ today in an exclude list that only shrinks.
 
 ### Requirement: A slice's files form one connected group
 
-`yarn arch:check` SHALL report `cohesion: <layer>/<slice>` for a slice under `features/`, `entities/`, or `widgets/`
-whose production files, with the entry files `index.ts` and `server.mjs` left out, form more than one weakly connected
-component of the graph of imports between them. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, `__fixtures__/`)
+The import-graph check of `yarn gates:check` SHALL report `cohesion: <layer>/<slice>` for a slice under `features/`,
+`entities/`, or `widgets/` whose production files, with the entry files `index.ts` and `server.mjs` left out, form
+more than one weakly connected component of the graph of imports between them. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, `__fixtures__/`)
 and the `if (import.meta.vitest)` block of a production file SHALL NOT count, in this and every other finding.
 
 #### Scenario: A slice whose files import each other
 
 - **GIVEN** a slice whose `ui/` file imports its `model/` file
-- **WHEN** `yarn arch:check` runs
+- **WHEN** `yarn gates:check` runs
 - **THEN** reports no `cohesion` line for the slice
 
 #### Scenario: Two groups joined only through the entry
 
 - **GIVEN** a slice whose `index.ts` re-exports two files that never import each other
-- **WHEN** `yarn arch:check` runs
+- **WHEN** `yarn gates:check` runs
 - **THEN** reports `cohesion: <layer>/<slice>`
 
 ### Requirement: A slice imports few other slices
 
-`yarn arch:check` SHALL report `coupling: <layer>/<slice>` for a slice whose production files import more distinct
-other slices than the coupling limit, `COUPLING_LIMIT` in `.claude/skills/quality-architecture/scripts/architecture.mjs`.
-`yarn arch:check --report` SHALL print one row per slice with Ca, the other modules that import it, and Ce, the other
-slices it imports, and SHALL fail nothing.
+The import-graph check of `yarn gates:check` SHALL report `coupling: <layer>/<slice>` for a slice whose production
+files import more distinct other slices than the coupling limit, `limits.coupling` in `quality.config.json`. The
+check's module, `.claude/skills/quality-gates/checks/import-graph.mjs`, run with `--report`, SHALL print one row per
+slice with Ca, the other modules that import it, and Ce, the other slices it imports, and SHALL fail nothing.
 
 #### Scenario: A slice at the limit
 
@@ -47,14 +47,14 @@ slices it imports, and SHALL fail nothing.
 
 #### Scenario: The coupling report
 
-- **WHEN** `yarn arch:check --report` runs over a slice that imports two other slices and that one other module
-  imports
+- **WHEN** the import-graph check runs with `--report` over a slice that imports two other slices and that one other
+  module imports
 - **THEN** prints the slice's row with Ca 1 and Ce 2, and exits 0
 
 ### Requirement: An entry exports only what callers import
 
-`yarn arch:check` SHALL report `unused-export: <layer>/<slice>#<name>` for each export of a slice's `index.ts`,
-`export *` resolved to its names, that no production file outside the slice imports. A namespace import, a dynamic
+The import-graph check of `yarn gates:check` SHALL report `unused-export: <layer>/<slice>#<name>` for each export of
+a slice's `index.ts`, `export *` resolved to its names, that no production file outside the slice imports. A namespace import, a dynamic
 import, or an `export *` of the entry SHALL count as importing every export. An import inside the
 `if (import.meta.vitest)` block of a production file SHALL NOT count, because the production build drops that block;
 an import in the block's `else` branch SHALL, because production runs that branch.
@@ -64,7 +64,7 @@ an import in the block's `else` branch SHALL, because production runs that branc
 - **GIVEN** a slice's `index.ts` that re-exports `used` and `unused` with `export *`
 - **AND** a production file outside the slice that imports `used` through the `@/` alias
 - **AND** a test file outside the slice that imports `unused`
-- **WHEN** `yarn arch:check` runs
+- **WHEN** `yarn gates:check` runs
 - **THEN** reports `unused-export: <layer>/<slice>#unused` and no line for `used`
 
 #### Scenario: An entry imported as a namespace
@@ -87,11 +87,11 @@ an import in the block's `else` branch SHALL, because production runs that branc
 
 ### Requirement: The exclude list names every finding the code has
 
-`yarn arch:check` SHALL exit with an error on a finding that `.claude/skills/quality-architecture/excluded.txt` does
-not name, on a line that names no current finding, and on a line that appears more than once. Blank lines and lines
+`yarn gates:check` SHALL exit with an error on a finding that `.claude/skills/quality-gates/excluded.txt` does not
+name, on a line that names no current finding, and on a line that appears more than once. Blank lines and lines
 starting with `#` SHALL be ignored. `--update-excluded` SHALL rewrite the list from the current findings, sorted,
-under a header comment. The report SHALL print the findings the list lacks under one heading per kind, and each
-heading SHALL name the kind's fix.
+under a header comment. The report SHALL print the findings the list lacks under one heading per gate, and each
+heading SHALL name the fix of its gate file.
 
 #### Scenario: A finding the list names
 
@@ -120,30 +120,30 @@ heading SHALL name the kind's fix.
 
 #### Scenario: Rewriting the list
 
-- **WHEN** `yarn arch:check --update-excluded` runs over code whose findings the analysis yields out of order
+- **WHEN** `yarn gates:check --update-excluded` runs over code whose findings the analysis yields out of order
 - **THEN** writes every finding to the list, sorted, under a header comment
 
 ### Requirement: The exclude list only shrinks
 
-With `--base <ref>`, `yarn arch:check` SHALL exit with an error on a line of the list that the list at `<ref>` lacks.
+With `--base <ref>`, `yarn gates:check` SHALL exit with an error on a line of the list that the list at `<ref>` lacks.
 A `<ref>` without the list SHALL skip the comparison. The pull-request run of the `checks` job SHALL pass the fetched
 base branch as `<ref>`.
 
 #### Scenario: A line the base list lacks
 
 - **GIVEN** a base branch whose list lacks a line the head's list has
-- **WHEN** `yarn arch:check --base <base>` runs
+- **WHEN** `yarn gates:check --base <base>` runs
 - **THEN** exits with an error naming the line
 
 #### Scenario: A base without the list
 
 - **GIVEN** a base branch that has no exclude list
-- **WHEN** `yarn arch:check --base <base>` runs over listed findings
+- **WHEN** `yarn gates:check --base <base>` runs over listed findings
 - **THEN** exits 0
 
 ### Requirement: No new UI file under a legacy root
 
-With `--base <ref>`, `yarn arch:check` SHALL exit with an error on each `.tsx` file added since the merge base of
+With `--base <ref>`, `yarn gates:check` SHALL exit with an error on each `.tsx` file added since the merge base of
 `<ref>` and `HEAD` under a top-level folder of `client-v2/src` other than `app`, `widgets`, `features`, `entities`,
 and `shared`, a file moved there from elsewhere included. Test files SHALL NOT count. The exclude list SHALL NOT be
 able to name such a file.

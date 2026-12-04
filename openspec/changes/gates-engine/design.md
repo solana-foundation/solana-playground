@@ -230,6 +230,23 @@ the source with TypeScript's parser. `Cluster` is derived from that array, so th
   `Cluster` would become a second copy.
 - A test that fails when the lint list and `Cluster` differ: rejected, because it keeps two lists.
 
+### 15. Two judgement gates land with the engine
+
+`architecture/record-with-operations` and `tests/mock-what-cannot-load` weigh 0.6 and are tested by judgement. No
+binding settles either, so `INDEX.md` lists both as left to `gates-review`. From the merge on, `gates-review` reports
+a violation of either as `important` on every pull request it reviews.
+
+### 16. Cognitive complexity is a warning absorbed once
+
+`yarn lint` warns on a function whose cognitive complexity passes 25 (`sonarjs/cognitive-complexity`). The functions
+already over the limit raise `--max-warnings` once, in this change, to the rebased tree's total. That raise is the one
+exception to the `client-v2/CLAUDE.md` rule that a pull request never adds a warning. From the next pull request on, the
+total only falls. Decided on 2026-12-03.
+
+- An exclude list of the functions over the limit: rejected, because `--max-warnings` already counts the same debt.
+- A disable comment on each function over the limit: rejected, because it takes the debt out of the warning total.
+- The rule at `error`: rejected, because `yarn lint` would fail until every function over the limit is rewritten.
+
 ## Risks / Trade-offs
 
 - [The pull request's base, foundation `master`, has the scenario list
