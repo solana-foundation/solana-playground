@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 
 import type { ProgramListing } from "@/entities/program";
-import { fetchPrograms, PROGRAMS_URL } from "@/entities/program";
+import {
+  fetchPrograms,
+  isListingUnreachable,
+  PROGRAMS_URL,
+} from "@/entities/program";
 import { createLogger } from "@/shared/lib/logger";
 
 import { matchesProgram } from "../lib/filter";
@@ -33,10 +37,23 @@ export const useProgramList = (
         if (live) setListing({ state: "ready", programs });
       })
       .catch((e: unknown) => {
-        listLog.error(e, {
-          report: true,
-          context: { url: PROGRAMS_URL, attempt },
-        });
+        if (isListingUnreachable(e)) {
+          // Refused by the edge or dropped on the way: the card says so and
+          // offers Retry, and no code of ours failed (SOLANA-PLAYGROUND-2Y,
+          // -35). A refusal can still be our Firewall's doing, which its
+          // Overview shows.
+          // TODO: count these in telemetry, as the AI probe counts its own
+          // refusals, so a firewall rule that turns users away shows up
+          // (queued to Intake from the HOO-3064 review)
+          listLog.warn(`could not reach the programs: ${String(e)}`, {
+            context: { url: PROGRAMS_URL, attempt },
+          });
+        } else {
+          listLog.error(e, {
+            report: true,
+            context: { url: PROGRAMS_URL, attempt },
+          });
+        }
         if (live) setListing({ state: "failed" });
       });
     return () => {

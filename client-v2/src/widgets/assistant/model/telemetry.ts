@@ -48,9 +48,9 @@ export type AssistantEvents = {
   assistant_turn_capped: { provider: ModelProvider };
   /** A turn on a key-based backend ended on the provider refusing the key with a 401. Never the key, the model or the base URL. */
   assistant_key_rejected: { provider: ModelProvider };
-  /** The probe of `GET /api/ai/status` failed and the hosted model was treated as unreachable; `reason` says whether the request, the status (not a 404, which is a deployment without the route), the body, or the server's reading of the session (`reason: "unavailable"` in the answer). */
+  /** The probe of `GET /api/ai/status` failed and the hosted model was treated as unreachable; `reason` says whether the request, the status (not a 404, which is a deployment without the route), the edge refusing this client (a 403 or 429, which the route never answers), the body, or the server's reading of the session (`reason: "unavailable"` in the answer). */
   assistant_default_probe_failed: {
-    reason: "network" | "status" | "body" | "session";
+    reason: "network" | "status" | "refused" | "body" | "session";
   };
   /** The user pressed Try again in the composer's off row, which asks `GET /api/ai/status` again. */
   assistant_default_probe_retried: NoParams;

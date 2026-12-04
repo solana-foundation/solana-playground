@@ -24,7 +24,6 @@ const utils = vi.hoisted(() => ({
   ExplorerLimitError: class ExplorerLimitError extends Error {},
   PgTutorial: { all: [] as unknown[], open: vi.fn() },
   PgView: { setModal: vi.fn(), setToast: vi.fn() },
-  PgCommon: { fetchJSON: vi.fn() },
   PgExplorer: {
     currentWorkspaceName: undefined as string | undefined,
     allWorkspaceNames: [] as string[],
@@ -42,6 +41,21 @@ const utils = vi.hoisted(() => ({
   isTerminalUnmounted: () => false,
 }));
 vi.mock("@/utils", () => utils);
+/** The program registry's body, by URL: `fetch` answers `/programs/programs.json` with it */
+const listing = vi.hoisted(() => vi.fn());
+const realFetch = globalThis.fetch;
+// Each test, since the config resets every mock before one
+beforeEach(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    input === "/programs/programs.json"
+      ? ({
+          ok: true,
+          status: 200,
+          json: async () => listing(input),
+        } as Response)
+      : realFetch(input, init)
+  );
+});
 vi.mock("@/hooks", () => ({ useRenderOnChange: () => {} }));
 const session = vi.hoisted(() => ({
   get: vi.fn(),
@@ -82,7 +96,7 @@ beforeEach(() => {
   utils.PgTutorial.open.mockReset().mockResolvedValue(undefined);
   utils.PgView.setModal.mockReset().mockResolvedValue(null);
   utils.PgView.setToast.mockReset();
-  utils.PgCommon.fetchJSON.mockReset().mockResolvedValue(LISTING);
+  listing.mockReset().mockResolvedValue(LISTING);
   utils.PgExplorer.currentWorkspaceName = undefined;
   utils.PgExplorer.allWorkspaceNames = [];
   utils.PgExplorer.switchWorkspace.mockReset().mockResolvedValue(undefined);

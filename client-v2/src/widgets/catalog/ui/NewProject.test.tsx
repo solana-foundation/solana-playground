@@ -25,7 +25,6 @@ const utils = vi.hoisted(() => {
   class ImportCancelledError extends Error {}
   return {
     ImportCancelledError,
-    PgCommon: { fetchJSON: vi.fn() },
     PgGithub: { import: vi.fn() },
     PgTutorial: {
       all: [
@@ -45,6 +44,21 @@ const utils = vi.hoisted(() => {
   };
 });
 vi.mock("@/utils", () => utils);
+/** The program registry's body, by URL: `fetch` answers `/programs/programs.json` with it */
+const listing = vi.hoisted(() => vi.fn());
+const realFetch = globalThis.fetch;
+// Each test, since the config resets every mock before one
+beforeEach(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    input === "/programs/programs.json"
+      ? ({
+          ok: true,
+          status: 200,
+          json: async () => listing(input),
+        } as Response)
+      : realFetch(input, init)
+  );
+});
 // Each tutorial's progress, by name: new unless a test says otherwise
 const progress = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("@/entities/tutorial", async () => ({
@@ -137,7 +151,7 @@ let sent: ReturnType<typeof memoryProvider>;
 let logged: ReturnType<typeof memoryLogs>;
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
-  utils.PgCommon.fetchJSON.mockReset().mockResolvedValue([PROGRAM]);
+  listing.mockReset().mockResolvedValue([PROGRAM]);
   utils.PgGithub.import.mockReset().mockResolvedValue(undefined);
   utils.PgTutorial.open.mockReset().mockResolvedValue(undefined);
   close.mockReset();
@@ -295,7 +309,7 @@ it("opens on the tab it is given", async () => {
 });
 
 it("counts programs it could not read as ? and offers Try again", async () => {
-  utils.PgCommon.fetchJSON
+  listing
     .mockReset()
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce([PROGRAM]);
@@ -323,7 +337,7 @@ it("closes the page once a card opens, and only then", async () => {
 });
 
 it("keeps a failed program list off the Tutorials list", async () => {
-  utils.PgCommon.fetchJSON.mockReset().mockRejectedValue(new Error("offline"));
+  listing.mockReset().mockRejectedValue(new Error("offline"));
   render(<NewProject />);
 
   await waitFor(() => expect(choice(/Programs/).textContent).toBe("Programs?"));
