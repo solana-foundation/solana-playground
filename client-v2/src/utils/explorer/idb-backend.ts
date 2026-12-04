@@ -1,6 +1,7 @@
 import { uuid } from "@/shared/lib/ids";
 import {
   isConnectionLost,
+  limitOpenWith,
   namedError,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
@@ -66,41 +67,18 @@ const claimMarker =
   };
 
 /**
- * How long a reopen may take before it fails. A reopen that never answers (a
- * stalled WebKit) would otherwise hold every file operation forever, as the
- * wallet's keystore found. The first open has no limit: it loads the folder
- * tree, and lightning-fs keeps a failed load and rethrows it until a reload,
- * so a slow disk must not turn a late open into a lost filesystem.
+ * How long a file request waits for a reopen before it fails, and how long a
+ * request on the tree waits before the wait is logged. Why the two differ is
+ * `OpenWait`'s.
  */
 const REOPEN_TIMEOUT_MS = 5000;
 
 /**
- * `opening`, failed once it has taken longer than `REOPEN_TIMEOUT_MS`. A
- * connection that opens after that is closed, so it cannot hold up a later
- * deletion or upgrade.
+ * How long an open may stay unanswered before the next request gives up on
+ * it and opens afresh. A late open is worth keeping, but one the browser
+ * dropped (a stalled WebKit) would otherwise be waited on until a reload.
  */
-const timeLimitedFor = (dbName: string) => (opening: Promise<IDBDatabase>) =>
-  new Promise<IDBDatabase>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`Opening ${dbName} timed out`));
-      // A late open's own failure has nobody left to tell: the timeout
-      // already reached the caller
-      opening.then(
-        (db) => db.close(),
-        () => undefined
-      );
-    }, REOPEN_TIMEOUT_MS);
-    opening.then(
-      (db) => {
-        clearTimeout(timer);
-        resolve(db);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      }
-    );
-  });
+const ABANDON_OPEN_MS = 30_000;
 
 /**
  * What an open does when it finds no database: creates what it needs, or
@@ -181,10 +159,25 @@ const transactWith =
         );
     });
 
-/** One request: what it does, in which mode */
+/**
+ * How long a request waits for a reopen. lightning-fs keeps a failed tree
+ * load or save, and a failed wipe, and rethrows it on every later call until
+ * a reload, so those wait as long as the open takes; a slow disk must not
+ * turn a late open into a lost filesystem (Sentry SOLANA-PLAYGROUND-2T). A
+ * failed file request fails only itself, so it waits `REOPEN_TIMEOUT_MS`,
+ * which also keeps a stalled browser from holding it forever.
+ */
+type OpenWait = "limited" | "unlimited";
+
+/** How long a request on `key` waits for a reopen: only file requests are limited */
+const openWaitOf = (key: IDBValidKey): OpenWait =>
+  key === SUPERBLOCK_KEY ? "unlimited" : "limited";
+
+/** One request: what it does, in which mode, how long it waits for a reopen */
 interface Step<T> {
   makeRequest: MakeRequest<T>;
   mode: IDBTransactionMode;
+  wait: OpenWait;
 }
 
 /**
@@ -203,6 +196,8 @@ interface Step<T> {
  */
 class ReopeningIdbBackend implements IdbBackend {
   private _connection?: Promise<Connection>;
+  /** The open not answered yet, and when it started (`_abandon`) */
+  private _pending?: { connection: Promise<Connection>; since: number };
   /**
    * What the first open learned: the database's identity marker, `undefined`
    * when there was none and no room to write one. Once it is set, no open
@@ -242,7 +237,8 @@ class ReopeningIdbBackend implements IdbBackend {
   /**
    * Clear the store, keeping the identity marker, which a reopen checks. Not
    * ordered against requests in flight: lightning-fs wipes before it loads
-   * anything.
+   * anything. Waits for the open however long it takes, as a tree request
+   * does (`OpenWait`).
    */
   async wipe() {
     const marker = this._identity?.marker;
@@ -250,6 +246,7 @@ class ReopeningIdbBackend implements IdbBackend {
       await this._run({
         makeRequest: (store) => store.clear(),
         mode: "readwrite",
+        wait: "unlimited",
       });
       return;
     }
@@ -259,35 +256,48 @@ class ReopeningIdbBackend implements IdbBackend {
         return store.put(marker, MARKER_KEY);
       },
       mode: "readwrite",
+      wait: "unlimited",
     });
   }
 
+  /**
+   * Close the connection once it is open. Not awaited: lightning-fs awaits
+   * this as the last step of going idle, after its tree save, and an open the
+   * browser has not answered yet would otherwise hold that step, and every
+   * call after it, a second time.
+   */
   async close() {
     const connection = this._connection;
     this._connection = undefined;
     if (!connection) return;
-    try {
+    connection.then(
       // Closing a connection the browser already closed does nothing
-      (await connection).db.close();
-    } catch (error) {
-      // A failed open leaves nothing to close; its error already reached the
-      // request that started it. Rejecting here would fail lightning-fs's
-      // deactivation, which it then rethrows on every later call.
-      log.debug(`nothing to close: opening ${this._dbName} had failed`, {
-        context: { error: String(error) },
-      });
-    }
+      ({ db }) => db.close(),
+      (error: unknown) => {
+        // A failed open leaves nothing to close; `_connect` logged its
+        // error. Rejecting here would fail lightning-fs's deactivation, which
+        // it then rethrows on every later call.
+        log.debug(`nothing to close: opening ${this._dbName} had failed`, {
+          context: { error: String(error) },
+        });
+      }
+    );
   }
 
   private _read<T>(key: IDBValidKey) {
     return this._inOrder<T>(key, {
       makeRequest: (store) => store.get(key),
       mode: "readonly",
+      wait: openWaitOf(key),
     });
   }
 
   private async _write<T>(key: IDBValidKey, makeRequest: MakeRequest<T>) {
-    await this._inOrder(key, { makeRequest, mode: "readwrite" });
+    await this._inOrder(key, {
+      makeRequest,
+      mode: "readwrite",
+      wait: openWaitOf(key),
+    });
   }
 
   /** Run `step` on `key` after every earlier request for `key` has settled */
@@ -310,8 +320,9 @@ class ReopeningIdbBackend implements IdbBackend {
   /**
    * Run `step`, and once more on a fresh connection when it failed for a
    * lost connection. A request's own failure (quota, a value that cannot be
-   * stored) would fail again anywhere, and a failed open has already waited
-   * for its timeout or been refused, so neither is retried.
+   * stored) would fail again anywhere, a refused open would be refused
+   * again, and an open that timed out is still pending for the next request,
+   * so none is retried.
    */
   private async _run<T>(step: Step<T>) {
     try {
@@ -332,9 +343,9 @@ class ReopeningIdbBackend implements IdbBackend {
     }
   }
 
-  private async _attempt<T>({ makeRequest, mode }: Step<T>) {
+  private async _attempt<T>({ makeRequest, mode, wait }: Step<T>) {
     const connection = this._connect();
-    const { db, canWrite } = await connection;
+    const { db, canWrite } = await this._waitFor(connection, wait);
     if (mode === "readwrite" && !canWrite) {
       throw namedError(
         "DatabaseUnverifiedError",
@@ -364,11 +375,10 @@ class ReopeningIdbBackend implements IdbBackend {
    */
   private async _open(): Promise<Connection> {
     const identity = this._identity;
-    // The first open waits as long as it takes; a reopen is time-limited
+    // Never time-limited here: a request that stops waiting leaves the open
+    // to the requests after it (`limitOpenWith` in `_attempt`)
     const db = await (identity
-      ? timeLimitedFor(this._dbName)(
-          openDatabaseWith(refuseDeleted)(this._dbName)
-        )
+      ? openDatabaseWith(refuseDeleted)(this._dbName)
       : openDatabaseWith(createStore(this._storeName))(this._dbName));
     try {
       if (!identity) {
@@ -419,13 +429,80 @@ class ReopeningIdbBackend implements IdbBackend {
     }
   }
 
+  /**
+   * `connection`, as long as `wait` allows. The first open always waits
+   * however long it takes: it loads the tree. On a reopen, a file request
+   * fails after `REOPEN_TIMEOUT_MS`, leaving the open to the requests after
+   * it. A request on the tree logs that it is still waiting after
+   * `REOPEN_TIMEOUT_MS`, and after `ABANDON_OPEN_MS` gives up on that open and
+   * waits for a fresh one: lightning-fs sends no other request while its
+   * tree load is pending, so nothing else would ever open again.
+   */
+  private _waitFor(
+    connection: Promise<Connection>,
+    wait: OpenWait
+  ): Promise<Connection> {
+    if (this._identity === undefined) return connection;
+    if (wait === "limited") {
+      return limitOpenWith(REOPEN_TIMEOUT_MS)(
+        `Opening ${this._dbName} timed out`
+      )(connection);
+    }
+    return new Promise<Connection>((resolve, reject) => {
+      const slow = setTimeout(
+        () =>
+          log.warn(
+            `still waiting for ${this._dbName} to open after ${REOPEN_TIMEOUT_MS} ms`
+          ),
+        REOPEN_TIMEOUT_MS
+      );
+      // Once abandoned, the old open's late answer is a closed connection
+      // (`_abandon` closes it) and must not settle this request
+      let isAbandoned = false;
+      const abandon = setTimeout(() => {
+        isAbandoned = true;
+        this._abandon(connection);
+        this._waitFor(this._connect(), wait).then(resolve, reject);
+      }, ABANDON_OPEN_MS);
+      const done = () => {
+        clearTimeout(slow);
+        clearTimeout(abandon);
+      };
+      connection.then(
+        (value) => {
+          if (isAbandoned) return;
+          done();
+          resolve(value);
+        },
+        (error: unknown) => {
+          if (isAbandoned) return;
+          done();
+          reject(error);
+        }
+      );
+    });
+  }
+
   private _connect() {
+    const pending = this._pending;
+    if (
+      pending &&
+      pending.connection === this._connection &&
+      Date.now() - pending.since >= ABANDON_OPEN_MS
+    ) {
+      this._abandon(pending.connection);
+    }
     if (this._connection) return this._connection;
 
     const connection = this._open();
     this._connection = connection;
+    this._pending = { connection, since: Date.now() };
+    const settle = () => {
+      if (this._pending?.connection === connection) this._pending = undefined;
+    };
     connection.then(
       ({ db }) => {
+        settle();
         db.addEventListener("close", () => this._forget(connection));
         // Let a deletion or an upgrade elsewhere through instead of blocking it
         db.addEventListener("versionchange", () => {
@@ -433,9 +510,40 @@ class ReopeningIdbBackend implements IdbBackend {
           this._forget(connection);
         });
       },
-      () => this._forget(connection)
+      (error: unknown) => {
+        settle();
+        // Logged here as well as rejected: a request that stopped waiting
+        // (`limitOpenWith`) never hears of a failure that comes later
+        log.warn(`opening ${this._dbName} failed`, {
+          context: {
+            name: (error as { name?: unknown }).name,
+            message: (error as { message?: unknown }).message,
+          },
+        });
+        this._forget(connection);
+      }
     );
     return connection;
+  }
+
+  /**
+   * Give up on an open the browser has not answered in `ABANDON_OPEN_MS`, so
+   * the next request opens afresh. Should it answer after all, it is closed:
+   * a request still waiting on it then fails for a lost connection and runs
+   * once more on the fresh one (`_run`).
+   */
+  private _abandon(connection: Promise<Connection>) {
+    if (this._pending?.connection !== connection) return;
+    log.warn(
+      `opening ${this._dbName} did not answer in ${ABANDON_OPEN_MS} ms; opening again`
+    );
+    this._forget(connection);
+    this._pending = undefined;
+    connection.then(
+      ({ db }) => db.close(),
+      // `_connect` logged the failure; there is nothing to close
+      () => undefined
+    );
   }
 
   private _forget(connection: Promise<Connection>) {
