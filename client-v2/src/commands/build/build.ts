@@ -18,7 +18,6 @@ import {
   PgWeb3,
 } from "../../utils";
 import { isBusyRefusalError } from "../../utils/busy-refusal";
-import { isSeahorse, seahorseBuildError } from "../../utils/seahorse";
 import { isSignInRefusalError } from "../../utils/sign-in-refusal";
 import { STOPPED, throwIfStopped } from "../../utils/stopped";
 import { isMacroSymptomText } from "../../views/flow/stages/build-report";
@@ -33,14 +32,6 @@ export const build = createCmd({
   needsConnection: true,
   stoppable: true,
   handle: async ({ signal }) => {
-    // A saved Seahorse project opens but does not build: nothing is sent and
-    // no build event goes out
-    if (isSeahorse(sourceFiles())) {
-      clearBuildRefused(PgExplorer.currentWorkspaceId);
-      PgProgramInfo.update({ lastBuildFailed: true });
-      throw seahorseBuildError();
-    }
-
     // Spec 09: an empty program file is named and nothing is sent. The
     // refusal counts as a failed build, so Deploy does not go on with the
     // binary of the program that file used to hold.
@@ -171,16 +162,6 @@ const reasonOf = (err: unknown): BuildFailedReason => {
     ? "network"
     : "server";
 };
-
-/**
- * The open project's files under its `src/`, as they are.
- *
- * @returns the source files, by full path
- */
-const sourceFiles = (): TupleFiles =>
-  Object.entries(PgExplorer.files)
-    .filter(([path]) => path.startsWith(PgExplorer.getCurrentSrcPath()))
-    .map(([path, { content }]) => [path, content ?? ""]);
 
 /**
  * Get the files necessary for the build process.

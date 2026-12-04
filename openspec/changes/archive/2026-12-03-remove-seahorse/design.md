@@ -22,23 +22,17 @@ icon set.
 
 ## Decisions
 
-- **Keep a Seahorse detector after removing the framework.** One predicate,
-  "a `.py` file that imports `seahorse.prelude`", the same test the framework
-  used, stays in `utils/framework`. Three places need it: Anchor's
-  `getIsCurrent` (a Seahorse repository is also a valid Anchor workspace, with
-  a placeholder `lib.rs`; without the check it would import as Anchor and lose
-  the Python), the import refusal with its own message, and Build's refusal.
-  Alternative: drop detection and let Seahorse fall through to "This doesn't
-  look like a Solana program". Rejected: a Seahorse repository would import as
-  an empty Anchor program, and a user whose project stopped building would get
-  a compiler error about missing Rust, not the reason.
-- **Build refuses, it does not hide.** A `.py` under `src/` still counts as a
-  program (`PgFramework.hasProgram`), so a Seahorse project keeps its Build
-  stage and Build says why it cannot run. Alternative: treat Python as no
-  program, which would show only the Write stage with no explanation.
-- **The refusal sends no event**, like an empty program file: it is not a
-  build. The `framework` values lose `seahorse`; `reason` keeps `compile`,
-  which a Rust compile error still sends.
+- **No Seahorse detection after removing the framework** (Sergey Prokhorov
+  on review, 4 Dec, reversing the first cut). Seahorse files open as any
+  files do: no build refusal, no import refusal, and Anchor's
+  `getIsCurrent` has no Seahorse exception. Accepted cost: a Seahorse
+  repository with Anchor's placeholder `lib.rs` imports as an Anchor program
+  without its Python, and Build on a Seahorse project fails as any project
+  with no Rust does, without naming Seahorse. Rejected alternative: a
+  detector with its own refusals in import and Build, which gated a framework
+  nobody is expected to use since launch.
+- **The `framework` values lose `seahorse`**; `reason` keeps `compile`, which
+  a Rust compile error still sends.
 - **A started Hello Seahorse becomes a plain project.** `PgTutorial` decides
   a tutorial workspace by the registered names, so with the tutorial gone the
   workspace lists as a project named "Hello Seahorse". Its leftover

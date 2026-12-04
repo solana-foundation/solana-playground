@@ -87,8 +87,6 @@ export interface BaseBuildProps {
   onShowLog: () => void;
   /** Signs in with GitHub, which the Foundation's server asks for, then builds */
   onSignIn: () => unknown;
-  /** Downloads the project as it is: the way out of a build refused as unsupported */
-  onExport: () => unknown;
   /** Stops the build in flight, as the console's Stop does */
   onStop: () => void;
   /** The build's downloads (IDL, program binary), links under Build succeeded's pills */
@@ -352,9 +350,6 @@ const Unreached = (p: BaseBuildProps & { failure: BuildFailure | null }) => {
   if (p.failure?.kind === "empty-source") {
     return <EmptySource {...p} file={p.failure.file} />;
   }
-  if (p.failure?.kind === "unsupported") {
-    return <Unsupported {...p} message={p.failure.message} />;
-  }
   if (p.failure?.kind === "signed-out") return <SignedOut {...p} />;
   if (p.failure?.kind === "busy") {
     return <Busy {...p} refusal={p.failure} />;
@@ -388,32 +383,6 @@ const Unreached = (p: BaseBuildProps & { failure: BuildFailure | null }) => {
     </Surface>
   );
 };
-
-/**
- * A project the Playground can no longer build (a saved Seahorse project):
- * the refusal says why, and its one action is the way out it names, Export.
- * Building again cannot help, so there is no Try again.
- */
-const Unsupported = (p: BaseBuildProps & { message: string }) => (
-  <Surface
-    icon={<CircleX className="text-error" />}
-    title="Could not build"
-    announce="alert"
-    description={p.message}
-    actions={
-      <BrandButton
-        onClick={() =>
-          Promise.resolve()
-            .then(p.onExport)
-            .catch(reportButtonFailure("export the project"))
-        }
-      >
-        Export project
-      </BrandButton>
-    }
-    progress={p}
-  />
-);
 
 /**
  * Spec 09: the program file is empty, so the build sent nothing. Writing the

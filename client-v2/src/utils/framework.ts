@@ -5,7 +5,6 @@ import type { TupleFiles } from "./explorer";
 import { PgExplorer } from "./explorer";
 import { PgWorkspace } from "./explorer/workspace";
 import { ConversionError, ConversionFailedError } from "./import-error";
-import { isSeahorse, SEAHORSE_REFUSED } from "./seahorse";
 import type { RequiredKey, SyncOrAsync } from "./types";
 
 /** Framework creation parameter */
@@ -118,10 +117,7 @@ const NOT_A_PROGRAM =
 export const noProgramCode = (source: string | undefined) =>
   source ? `No program code found in ${source}.` : "No program code found.";
 
-/**
- * A program file under `src/`: Rust, which Build compiles, or Python, which
- * Build refuses when it is Seahorse (`utils/seahorse.ts`)
- */
+/** What Build compiles: a Rust or Python file anywhere under `src/` */
 const PROGRAM_FILE_REGEX = /^src\/.+\.(rs|py)$/;
 
 /** Program source in any layout: a no-program import never drops one */
@@ -423,8 +419,7 @@ export class PgFramework {
    * @returns a function taking `source`, where the files came from (named in
    * the refusal, `undefined` when there is nothing to name), which returns a
    * function taking the framework files
-   * @throws a `ConversionError`: `unsupported` (`SEAHORSE_REFUSED`) when the
-   * files hold a Seahorse program; `unsupported` (`NOT_A_PROGRAM`) when no
+   * @throws a `ConversionError`: `unsupported` (`NOT_A_PROGRAM`) when no
    * framework recognises the files, they hold Rust or Python, and any of it is
    * Python, sits outside `src/`, or a crate manifest (`Cargo.toml`,
    * `Xargo.toml`) sits at the root; `no-source` (`noProgramCode`) when there
@@ -433,9 +428,6 @@ export class PgFramework {
    */
   static convertToPlaygroundLayoutWith(root: string) {
     return (source: string | undefined) => async (files: TupleFiles) => {
-      if (isSeahorse(files)) {
-        throw new ConversionError(SEAHORSE_REFUSED, "unsupported");
-      }
       const framework = await PgFramework.getFromFiles(files);
       if (!framework) {
         // The root comes off first because `hasProgram` reads paths from the

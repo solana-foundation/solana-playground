@@ -116,7 +116,7 @@ No tutorial SHALL have the framework Seahorse: the tutorial definition's
 Seahorse tutorial, `/tutorials/hello-seahorse`, SHALL show "Tutorial not
 found: Hello Seahorse", as any unknown tutorial's link does. A user who had
 started Hello Seahorse keeps its project, named "Hello Seahorse", among their
-projects, where it behaves as any Seahorse project (`client-v2-layout`).
+projects, where it opens as any project does (`client-v2-layout`).
 
 #### Scenario: The old tutorial link
 

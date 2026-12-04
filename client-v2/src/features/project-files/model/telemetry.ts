@@ -11,11 +11,8 @@ import type {
  */
 export type ImportVia = "github" | "files" | "temporary";
 
-/**
- * Where an export started: the explorer's Export dialog, the settings page,
- * or the Build stage's refusal of a project it can no longer build
- */
-export type ExportVia = "dialog" | "settings" | "build";
+/** Where an export started: the explorer's Export dialog or the settings page */
+export type ExportVia = "dialog" | "settings";
 
 /**
  * How a zip was made: a framework's conversion, the TypeScript profile, or

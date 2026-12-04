@@ -21,23 +21,19 @@ start a project in.
   with `@solana-playground/seahorse-compile` in `client-v2/package.json` and
   its stub and real-wasm markers.
 - A Seahorse project the user already has, or opens from a shared link, still
-  opens with its files untouched. Build refuses it before any request with
-  "Seahorse is no longer supported, so this project can't be built here. Your
-  files are kept: Export downloads them." Export downloads it as is.
+  opens with its files untouched, as any project does: Seahorse gets no
+  handling of its own (no build refusal, no import refusal; Sergey Prokhorov
+  on review, 4 Dec). Export downloads it as is.
 - A started "Hello Seahorse" tutorial stays in the user's projects as a
   project of that name, under the rule above.
-- Importing a Seahorse repository (a `programs_py/` program importing
-  `seahorse.prelude`) is refused with "Seahorse programs are no longer
-  supported. Playground opens Anchor and native Rust programs.", and nothing
-  is imported. The refusal for any other unrecognised program now names
-  Anchor and native Rust only.
+- Importing a repository whose program no framework recognises is refused
+  with a message that names Anchor and native Rust only.
 - Telemetry: no event is added or renamed. Allowed values are removed:
   `seahorse` from `build_started`/`build_succeeded`/`build_failed`'s
   `framework` (`reason` keeps `compile`, which a Rust compile error still
   sends), `seahorse` from the export events' `profile`, and
-  `Seahorse` from `catalog_filtered`'s `framework`. A refused Seahorse build
-  sends no build event, as an empty program file sends none. Funnel events
-  are otherwise kept as they are.
+  `Seahorse` from `catalog_filtered`'s `framework`. Funnel events are
+  otherwise kept as they are.
 
 ## Capabilities
 
@@ -54,8 +50,7 @@ None.
   that Seahorse projects and tutorials build; a requirement for what a
   Seahorse project shows after the removal.
 - `project-export`: the export events' `profile` loses `seahorse`.
-- `project-without-program`: the refusal names Anchor and native Rust only,
-  and a Seahorse repository gets its own refusal.
+- `project-without-program`: the refusal names Anchor and native Rust only.
 
 ## Impact
 

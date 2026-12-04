@@ -1,6 +1,6 @@
 import { addImports, fetchJSDependencyMap } from "@/frameworks/common";
 import type { TupleFiles } from "@/utils";
-import { PgConnection, PgExplorer, PgFramework } from "@/utils";
+import { PgConnection, PgFramework } from "@/utils";
 
 import type {
   ConvertedProfile,
@@ -89,34 +89,6 @@ export const exportAsIs = async (name: string) => {
   const files = await PgFramework.readWorkspaceFiles(name);
   await downloadWith("as-is")(name, files);
   return files.length;
-};
-
-/** The zip's name for a shared project, which has none of its own */
-const SHARED_PROJECT_NAME = "shared-project";
-
-/**
- * Export the open project's files as they are. A shared project opens as a
- * temporary one: it has no name and nothing in the store, so its files come
- * from the explorer's memory.
- *
- * @returns the number of files in the zip
- * @throws when no project is open, as `exportAsIs` does otherwise
- */
-export const exportOpenAsIs = async () => {
-  if (PgExplorer.isTemporary) {
-    const files: TupleFiles = [];
-    for (const [path, item] of Object.entries(PgExplorer.files)) {
-      // Folders have no content
-      if (item.content === undefined) continue;
-      files.push([PgExplorer.getRelativePath(path), item.content]);
-    }
-    await downloadWith("as-is")(SHARED_PROJECT_NAME, files);
-    return files.length;
-  }
-
-  const name = PgExplorer.currentWorkspaceName;
-  if (!name) throw new Error("No project is open to export");
-  return exportAsIs(name);
 };
 
 /** A conversion's result, with the profile that made it */

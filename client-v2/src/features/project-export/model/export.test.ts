@@ -13,7 +13,6 @@ import {
   exportAsIs,
   exportConverted,
   exportedEndpoint,
-  exportOpenAsIs,
   isDownloadFailure,
   readProjectKind,
 } from "./export";
@@ -22,12 +21,6 @@ const UNKNOWN_FRAMEWORK = "Could not identify framework";
 
 // The `utils` barrel needs a booted app; the flow uses these parts of it
 const utils = vi.hoisted(() => ({
-  PgExplorer: {
-    isTemporary: false,
-    currentWorkspaceName: undefined as string | undefined,
-    files: {} as Record<string, { content?: string }>,
-    getRelativePath: (path: string) => path.substring(1),
-  },
   PgConnection: {
     cluster: "devnet",
     current: { rpcEndpoint: "https://devnet.platform.example/?api-key=secret" },
@@ -64,9 +57,6 @@ let sent: ReturnType<typeof memoryProvider>;
 beforeEach(() => {
   sent = memoryProvider();
   initTelemetry({ providers: [sent] });
-  utils.PgExplorer.isTemporary = false;
-  utils.PgExplorer.currentWorkspaceName = undefined;
-  utils.PgExplorer.files = {};
   utils.PgFramework.readWorkspaceFiles
     .mockReset()
     .mockResolvedValue(NO_PROGRAM);
@@ -184,42 +174,6 @@ describe("features/project-export/model/export", () => {
         NO_PROGRAM
       );
       expect(sent.events).toEqual([]);
-    });
-
-    it("exports the open project by its name", async () => {
-      utils.PgExplorer.currentWorkspaceName = "open-one";
-
-      expect(await exportOpenAsIs()).toBe(2);
-      expect(utils.PgFramework.downloadZip).toHaveBeenCalledWith(
-        "open-one",
-        NO_PROGRAM
-      );
-    });
-
-    it("exports a shared project from memory, since it has no store", async () => {
-      utils.PgExplorer.isTemporary = true;
-      utils.PgExplorer.files = {
-        "/src/": {},
-        "/src/hello.py": { content: "print('hi')" },
-        "/client/client.ts": { content: "console.log(1);" },
-      };
-
-      expect(await exportOpenAsIs()).toBe(2);
-      expect(utils.PgFramework.readWorkspaceFiles).not.toHaveBeenCalled();
-      expect(utils.PgFramework.downloadZip).toHaveBeenCalledWith(
-        "shared-project",
-        [
-          ["src/hello.py", "print('hi')"],
-          ["client/client.ts", "console.log(1);"],
-        ]
-      );
-    });
-
-    it("refuses when no project is open", async () => {
-      await expect(exportOpenAsIs()).rejects.toThrow(
-        "No project is open to export"
-      );
-      expect(utils.PgFramework.downloadZip).not.toHaveBeenCalled();
     });
 
     it("counts a program no framework knows, and rethrows for the fallback", async () => {

@@ -13,7 +13,6 @@ import {
   PgProgramInfo,
 } from "../../../utils";
 import { getBusyRetryAfter } from "../../../utils/busy-refusal";
-import { isUnsupportedBuild } from "../../../utils/seahorse";
 import { isSignInRefusalError } from "../../../utils/sign-in-refusal";
 import { isStopped } from "../../../utils/stopped";
 import {
@@ -97,8 +96,7 @@ export type BuildFailure =
       retryAfterSeconds: number;
       refusedAt: number;
     }
-  | { kind: "empty-source"; message: string; file: string }
-  | { kind: "unsupported"; message: string };
+  | { kind: "empty-source"; message: string; file: string };
 
 export type FlowEvent =
   | { type: "build-start"; at: number }
@@ -236,7 +234,6 @@ const buildFailureOf = (err: unknown): BuildFailure => {
   const emptyFile = emptyFileOf(err);
   if (emptyFile)
     return { kind: "empty-source", message: text, file: emptyFile };
-  if (isUnsupportedBuild(err)) return { kind: "unsupported", message: text };
   if (isSignInRefusalError(err)) return { kind: "signed-out", message: text };
   const retryAfterSeconds = getBusyRetryAfter(err);
   if (retryAfterSeconds !== undefined) {
@@ -255,7 +252,7 @@ interface BuiltSource {
   source: string;
 }
 
-/** A program id's declaration: Rust's macro, or the call a saved Seahorse project holds */
+/** A program id's declaration, in Rust and in Python */
 const DECLARED_ID = /declare_id(!?)\(\s*(["'])\w*\2\s*\)/g;
 
 /**

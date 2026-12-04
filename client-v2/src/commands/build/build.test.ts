@@ -110,19 +110,6 @@ describe("commands/build/build", () => {
     expect(utils.PgGlobal.update).toHaveBeenCalledWith({ buildLoading: true });
   });
 
-  it("builds a project whose Python is not Seahorse's", async () => {
-    utils.PgExplorer.getFileContent.mockReturnValue(PROGRAM);
-    utils.PgExplorer.files = {
-      "/p/src/lib.rs": { content: PROGRAM },
-      "/p/scripts/gen.py": { content: "from seahorse.prelude import *" },
-    };
-    utils.PgServer.build.mockResolvedValue({ stderr: "", idl: undefined });
-
-    await run();
-
-    expect(utils.PgServer.build).toHaveBeenCalled();
-  });
-
   // Spec 13's variants are for the terminal's own lines, not the compiler's
   it("prints the compiler's output with no variant", async () => {
     utils.PgExplorer.getFileContent.mockReturnValue(PROGRAM);

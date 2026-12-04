@@ -3,8 +3,6 @@ import { useEffect, useState } from "react";
 import { PgSession } from "@/features/auth";
 import { DownloadProgram } from "@/features/cli-deploy";
 import { IdlBuildGuide } from "@/features/idl-build-guide";
-import { exportOpenAsIs } from "@/features/project-export";
-import { trackExportAsIs } from "@/features/project-files";
 import { useElapsed } from "@/shared/lib/hooks/use-elapsed";
 import { useOnline } from "@/shared/lib/hooks/use-online";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
@@ -98,8 +96,6 @@ const Build = () => {
       sourceChanged={flow.sourceChanged}
       onAsk={(prompt) => PgAssistant.requestPrompt(prompt)}
       onOpenFile={(path) => PgFlow.openFile(path)}
-      // The open project, a shared one included
-      onExport={() => trackExportAsIs(exportOpenAsIs, "build")}
       onShowLog={requestConsole}
       // The console's own Stop. When nothing stoppable runs, the terminal
       // says why, so the console opens to show it

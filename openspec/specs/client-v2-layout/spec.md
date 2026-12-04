@@ -134,33 +134,14 @@ Interact) SHALL sit in a 44 px row at the top of the work column with a
 - **THEN** the stage tabs row is 44 px tall and its bottom line is level
   with the assistant head's bottom line
 
-### Requirement: A Seahorse project opens but does not build
+### Requirement: A Seahorse project opens as any project
 
-A project whose program is Seahorse (a Python file under `src/` that imports
+A project holding Seahorse's Python (a `.py` file under `src/` that imports
 `seahorse.prelude`), whether the user already had it, it came from a shared
 link, or it is a started Hello Seahorse tutorial, SHALL open with its files
-unchanged. Build SHALL refuse it before sending anything to the build server,
-with the error "Seahorse is no longer supported, so this project can't be
-built here. Your files are kept: Export downloads them.", and SHALL send no
-build event. Export SHALL download it as is (`project-export`). In the
-Flow, the Build stage SHALL show the refusal with one action, Export
-project, which downloads the project as is and is counted as
-`project_exported` with `via: "build"`.
-
-#### Scenario: Building a saved Seahorse project
-
-- **WHEN** a user builds a project whose `src/fizzbuzz.py` imports
-  `seahorse.prelude`
-- **THEN** the build fails with "Seahorse is no longer supported, so this
-  project can't be built here. Your files are kept: Export downloads them."
-- **AND** no request reaches the build server and no `build_started` is sent
-
-#### Scenario: Exporting from the Build stage's refusal
-
-- **WHEN** the Build stage shows the refusal of a Seahorse project
-- **THEN** its one action is Export project, with no Try again
-- **AND** pressing it downloads the project as is and sends
-  `project_exported` with `via: "build"` and `profile: "as-is"`
+unchanged, as any project does. The Playground SHALL give Seahorse no handling
+of its own: Build treats it as any project with no Rust under `src/`, and
+Export downloads it as is (`project-export`).
 
 #### Scenario: Opening a shared Seahorse project (manual)
 
