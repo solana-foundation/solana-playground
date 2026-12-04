@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { isHomePath, isStartPath } from "@/routes/catalog-paths";
 import { createLogger } from "@/shared/lib/logger";
-import { PgExplorer, PgRouter } from "@/utils";
+import { isFilesLockHeldElsewhere, PgExplorer, PgRouter } from "@/utils";
 
 import type { HomeLeaveVia, HomeVia } from "./telemetry";
 import { homeTelemetry } from "./telemetry";
@@ -13,8 +13,9 @@ const log = createLogger("home:start");
 
 /**
  * How long a start path waits for the explorer before it gives up on
- * Home: IndexedDB held by another tab's upgrade never answers, and the
- * stage would stay empty for good.
+ * Home: IndexedDB held by another tab's upgrade never answers, nor does a
+ * file call while another tab holds the files lock (`filesBackend`), and
+ * the stage would stay empty for good.
  */
 export const START_TIMEOUT_MS = 10_000;
 
@@ -113,9 +114,16 @@ export const useStartView = (): PageView => {
     let live = true;
     const watchdog = setTimeout(() => {
       live = false;
-      log.error(
-        new Error(`The explorer did not answer within ${START_TIMEOUT_MS} ms`),
-        { report: true }
+      const error = new Error(
+        `The explorer did not answer within ${START_TIMEOUT_MS} ms`
+      );
+      // Says whether another tab held the files lock: that, not a slow
+      // disk, is then what the start waited for
+      void isFilesLockHeldElsewhere().then((heldElsewhere) =>
+        log.error(error, {
+          report: true,
+          context: { filesLockHeldElsewhere: heldElsewhere },
+        })
       );
       setShown({ view: "work" });
     }, START_TIMEOUT_MS);
