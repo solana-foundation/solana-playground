@@ -70,7 +70,7 @@ until they land.
 
 ## 4. Cleanup
 
-- [ ] 4.1 Remove `layout.legacy` from `quality.config.json`, which names the old scenario list and a base branch's
+- [x] 4.1 Remove `layout.legacy` from `quality.config.json`, which names the old scenario list and a base branch's
   `settled-by.json`, with its readers in `baseView` of `gates-check.mjs` and its shape in `config.mjs`, after the
   pull request of 1.1 to 3.5 reaches `master`. Depends on 3.1.
   Verify: `yarn run check` passes; `git grep` finds neither path. Ticket to file.

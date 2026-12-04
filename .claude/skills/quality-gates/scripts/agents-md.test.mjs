@@ -155,31 +155,6 @@ describe("quality-gates: A pull request across modules", () => {
   });
 });
 
-// A base branch that predates the shared list holds an old list at its path, so the readers and their tests keep naming it
-const FOLDED = (layout.legacy?.lists ?? []).map((old) => ({
-  path: old.path,
-  skill: path.posix.basename(path.posix.dirname(old.path)),
-}));
-
-describe("The folded skill name", () => {
-  it("names a folded skill in no tracked file outside the archive, except as its old list path", () => {
-    const self = path.relative(root, fileURLToPath(import.meta.url));
-    const archived = path.posix.join(layout.specs.archive, "/");
-    const files = trackedFiles().filter(
-      (f) => f !== self && !f.startsWith(archived)
-    );
-    const naming = FOLDED.flatMap((folded) =>
-      files.filter((f) =>
-        fs
-          .readFileSync(path.join(root, f), ENCODING)
-          .replaceAll(folded.path, "")
-          .includes(folded.skill)
-      )
-    );
-    assert.deepEqual(naming, []);
-  });
-});
-
 describe("quality-gates: A 1.0 violation in a review tool", () => {
   describe("WHEN a review tool looks in the `## Review` section of the root `AGENTS.md` for the sentence a `gates-review` finding quotes in its `blocks:` field", () => {
     const reviewer = actedBy(() =>
