@@ -83,6 +83,28 @@ describe("toldByStage", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  // A deploy whose build was refused as busy shows the wait on Build
+  it("a deploy refused as busy is not toasted as well", () => {
+    mocks.flow = {
+      build: "done",
+      deploy: "active",
+      buildFailure: {
+        kind: "busy",
+        message: "Too many builds.",
+        retryAfterSeconds: 30,
+        refusedAt: 0,
+      },
+    };
+    const toast = vi.spyOn(PgView, "setToast").mockImplementation(() => "");
+    const error = Object.assign(new Error("Too many builds."), {
+      status: 429,
+      retryAfterSeconds: 30,
+    });
+    expect(() => toldByStage("deploy")(error)).toThrow(error);
+    reportButtonFailure("deploy")(error);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   // Build's prompt from earlier says nothing about a deploy that broke now
   it("a deploy failing otherwise under Build's sign-in prompt is toasted", () => {
     mocks.flow = {
