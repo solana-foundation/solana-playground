@@ -1,4 +1,4 @@
-/** A thrown value's message to show, or `fallback` when it is not an `Error` */
+/** A thrown string or object carries no message fit for a user, so it shows `fallback` */
 export const getErrorMessage = (fallback: string, error: unknown) =>
   error instanceof Error ? error.message : fallback;
 

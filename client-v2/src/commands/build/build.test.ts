@@ -23,7 +23,7 @@ const utils = vi.hoisted(() => ({
           { name: string } | undefined
         >
       )[path.split(".").pop() ?? ""]),
-    getIsPathRust: (path: string) => path.endsWith(".rs"),
+    isPathRust: (path: string) => path.endsWith(".rs"),
   },
   PgPackage: { import: vi.fn() },
   PgGlobal: { update: vi.fn() },

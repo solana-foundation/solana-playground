@@ -70,7 +70,7 @@ export class PgLanguage {
    * @param lang language, `undefined` for none
    * @returns whether the language is Rust
    */
-  static getIsRust(lang: { name: string } | undefined) {
+  static isRust(lang: { name: string } | undefined) {
     return lang?.name === "Rust";
   }
 
@@ -80,7 +80,7 @@ export class PgLanguage {
    * @param path file path
    * @returns whether the given file is a Rust file
    */
-  static getIsPathRust(path: string) {
-    return PgLanguage.getIsRust(PgLanguage.getFromPath(path));
+  static isPathRust(path: string) {
+    return PgLanguage.isRust(PgLanguage.getFromPath(path));
   }
 }

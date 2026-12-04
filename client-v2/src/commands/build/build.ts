@@ -272,7 +272,7 @@ const getBuildFiles = () => {
   const getUpdatedProgramIdContent = (path: string) => {
     const content = files[path].content;
     if (content) {
-      if (PgLanguage.getIsPathRust(path)) return updateIdRust(content);
+      if (PgLanguage.isPathRust(path)) return updateIdRust(content);
       if (isPathPython(path)) return updateIdPython(content);
     }
 
@@ -294,7 +294,7 @@ const getBuildFiles = () => {
   for (const path of prioritizedFilePaths) {
     if (!path.startsWith(PgExplorer.getCurrentSrcPath())) continue;
     // The build server refuses the whole request over a path that is not a Rust source, and Seahorse turns Python into one
-    if (!PgLanguage.getIsPathRust(path) && !isPathPython(path)) continue;
+    if (!PgLanguage.isPathRust(path) && !isPathPython(path)) continue;
 
     let content = files[path].content;
     if (!alreadyUpdatedId) {
