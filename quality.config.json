@@ -29,7 +29,8 @@
         "dir": "client-v2",
         "include": [
           "src/**/__tests__/**/*.{js,jsx,ts,tsx,mts}",
-          "src/**/*.{spec,test}.{js,jsx,ts,tsx,mts}"
+          "src/**/*.{spec,test}.{js,jsx,ts,tsx,mts}",
+          "e2e/**/*.test.mts"
         ]
       },
       {
