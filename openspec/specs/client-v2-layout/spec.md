@@ -294,3 +294,16 @@ New project SHALL send `new_project_dialog_opened` with `entry` (`nav`,
 
 - **WHEN** a user presses "Follow a tutorial"
 - **THEN** `new_project_tutorial_chosen` is sent
+
+### Requirement: Focusing a field on iOS does not zoom the page
+
+On iPhone and iPad, the page SHALL keep its zoom when a text field takes
+focus. A pinch SHALL still zoom the page. Other platforms SHALL keep the
+browser's default zoom behaviour.
+
+#### Scenario: A field at 75% page zoom (manual)
+
+- **WHEN** a user with the browser's page zoom at 75% taps a text field on an
+  iPhone
+- **THEN** the keyboard opens and the page keeps its zoom
+- **AND** a pinch still zooms the page
