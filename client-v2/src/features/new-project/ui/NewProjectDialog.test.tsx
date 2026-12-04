@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 
+import { ANCHOR_VERSION } from "@/shared/config/build-server";
 import {
   initLogger,
   memoryProvider as memoryLogs,
@@ -79,7 +80,7 @@ beforeEach(() => {
   vi.spyOn(PgExplorer, "storedWorkspaceNames", "get").mockImplementation(
     () => stubs.PgExplorer.storedWorkspaceNames
   );
-  stubs.anchor.versions = ["1.1.2"];
+  stubs.anchor.versions = [ANCHOR_VERSION];
   stubs.anchor.getTemplateFiles.mockReset().mockResolvedValue(ANCHOR_FILES);
   stubs.native.getDefaultFiles
     .mockReset()
@@ -123,14 +124,14 @@ describe("client-v2-layout: Creating an Anchor project is measured", () => {
 
     await press();
 
-    expect(stubs.anchor.getTemplateFiles).toHaveBeenCalledWith("1.1.2");
+    expect(stubs.anchor.getTemplateFiles).toHaveBeenCalledWith(ANCHOR_VERSION);
     expect(stubs.PgExplorer.createWorkspace).toHaveBeenCalledWith(
       "anchor-project",
       { files: ANCHOR_FILES, defaultOpenFile: "src/lib.rs" }
     );
     expect(events()).toEqual([
       ["new_project_dialog_opened", { entry: "nav" }],
-      ["new_project_started", { framework: "Anchor", version: "1.1.2" }],
+      ["new_project_started", { framework: "Anchor", version: ANCHOR_VERSION }],
     ]);
     expect(on.created).toHaveBeenCalledTimes(1);
     expect(dialog()).toBeNull();
@@ -268,7 +269,7 @@ it("says a name taken meanwhile in the field and does not report it", async () =
   expect(screen.getByRole("alert").textContent).toBe(WORKSPACE_NAME_TAKEN);
   expect(logged.entries.filter((e) => e.report)).toEqual([]);
   expect(named("new_project_start_failed")).toEqual([
-    { framework: "Anchor", version: "1.1.2" },
+    { framework: "Anchor", version: ANCHOR_VERSION },
   ]);
 });
 

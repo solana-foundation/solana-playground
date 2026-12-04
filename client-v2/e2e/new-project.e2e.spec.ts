@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { ANCHOR_VERSION } from "../src/shared/config/build-server";
 import {
   DESK,
   DOCK_DESK,
@@ -82,7 +83,9 @@ test("client-v2-layout: The three starts", async ({ seededPage: page }) => {
 test("client-v2-layout: Anchor's one version", async ({ seededPage: page }) => {
   await openNewProjectDialog(page);
 
-  await expect(newProjectDialog(page).getByText("Anchor 1.1.2")).toBeVisible();
+  await expect(
+    newProjectDialog(page).getByText(`Anchor ${ANCHOR_VERSION}`)
+  ).toBeVisible();
   await expect(
     newProjectDialog(page).getByRole("combobox", { name: "Version" })
   ).toHaveCount(0);

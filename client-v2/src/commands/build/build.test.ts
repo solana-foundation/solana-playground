@@ -15,16 +15,6 @@ const utils = vi.hoisted(() => ({
     PATHS: { ROOT_DIR_PATH: "/" },
   },
   PgCommon: { joinPaths: (...paths: string[]) => paths.join("") },
-  PgLanguage: {
-    getFromPath: (path: string) =>
-      ((
-        { py: { name: "Python" }, rs: { name: "Rust" } } as Record<
-          string,
-          { name: string } | undefined
-        >
-      )[path.split(".").pop() ?? ""]),
-    isPathRust: (path: string) => path.endsWith(".rs"),
-  },
   PgPackage: { import: vi.fn() },
   PgGlobal: { update: vi.fn() },
   PgProgramInfo: {
@@ -41,7 +31,17 @@ const utils = vi.hoisted(() => ({
   },
   PgSettings: { build: { flags: {} } },
 }));
-vi.mock("../../utils", () => utils);
+vi.mock("../../utils", async () => {
+  const { PgLanguage } = await vi.importActual<
+    typeof import("../../utils/language")
+  >("../../utils/language");
+  // Not `LANGUAGES`: it imports the utils barrel this file mocks
+  PgLanguage.all = [
+    { name: "Rust", extensions: ["rs"] },
+    { name: "Python", extensions: ["py"] },
+  ] as never;
+  return Object.assign(utils, { PgLanguage });
+});
 vi.mock("../../views/sidebar/assistant/bridge/build-output", () => ({
   PgBuildOutput: { set: vi.fn() },
 }));

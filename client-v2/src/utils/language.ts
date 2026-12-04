@@ -83,4 +83,9 @@ export class PgLanguage {
   static isPathRust(path: string) {
     return PgLanguage.isRust(PgLanguage.getFromPath(path));
   }
+
+  /** Seahorse's source, which its compiler turns into Rust before the build */
+  static isPathPython(path: string) {
+    return PgLanguage.getFromPath(path)?.name === "Python";
+  }
 }

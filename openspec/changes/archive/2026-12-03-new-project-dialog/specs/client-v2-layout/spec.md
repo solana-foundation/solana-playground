@@ -180,7 +180,8 @@ version.
 #### Scenario: Anchor's one version
 
 - **WHEN** a user opens the dialog with Anchor checked
-- **THEN** the footer reads "Anchor 1.1.2" and no "Version" select shows
+- **THEN** the footer reads "Anchor <version>", with the one version Anchor
+  declares, and no "Version" select shows
 
 #### Scenario: A framework with two versions
 
@@ -207,7 +208,8 @@ New project SHALL send `new_project_dialog_opened` with `entry` (`nav`,
 - **WHEN** a user opens the dialog from the navigation and presses "Create
   Anchor project"
 - **THEN** `new_project_dialog_opened` is sent with `entry` `nav`, then
-  `new_project_started` with `framework` `Anchor` and `version` `1.1.2`
+  `new_project_started` with `framework` `Anchor` and `version` the one
+  version Anchor declares
 
 #### Scenario: A client project is measured
 

@@ -1,5 +1,5 @@
 import { FileCode } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import rcompare from "semver/functions/rcompare";
 
 import { PgFramework } from "@/utils";
@@ -26,12 +26,15 @@ const DESCRIPTIONS: Record<ProjectStart, string> = {
   [CLIENT]: "A script that talks to the cluster, with no program.",
 };
 
-/** A framework's icon in the dialog, monochrome like the client's */
-const iconOf = (framework: typeof PgFramework.all[number]) =>
-  framework.name === "Native" ? (
-    <SolanaMark />
-  ) : (
-    <img src={framework.icon} alt="" className="size-5 rounded-[4px]" />
+/** Marks drawn in place of a framework's own icon, monochrome like the client's */
+const MONOCHROME_ICONS: Partial<Record<OfferedFramework, ReactNode>> = {
+  Native: <SolanaMark />,
+};
+
+/** A framework's icon in the dialog */
+const iconOf = (name: OfferedFramework, icon: string) =>
+  MONOCHROME_ICONS[name] ?? (
+    <img src={icon} alt="" className="size-5 rounded-[4px]" />
   );
 
 const isOffered = (name: FrameworkName): name is OfferedFramework =>
@@ -41,7 +44,13 @@ const isOffered = (name: FrameworkName): name is OfferedFramework =>
 const startsOf = (): StartChoice[] => [
   ...PgFramework.all.flatMap((f) =>
     isOffered(f.name)
-      ? [{ name: f.name, description: DESCRIPTIONS[f.name], icon: iconOf(f) }]
+      ? [
+          {
+            name: f.name,
+            description: DESCRIPTIONS[f.name],
+            icon: iconOf(f.name, f.icon),
+          },
+        ]
       : []
   ),
   { name: CLIENT, description: DESCRIPTIONS[CLIENT], icon: <FileCode /> },
