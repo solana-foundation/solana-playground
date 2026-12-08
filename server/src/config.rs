@@ -2,7 +2,7 @@ use std::{str::FromStr, time::Duration};
 
 use anyhow::{anyhow, Result};
 use dotenv::dotenv;
-use solpg_server::SandboxLimits;
+use solpg_server::{program::MAX_BINARY_LEN, SandboxLimits};
 
 use crate::{
     middlewares::{AllowedHosts, ApiKeys, DEFAULT_ALLOWED_HOSTS},
@@ -109,9 +109,11 @@ impl Config {
                 limits: DeployLimits {
                     route: RouteLimits {
                         concurrency: get_env("UNSTABLE_DEPLOY_LIMITS_ROUTE_CONCURRENCY", 64usize),
+                        // The response is the binary alone, so any binary the build route
+                        // stores fits by default
                         response_size: get_env(
                             "UNSTABLE_DEPLOY_LIMITS_ROUTE_RESPONSE_SIZE",
-                            8usize * 1024 * 1024, // 8 MiB
+                            MAX_BINARY_LEN,
                         ),
                     },
                 },

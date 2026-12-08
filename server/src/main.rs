@@ -351,4 +351,26 @@ mod tests {
             );
         }
     }
+
+    #[cfg(feature = "unstable")]
+    #[tokio::test]
+    async fn unstable_deploy_serves_the_largest_binary_unstable_build_stores() {
+        use solpg_server::program::{get_program_out_path, BINARY_FILE, MAX_BINARY_LEN};
+
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let dir = get_program_out_path(&uuid);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(BINARY_FILE), vec![0u8; MAX_BINARY_LEN]).unwrap();
+        let (status, body) = respond(
+            "GET",
+            &format!("/unstable/deploy/{uuid}"),
+            Some("s3cret"),
+            Some("localhost"),
+            None,
+        )
+        .await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(status, StatusCode::OK, "{}", &body[..body.len().min(200)]);
+        assert_eq!(body.len(), MAX_BINARY_LEN);
+    }
 }
