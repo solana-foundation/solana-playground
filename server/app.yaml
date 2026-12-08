@@ -20,7 +20,8 @@ automatic_scaling:
 # client deployment's PG_BUILD_SERVER_URL, and any other name callers reach
 # this service by, such as its *.appspot.com name if anything calls that.
 # Unset with a key set (PG_API_KEYS or PG_API_KEY), those routes answer any
-# Host and the server logs an error at start-up.
+# Host and the server logs an error at start-up; unset without a key, they
+# answer only localhost, 127.0.0.1 and [::1].
 env_variables:
   # Each cargo-build-sbf peaks ~3.7GB and ~1 core; sized with resources below for 10 concurrent builds, leaving 2 cores for serving.
   # Keep equal to BUILD_SLOTS in the Dockerfile, which warms that many build slots.

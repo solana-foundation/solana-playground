@@ -89,17 +89,18 @@ async fn main() -> Result<()> {
             keys.len()
         ),
         // `error!`, the one level a server without `RUST_LOG` prints, as on App
-        // Engine: an open server, or one that refuses names other than loopback, must show
-        // in its logs
+        // Engine: a server without keys must show in its logs, with the hosts it answers
         None => error!(
-            "Neither PG_API_KEYS nor PG_API_KEY is set: no route checks a key; build and deploy \
-             answer only the hosts of PG_ALLOWED_HOSTS ({:?}), loopback when it is unset; \
-             unstable routes are open",
-            config.allowed_hosts
+            "Neither PG_API_KEYS nor PG_API_KEY is set: no route checks a key, unstable routes \
+             are open, build and deploy answer only {} (PG_ALLOWED_HOSTS, loopback by default)",
+            config
+                .allowed_hosts
+                .as_ref()
+                .map_or(String::new(), ToString::to_string)
         ),
     }
     match &config.allowed_hosts {
-        Some(hosts) => info!("Build and deploy routes answer only these hosts: {hosts:?}"),
+        Some(hosts) => info!("Build and deploy routes answer only these hosts: {hosts}"),
         // `error!` for the reason above: a deployment without its list must show in its logs
         None => error!(
             "PG_ALLOWED_HOSTS is not set and API keys are: build and deploy routes answer \

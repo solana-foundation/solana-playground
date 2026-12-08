@@ -292,6 +292,14 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_allowed_hosts_fails_rather_than_reading_as_unset() {
+        for has_api_keys in [false, true] {
+            let read = |_: &str| Err(anyhow!("PG_ALLOWED_HOSTS is set but is not valid UTF-8"));
+            assert!(allowed_hosts_from(read, has_api_keys).is_err());
+        }
+    }
+
+    #[test]
     fn allowed_hosts_set_without_a_host_fails() {
         for list in ["", " , ", "https://build.example.com"] {
             for has_api_keys in [false, true] {

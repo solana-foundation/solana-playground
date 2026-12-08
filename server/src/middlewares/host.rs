@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 use axum::{
     extract::{Request, State},
@@ -61,6 +61,22 @@ impl AllowedHosts {
     }
 }
 
+/// The list as `PG_ALLOWED_HOSTS` writes it, for the start-up log
+impl fmt::Display for AllowedHosts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (n, (host, port)) in self.0.iter().enumerate() {
+            if n > 0 {
+                f.write_str(",")?;
+            }
+            f.write_str(host)?;
+            if let Some(port) = port {
+                write!(f, ":{port}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `host` or `host:port`, and nothing else: no scheme, user, path, or port that is not a number.
 fn parse(value: &str) -> Option<Authority> {
     let authority = value.parse::<Authority>().ok()?;
@@ -98,10 +114,10 @@ pub async fn require_allowed_host(
         Ok(host) if hosts.allows(host) => return next.run(req).await,
         // The log middleware records only the status, so say which name was refused
         Ok(host) => warn!(
-            "Host not allowed: {:?}",
+            "Host not in PG_ALLOWED_HOSTS: {:?}",
             host.chars().take(100).collect::<String>()
         ),
-        Err(why) => warn!("Host not allowed: {why}"),
+        Err(why) => warn!("Host not in PG_ALLOWED_HOSTS: {why}"),
     }
     (StatusCode::FORBIDDEN, "Host not allowed").into_response()
 }
@@ -217,5 +233,11 @@ mod tests {
         ] {
             assert!(AllowedHosts::new(list).is_err(), "{list:?}");
         }
+    }
+
+    #[test]
+    fn display_writes_the_list_back() {
+        let list = "build.example.com,localhost:8080,[::1]";
+        assert_eq!(AllowedHosts::new(list).unwrap().to_string(), list);
     }
 }
