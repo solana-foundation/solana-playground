@@ -1,6 +1,7 @@
 mod error;
 mod sandbox;
 
+pub mod command;
 pub mod log;
 pub mod package;
 pub mod program;

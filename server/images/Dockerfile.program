@@ -47,12 +47,13 @@ RUN cargo build --release --bin ${BIN} --features unstable
 
 FROM base AS solana
 
-# Install Solana, in the layout of Agave's installer, from the tarball that
-# installer fetches, checked against the SHA-256 pinned here for each version a
-# template uses (`solana_version` in src/templates). A version missing here
-# fails the build: add its checksum with the template.
+# Install Solana when the template names a version, in the layout of Agave's
+# installer, from the tarball that installer fetches, checked against the
+# SHA-256 pinned here for each version a template uses (`solana_version` in
+# src/templates). A version missing here fails the build: add its checksum with
+# the template.
 ARG SOLANA_VERSION
-RUN case "${SOLANA_VERSION}" in \
+RUN [ -z "${SOLANA_VERSION}" ] || { case "${SOLANA_VERSION}" in \
       1.17.25) sum="8c33eca52ed79b009050c9788db6d910ac84c1b11feae77110cabc7f7d5ed5a3" ;; \
       3.1.10) sum="a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd9749882984a1" ;; \
       *) echo "no pinned checksum for Solana ${SOLANA_VERSION}" >&2; exit 1 ;; \
@@ -64,8 +65,14 @@ RUN case "${SOLANA_VERSION}" in \
     && tar -xjf /tmp/solana-release.tar.bz2 -C "${HOME}/.local/share/solana/install/releases/${SOLANA_VERSION}" \
     && ln -s "${HOME}/.local/share/solana/install/releases/${SOLANA_VERSION}/solana-release" \
       "${HOME}/.local/share/solana/install/active_release" \
-    && rm /tmp/solana-release.tar.bz2
-ENV PATH="${HOME}/.local/share/solana/install/active_release/bin:${PATH}"
+    && rm /tmp/solana-release.tar.bz2; }
+ENV PATH="${SOLANA_VERSION:+${HOME}/.local/share/solana/install/active_release/bin:}${PATH}"
+
+# Install `cargo-build-sbf` conditionally
+ARG CARGO_BUILD_SBF_VERSION
+RUN if [ -n "${CARGO_BUILD_SBF_VERSION}" ]; then \
+        cargo install cargo-build-sbf --version ${CARGO_BUILD_SBF_VERSION}; \
+    fi
 
 # The platform tools and Criterion that version's SDK would download unchecked
 # on its first build, placed where it looks first
@@ -73,7 +80,7 @@ ENV PATH="${HOME}/.local/share/solana/install/active_release/bin:${PATH}"
 # The versions are the ones that Solana version's SDK names. GitHub publishes
 # a digest for platform tools v1.52; the others have none, so theirs were taken
 # from the download.
-RUN case "${SOLANA_VERSION}" in \
+RUN [ -z "${SOLANA_VERSION}" ] || { case "${SOLANA_VERSION}" in \
       1.17.25) tools="v1.37" tools_sum="8d5153589dbe19635affe937663cf4555a7e69a62d91ab4a1df064aaa8d5f066" ;; \
       3.1.10) tools="v1.52" tools_sum="8b3861e93daf085ec12b65c4fac374d9bec4587a3de16871da6b08ab0c1d907e" ;; \
       *) echo "no pinned platform tools for Solana ${SOLANA_VERSION}" >&2; exit 1 ;; \
@@ -90,7 +97,7 @@ RUN case "${SOLANA_VERSION}" in \
     && echo "${criterion_sum}  /tmp/criterion.tar.bz2" | sha256sum -c - \
     && mkdir -p "${HOME}/.cache/solana/${criterion}/criterion" \
     && tar --strip-components 1 -xjf /tmp/criterion.tar.bz2 -C "${HOME}/.cache/solana/${criterion}/criterion" \
-    && rm /tmp/criterion.tar.bz2
+    && rm /tmp/criterion.tar.bz2; }
 
 FROM solana AS final
 
@@ -117,10 +124,13 @@ COPY --chown=${USER}:${USER} templates/${TEMPLATE}/ .
 ARG INITIAL_BUILD_COMMAND
 RUN sh -c "${INITIAL_BUILD_COMMAND}"
 
-# Remove the binary and IDL directories for clean start
-ARG BINARY_PATH
-ARG IDL_PATH
-RUN rm -rf ${BINARY_PATH} ${IDL_PATH}
+# Remove the binary and IDL directories for a clean start
+ARG BINARY_DIR
+ARG IDL_DIR
+RUN rm -rf ${BINARY_DIR} ${IDL_DIR}
+
+# Disable `cargo`'s auto-cleanup feature to fix builds taking longer after a while
+ENV CARGO_CACHE_AUTO_CLEAN_FREQUENCY=never
 
 # Copy the built binary
 ARG BIN

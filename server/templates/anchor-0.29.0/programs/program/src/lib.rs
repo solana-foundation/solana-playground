@@ -18,10 +18,9 @@ mod my_program {
 pub struct Initialize<'info> {
     /// We must specify the space in order to initialize an account.
     ///
-    /// Every Anchor account has a discriminator prefix, 8 bytes by default, and accesible via
-    /// `Account::DISCRIMINATOR`. The total account space is the length of the discriminator + the
-    /// account type size. `MyAccount` has 8 bytes of space (`u64` = 64 bits unsigned integer).
-    #[account(init, payer = signer, space = MyAccount::DISCRIMINATOR.len() + 8)]
+    /// First 8 bytes are default account discriminator, next 8 bytes come from `MyAccount.data`
+    /// being type `u64` (64 bits unsigned integer = 8 bytes).
+    #[account(init, payer = signer, space = 8 + 8)]
     pub my_account: Account<'info, MyAccount>,
 
     /// A signer is required for program account initialization. The account must also be mutable
@@ -35,5 +34,5 @@ pub struct Initialize<'info> {
 
 #[account]
 pub struct MyAccount {
-    data: u64,
+    pub data: u64,
 }
