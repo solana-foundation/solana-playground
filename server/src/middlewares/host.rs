@@ -6,12 +6,13 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use solpg_server::log::warn;
 
-/// Hosts the guarded routes answer when `PG_ALLOWED_HOSTS` is unset on a server without API keys:
-/// loopback, where a developer's server and the compose profile are reached
+/// Hosts the build and deploy routes answer when `PG_ALLOWED_HOSTS` is unset on a server without
+/// API keys: loopback, where a developer's server and the compose profile are reached
 pub const DEFAULT_ALLOWED_HOSTS: &str = "localhost,127.0.0.1,[::1]";
 
-/// Names a request may reach the guarded routes by, in its `Host` header.
+/// Names a request may reach the build and deploy routes by, in its `Host` header.
 ///
 /// A browser page on another site can make a name it controls resolve to a loopback address
 /// (DNS rebinding) and then call a server on the developer's machine as same-origin; its
@@ -21,7 +22,8 @@ pub struct AllowedHosts(Arc<[(String, Option<u16>)]>);
 
 impl AllowedHosts {
     /// The hosts of `list`, comma-separated: `name` or `name:port`, an IPv6 address in
-    /// brackets. An entry without a port matches any port.
+    /// brackets. An entry without a port matches any port, and is the usual form: a client on
+    /// the scheme's default port sends `Host` without one, so `name:443` refuses `Host: name`.
     ///
     /// Fails on an entry that is not a host, or when no entry is left, rather than refusing
     /// every request without saying why.
@@ -81,10 +83,17 @@ pub async fn require_allowed_host(
         None => req.uri().authority().map(Authority::as_str),
     };
     if host.is_some_and(|host| hosts.allows(host)) {
-        next.run(req).await
-    } else {
-        (StatusCode::FORBIDDEN, "Host not allowed").into_response()
+        return next.run(req).await;
     }
+    // The log middleware records only the status, so say which name was refused
+    match host {
+        Some(host) => warn!(
+            "Host not allowed: {:?}",
+            host.chars().take(100).collect::<String>()
+        ),
+        None => warn!("Host not allowed: no Host header"),
+    }
+    (StatusCode::FORBIDDEN, "Host not allowed").into_response()
 }
 
 #[cfg(test)]
@@ -110,6 +119,11 @@ mod tests {
             "127.0.0.1.nip.io:8090",
             "[::2]:8080",
             "localhost:8090/path",
+            "evil.example@localhost",
+            "localhost:",
+            "localhost:99999",
+            "localhost.",
+            "[::1",
         ] {
             assert!(!defaults.allows(host), "{host}");
         }

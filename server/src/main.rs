@@ -34,7 +34,8 @@ fn app(config: Config) -> Router {
         )
         .route("/deploy/{uuid}", get(deploy))
         .layer(api_key.clone());
-    // Outside the key check, so a request by a name not allowed is refused before its key is read
+    // Outside the key check, so a request by a name not allowed is refused before its key is read.
+    // The unstable routes get their own list with SF#85
     let build_routes = match config.allowed_hosts {
         Some(hosts) => {
             build_routes.layer(middleware::from_fn_with_state(hosts, require_allowed_host))
@@ -95,9 +96,10 @@ async fn main() -> Result<()> {
     }
     match &config.allowed_hosts {
         Some(hosts) => info!("Build and deploy routes answer only these hosts: {hosts:?}"),
+        // `error!` for the reason above: a deployment without its list must show in its logs
         None => error!(
-            "PG_ALLOWED_HOSTS is not set: build and deploy routes answer any Host; \
-             set it to the names this server's callers use"
+            "PG_ALLOWED_HOSTS is not set and API keys are: build and deploy routes answer \
+             any Host; set it to the names this server's callers use"
         ),
     }
     let port = config.port;
@@ -179,15 +181,30 @@ mod tests {
     #[tokio::test]
     async fn an_allowed_host_reaches_the_handler() {
         let app = || app_with(None, Some("build.example.com,localhost"));
-        for host in [
-            "build.example.com",
-            "BUILD.example.com:443",
-            "localhost:8080",
-        ] {
-            // An empty body fails in the handler's extractor, past the host check
-            let status = send(app(), "POST", "/build", Some(host), None).await;
-            assert_ne!(status, StatusCode::FORBIDDEN, "{host}");
-            assert_ne!(status, StatusCode::OK, "{host}");
+        for (method, path) in [("POST", "/build"), ("GET", DEPLOY)] {
+            for host in [
+                "build.example.com",
+                "BUILD.example.com:443",
+                "localhost:8080",
+            ] {
+                // The handler answers past the host check: an empty body fails its extractor, an
+                // unknown build is not found
+                let status = send(app(), method, path, Some(host), None).await;
+                assert_ne!(status, StatusCode::FORBIDDEN, "{path} {host}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_list_or_keys_only_loopback_is_answered() {
+        let app = || app_with(None, Some(DEFAULT_ALLOWED_HOSTS));
+        for (method, path) in [("POST", "/build"), ("GET", DEPLOY)] {
+            for host in ["localhost:8080", "127.0.0.1:8080", "[::1]:8080"] {
+                let status = send(app(), method, path, Some(host), None).await;
+                assert_ne!(status, StatusCode::FORBIDDEN, "{path} {host}");
+            }
+            let status = send(app(), method, path, Some("rebound.example:8080"), None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
         }
     }
 
@@ -212,16 +229,18 @@ mod tests {
 
     #[tokio::test]
     async fn no_list_checks_no_host() {
-        let status = send(
-            app_with(Some("s3cret"), None),
-            "POST",
-            "/build",
-            Some("rebound.example"),
-            Some("s3cret"),
-        )
-        .await;
-        assert_ne!(status, StatusCode::FORBIDDEN);
-        assert_ne!(status, StatusCode::UNAUTHORIZED);
+        for (method, path) in [("POST", "/build"), ("GET", DEPLOY)] {
+            let status = send(
+                app_with(Some("s3cret"), None),
+                method,
+                path,
+                Some("rebound.example"),
+                Some("s3cret"),
+            )
+            .await;
+            assert_ne!(status, StatusCode::FORBIDDEN, "{path}");
+            assert_ne!(status, StatusCode::UNAUTHORIZED, "{path}");
+        }
     }
 
     #[tokio::test]
