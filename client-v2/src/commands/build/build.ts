@@ -163,8 +163,12 @@ const reasonOf = (err: unknown): BuildFailedReason => {
     : "server";
 };
 
+/** The project's root manifest, sent as is to the unstable server */
+const MANIFEST_FILE = "Cargo.toml";
+
 /**
- * Get the files necessary for the build process.
+ * Get the files necessary for the build process. With `experimental.unstable`
+ * on, the project's root `Cargo.toml` too.
  *
  * @returns the necessary data for the build request
  */
@@ -262,6 +266,14 @@ const getBuildFiles = () => {
     buildFiles.push([buildPath, content]);
   }
 
+  // The unstable server picks the template to build with by the program's
+  // manifest, byte for byte, and builds with its default one without it; the
+  // stable server refuses any path but a Rust source
+  if (PgSettings.experimental.unstable) {
+    const manifest = PgExplorer.getFileContent(MANIFEST_FILE);
+    if (manifest) buildFiles.push([MANIFEST_FILE, manifest]);
+  }
+
   return buildFiles;
 };
 
@@ -275,7 +287,10 @@ const getBuildFiles = () => {
  */
 const buildRustFor =
   (target: BuildTarget) => async (files: TupleFiles, signal: AbortSignal) => {
-    if (!files.length) throw new Error("Couldn't find any Rust files.");
+    // The manifest an unstable build sends is no program
+    if (!files.some(([path]) => PgLanguage.isPathRust(path))) {
+      throw new Error("Couldn't find any Rust files.");
+    }
 
     return await PgServer.build(
       {

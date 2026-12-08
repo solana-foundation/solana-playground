@@ -6,6 +6,8 @@ export const native = createFramework({
   description: "Solana programs without a framework.",
   language: "Rust",
   icon,
+  // `server/templates/native-<version>`; `templates.test.ts` holds the list to them
+  unstableVersions: ["5.1.0"],
   docs: {
     url: "https://solana.com/docs/intro/quick-start",
     name: "Solana",

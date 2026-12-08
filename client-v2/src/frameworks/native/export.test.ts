@@ -307,6 +307,23 @@ describe("convertFromPlayground", () => {
     });
   });
 
+  // A project made from a template version holds the template's manifest at
+  // the root; the export writes its own, so it is left out, never doubled
+  it("leaves out a root Cargo.toml and writes the program's own manifest", async () => {
+    const result = await convertFromPlayground(
+      [
+        [LIB[0], LIB[1]],
+        ["Cargo.toml", '[package]\nname = "native"\nversion = "5.1.0"\n'],
+      ],
+      undefined
+    );
+
+    const paths = result.map(([path]) => path);
+    expect(paths.filter((path) => path.endsWith("Cargo.toml"))).toEqual([
+      "program/Cargo.toml",
+    ]);
+  });
+
   it("ships no program keypair when Playground has none", async () => {
     const files = await exported(LIB, CLIENT);
 

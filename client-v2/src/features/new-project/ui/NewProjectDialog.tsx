@@ -2,7 +2,8 @@ import { FileCode } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import rcompare from "semver/functions/rcompare";
 
-import { PgFramework } from "@/utils";
+import { useRenderOnChange } from "@/hooks";
+import { PgFramework, PgSettings } from "@/utils";
 
 import { closeNewProject, useNewProjectOpen } from "../model/dialog";
 import type { OfferedFramework, ProjectStart } from "../model/telemetry";
@@ -46,9 +47,19 @@ const startsOf = (): StartChoice[] => [
   { name: CLIENT, description: DESCRIPTIONS[CLIENT], icon: <FileCode /> },
 ];
 
-/** A start's versions, newest first; `rcompare` throws on a version that is not semver */
-const versionsOf = (start: ProjectStart) =>
-  isFramework(start) ? [...PgFramework.get(start).versions].sort(rcompare) : [];
+/**
+ * A start's versions, newest first; `rcompare` throws on a version that is
+ * not semver. A framework's template versions join them while
+ * `experimental.unstable` is on, since only the unstable routes build them.
+ */
+const versionsOf = (start: ProjectStart) => {
+  if (!isFramework(start)) return [];
+  const { versions, unstableVersions } = PgFramework.get(start);
+  const offered = PgSettings.experimental.unstable
+    ? [...versions, ...unstableVersions]
+    : [...versions];
+  return offered.sort(rcompare);
+};
 
 export interface NewProjectDialogProps {
   /** A project was made and opened: a page the dialog was opened over closes */
@@ -69,8 +80,13 @@ const NewProjectDialog = ({
   const starts = startsOf();
   const first = starts[0].name;
   const [start, setStart] = useState<ProjectStart>(first);
+  // The versions follow the setting while the dialog is mounted
+  useRenderOnChange(PgSettings.onDidChangeExperimentalUnstable);
   const versions = versionsOf(start);
-  const [version, setVersion] = useState<string | undefined>(versions[0]);
+  const [picked, setVersion] = useState<string | undefined>(versions[0]);
+  // A version the setting no longer offers falls back to the newest
+  const version =
+    picked !== undefined && versions.includes(picked) ? picked : versions[0];
   const [name, setName] = useState("");
   const { creation, create, reset, checkName } = useProjectCreation(() => {
     close();

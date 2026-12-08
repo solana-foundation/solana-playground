@@ -28,7 +28,7 @@ const utils = vi.hoisted(() => ({
     success: (text: string) => text,
     warning: (text: string) => text,
   },
-  PgSettings: { build: { flags: {} } },
+  PgSettings: { build: { flags: {} }, experimental: { unstable: false } },
 }));
 vi.mock("../../utils", async () => {
   const { PgLanguage } = await vi.importActual<
@@ -74,6 +74,7 @@ describe("commands/build/build", () => {
     utils.PgExplorer.currentWorkspaceId = "id-a";
     utils.PgExplorer.currentWorkspaceName = "a";
     utils.PgProgramInfo.uuid = "u-a";
+    utils.PgSettings.experimental.unstable = false;
     resetTelemetry();
     tracked = memoryProvider();
     initTelemetry({ providers: [tracked] });
@@ -129,6 +130,58 @@ describe("commands/build/build", () => {
 
       const [{ files }] = utils.PgServer.build.mock.calls[0];
       expect(files.map(([path]: [string]) => path)).toEqual(["/src/lib.rs"]);
+    });
+  });
+
+  const MANIFEST = '[package]\nname = "anchor"\nversion = "0.30.1"\n';
+
+  /** A project with `lib.rs` under `src/` and a root `Cargo.toml` */
+  const withManifest = () => {
+    const contents: Record<string, string> = {
+      "src/lib.rs": PROGRAM,
+      "Cargo.toml": MANIFEST,
+    };
+    utils.PgExplorer.getFileContent.mockImplementation(
+      (path) => contents[path]
+    );
+    utils.PgExplorer.files = { "/p/src/lib.rs": { content: PROGRAM } };
+    utils.PgServer.build.mockResolvedValue({ stderr: "", idl: undefined });
+  };
+
+  /** The files the build sent */
+  const sentFiles = (): [string, string][] =>
+    utils.PgServer.build.mock.calls[0][0].files;
+
+  describe("client-v2-program-build: An unstable build sends the project's manifest", () => {
+    it("sends the root Cargo.toml as it is, beside the sources", async () => {
+      utils.PgSettings.experimental.unstable = true;
+      withManifest();
+
+      await run();
+
+      expect(sentFiles()).toEqual([
+        ["/src/lib.rs", PROGRAM],
+        ["Cargo.toml", MANIFEST],
+      ]);
+    });
+
+    it("still refuses a project with a manifest and no Rust source", async () => {
+      utils.PgSettings.experimental.unstable = true;
+      withManifest();
+      utils.PgExplorer.files = {};
+
+      await expect(run()).rejects.toThrow("Couldn't find any Rust files.");
+      expect(utils.PgServer.build).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("client-v2-program-build: A stable build leaves the manifest out", () => {
+    it("sends only the sources", async () => {
+      withManifest();
+
+      await run();
+
+      expect(sentFiles().map(([path]) => path)).toEqual(["/src/lib.rs"]);
     });
   });
 
