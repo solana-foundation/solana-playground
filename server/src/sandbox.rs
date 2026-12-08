@@ -271,8 +271,9 @@ impl<'a> Sandbox<'a> {
 
     /// Start the sandboxed process.
     pub async fn run(self) -> Result<SandboxOutput> {
-        let mut cleanup_guard = CleanupGuard::new();
         let fut = async {
+            let mut cleanup_guard = CleanupGuard::new();
+
             let uuid = Uuid::new_v4();
             let container = format!("{}-{uuid}", Self::NAME_PREFIX);
 
@@ -814,18 +815,13 @@ impl<'a> Sandbox<'a> {
         };
 
         // Wait for completion
-        let result = match self.cfg.limits.timeout {
+        match self.cfg.limits.timeout {
             Some(to) => match timeout(Duration::from_secs(to), fut).await {
                 Ok(res) => res,
                 Err(_) => Err(anyhow!("Timed out")),
             },
             _ => fut.await,
-        };
-
-        // Whether the run succeeded, failed or timed out, its containers and network are gone
-        // before it returns. The guard's drop covers only a run whose future is dropped first.
-        cleanup_guard.cleanup().await;
-        result
+        }
     }
 
     /// Get sandboxed image name.
@@ -989,11 +985,9 @@ enum Action<'a> {
     DisableProxy,
 }
 
-/// A guard to cleanup sandbox resources, in reverse order.
+/// A guard to cleanup sandbox resources.
 ///
-/// [`Sandbox::run`] cleans them with [`CleanupGuard::cleanup`] before it returns. Resources still
-/// held when the guard is dropped, because the run's future was dropped first, go to a background
-/// task.
+/// Resources are cleaned in reverse order once the value is dropped.
 #[derive(Debug, Default)]
 struct CleanupGuard {
     /// Sandbox resources to clean
@@ -1015,40 +1009,57 @@ impl CleanupGuard {
     fn network(&mut self, name: impl ToString) {
         self.resources.push(Resource::Network(name.to_string()))
     }
-
-    /// Clean up the resources now, in reverse order, leaving none for the drop.
-    async fn cleanup(&mut self) {
-        while let Some(resource) = self.resources.pop() {
-            if let Err(e) = resource.cleanup().await {
-                warn!("Sandbox cleanup failed: {e}")
-            }
-        }
-    }
 }
 
 impl Drop for CleanupGuard {
     fn drop(&mut self) {
         let resources = mem::take(&mut self.resources);
-        if !resources.is_empty() {
-            static SERVICE: OnceLock<mpsc::UnboundedSender<Vec<Resource>>> = OnceLock::new();
-            let _ = SERVICE
-                .get_or_init(|| {
-                    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<Resource>>();
-                    spawn(async move {
-                        while let Some(mut resources) = rx.recv().await {
+        if !resources.is_empty() && cleanup_service().send(resources).is_err() {
+            warn!("Sandbox cleanup failed: the cleanup thread is not running")
+        }
+    }
+}
+
+/// The queue of the thread that cleans sandbox resources in the background.
+///
+/// The thread runs a runtime of its own, so a cleanup does not depend on the runtime of the code
+/// that dropped the guard, which can end first, as each test's runtime does. Each guard's resources
+/// are cleaned in a task of their own, in reverse order, so one slow cleanup does not hold up the
+/// others.
+fn cleanup_service() -> &'static mpsc::UnboundedSender<Vec<Resource>> {
+    static SERVICE: OnceLock<mpsc::UnboundedSender<Vec<Resource>>> = OnceLock::new();
+    SERVICE.get_or_init(|| {
+        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<Resource>>();
+        let started = std::thread::Builder::new()
+            .name("sandbox-cleanup".to_owned())
+            .spawn(move || {
+                let runtime = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(runtime) => runtime,
+                    Err(e) => {
+                        warn!("Sandbox cleanup thread failed to start: {e}");
+                        return;
+                    }
+                };
+                runtime.block_on(async move {
+                    while let Some(mut resources) = rx.recv().await {
+                        spawn(async move {
                             while let Some(resource) = resources.pop() {
                                 if let Err(e) = resource.cleanup().await {
                                     warn!("Sandbox cleanup failed: {e}")
                                 }
                             }
-                        }
-                    });
-
-                    tx
-                })
-                .send(resources);
+                        });
+                    }
+                });
+            });
+        if let Err(e) = started {
+            warn!("Sandbox cleanup thread failed to start: {e}");
         }
-    }
+        tx
+    })
 }
 
 /// Sandbox resource type
@@ -1368,24 +1379,42 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[test]
     #[ignore = "needs Docker and the sandbox images"]
-    async fn run_removes_its_container_before_it_returns() {
-        let output = test_sandbox()
-            .command(&sh("cat /etc/hostname"))
-            .run()
-            .await
+    fn a_run_has_its_container_removed_after_an_earlier_runtime_ended() {
+        // An earlier run in a runtime that ends right after it, as each test's runtime does
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(test_sandbox().command(&sh("true")).run())
             .unwrap();
-        // Docker sets a container's host name to its short ID
-        let id = String::from_utf8(output.stdout).unwrap().trim().to_owned();
-        let inspect = Command::new("docker")
-            .arg("container")
-            .arg("inspect")
-            .arg(&id)
-            .output()
-            .await
-            .unwrap();
-        assert!(!inspect.status.success(), "container {id} is still there");
+
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let output = test_sandbox()
+                .command(&sh("cat /etc/hostname"))
+                .run()
+                .await
+                .unwrap();
+            // Docker sets a container's host name to its short ID
+            let id = String::from_utf8(output.stdout).unwrap().trim().to_owned();
+            // Well before the container's own 60-second timeout would remove it
+            let removed = timeout(Duration::from_secs(20), async {
+                loop {
+                    let inspect = Command::new("docker")
+                        .arg("container")
+                        .arg("inspect")
+                        .arg(&id)
+                        .output()
+                        .await
+                        .unwrap();
+                    if !inspect.status.success() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            })
+            .await;
+            assert!(removed.is_ok(), "container {id} is still there");
+        });
     }
 
     #[tokio::test]
