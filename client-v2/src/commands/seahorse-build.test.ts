@@ -1,64 +1,48 @@
 // Spec client-v2-layout: after its removal Seahorse gets no handling of its
 // own: its Python is a file the build server does not take. Outside
-// `commands/build/`, whose folder name the spec-coverage gate
-// skips; it mocks the utils barrel as `build/build.test.ts` does.
-import { describe, expect, it, vi } from "vitest";
+// `commands/build/`, whose folder name the spec-coverage gate skips.
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// `utils/settings.ts` reads this boot-time global as the barrel loads
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
+
+import "../globals/language";
+
+import {
+  PgExplorer,
+  PgGlobal,
+  PgProgramInfo,
+  PgServer,
+  PgTerminal,
+} from "../utils";
+import { build } from "./build/build";
 
 const PYTHON = "from seahorse.prelude import *";
 
-const utils = vi.hoisted(() => ({
-  PgExplorer: {
-    getFileContent: vi.fn((): string | undefined => undefined),
-    files: {} as Record<string, { content: string }>,
-    currentWorkspaceId: "id-a",
-    currentWorkspaceName: "a",
-    getCurrentSrcPath: () => "/p/src/",
-    getRelativePath: (path: string) => path.slice("/p/".length),
-    getItemNameFromPath: (path: string) => path.split("/").pop() ?? "",
-    PATHS: { ROOT_DIR_PATH: "/" },
-  },
-  PgCommon: { joinPaths: (...paths: string[]) => paths.join("") },
-  PgGlobal: { update: vi.fn() },
-  PgProgramInfo: {
-    update: vi.fn(),
-    getPkStr: () => "Pk11111111111111",
-    uuid: "u-a",
-  },
-  PgServer: { build: vi.fn() },
-  PgTerminal: {
-    println: vi.fn(),
-    info: (text: string) => text,
-    success: (text: string) => text,
-    warning: (text: string) => text,
-  },
-  PgSettings: { build: { flags: {} } },
-}));
-vi.mock("../utils", async () => {
-  const { PgLanguage } = await vi.importActual<
-    typeof import("../utils/language")
-  >("../utils/language");
-  // Not `LANGUAGES`: it imports the utils barrel this file mocks
-  PgLanguage.all = [
-    { name: "Rust", extensions: ["rs"] },
-    { name: "Python", extensions: ["py"] },
-  ] as never;
-  return Object.assign(utils, { PgLanguage });
-});
-vi.mock("../views/sidebar/assistant/bridge/build-output", () => ({
-  PgBuildOutput: { set: vi.fn() },
-}));
-
-const { build } = await import("./build/build");
+afterEach(() => vi.restoreAllMocks());
 
 describe("client-v2-layout: Building a Seahorse project", () => {
   it("refuses it as a src/ with no Rust source, asking nothing of the server", async () => {
-    utils.PgExplorer.files = { "/p/src/fizzbuzz.py": { content: PYTHON } };
+    vi.spyOn(PgExplorer, "getFileContent").mockReturnValue(undefined);
+    vi.spyOn(PgExplorer, "files", "get").mockReturnValue({
+      "/p/src/fizzbuzz.py": { content: PYTHON },
+    } as never);
+    vi.spyOn(PgExplorer, "getCurrentSrcPath").mockReturnValue("/p/src/");
+    vi.spyOn(PgGlobal, "update").mockImplementation(() => {});
+    vi.spyOn(PgTerminal, "println").mockResolvedValue(undefined);
+    vi.spyOn(PgProgramInfo, "getPkStr").mockReturnValue("Pk11111111111111");
+    vi.spyOn(PgProgramInfo, "update").mockImplementation(() => {});
+    const server = vi.spyOn(PgServer, "build");
 
     await expect(
       (build.handle as (input: { signal: AbortSignal }) => Promise<unknown>)({
         signal: new AbortController().signal,
       })
     ).rejects.toThrow("Couldn't find any Rust files.");
-    expect(utils.PgServer.build).not.toHaveBeenCalled();
+    expect(server).not.toHaveBeenCalled();
   });
 });
