@@ -15,7 +15,7 @@ on:
       wasm:
         type: boolean
         default: true
-      # `true` builds the template images' tool stage, which downloads a Solana toolchain for each pinned version, so only the callers that need it pass it.
+      # `true` builds the template images' tool stage, which downloads a Solana toolchain for each pinned version, and the sandbox proxy image, so only the callers that need it pass it.
       template_images:
         type: boolean
         default: false
@@ -137,6 +137,12 @@ jobs:
             docker build --file server/images/Dockerfile.program --target solana \
               --output type=cacheonly --build-arg "SOLANA_VERSION=$version" server
           done
+
+      # The unstable server's sandbox proxy, which installs pinned apt packages from a dated
+      # snapshot of the Ubuntu archive: a pin the snapshot lacks fails here, not at start-up.
+      - name: Build the proxy image
+        if: inputs.template_images
+        run: docker build --file server/images/Dockerfile.proxy --output type=cacheonly server
 
       - name: Refuse a download whose checksum differs
         run: |
