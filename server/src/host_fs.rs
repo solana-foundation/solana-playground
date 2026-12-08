@@ -24,6 +24,10 @@ use uuid::Uuid;
 use crate::log::warn;
 
 /// A fresh folder for one request, removed when dropped unless [`ScratchDir::persist`] moved it.
+///
+/// Inside a Tokio runtime the removal runs on the blocking pool, as `tokio::fs` work does, so the
+/// async worker that drops the folder does not wait for it. A removal still queued when the runtime
+/// shuts down is dropped; start-up clears the folders that hold scratch folders.
 #[derive(Debug)]
 pub struct ScratchDir {
     /// `None` once persisted
@@ -62,12 +66,22 @@ impl ScratchDir {
 impl Drop for ScratchDir {
     fn drop(&mut self) {
         if let Some(path) = self.path.take() {
-            match std::fs::remove_dir_all(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => warn!("Failed to remove scratch dir {path:?}: {e}"),
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => {
+                    runtime.spawn_blocking(move || remove_scratch(&path));
+                }
+                Err(_) => remove_scratch(&path),
             }
         }
+    }
+}
+
+/// Remove a scratch folder, logging any failure but a missing folder.
+fn remove_scratch(path: &Path) {
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => warn!("Failed to remove scratch dir {path:?}: {e}"),
     }
 }
 
@@ -145,11 +159,90 @@ mod tests {
 
     use super::*;
 
-    /// A fresh directory for one test, under the system temp folder.
-    fn test_dir() -> PathBuf {
+    /// A fresh directory for one test, under the system temp folder, removed when dropped.
+    struct TestDir(PathBuf);
+
+    impl std::ops::Deref for TestDir {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for TestDir {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn test_dir() -> TestDir {
         let dir = std::env::temp_dir().join(format!("solpg-host-fs-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        TestDir(dir)
+    }
+
+    /// Wait until `path` is gone, failing the test after two seconds.
+    async fn wait_until_gone(path: &Path) {
+        timeout(Duration::from_secs(2), async {
+            while path.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{path:?} is still there"));
+    }
+
+    #[test]
+    fn test_dir_is_removed_when_dropped() {
+        let dir = test_dir();
+        let path = dir.to_path_buf();
+        std::fs::write(path.join("file"), b"x").unwrap();
+        drop(dir);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn scratch_dir_dropped_in_a_runtime_is_removed_off_the_async_worker() {
+        let dir = test_dir();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let scratch = ScratchDir::new(&dir).await.unwrap();
+            let path = scratch.path().to_owned();
+            // Hold the only blocking thread, so a removal handed to the blocking pool waits
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            let busy = tokio::task::spawn_blocking(move || held.recv().unwrap());
+            drop(scratch);
+            assert!(
+                path.exists(),
+                "the async worker removed the scratch dir itself"
+            );
+            release.send(()).unwrap();
+            busy.await.unwrap();
+            wait_until_gone(&path).await;
+        });
+    }
+
+    #[test]
+    fn scratch_dir_dropped_outside_a_runtime_is_removed_at_once() {
+        let dir = test_dir();
+        let scratch = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(ScratchDir::new(&dir))
+            .unwrap();
+        let path = scratch.path().to_owned();
+        drop(scratch);
+        assert!(!path.exists());
     }
 
     /// A file outside the folder the server writes, standing for a secret a planted link
@@ -223,7 +316,8 @@ mod tests {
 
     #[tokio::test]
     async fn scratch_dir_is_fresh_and_removed_on_drop() {
-        let parent = test_dir().join("out");
+        let dir = test_dir();
+        let parent = dir.join("out");
         let first = ScratchDir::new(&parent).await.unwrap();
         let second = ScratchDir::new(&parent).await.unwrap();
         let (first_path, second_path) = (first.path().to_owned(), second.path().to_owned());
@@ -233,7 +327,8 @@ mod tests {
         std::fs::write(first_path.join("file"), b"x").unwrap();
         drop(first);
         drop(second);
-        assert!(!first_path.exists() && !second_path.exists());
+        wait_until_gone(&first_path).await;
+        wait_until_gone(&second_path).await;
     }
 
     #[tokio::test]
@@ -258,7 +353,7 @@ mod tests {
         let scratch_path = scratch.path().to_owned();
         std::fs::write(scratch_path.join("file"), b"new").unwrap();
         assert!(scratch.persist(&dest).await.is_err());
-        assert!(!scratch_path.exists());
+        wait_until_gone(&scratch_path).await;
         assert_eq!(std::fs::read(dest.join("file")).unwrap(), b"existing");
     }
 }

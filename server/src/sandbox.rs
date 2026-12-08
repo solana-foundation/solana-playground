@@ -271,9 +271,8 @@ impl<'a> Sandbox<'a> {
 
     /// Start the sandboxed process.
     pub async fn run(self) -> Result<SandboxOutput> {
+        let mut cleanup_guard = CleanupGuard::new();
         let fut = async {
-            let mut cleanup_guard = CleanupGuard::new();
-
             let uuid = Uuid::new_v4();
             let container = format!("{}-{uuid}", Self::NAME_PREFIX);
 
@@ -815,13 +814,18 @@ impl<'a> Sandbox<'a> {
         };
 
         // Wait for completion
-        match self.cfg.limits.timeout {
+        let result = match self.cfg.limits.timeout {
             Some(to) => match timeout(Duration::from_secs(to), fut).await {
                 Ok(res) => res,
                 Err(_) => Err(anyhow!("Timed out")),
             },
             _ => fut.await,
-        }
+        };
+
+        // Whether the run succeeded, failed or timed out, its containers and network are gone
+        // before it returns. The guard's drop covers only a run whose future is dropped first.
+        cleanup_guard.cleanup().await;
+        result
     }
 
     /// Get sandboxed image name.
@@ -985,9 +989,11 @@ enum Action<'a> {
     DisableProxy,
 }
 
-/// A guard to cleanup sandbox resources.
+/// A guard to cleanup sandbox resources, in reverse order.
 ///
-/// Resources are cleaned in reverse order once the value is dropped.
+/// [`Sandbox::run`] cleans them with [`CleanupGuard::cleanup`] before it returns. Resources still
+/// held when the guard is dropped, because the run's future was dropped first, go to a background
+/// task.
 #[derive(Debug, Default)]
 struct CleanupGuard {
     /// Sandbox resources to clean
@@ -1008,6 +1014,15 @@ impl CleanupGuard {
     /// Add a network to be cleaned up later.
     fn network(&mut self, name: impl ToString) {
         self.resources.push(Resource::Network(name.to_string()))
+    }
+
+    /// Clean up the resources now, in reverse order, leaving none for the drop.
+    async fn cleanup(&mut self) {
+        while let Some(resource) = self.resources.pop() {
+            if let Err(e) = resource.cleanup().await {
+                warn!("Sandbox cleanup failed: {e}")
+            }
+        }
     }
 }
 
@@ -1351,6 +1366,26 @@ mod tests {
             error.to_string().contains("Exceeded maximum output length"),
             "{error}"
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn run_removes_its_container_before_it_returns() {
+        let output = test_sandbox()
+            .command(&sh("cat /etc/hostname"))
+            .run()
+            .await
+            .unwrap();
+        // Docker sets a container's host name to its short ID
+        let id = String::from_utf8(output.stdout).unwrap().trim().to_owned();
+        let inspect = Command::new("docker")
+            .arg("container")
+            .arg("inspect")
+            .arg(&id)
+            .output()
+            .await
+            .unwrap();
+        assert!(!inspect.status.success(), "container {id} is still there");
     }
 
     #[tokio::test]
