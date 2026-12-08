@@ -82,11 +82,6 @@ async fn build_images() -> Result<()> {
                 .ok_or_else(|| anyhow!("Invalid file name: {path:?}"))
                 .map(|name| name.trim_start_matches("Dockerfile.").to_owned())?;
             match name.as_str() {
-                "bundle" => {
-                    info!("Building the proxy image");
-                    Sandbox::build_proxy_image().await?;
-                    images.push((name, path, vec![]))
-                }
                 "program" => {
                     for template in get_all_templates() {
                         let name = format!("{name}-{}", template.name());

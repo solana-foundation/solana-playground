@@ -94,7 +94,7 @@ impl<'a> Sandbox<'a> {
     ///
     /// # Note
     ///
-    /// [`Self::build_proxy_image`] must be called beforehand.
+    /// The proxy image must exist: the start-up image builds make it from `images/Dockerfile.proxy`.
     #[must_use]
     // TODO: Consider making this an action. Not sure if it would be useful, since it will generally
     // be fundamentally unsecure to re-enable proxy after disabling it, but there might be some
@@ -810,34 +810,9 @@ impl<'a> Sandbox<'a> {
         format!("{}-{name}", Self::NAME_PREFIX)
     }
 
-    /// Get the proxy image name.
+    /// Get the proxy image name, which the start-up image builds give `images/Dockerfile.proxy`.
     fn proxy_image_name() -> String {
         Self::get_image_name("proxy")
-    }
-
-    /// Build the proxy image.
-    pub async fn build_proxy_image() -> Result<()> {
-        Command::new("docker")
-            .arg("build")
-            .arg("--tag")
-            .arg(Self::proxy_image_name())
-            .arg("-")
-            .input(
-                dedent(
-                    r#"
-                    # `ubuntu/squid` image doesn't work because it's compiled without `openssl` support
-                    FROM ubuntu:24.04@sha256:80dd3c3b9c6cecb9f1667e9290b3bc61b78c2678c02cbdae5f0fea92cc6734ab
-
-                    RUN apt-get update && apt-get install -y \
-                        iptables=1.8.10-3ubuntu2 \
-                        squid-openssl=6.14-0ubuntu0.24.04.4
-
-                    ENTRYPOINT ["squid"]
-                    "#,
-                )
-                .as_bytes(),
-            )
-            .await
     }
 
     /// Remove all resources created by the sandbox process.
