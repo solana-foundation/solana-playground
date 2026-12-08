@@ -6,7 +6,7 @@ mod setup;
 
 use std::net::{Ipv4Addr, SocketAddr};
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use axum::{
     middleware,
     routing::{get, post},
@@ -23,6 +23,9 @@ fn app(config: Config) -> Router {
     // Off unless `PG_API_KEYS` or `PG_API_KEY` is set. Guards what costs the
     // server work or serves a build's output
     let api_key = middleware::from_fn_with_state(config.api_keys, require_api_key);
+    // Inside the key check, so a request without a key still gets `401`
+    let allowed_host =
+        middleware::from_fn_with_state(config.unstable_allowed_hosts, require_allowed_host);
 
     let build_routes = Router::new()
         .route(
@@ -72,6 +75,7 @@ fn app(config: Config) -> Router {
                     ))
                     .with_state(unstable::BundleState::new(config.unstable_bundle)),
             )
+            .layer(allowed_host)
             .layer(api_key)
     } else {
         Router::new()
@@ -86,12 +90,28 @@ fn app(config: Config) -> Router {
         .layer(middleware::from_fn(log))
 }
 
+/// Refuse to start the unstable server without API keys, unless `allow_no_api_keys` says it is
+/// reachable only from loopback: its routes run code in containers on the Docker daemon.
+fn check_unstable_api_keys(api_keys: Option<&ApiKeys>, allow_no_api_keys: bool) -> Result<()> {
+    if api_keys.is_none() && !allow_no_api_keys {
+        return Err(anyhow!(
+            "The unstable routes need PG_API_KEYS (or PG_API_KEY); set \
+             PG_UNSTABLE_ALLOW_NO_API_KEYS=true only for a server that loopback alone reaches"
+        ));
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = Config::from_env()?;
     log::init(config.verbose);
     info!("Config loaded: {config:#?}");
 
+    // Before `setup`, so a server that would refuse builds no image
+    if cfg!(feature = "unstable") {
+        check_unstable_api_keys(config.api_keys.as_ref(), config.unstable_allow_no_api_keys)?;
+    }
     #[cfg(feature = "unstable")]
     setup::setup().await?;
 
@@ -135,15 +155,158 @@ mod tests {
     }
 
     async fn status(method: &str, path: &str, key: Option<&str>) -> StatusCode {
+        respond(method, path, key, Some("localhost"), None).await.0
+    }
+
+    /// Status and body of a request with `key` in `x-api-key`, `host` in `Host` and a JSON
+    /// `body`, when given.
+    async fn respond(
+        method: &str,
+        path: &str,
+        key: Option<&str>,
+        host: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, String) {
         let mut req = Request::builder().method(method).uri(path);
         if let Some(key) = key {
             req = req.header("x-api-key", key);
         }
-        guarded_app()
-            .oneshot(req.body(Body::empty()).unwrap())
+        if let Some(host) = host {
+            req = req.header("host", host);
+        }
+        let body = match body {
+            Some(body) => {
+                req = req.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        let response = guarded_app()
+            .oneshot(req.body(body).unwrap())
             .await
-            .unwrap()
-            .status()
+            .unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    #[tokio::test]
+    async fn deploy_routes_refuse_a_path_for_a_uuid() {
+        let mut paths = vec!["/deploy/..%2F..%2Fetc"];
+        if cfg!(feature = "unstable") {
+            paths.push("/unstable/deploy/..%2F..%2Fetc");
+        }
+        for path in paths {
+            let (_, body) = respond("GET", path, Some("s3cret"), Some("localhost"), None).await;
+            assert_eq!(body, "Invalid UUID", "{path}");
+        }
+    }
+
+    /// The unstable routes.
+    #[cfg(feature = "unstable")]
+    const UNSTABLE_ROUTES: [(&str, &str); 3] = [
+        ("POST", "/unstable/build"),
+        (
+            "GET",
+            "/unstable/deploy/0b9f4d3e-6c1a-4f7e-9a2b-3c4d5e6f7a8b",
+        ),
+        ("POST", "/unstable/bundle"),
+    ];
+
+    #[cfg(feature = "unstable")]
+    #[tokio::test]
+    async fn unstable_routes_refuse_a_foreign_host() {
+        for (method, path) in UNSTABLE_ROUTES {
+            for host in [Some("evil.example"), Some("evil.example:8080"), None] {
+                let (status, body) = respond(method, path, Some("s3cret"), host, None).await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{path} {host:?}");
+                assert_eq!(body, "Host not allowed", "{path} {host:?}");
+            }
+        }
+        // Production serves the stable routes under its own name
+        let (status, _) = respond(
+            "GET",
+            "/deploy/0b9f4d3e-6c1a-4f7e-9a2b-3c4d5e6f7a8b",
+            Some("s3cret"),
+            Some("evil.example"),
+            None,
+        )
+        .await;
+        assert_ne!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[cfg(feature = "unstable")]
+    #[tokio::test]
+    async fn unstable_routes_accept_a_loopback_host() {
+        for (method, path) in UNSTABLE_ROUTES {
+            for host in ["localhost:8080", "127.0.0.1:8090", "[::1]:8080"] {
+                let (status, _) = respond(method, path, Some("s3cret"), Some(host), None).await;
+                assert_ne!(status, StatusCode::FORBIDDEN, "{path} {host}");
+                assert_ne!(status, StatusCode::UNAUTHORIZED, "{path} {host}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_unstable_server_needs_api_keys_unless_allowed() {
+        let keys = ApiKeys::new(Some("s3cret"), None).unwrap();
+        let error = check_unstable_api_keys(None, false).unwrap_err();
+        assert!(error.to_string().contains("PG_API_KEYS"), "{error}");
+        assert!(
+            error.to_string().contains("PG_UNSTABLE_ALLOW_NO_API_KEYS"),
+            "{error}"
+        );
+        check_unstable_api_keys(None, true).unwrap();
+        check_unstable_api_keys(keys.as_ref(), false).unwrap();
+        check_unstable_api_keys(keys.as_ref(), true).unwrap();
+    }
+
+    /// Runs without Docker: the policy refuses the request before the sandbox starts.
+    #[cfg(feature = "unstable")]
+    #[tokio::test]
+    async fn bundle_refuses_a_git_dependency_before_any_container() {
+        let manifest = serde_json::json!({ "dependencies": { "x": "github:u/r" } });
+        let (status, body) = respond(
+            "POST",
+            "/unstable/bundle",
+            Some("s3cret"),
+            Some("localhost"),
+            Some(serde_json::json!({ "manifest": manifest.to_string() })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(
+            body.contains("Only npm registry versions are allowed"),
+            "{body}"
+        );
+        assert!(body.contains("`x`"), "{body}");
+    }
+
+    #[cfg(feature = "unstable")]
+    #[tokio::test]
+    async fn bundle_refuses_a_git_source_in_the_lock_before_any_container() {
+        let manifest = serde_json::json!({ "dependencies": { "foo": "^1.0.0" } });
+        let lock = "# yarn lockfile v1\n\n\nfoo@^1.0.0:\n  version \"1.0.0\"\n  \
+            resolved: \"git+file:///r#abc\"\n";
+        let (status, body) = respond(
+            "POST",
+            "/unstable/bundle",
+            Some("s3cret"),
+            Some("localhost"),
+            Some(serde_json::json!({
+                "manifest": manifest.to_string(),
+                "lock": lock,
+                "command": ["yarn", "install"],
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(
+            body.contains("Only npm registry sources are allowed in the lock file"),
+            "{body}"
+        );
     }
 
     #[tokio::test]

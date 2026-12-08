@@ -1,13 +1,15 @@
 use std::{
+    collections::HashMap,
     fmt, mem,
     net::Ipv4Addr,
     path::{Path, PathBuf},
-    process::Output,
+    process::{ExitStatus, Stdio},
     sync::OnceLock,
 };
 
 use anyhow::{anyhow, Result};
 use tokio::{
+    io::{AsyncRead, AsyncReadExt},
     process::Command,
     spawn,
     sync::mpsc,
@@ -202,6 +204,17 @@ impl<'a> Sandbox<'a> {
         self
     }
 
+    /// Set the output limit: the most bytes [`Self::run`] reads from `stdout`, and separately from
+    /// `stderr`, summed over every [`Self::command`]. Defaults to [`DEFAULT_OUTPUT_LIMIT`].
+    ///
+    /// A command that writes more is stopped, and [`Self::run`] returns an error, so the output is
+    /// never held in memory past the limit.
+    #[must_use]
+    pub fn output_limit(mut self, output_limit: usize) -> Self {
+        self.cfg.output_limit.replace(output_limit);
+        self
+    }
+
     /// Command to run in a sandboxed environment.
     #[must_use]
     pub fn command(mut self, cmd: &'a Command) -> Self {
@@ -209,23 +222,35 @@ impl<'a> Sandbox<'a> {
         self
     }
 
-    /// Copy the files from or to the container.
+    /// Copy the contents of the host directory `src` into the container directory `dst`, owned by
+    /// [`Self::user`].
     ///
-    /// Unlike Docker, relative paths default to the one set by the image `WORKDIR`.
+    /// Unlike Docker, a relative `dst` is relative to the image `WORKDIR`.
     ///
-    /// # Arguments
-    ///
-    /// Regular paths with container being special-cased as: `container:<path>`.
+    /// There is no copy out of the container: [`Self::fetch`] reads files by name instead, so
+    /// nothing the container makes, such as a link, becomes a file or a folder on the host.
     #[must_use]
-    pub fn copy<P1, P2>(mut self, src: P1, dst: P2) -> Self
-    where
-        P1: AsRef<Path>,
-        P2: AsRef<Path>,
-    {
-        self.actions.push(Action::Copy(
+    pub fn copy_in(mut self, src: impl AsRef<Path>, dst: impl AsRef<Path>) -> Self {
+        self.actions.push(Action::CopyIn(
             src.as_ref().to_path_buf(),
             dst.as_ref().to_path_buf(),
         ));
+        self
+    }
+
+    /// Read the regular file at `path` in the container, at most `limit` bytes, into
+    /// [`SandboxOutput::files`] under `path`.
+    ///
+    /// The file is read inside the container as [`Self::user`], so a link resolves against the
+    /// container's own filesystem. A path that is missing, or is not a regular file once links
+    /// are resolved, such as a device or a FIFO, is left out of [`SandboxOutput::files`]. A file
+    /// over `limit` makes [`Self::run`] return an error.
+    ///
+    /// Unlike Docker, a relative `path` is relative to the image `WORKDIR`, as for `docker exec`.
+    #[must_use]
+    pub fn fetch(mut self, path: impl AsRef<Path>, limit: usize) -> Self {
+        self.actions
+            .push(Action::Fetch(path.as_ref().to_path_buf(), limit));
         self
     }
 
@@ -245,7 +270,7 @@ impl<'a> Sandbox<'a> {
     }
 
     /// Start the sandboxed process.
-    pub async fn run(self) -> Result<Output> {
+    pub async fn run(self) -> Result<SandboxOutput> {
         let fut = async {
             let mut cleanup_guard = CleanupGuard::new();
 
@@ -685,27 +710,32 @@ impl<'a> Sandbox<'a> {
                 .await?;
             cleanup_guard.container(&container);
 
-            let mut all_output = Output {
-                status: Default::default(),
-                stderr: Default::default(),
-                stdout: Default::default(),
-            };
+            let output_limit = self.cfg.output_limit.unwrap_or(DEFAULT_OUTPUT_LIMIT);
+            let mut all_output = SandboxOutput::default();
             for action in &self.actions {
                 debug!("Running action: {action:?}");
                 match action {
                     Action::Run(cmd) => {
                         let cmd = cmd.as_std();
-                        let output = Command::new("docker")
-                            .arg("exec")
-                            .arg("--user")
-                            .arg(user)
-                            .arg(&container)
-                            .arg(cmd.get_program())
-                            .args(cmd.get_args())
-                            .env_clear()
-                            .envs(cmd.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))))
-                            .output()
-                            .await?;
+                        let mut exec = Command::new("docker");
+                        exec.arg("exec").arg("--user").arg(user);
+                        // `docker exec` passes the container only the variables given as `--env`
+                        for (key, value) in cmd.get_envs() {
+                            if let Some(value) = value {
+                                let mut env = key.to_owned();
+                                env.push("=");
+                                env.push(value);
+                                exec.arg("--env").arg(env);
+                            }
+                        }
+                        let output = run_capped(
+                            exec.arg(&container)
+                                .arg(cmd.get_program())
+                                .args(cmd.get_args()),
+                            output_limit.saturating_sub(all_output.stdout.len()),
+                            output_limit.saturating_sub(all_output.stderr.len()),
+                        )
+                        .await?;
                         all_output.status = output.status;
                         all_output.stderr.extend_from_slice(&output.stderr);
                         all_output.stdout.extend_from_slice(&output.stdout);
@@ -713,68 +743,57 @@ impl<'a> Sandbox<'a> {
                             break;
                         }
                     }
-                    Action::Copy(src, dst) => {
-                        // `docker cp` does not respect current workdir and assumes relative paths
-                        // to be relative to `/`. As a workaround, get the current dir from the
-                        // running container and make the path absolute.
+                    Action::CopyIn(src, dst) => {
+                        // `docker cp` does not set the current user as the owner, and the owner
+                        // cannot be changed because `CAP_CHOWN` is removed (by `--cap-drop=ALL`).
+                        // As a workaround, `docker cp` into a temp directory and then copy the
+                        // files to the actual destination as the current user, which also
+                        // resolves a relative `dst` against the image `WORKDIR`.
                         //
-                        // TODO: Only run when there is a relative container path
-                        let workdir = Command::new("docker")
+                        // TODO: Get temp dir from the container instead of hardcoding
+                        let temp_dst = Path::new("/tmp").join(dst.strip_prefix("/").unwrap_or(dst));
+                        Command::new("docker")
+                            .arg("cp")
+                            .arg(src.join("."))
+                            .arg(format!("{container}:{}", temp_dst.display()))
+                            .run()
+                            .await?;
+                        Command::new("docker")
                             .arg("exec")
                             .arg("--user")
                             .arg(user)
                             .arg(&container)
-                            .arg("pwd")
-                            .output_stdout()
-                            .await
-                            .map(PathBuf::from)?;
-
-                        let src = Action::copy_path(src, &container, &workdir)?;
-                        let stripped_container_dst = dst
-                            .to_str()
-                            .ok_or_else(|| anyhow!("Invalid path: {dst:?}"))?
-                            .strip_prefix("container:")
-                            .map(Path::new);
-                        match stripped_container_dst {
-                            // If transfering to the container, `docker cp` does not set the current
-                            // user as the owner. The owner cannot be changed because `CAP_CHOWN` is
-                            // removed (by `--cap-drop=ALL`). As a workaround, `docker cp` into a
-                            // temp directory and then copy the files to the actual destination
-                            // using the current user.
-                            Some(stripped_container_dst) => {
-                                // TODO: Get temp dir from the container instead of hardcoding
-                                let temp_dst = Path::new("/tmp").join(stripped_container_dst);
-                                let dst = Action::copy_path(
-                                    &PathBuf::from(format!("container:{}", temp_dst.display())),
-                                    &container,
-                                    &workdir,
-                                )?;
-                                Command::new("docker")
-                                    .arg("cp")
-                                    .arg(src)
-                                    .arg(dst)
-                                    .run()
-                                    .await?;
-                                Command::new("docker")
-                                    .arg("exec")
-                                    .arg("--user")
-                                    .arg(user)
-                                    .arg(&container)
-                                    .arg("cp")
-                                    .arg("--recursive")
-                                    .arg(temp_dst.join("."))
-                                    .arg(stripped_container_dst)
-                                    .run()
-                                    .await?;
+                            .arg("cp")
+                            .arg("--recursive")
+                            .arg(temp_dst.join("."))
+                            .arg(dst)
+                            .run()
+                            .await?;
+                    }
+                    Action::Fetch(path, limit) => {
+                        let output = run_capped(
+                            Command::new("docker")
+                                .arg("exec")
+                                .arg("--user")
+                                .arg(user)
+                                .arg(&container)
+                                .arg("/bin/sh")
+                                .arg("-c")
+                                .arg(FETCH_SCRIPT)
+                                .arg("fetch")
+                                .arg(path),
+                            *limit,
+                            FETCH_STDERR_LIMIT,
+                        )
+                        .await
+                        .map_err(|e| anyhow!("Failed to fetch {path:?}: {e}"))?;
+                        match output.status.code() {
+                            Some(0) => {
+                                all_output.files.insert(path.clone(), output.stdout);
                             }
+                            Some(FETCH_ABSENT) => {}
                             _ => {
-                                let dst = Action::copy_path(dst, &container, &workdir)?;
-                                Command::new("docker")
-                                    .arg("cp")
-                                    .arg(src)
-                                    .arg(dst)
-                                    .run()
-                                    .await?;
+                                return Err(anyhow!("Failed to fetch {path:?}: {}", output.status))
                             }
                         }
                     }
@@ -888,6 +907,37 @@ struct Config {
     network: Network,
     /// Container limits
     limits: Limits,
+    /// Most bytes read from `stdout`, and separately from `stderr`, over all commands
+    output_limit: Option<usize>,
+}
+
+/// Script [`Sandbox::fetch`] runs in the container with the path as `$1`: print the file if it is a
+/// regular file once links resolve, else exit with [`FETCH_ABSENT`].
+///
+/// The `-f` test is a convenience, not the bound: a process left in the container could swap the
+/// file between the test and `cat`, so the byte limit and the sandbox timeout are what hold.
+const FETCH_SCRIPT: &str = r#"[ -f "$1" ] || exit 3; exec /bin/cat -- "$1""#;
+
+/// Exit code of [`FETCH_SCRIPT`] for a path that is missing or not a regular file
+const FETCH_ABSENT: i32 = 3;
+
+/// Most bytes read from the `stderr` of one fetch
+const FETCH_STDERR_LIMIT: usize = 64 * 1024;
+
+/// Default for [`Sandbox::output_limit`]
+pub const DEFAULT_OUTPUT_LIMIT: usize = 1024 * 1024; // 1 MiB
+
+/// Output of [`Sandbox::run`]
+#[derive(Debug, Default)]
+pub struct SandboxOutput {
+    /// Exit status of the last command that ran
+    pub status: ExitStatus,
+    /// `stdout` of every command that ran, in order
+    pub stdout: Vec<u8>,
+    /// `stderr` of every command that ran, in order
+    pub stderr: Vec<u8>,
+    /// Bytes of each file [`Sandbox::fetch`] found, by the path it was given
+    pub files: HashMap<PathBuf, Vec<u8>>,
 }
 
 /// Sandbox network
@@ -927,33 +977,12 @@ pub struct Limits {
 enum Action<'a> {
     /// Run a command
     Run(&'a Command),
-    /// Copy from or to the container
-    Copy(PathBuf, PathBuf),
+    /// Copy a host directory's contents into a container directory
+    CopyIn(PathBuf, PathBuf),
+    /// Read a container file by name, with a byte limit
+    Fetch(PathBuf, usize),
     /// Disable the proxy
     DisableProxy,
-}
-
-impl Action<'_> {
-    /// Convert custom `container:*` syntax to the one Docker expects with relative path support.
-    fn copy_path(path: &Path, container: &str, workdir: &Path) -> Result<PathBuf> {
-        // TODO: Something more idiomatic
-        path.to_str()
-            .ok_or_else(|| anyhow!("Invalid path: {path:?}"))
-            .map(|p| {
-                if p.starts_with("container:/") {
-                    p.replacen("container", container, 1)
-                } else if p.starts_with("container:") {
-                    p.replacen(
-                        "container:",
-                        &format!("{container}:{}/", workdir.display()),
-                        1,
-                    )
-                } else {
-                    p.to_owned()
-                }
-            })
-            .map(PathBuf::from)
-    }
 }
 
 /// A guard to cleanup sandbox resources.
@@ -1062,6 +1091,62 @@ impl Resource {
     }
 }
 
+/// Output of [`run_capped`]
+#[derive(Debug)]
+struct Capped {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Run `cmd` and read its `stdout` and `stderr` at once, each up to its limit.
+///
+/// The first stream past its limit stops the process and returns an error, so neither stream is
+/// held in memory past its limit, unlike [`Command::output`].
+async fn run_capped(cmd: &mut Command, stdout_limit: usize, stderr_limit: usize) -> Result<Capped> {
+    debug!("Running: {cmd:?}");
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow!("Failed to take stdout"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow!("Failed to take stderr"))?;
+
+    async fn read_capped(pipe: impl AsyncRead + Unpin, limit: usize) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        pipe.take(limit as u64 + 1).read_to_end(&mut bytes).await?;
+        if bytes.len() > limit {
+            return Err(anyhow!("Exceeded maximum output length of {limit} bytes"));
+        }
+        Ok(bytes)
+    }
+
+    match try_join!(
+        read_capped(stdout, stdout_limit),
+        read_capped(stderr, stderr_limit)
+    ) {
+        Ok((stdout, stderr)) => Ok(Capped {
+            status: child.wait().await?,
+            stdout,
+            stderr,
+        }),
+        Err(e) => {
+            // Stop the writer rather than wait for it to finish
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+            Err(e)
+        }
+    }
+}
+
 /// Wait until the Docker resource is "healthy".
 ///
 /// An error is returned if the container becomes "unhealthy".
@@ -1095,5 +1180,213 @@ async fn wait_until_healthy(resource: &str) -> Result<()> {
             }
             _ => sleep(Duration::from_millis(100)).await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    /// Image the sandbox tests run in: the start-up image builds make it from
+    /// `images/Dockerfile.bundle`. Tests that need it are `#[ignore]`, since CI has no sandbox
+    /// images; run them with `cargo test --all-features -- --ignored`.
+    fn test_image() -> String {
+        Sandbox::get_image_name("bundle")
+    }
+
+    #[tokio::test]
+    async fn run_capped_returns_output_within_the_limits() {
+        let output = run_capped(
+            Command::new("sh").args(["-c", "echo out; echo err >&2"]),
+            1024,
+            1024,
+        )
+        .await
+        .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"out\n");
+        assert_eq!(output.stderr, b"err\n");
+    }
+
+    #[tokio::test]
+    async fn run_capped_stops_a_flood_at_the_limit() {
+        let started = Instant::now();
+        let result = timeout(
+            Duration::from_secs(5),
+            run_capped(&mut Command::new("yes"), 64 * 1024, 64 * 1024),
+        )
+        .await
+        .expect("run_capped kept reading past the limit");
+        let error = result.unwrap_err();
+        assert!(
+            error.to_string().contains("Exceeded maximum output length"),
+            "{error}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn command_output_is_capped_in_the_container() {
+        let flood = Command::new("yes");
+        let result = timeout(
+            Duration::from_secs(30),
+            Sandbox::new()
+                .image(test_image())
+                .user("solpg")
+                .timeout_limit(60)
+                .output_limit(64 * 1024)
+                .command(&flood)
+                .run(),
+        )
+        .await
+        .expect("the sandbox kept reading past the limit");
+        let error = result.unwrap_err();
+        assert!(
+            error.to_string().contains("Exceeded maximum output length"),
+            "{error}"
+        );
+    }
+
+    /// A `sh -c` command for the container.
+    fn sh(script: &str) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg(script);
+        cmd
+    }
+
+    /// A sandbox on [`test_image`] that removes itself within a minute if a test leaves it.
+    fn test_sandbox<'a>() -> Sandbox<'a> {
+        Sandbox::new()
+            .image(test_image())
+            .user("solpg")
+            .timeout_limit(60)
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn fetch_reads_a_file_from_the_container() {
+        let write = sh("mkdir -p out && printf hello > out/a.txt");
+        let output = test_sandbox()
+            .command(&write)
+            .fetch("out/a.txt", 1024)
+            .run()
+            .await
+            .unwrap();
+        assert_eq!(output.files[Path::new("out/a.txt")], b"hello");
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn fetch_reports_a_missing_file_as_absent() {
+        let output = test_sandbox()
+            .fetch("out/missing", 1024)
+            .run()
+            .await
+            .unwrap();
+        assert!(output.files.is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn fetch_resolves_symlinks_inside_the_container() {
+        // The same absolute path on both sides: the container's file is what a link may give
+        let id = Uuid::new_v4();
+        let shared = format!("/tmp/solpg-canary-{id}");
+        let host_only = format!("/tmp/solpg-host-only-{id}");
+        std::fs::write(&shared, b"host").unwrap();
+        std::fs::write(&host_only, b"host").unwrap();
+
+        let plant = sh(&format!(
+            "mkdir -p out && printf container > {shared} \
+             && ln -s {shared} out/link && ln -s {host_only} out/dangling"
+        ));
+        let result = test_sandbox()
+            .command(&plant)
+            .fetch("out/link", 1024)
+            .fetch("out/dangling", 1024)
+            .run()
+            .await;
+        let host_canary = std::fs::read(&shared).unwrap();
+        let _ = std::fs::remove_file(&shared);
+        let _ = std::fs::remove_file(&host_only);
+
+        let output = result.unwrap();
+        assert_eq!(output.files[Path::new("out/link")], b"container");
+        assert!(!output.files.contains_key(Path::new("out/dangling")));
+        assert_eq!(host_canary, b"host");
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn fetch_refuses_devices_and_fifos() {
+        let plant = sh("mkdir -p out && ln -s /dev/zero out/zero && mkfifo out/fifo");
+        let output = timeout(
+            Duration::from_secs(30),
+            test_sandbox()
+                .command(&plant)
+                .fetch("out/zero", 1024)
+                .fetch("out/fifo", 1024)
+                .run(),
+        )
+        .await
+        .expect("fetch blocked on a device or a FIFO")
+        .unwrap();
+        assert!(output.files.is_empty(), "{:?}", output.files.keys());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn fetch_refuses_a_file_over_the_limit() {
+        let write = sh("mkdir -p out && head -c 2000 /dev/zero > out/big");
+        let error = test_sandbox()
+            .command(&write)
+            .fetch("out/big", 1000)
+            .run()
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("Exceeded maximum output length"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker and the sandbox images"]
+    async fn copy_in_copies_a_host_directory_into_the_container() {
+        let dir = std::env::temp_dir().join(format!("solpg-copy-in-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("f.txt"), b"copied").unwrap();
+        let result = test_sandbox()
+            .copy_in(&dir, "in")
+            .fetch("in/f.txt", 1024)
+            .run()
+            .await;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result.unwrap().files[Path::new("in/f.txt")], b"copied");
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Docker, the sandbox images and the network"]
+    async fn proxy_allows_only_the_registry_domains() {
+        // `curl -w` prints the HTTP status, or `000` when no response arrives
+        let probe = sh(
+            "for url in https://registry.npmjs.org/ https://github.com/; do \
+             curl -s -o /dev/null -m 20 -w \"$url %{http_code}\\n\" \"$url\"; done; true",
+        );
+        let output = test_sandbox()
+            .proxy(crate::package::REGISTRY_DOMAINS)
+            .command(&probe)
+            .run()
+            .await
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.contains("https://registry.npmjs.org/ 200"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("https://github.com/ 000"), "{stdout}");
     }
 }

@@ -8,6 +8,8 @@ use tokio::io;
 /// Program deployments are not done in the server, the server is only responsible for sending the
 /// program binary to the client.
 pub async fn deploy(Path(uuid): Path<String>) -> Result<impl IntoResponse> {
+    // The UUID names the program's folder
+    program::check_uuid(&uuid)?;
     program::get_binary(&uuid)
         .await
         .map_err(|e| match e.kind() {

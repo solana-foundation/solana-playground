@@ -5,7 +5,11 @@ use axum::{extract::State, response::IntoResponse, Json};
 use blake3::{Hash, Hasher};
 use serde::{Deserialize, Serialize};
 use solpg_server::{
-    package::{get_out_path, BUNDLE_FILE, LOCK_FILE, MANIFEST_FILE, PACKAGES_DIR, TYPES_FILE},
+    host_fs::{read_regular, write_new, ScratchDir},
+    package::{
+        check_bundle_request, get_out_path, BUNDLE_FILE, LOCK_FILE, MANIFEST_FILE, PACKAGES_DIR,
+        REGISTRY_DOMAINS, TYPES_FILE,
+    },
     utils::Files,
     Result, Sandbox,
 };
@@ -86,21 +90,27 @@ impl BundleState {
     }
 }
 
+/// Files a bundle keeps in its cache entry and returns
+const OUTPUT_FILES: [&str; 4] = [BUNDLE_FILE, TYPES_FILE, MANIFEST_FILE, LOCK_FILE];
+
 /// Bundle ESM packages.
 pub async fn bundle(
     State(state): State<BundleState>,
     Json(payload): Json<BundleRequest>,
 ) -> Result<impl IntoResponse> {
+    let command = payload.command.unwrap_or_default();
+
+    // Before anything starts: only registry packages, so no install runs a package's own scripts
+    check_bundle_request(&payload.manifest, payload.lock.as_deref(), &command)?;
+
     let hash = {
         let mut hasher = Hasher::new();
         hasher.update(payload.manifest.as_bytes());
         if let Some(lock) = &payload.lock {
             hasher.update(lock.as_bytes());
         }
-        if let Some(cmd) = &payload.command {
-            for token in cmd {
-                hasher.update(token.as_bytes());
-            }
+        for token in &command {
+            hasher.update(token.as_bytes());
         }
         hasher.finalize()
     };
@@ -108,56 +118,48 @@ pub async fn bundle(
     // No concurrent builds for the same hash to avoid potential conflicts
     let _permit = state.acquire_sequential(hash).await?;
 
-    let container_path = get_out_path();
-    let host_path = container_path.join(hash.to_string());
+    let out_path = get_out_path();
+    let host_path = out_path.join(hash.to_string());
+    let response_size = state.config.limits.route.response_size;
     let is_cached = fs::try_exists(&host_path)
         .await
         .map_err(|e| anyhow!("Failed to read host dir: {host_path:?}: {e}"))?;
     if !is_cached {
-        let temp_host_path = container_path.join(format!("temp-{hash}"));
-        fs::create_dir_all(&temp_host_path)
+        // Inputs go to a folder of this request alone, removed on every exit path
+        let input = ScratchDir::new(&out_path)
             .await
-            .map_err(|e| anyhow!("Failed to create host dir: {temp_host_path:?}: {e}"))?;
-
-        let manifest_path = temp_host_path.join(MANIFEST_FILE);
-        fs::write(&manifest_path, &payload.manifest)
-            .await
-            .map_err(|e| anyhow!("Failed to write manifest file: {e}"))?;
-
-        let lock_path = temp_host_path.join(LOCK_FILE);
+            .map_err(|e| anyhow!("Failed to create input dir: {e}"))?;
+        write_new(
+            &input.path().join(MANIFEST_FILE),
+            payload.manifest.as_bytes(),
+        )
+        .await
+        .map_err(|e| anyhow!("Failed to write manifest file: {e}"))?;
         if let Some(lock) = &payload.lock {
-            fs::write(&lock_path, lock)
+            write_new(&input.path().join(LOCK_FILE), lock.as_bytes())
                 .await
                 .map_err(|e| anyhow!("Failed to write lock file: {e}"))?;
         }
 
-        let output = Sandbox::new()
+        let mut install = Command::new("bundle");
+        install.arg("install").args(&command);
+        let mut build = Command::new("bundle");
+        build.arg("build");
+        let mut sandbox = Sandbox::new()
             .image(Sandbox::get_image_name("bundle"))
             .user("solpg")
             .limits(state.config.limits.sandbox)
-            .proxy([
-                "registry.npmjs.org",
-                "registry.yarnpkg.com",
-                "github.com",
-                "codeload.github.com",
-            ])
-            .copy(
-                format!("{}/.", temp_host_path.display()),
-                format!("container:{PACKAGES_DIR}"),
-            )
-            .command(
-                Command::new("bundle")
-                    .arg("install")
-                    .args(payload.command.unwrap_or_default()),
-            )
+            .proxy(REGISTRY_DOMAINS)
+            .copy_in(input.path(), PACKAGES_DIR)
+            .command(&install)
             .disable_proxy()
-            .command(Command::new("bundle").arg("build"))
-            .copy(
-                format!("container:{}/.", container_path.display()),
-                &temp_host_path,
-            )
-            .run()
-            .await?;
+            .command(&build);
+        // Read by name inside the container, so a link there resolves there
+        for name in OUTPUT_FILES {
+            sandbox = sandbox.fetch(out_path.join(name), response_size);
+        }
+        let output = sandbox.run().await?;
+        drop(input);
 
         if !output.status.success() {
             Err(anyhow!(
@@ -169,34 +171,42 @@ pub async fn bundle(
             ))?;
         }
 
-        fs::rename(temp_host_path, &host_path)
+        // Stage the cache entry in a fresh folder and move it into place whole
+        let staged = ScratchDir::new(&out_path)
             .await
-            .map_err(|e| anyhow!("Failed to rename host: {e}"))?;
+            .map_err(|e| anyhow!("Failed to create cache dir: {e}"))?;
+        for name in OUTPUT_FILES {
+            let bytes = output
+                .files
+                .get(&out_path.join(name))
+                .ok_or_else(|| anyhow!("The bundle did not produce {name}"))?;
+            write_new(&staged.path().join(name), bytes)
+                .await
+                .map_err(|e| anyhow!("Failed to write {name}: {e}"))?;
+        }
+        if let Err(e) = staged.persist(&host_path).await {
+            // Another request cached the same hash first: serve its entry
+            let exists = fs::try_exists(&host_path).await.unwrap_or(false);
+            if !exists {
+                Err(anyhow!("Failed to save the bundle: {e}"))?;
+            }
+        }
     }
 
-    let bundle_path = host_path.join(BUNDLE_FILE);
-    let bundle = fs::read(bundle_path)
-        .await
-        .map_err(|e| anyhow!("Could not get bundle: {e}"))
-        .map(|b| serde_json::from_slice::<Files>(&b))?
+    let read = async |name: &str| {
+        read_regular(&host_path.join(name), response_size)
+            .await
+            .map_err(|e| anyhow!("Could not get {name}: {e}"))
+    };
+
+    let bundle = serde_json::from_slice::<Files>(&read(BUNDLE_FILE).await?)
         .map_err(|e| anyhow!("Unexpected files for bundle: {e}"))?;
-
-    let types_path = host_path.join(TYPES_FILE);
-    let types = fs::read(types_path)
-        .await
-        .map_err(|e| anyhow!("Could not get files: {e}"))
-        .map(|b| serde_json::from_slice::<Files>(&b))?
+    let types = serde_json::from_slice::<Files>(&read(TYPES_FILE).await?)
         .map_err(|e| anyhow!("Unexpected files for types: {e}"))?;
-
-    let manifest_path = host_path.join(MANIFEST_FILE);
-    let manifest = fs::read_to_string(manifest_path)
-        .await
-        .map_err(|e| anyhow!("Could not get manifest: {e}"))?;
-
-    let lock_path = host_path.join(LOCK_FILE);
-    let lock = fs::read_to_string(lock_path)
-        .await
-        .map_err(|e| anyhow!("Could not get lock file: {e}"))?;
+    let manifest = String::from_utf8(read(MANIFEST_FILE).await?)
+        .map_err(|e| anyhow!("Invalid manifest: {e}"))?;
+    let lock =
+        String::from_utf8(read(LOCK_FILE).await?).map_err(|e| anyhow!("Invalid lock file: {e}"))?;
 
     Ok(Json(BundleResponse {
         bundle,

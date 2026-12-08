@@ -5,7 +5,7 @@ use dotenv::dotenv;
 use solpg_server::SandboxLimits;
 
 use crate::{
-    middlewares::ApiKeys,
+    middlewares::{AllowedHosts, ApiKeys, DEFAULT_ALLOWED_HOSTS},
     routes::{QueueLimits, DEFAULT_MAX_WAITING, DEFAULT_MAX_WAIT_SECS},
 };
 
@@ -29,6 +29,12 @@ pub struct Config {
     /// holds none, `PG_API_KEY`, a single key, which deployments set before
     /// the list existed
     pub api_keys: Option<ApiKeys>,
+    /// Names the unstable routes answer by in `Host`: `PG_UNSTABLE_ALLOWED_HOSTS`, comma-separated,
+    /// `name` or `name:port`; loopback by default
+    pub unstable_allowed_hosts: AllowedHosts,
+    /// Whether the unstable server may start without API keys: `PG_UNSTABLE_ALLOW_NO_API_KEYS`,
+    /// for a server that only loopback reaches, such as the compose `v2-unstable` profile
+    pub unstable_allow_no_api_keys: bool,
     /// Unstable build configuration
     pub unstable_build: BuildConfig,
     /// Unstable build configuration
@@ -66,6 +72,12 @@ impl Config {
                 )),
             },
             api_keys: api_keys_from(read_env)?,
+            unstable_allowed_hosts: AllowedHosts::new(&get_env::<String>(
+                "UNSTABLE_ALLOWED_HOSTS",
+                DEFAULT_ALLOWED_HOSTS,
+            ))
+            .map_err(|e| anyhow!("PG_UNSTABLE_ALLOWED_HOSTS: {e}"))?,
+            unstable_allow_no_api_keys: get_env("UNSTABLE_ALLOW_NO_API_KEYS", false),
             unstable_build: BuildConfig {
                 limits: SandboxedRouteLimits {
                     route: RouteLimits {

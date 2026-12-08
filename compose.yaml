@@ -46,7 +46,7 @@ x-server: &server
     args:
       USER: solpg
   ports:
-    - 127.0.0.1:${PG_PORT:-8080}:8080 # loopback only: the unstable server holds the Docker socket and runs without API keys unless set
+    - 127.0.0.1:${PG_PORT:-8080}:8080 # loopback only: the unstable server holds the Docker socket and runs without API keys unless set, and its routes answer only a loopback Host
   env_file: .env
 
 services:
@@ -167,6 +167,8 @@ services:
       # Anza publishes no arm64 Solana release for the program images
       DOCKER_DEFAULT_PLATFORM: linux/amd64
       PG_PORT: "8080" # the container port `ports` maps; a host PG_PORT in .env would move the listener off it
+      # The browser calls this server directly and sends no key; only loopback reaches it (`ports`)
+      PG_UNSTABLE_ALLOW_NO_API_KEYS: "true"
     group_add:
       - ${PG_DOCKER_GID:-0} # the socket's numeric group: 0 on Docker Desktop and OrbStack, `stat -c %g /var/run/docker.sock` on Linux
     volumes:
