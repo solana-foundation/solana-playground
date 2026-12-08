@@ -2,12 +2,14 @@
 import fs from "fs/promises";
 import path from "path";
 
-const SKIPPED_DIRS = new Set(["node_modules", "build"]);
+const SKIPPED_DIRS = new Set(["node_modules"]);
+// Only the production output at the root; a source folder such as `src/commands/build` is walked
+const SKIPPED_ROOT_DIRS = new Set(["build"]);
 const FORMAT = {
   noRoot: (dir) => `${dir} does not exist`,
 };
 
-/** The files under `root` that `pick` accepts, outside {@link SKIPPED_DIRS} and the folders `skip` accepts; throws when `root` is missing */
+/** The files under `root` that `pick` accepts, outside {@link SKIPPED_DIRS}, {@link SKIPPED_ROOT_DIRS} and the folders `skip` accepts; throws when `root` is missing */
 export const walk = async (root, pick, skip = () => false) => {
   const visit = async (dir) => {
     let entries;
@@ -23,7 +25,10 @@ export const walk = async (root, pick, skip = () => false) => {
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!SKIPPED_DIRS.has(entry.name) && !skip(full)) {
+        const skipped =
+          SKIPPED_DIRS.has(entry.name) ||
+          (dir === root && SKIPPED_ROOT_DIRS.has(entry.name));
+        if (!skipped && !skip(full)) {
           found.push(...(await visit(full)));
         }
       } else if (pick(full)) {

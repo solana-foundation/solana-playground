@@ -1,3 +1,5 @@
+import { ANCHOR_VERSION } from "@/shared/config/build-server";
+
 import { createFramework } from "../create";
 import icon from "./icon.svg";
 
@@ -7,6 +9,7 @@ export const anchor = createFramework({
     "Anchor is a framework providing several convenient developer tools for writing Solana programs.",
   language: "Rust",
   icon,
+  versions: [ANCHOR_VERSION],
   docs: {
     url: "https://www.anchor-lang.com/docs/quickstart/solpg",
   },

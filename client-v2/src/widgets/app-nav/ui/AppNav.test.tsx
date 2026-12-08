@@ -24,6 +24,10 @@ import { TooltipProvider } from "@/shared/ui/tooltip";
 
 // The `@/utils` barrel needs a booted app, and the nav uses none of it
 vi.mock("@/utils", () => ({}));
+// The real feature, its exports spied on: the nav only asks for the dialog
+vi.mock("@/features/new-project", { spy: true });
+
+import { openNewProject } from "@/features/new-project";
 
 import type { NavPage } from "./AppNav";
 import AppNav from "./AppNav";
@@ -46,12 +50,14 @@ afterAll(() => {
 });
 
 const onHome = vi.fn();
-const pages = { open: vi.fn() };
+const pages = { open: vi.fn(), newProject: vi.fn() };
 let sent: ReturnType<typeof memoryProvider>;
 let logged: ReturnType<typeof memoryLogs>;
 beforeEach(() => {
   onHome.mockReset();
   pages.open.mockReset();
+  pages.newProject.mockReset();
+  vi.mocked(openNewProject).mockClear();
   sent = memoryProvider();
   initTelemetry({ providers: [sent] });
   logged = memoryLogs();
@@ -79,6 +85,7 @@ const draw = (current?: NavPage, homeShown = false) =>
           current={current}
           homeShown={homeShown}
           onOpenPage={pages.open}
+          onNewProject={pages.newProject}
         />
       </SidebarProvider>
     </TooltipProvider>
@@ -89,8 +96,16 @@ const opened = () =>
     .filter((event) => event.name === "nav_item_opened")
     .map((event) => event.params);
 
+it("opens the New project dialog, not a page", () => {
+  draw();
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
+  expect(opened()).toEqual([{ item: "new-project" }]);
+  expect(openNewProject).toHaveBeenCalledWith("nav");
+  expect(pages.newProject).toHaveBeenCalledTimes(1);
+  expect(pages.open).not.toHaveBeenCalled();
+});
+
 it.each([
-  ["New project", "new-project"],
   ["Tutorials", "tutorials"],
   ["Programs", "programs"],
 ] as const)("opens the %s page", (label, item) => {

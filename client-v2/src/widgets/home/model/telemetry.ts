@@ -3,7 +3,7 @@ import { createTracker } from "@/shared/lib/telemetry";
 
 import type { ExampleRun } from "./example";
 
-/** Home's three tiles, each opening its page: New project, Tutorials or Programs */
+/** Home's tiles: New project opens its dialog, the others their pages */
 export type HomeTile = "new-project" | "tutorials" | "programs";
 export type HomeQuickstart = "example" | "continue" | "new" | "tutorial";
 /** Which kind of "Pick up where you left off" row was opened; `current` went back to the work */
@@ -28,7 +28,7 @@ type HomeEvents = {
   home_shown: { via: HomeVia };
   /** The work took over from Home, and how (`HomeLeaveVia`) */
   home_left: { via: HomeLeaveVia };
-  /** A user opened one of Home's three tiles */
+  /** A user opened one of Home's tiles */
   home_tile_opened: { tile: HomeTile };
   /** A user opened a tutorial from Home's cards */
   home_tutorial_opened: NoParams;

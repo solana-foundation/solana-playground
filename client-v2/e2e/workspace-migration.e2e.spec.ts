@@ -1,15 +1,17 @@
 import type { Page } from "@playwright/test";
 
+import { DOCK_DESK } from "../src/test-utils/fixtures/viewports";
 import { expect, LONG, newProjectPage, test } from "./fixtures";
 import {
+  createInDialog,
   currentProject,
   home,
   homeRegion,
-  openGallery,
+  openNewProjectDialog,
+  openNewProjectPage,
   projectRow,
   seedWorkspace,
 } from "./fixtures";
-import { DOCK_DESK } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
@@ -126,14 +128,9 @@ const readConfig = (page: Page) =>
  * so a second project has to be reached through the navigation.
  */
 const addWorkspace = async (page: Page, name: string) => {
-  await openGallery(page);
+  await openNewProjectDialog(page);
+  await createInDialog(page, name);
 
-  const gallery = page.locator("[data-new-project]");
-  await expect(gallery).toBeVisible();
-  await gallery.getByLabel("Project name").fill(name);
-  await gallery.getByRole("button", { name: /^Start/ }).click();
-
-  await expect(gallery).toBeHidden();
   await expect(page.locator("#root-dir")).toBeVisible();
   await expect(currentProject(page)).toHaveText(name);
 };
@@ -268,8 +265,7 @@ const startTutorial = async (page: Page, from: "home" | "navigation") => {
       .click();
   } else {
     const gallery = newProjectPage(page);
-    await openGallery(page);
-    await expect(gallery).toBeVisible();
+    await openNewProjectPage(page);
 
     await gallery.getByRole("radio", { name: /^Tutorials/ }).click();
     await gallery.getByRole("button", { name: "Open Hello Anchor" }).click();

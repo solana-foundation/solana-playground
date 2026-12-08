@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 
+import { WIDE_DESK } from "../src/test-utils/fixtures/viewports";
 import { ANALYTICS_CHOICE_KEY } from "./analytics-choice";
 import { expect, LONG, seedWorkspace, test } from "./fixtures";
 import { lineOf, linesOn, linesRead } from "./telemetry";
-import { WIDE_DESK } from "./viewports";
 
 const GOOGLE = /googletagmanager\.com|google-analytics\.com/;
 const GTAG = /googletagmanager\.com\/gtag\/js/;

@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { Endpoint } from "../src/entities/cluster/model/endpoint";
+import { DESK, DOCK_DESK, PHONE } from "../src/test-utils/fixtures/viewports";
 import {
   expect,
   json,
@@ -11,7 +12,7 @@ import {
   test,
 } from "./fixtures";
 import { lineOf, linesOn } from "./telemetry";
-import { DESK, DOCK_DESK, openPhoneMenu, PHONE } from "./viewports";
+import { openPhoneMenu } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the

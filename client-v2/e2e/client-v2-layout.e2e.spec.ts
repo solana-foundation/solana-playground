@@ -1,9 +1,17 @@
 import type { Page } from "@playwright/test";
 
 import { Endpoint } from "../src/entities/cluster/model/endpoint";
+import {
+  DESK,
+  DOCK_DESK,
+  PHONE,
+  TABLET,
+  WIDE_DESK,
+} from "../src/test-utils/fixtures/viewports";
 import { requireFor } from "../src/test-utils/require-for";
 import {
   consoleTrigger,
+  createInDialog,
   currentProject,
   editorTookFocus,
   expect,
@@ -13,7 +21,6 @@ import {
   home,
   json,
   leaveEditor,
-  newProjectPage,
   projectRow,
   reloadAndBoot,
   runInTerminal,
@@ -22,16 +29,7 @@ import {
   test,
 } from "./fixtures";
 import { lineOf, linesOn, linesRead } from "./telemetry";
-import {
-  DESK,
-  DOCK_DESK,
-  openPhoneMenu,
-  openPhonePreview,
-  PHONE,
-  TABLET,
-  waitForPhonePage,
-  WIDE_DESK,
-} from "./viewports";
+import { openPhoneMenu, openPhonePreview, waitForPhonePage } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
@@ -831,7 +829,7 @@ test.describe("on a phone", () => {
     await expect(preview).toBeInViewport({ ratio: 1 });
   });
 
-  // New project is a page in the content; the project it starts opens on
+  // New project is a dialog over the menu; the project it starts opens on
   // Work, not behind the menu that started it
   test("client-v2-layout: A project started from the phone's menu", async ({
     page,
@@ -845,11 +843,8 @@ test.describe("on a phone", () => {
         .getByRole("region", { name: "Navigation" })
         .getByRole("button", { name: "New project", exact: true })
         .click();
-      const gallery = newProjectPage(page);
-      await gallery.getByLabel("Project name").fill(`from-the-menu-${width}`);
-      await gallery.getByRole("button", { name: /^Start/ }).click();
+      await createInDialog(page, `from-the-menu-${width}`);
 
-      await expect(gallery).toHaveCount(0);
       // Whole, once the pager's scroll has settled on it
       await expect(page.getByRole("region", { name: "Work" })).toBeInViewport({
         ratio: 1,
@@ -1379,11 +1374,7 @@ test("client-v2-layout: Everything the header did", async ({
 
   // A second project, so there is one to switch back to
   await nav(page).getByRole("button", { name: "New project" }).click();
-  const gallery = page.locator("[data-new-project]");
-  await expect(gallery).toBeVisible();
-  await gallery.getByLabel("Project name").fill("second");
-  await gallery.getByRole("button", { name: /^Start/ }).click();
-  await expect(gallery).toBeHidden();
+  await createInDialog(page, "second");
   await expect(current).toHaveText("second");
 
   // The project list, in the navigation

@@ -2,11 +2,12 @@ import type { Page, Route } from "@playwright/test";
 
 import {
   applyWrite,
+  createInDialog,
   expect,
   isStored,
   json,
   LONG,
-  openGallery,
+  openNewProjectDialog,
   seedWorkspace,
   test,
   TEST_USER,
@@ -48,16 +49,12 @@ const currentRow = (page: Page) =>
   );
 
 /**
- * Starts another project from the New project page. Not `startAnotherProject`,
+ * Starts another project from the New project dialog. Not `startAnotherProject`,
  * which reads the open row's text exactly, for the same reason
  */
 const startAnotherProject = async (page: Page, name: string) => {
-  await openGallery(page);
-  const gallery = page.locator("[data-new-project]");
-  await expect(gallery).toBeVisible(LONG);
-  await gallery.getByLabel("Project name").fill(name);
-  await gallery.getByRole("button", { name: /^Start/ }).click();
-  await expect(gallery).toBeHidden(LONG);
+  await openNewProjectDialog(page);
+  await createInDialog(page, name);
   await expect(currentRow(page)).toContainText(name, LONG);
 };
 

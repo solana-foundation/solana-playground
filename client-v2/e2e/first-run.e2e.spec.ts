@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { DESK, PHONE } from "../src/test-utils/fixtures/viewports";
 import {
   expect,
   filesToggle,
@@ -9,7 +10,6 @@ import {
   seedWorkspace,
   test,
 } from "./fixtures";
-import { DESK, PHONE } from "./viewports";
 
 /** The navigation's Home, which brings Home back over an open project */
 const navHome = (page: Page) =>

@@ -1,6 +1,6 @@
+import { DESK } from "../src/test-utils/fixtures/viewports";
 import { STEPPER_FULL_WIDTH_PX } from "../src/views/flow/header/stepper-width";
 import { expect, seedWorkspace, test } from "./fixtures";
-import { DESK } from "./viewports";
 
 /** What a check or dot beside a label adds to the list, in px */
 const MARK_PX = 18;

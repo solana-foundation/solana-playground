@@ -1,7 +1,7 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
 import type { Page } from "@playwright/test";
 
-import { expect, home, LONG, test } from "./fixtures";
+import { expect, home, LONG, openNewProjectPage, test } from "./fixtures";
 
 const chat = (page: Page) =>
   page.getByRole("complementary", { name: "Tutorial chat" });
@@ -32,11 +32,8 @@ test("Build in Hello Anchor opened from the gallery in a fresh profile", async (
 
   await page.goto("/");
   await expect(home(page)).toBeVisible(LONG);
-  // The navigation's New project, not Home's tile of the same name
-  await page
-    .getByRole("button", { name: "New project", exact: true })
-    .first()
-    .click();
+  // The New project page, by its link: the navigation's item opens a dialog
+  await openNewProjectPage(page);
   await page.getByRole("button", { name: "Open Hello Anchor" }).click();
   await expect(page).toHaveURL(/\/tutorials\/hello-anchor/, LONG);
 

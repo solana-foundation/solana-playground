@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { DESK } from "../src/test-utils/fixtures/viewports";
 import {
   expect,
   LONG,
@@ -8,7 +9,6 @@ import {
   stubSession,
   test,
 } from "./fixtures";
-import { DESK } from "./viewports";
 
 /**
  * HOO-2694: a reply jumped while it streamed. A line that outgrows its code

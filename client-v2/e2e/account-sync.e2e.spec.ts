@@ -4,22 +4,23 @@ import { readFileSync } from "fs";
 import { join } from "path";
 
 import { isUuid } from "../src/shared/lib/ids";
+import { DOCK_DESK } from "../src/test-utils/fixtures/viewports";
 import { requireFor } from "../src/test-utils/require-for";
 import {
   applyWrite,
+  createInDialog,
   currentProject,
   home,
   homeRegion,
   json,
   LONG,
   makeLocalProject,
-  openGallery,
+  openNewProjectDialog,
   projectMenu,
   projectRow,
   settled,
   workspaceIdOf,
 } from "./fixtures";
-import { DOCK_DESK } from "./viewports";
 
 // These tests drive the project tree as its docked column, which needs a code
 // area of 1100 px or more; the default window is too narrow and shows the
@@ -435,11 +436,8 @@ test("client-v2-layout: A rename reaches the account", async ({ page }) => {
 
   const alphaId = await makeLocalProject(page, "Alpha");
   // A second project, so Alpha is not the open one
-  await openGallery(page);
-  const gallery = page.locator("[data-new-project]");
-  await gallery.getByLabel("Project name").fill("Beta");
-  await gallery.getByRole("button", { name: /^Start/ }).click();
-  await expect(gallery).toBeHidden(LONG);
+  await openNewProjectDialog(page);
+  await createInDialog(page, "Beta");
 
   // An account with the server's compare-and-swap, one row per project
   const rows = new Map<

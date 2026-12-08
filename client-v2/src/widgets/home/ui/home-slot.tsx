@@ -33,7 +33,7 @@ export type HomeSlot = (panel: { openAssistant: () => void }) => ReactNode;
  * a spinner in Home's place while the start is pending (so the editor does
  * not mount before the explorer has answered; `useStartView` gives up after
  * `START_TIMEOUT_MS`), then the phone's or the desktop's Home. `openPage`
- * opens the New project, Tutorials or Programs page, which another widget owns.
+ * opens a tile's target, the New project dialog or a page, which other slices own.
  * `ask` decides whether the ask box's question is sent at once and what its
  * hint line says.
  */

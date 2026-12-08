@@ -135,16 +135,8 @@ architecture/narrow-exports: unused-export: features/idl-build-guide#Download
 architecture/narrow-exports: unused-export: features/idl-build-guide#GuideSurface
 architecture/narrow-exports: unused-export: features/idl-build-guide#IdlBuildGuideProps
 architecture/narrow-exports: unused-export: features/idl-build-guide#idlBuildGuideTelemetry
-architecture/narrow-exports: unused-export: features/new-project#BaseStartFromScratch
-architecture/narrow-exports: unused-export: features/new-project#BaseStartFromScratchProps
 architecture/narrow-exports: unused-export: features/new-project#ImportFromUrlProps
-architecture/narrow-exports: unused-export: features/new-project#ScratchFramework
-architecture/narrow-exports: unused-export: features/new-project#Start
-architecture/narrow-exports: unused-export: features/new-project#StartFromScratchProps
 architecture/narrow-exports: unused-export: features/new-project#newProjectTelemetry
-architecture/narrow-exports: unused-export: features/program-build#BuildFailedReason
-architecture/narrow-exports: unused-export: features/program-build#BuildFramework
-architecture/narrow-exports: unused-export: features/program-build#buildTelemetry
 architecture/narrow-exports: unused-export: features/program-idl#IdlCommandRefusalReason
 architecture/narrow-exports: unused-export: features/program-idl#IdlSendFailedError
 architecture/narrow-exports: unused-export: features/program-idl#IdlUploadResult
@@ -160,10 +152,7 @@ architecture/narrow-exports: unused-export: features/program-keypair#BaseProgram
 architecture/narrow-exports: unused-export: features/program-keypair#KeypairNote
 architecture/narrow-exports: unused-export: features/program-keypair#programKeypairTelemetry
 architecture/narrow-exports: unused-export: features/project-export#ConvertProfile
-architecture/narrow-exports: unused-export: features/project-export#ConvertedProfile
-architecture/narrow-exports: unused-export: features/project-export#ExportProfile
 architecture/narrow-exports: unused-export: features/project-export#projectExportTelemetry
-architecture/narrow-exports: unused-export: features/project-files#ExportProfile
 architecture/narrow-exports: unused-export: features/project-files#ExportVia
 architecture/narrow-exports: unused-export: features/project-files#Exported
 architecture/narrow-exports: unused-export: features/project-files#ImportReason

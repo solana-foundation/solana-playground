@@ -29,9 +29,24 @@ export const homeRegion = (page: Page) =>
 export const newProjectPage = (page: Page) =>
   page.getByRole("region", { name: "New project" });
 
+/** The New project dialog, which the navigation, Home and `/new` open */
+export const newProjectDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "New project" });
+
 /**
- * Makes a project from Home's New project tile, through Start from scratch on
- * the New project page it opens (`features/new-project`).
+ * Names the project in the open New project dialog and presses Create, with
+ * the start the dialog has chosen
+ */
+export const createInDialog = async (page: Page, name: string) => {
+  const dialog = newProjectDialog(page);
+  await dialog.getByLabel("Project name").fill(name);
+  await dialog.getByRole("button", { name: /^Create / }).click();
+  await expect(dialog).toBeHidden(LONG);
+};
+
+/**
+ * Makes a project from Home's New project tile, through the New project
+ * dialog it opens (`features/new-project`).
  *
  * The tile is scoped to Home's region: the navigation has a "New project"
  * item of the same name.
@@ -42,10 +57,7 @@ export const startProject = async (page: Page, name: string, timeout = {}) => {
   await homeRegion(page)
     .getByRole("button", { name: /^New project/ })
     .click();
-  const created = newProjectPage(page);
-  await created.getByLabel("Project name").fill(name);
-  await created.getByRole("button", { name: /^Start/ }).click();
-  await expect(created).toBeHidden(timeout);
+  await createInDialog(page, name);
   await expect(home(page)).toBeHidden(timeout);
 };
 
@@ -587,25 +599,32 @@ export const projectMenu = async (page: Page, name: string) => {
   return menu;
 };
 
-/** Opens the New project page through the navigation's New project item */
-export const openGallery = async (page: Page) => {
+/** Opens the New project dialog through the navigation's New project item */
+export const openNewProjectDialog = async (page: Page) => {
   await page
     .locator('[data-slot="sidebar"]')
     .getByRole("button", { name: "New project" })
     .click();
+  await expect(newProjectDialog(page)).toBeVisible(LONG);
 };
 
 /**
- * Starts another project from the New project page, opened from the navigation, while
- * a project is open; a fresh profile starts from Home instead (`startProject`)
+ * Opens the New project page by its link: the navigation opens the dialog,
+ * and the page holds Import from GitHub, Tutorials and Programs
+ */
+export const openNewProjectPage = async (page: Page) => {
+  await page.goto("/new");
+  await expect(newProjectPage(page)).toBeVisible(LONG);
+};
+
+/**
+ * Starts another project from the New project dialog, opened from the
+ * navigation, while a project is open; a fresh profile starts from Home
+ * instead (`startProject`)
  */
 export const startAnotherProject = async (page: Page, name: string) => {
-  await openGallery(page);
-  const gallery = page.locator("[data-new-project]");
-  await expect(gallery).toBeVisible(LONG);
-  await gallery.getByLabel("Project name").fill(name);
-  await gallery.getByRole("button", { name: /^Start/ }).click();
-  await expect(gallery).toBeHidden(LONG);
+  await openNewProjectDialog(page);
+  await createInDialog(page, name);
   await expect(currentProject(page)).toHaveText(name, LONG);
 };
 
@@ -693,12 +712,10 @@ export const seedNativeWorkspace = async (page: Page) => {
   await homeRegion(page)
     .getByRole("button", { name: /^New project/ })
     .click();
-  // Start from scratch is on the New project page, not in Home's region
-  const created = newProjectPage(page);
-  await created.getByRole("radio", { name: /Native/ }).click();
-  await created.getByLabel("Project name").fill("e2e-native");
-  await created.getByRole("button", { name: /^Start/ }).click();
-  await expect(created).toBeHidden();
+  await newProjectDialog(page)
+    .getByRole("radio", { name: "Native", exact: true })
+    .click();
+  await createInDialog(page, "e2e-native");
   await expect(home(page)).toBeHidden();
   // As in `seedWorkspace`: the work is up once its editor head shows; the
   // tree shows only when docked, and otherwise waits in its dropdown

@@ -30,6 +30,9 @@ interface LegacyWorkspaces {
 /** What the user reads for a name another project has */
 export const WORKSPACE_NAME_TAKEN = "A project already has that name.";
 
+/** What the user reads for a name `PgExplorer.isWorkspaceNameValid` refuses */
+export const WORKSPACE_NAME_RULE = "Use letters, numbers, spaces, - or _.";
+
 /** What `PgWorkspace.errors.ALREADY_EXISTS` says */
 const ALREADY_EXISTS = "Already exists";
 

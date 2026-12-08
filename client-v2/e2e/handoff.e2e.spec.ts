@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { DESK, PHONE } from "../src/test-utils/fixtures/viewports";
 import {
   expect,
   grantClipboard,
@@ -9,7 +10,7 @@ import {
   test,
 } from "./fixtures";
 import { lineOf, linesOn } from "./telemetry";
-import { DESK, openPhoneMenu, PHONE } from "./viewports";
+import { openPhoneMenu } from "./viewports";
 
 const TITLE = "Continue on a computer";
 

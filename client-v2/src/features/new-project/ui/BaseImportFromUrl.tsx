@@ -24,7 +24,7 @@ export interface BaseImportFromUrlProps {
 /**
  * Import from a link, as a row of its own under Start from scratch: a GitHub
  * repo or gist link and Import, with what went wrong under the field. Import
- * is the outline button, so Start stays the one accent on the page.
+ * is the outline button, so New project stays the one accent on the page.
  */
 const BaseImportFromUrl = ({
   url,
