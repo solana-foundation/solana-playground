@@ -5,7 +5,7 @@ use dotenv::dotenv;
 use solpg_server::SandboxLimits;
 
 use crate::{
-    middlewares::ApiKeys,
+    middlewares::{AllowedHosts, ApiKeys, DEFAULT_ALLOWED_HOSTS},
     routes::{QueueLimits, DEFAULT_MAX_WAITING, DEFAULT_MAX_WAIT_SECS},
 };
 
@@ -29,6 +29,9 @@ pub struct Config {
     /// holds none, `PG_API_KEY`, a single key, which deployments set before
     /// the list existed
     pub api_keys: Option<ApiKeys>,
+    /// Names the build and deploy routes answer by in `Host`, or `None` when they answer any:
+    /// see [`allowed_hosts_from`]
+    pub allowed_hosts: Option<AllowedHosts>,
     /// Unstable build configuration
     pub unstable_build: BuildConfig,
     /// Unstable bundle configuration
@@ -41,6 +44,8 @@ impl Config {
     /// `.env` file is supported.
     pub fn from_env() -> Result<Config> {
         dotenv().ok();
+        let api_keys = api_keys_from(read_env)?;
+        let allowed_hosts = allowed_hosts_from(read_env, api_keys.is_some())?;
 
         Ok(Config {
             client_urls: get_env::<String>(
@@ -63,7 +68,8 @@ impl Config {
                     DEFAULT_MAX_WAIT_SECS,
                 )),
             },
-            api_keys: api_keys_from(read_env)?,
+            api_keys,
+            allowed_hosts,
             unstable_build: BuildConfig {
                 limits: Limits {
                     route: RouteLimits {
@@ -155,6 +161,30 @@ fn api_keys_from(read: impl Fn(&str) -> Result<Option<String>>) -> Result<Option
     ApiKeys::new(list.as_deref(), key.as_deref()).map_err(|error| anyhow!(error))
 }
 
+/// The hosts from `PG_ALLOWED_HOSTS`, comma-separated, `name` or `name:port`, through `read`.
+///
+/// Unset, it depends on whether the server holds API keys. Without keys the server is a
+/// developer's or the compose one, reached over loopback, so loopback is the list. With keys it
+/// is a deployment, such as production, whose callers use names only its operator knows: the
+/// check is off, as before it existed, and `main` says so in the log. A page that rebinds a name
+/// to such a server still holds no key, so the key check refuses it there.
+///
+/// Set but holding no host, or an entry that is not one, fails: whoever set it meant the routes
+/// guarded.
+fn allowed_hosts_from(
+    read: impl Fn(&str) -> Result<Option<String>>,
+    has_api_keys: bool,
+) -> Result<Option<AllowedHosts>> {
+    let list = match read("ALLOWED_HOSTS")? {
+        Some(list) => list,
+        None if has_api_keys => return Ok(None),
+        None => DEFAULT_ALLOWED_HOSTS.to_owned(),
+    };
+    AllowedHosts::new(&list)
+        .map(Some)
+        .map_err(|e| anyhow!("PG_ALLOWED_HOSTS: {e}"))
+}
+
 /// Read the environment variable `PG_<key>`; `None` only when it is not set.
 ///
 /// Unlike [`get_env_raw`], a value that is not valid UTF-8 is an error, not
@@ -224,6 +254,52 @@ mod tests {
         assert!(
             api_keys_from(|_| Err(anyhow!("PG_API_KEYS is set but is not valid UTF-8"))).is_err()
         );
+    }
+
+    fn allowed_hosts_with(
+        vars: &[(&str, &str)],
+        has_api_keys: bool,
+    ) -> Result<Option<AllowedHosts>> {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        allowed_hosts_from(|name| Ok(vars.get(name).cloned()), has_api_keys)
+    }
+
+    #[test]
+    fn the_allowed_hosts_are_read_from_allowed_hosts() {
+        for has_api_keys in [false, true] {
+            let hosts = allowed_hosts_with(&[("ALLOWED_HOSTS", "build.example.com")], has_api_keys)
+                .unwrap()
+                .unwrap();
+            assert!(hosts.allows("build.example.com"));
+            assert!(!hosts.allows("localhost"));
+        }
+    }
+
+    #[test]
+    fn unset_without_api_keys_allows_loopback_only() {
+        let hosts = allowed_hosts_with(&[], false).unwrap().unwrap();
+        assert!(hosts.allows("localhost:8080"));
+        assert!(hosts.allows("127.0.0.1:8080"));
+        assert!(!hosts.allows("rebound.example:8080"));
+    }
+
+    #[test]
+    fn unset_with_api_keys_checks_no_host() {
+        assert!(allowed_hosts_with(&[], true).unwrap().is_none());
+    }
+
+    #[test]
+    fn allowed_hosts_set_without_a_host_fails() {
+        for list in ["", " , ", "https://build.example.com"] {
+            for has_api_keys in [false, true] {
+                let error =
+                    allowed_hosts_with(&[("ALLOWED_HOSTS", list)], has_api_keys).unwrap_err();
+                assert!(error.to_string().contains("PG_ALLOWED_HOSTS"), "{error}");
+            }
+        }
     }
 
     #[test]
