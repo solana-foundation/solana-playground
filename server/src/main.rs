@@ -35,7 +35,7 @@ fn app(config: Config) -> Router {
         .route("/deploy/{uuid}", get(deploy))
         .layer(api_key.clone());
     // Outside the key check, so a request by a name not allowed is refused before its key is read.
-    // The unstable routes get their own list with SF#85
+    // `/unstable/*` is not host-checked
     let build_routes = match config.allowed_hosts {
         Some(hosts) => {
             build_routes.layer(middleware::from_fn_with_state(hosts, require_allowed_host))
@@ -89,9 +89,13 @@ async fn main() -> Result<()> {
             keys.len()
         ),
         // `error!`, the one level a server without `RUST_LOG` prints, as on App
-        // Engine: an open server must show in its logs
+        // Engine: an open server, or one that refuses names other than loopback, must show
+        // in its logs
         None => error!(
-            "Neither PG_API_KEYS nor PG_API_KEY is set: build, deploy and unstable routes are open"
+            "Neither PG_API_KEYS nor PG_API_KEY is set: no route checks a key; build and deploy \
+             answer only the hosts of PG_ALLOWED_HOSTS ({:?}), loopback when it is unset; \
+             unstable routes are open",
+            config.allowed_hosts
         ),
     }
     match &config.allowed_hosts {

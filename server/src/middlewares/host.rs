@@ -30,7 +30,15 @@ impl AllowedHosts {
     pub fn new(list: &str) -> Result<AllowedHosts, String> {
         let mut hosts = Vec::new();
         for entry in list.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+            // A wildcard parses as a name, but no `Host` would ever match it
             let authority = parse(entry)
+                .filter(|a| {
+                    let host = a.host();
+                    host.starts_with('[')
+                        || host
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+                })
                 .ok_or_else(|| format!("Invalid entry in the allowed hosts: {entry:?}"))?;
             hosts.push((authority.host().to_ascii_lowercase(), authority.port_u16()));
         }
@@ -79,19 +87,21 @@ pub async fn require_allowed_host(
     next: Next,
 ) -> Response {
     let host = match req.headers().get(HOST) {
-        Some(value) => value.to_str().ok(),
-        None => req.uri().authority().map(Authority::as_str),
+        Some(value) => value.to_str().map_err(|_| "a Host that is not text"),
+        None => req
+            .uri()
+            .authority()
+            .map(Authority::as_str)
+            .ok_or("no Host header"),
     };
-    if host.is_some_and(|host| hosts.allows(host)) {
-        return next.run(req).await;
-    }
-    // The log middleware records only the status, so say which name was refused
     match host {
-        Some(host) => warn!(
+        Ok(host) if hosts.allows(host) => return next.run(req).await,
+        // The log middleware records only the status, so say which name was refused
+        Ok(host) => warn!(
             "Host not allowed: {:?}",
             host.chars().take(100).collect::<String>()
         ),
-        None => warn!("Host not allowed: no Host header"),
+        Err(why) => warn!("Host not allowed: {why}"),
     }
     (StatusCode::FORBIDDEN, "Host not allowed").into_response()
 }
@@ -135,6 +145,65 @@ mod tests {
         assert!(!listed.allows("localhost"));
     }
 
+    async fn status(request: Request) -> StatusCode {
+        use axum::{middleware, routing::get, Router};
+        use tower::ServiceExt;
+
+        let hosts = AllowedHosts::new("build.example.com").unwrap();
+        Router::new()
+            .route("/build", get(|| async { "built" }))
+            .layer(middleware::from_fn_with_state(hosts, require_allowed_host))
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status()
+    }
+
+    fn request(uri: &str, host: Option<&[u8]>) -> Request {
+        let mut builder = Request::builder().uri(uri);
+        if let Some(host) = host {
+            builder = builder.header(HOST, axum::http::HeaderValue::from_bytes(host).unwrap());
+        }
+        builder.body(axum::body::Body::empty()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_host_header_decides() {
+        for (host, expected) in [
+            (&b"build.example.com"[..], StatusCode::OK),
+            (b"rebound.example", StatusCode::FORBIDDEN),
+            (b"build.example.com\xff", StatusCode::FORBIDDEN),
+        ] {
+            assert_eq!(
+                status(request("/build", Some(host))).await,
+                expected,
+                "{host:?}"
+            );
+        }
+        // The header wins over an absolute URI's authority
+        assert_eq!(
+            status(request(
+                "http://build.example.com/build",
+                Some(b"rebound.example")
+            ))
+            .await,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_host_header_the_uri_authority_decides() {
+        assert_eq!(
+            status(request("http://build.example.com/build", None)).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            status(request("http://rebound.example/build", None)).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(status(request("/build", None)).await, StatusCode::FORBIDDEN);
+    }
+
     #[test]
     fn an_entry_that_is_not_a_host_fails() {
         for list in [
@@ -143,6 +212,8 @@ mod tests {
             "http://localhost",
             "local host",
             "localhost:port",
+            "*.example.com",
+            "build.example.com,https://rebound.example",
         ] {
             assert!(AllowedHosts::new(list).is_err(), "{list:?}");
         }

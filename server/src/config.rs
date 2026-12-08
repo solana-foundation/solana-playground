@@ -30,7 +30,7 @@ pub struct Config {
     /// the list existed
     pub api_keys: Option<ApiKeys>,
     /// Names the build and deploy routes answer by in `Host`, or `None` when they answer any:
-    /// see [`allowed_hosts_from`]
+    /// see `allowed_hosts_from`
     pub allowed_hosts: Option<AllowedHosts>,
     /// Unstable build configuration
     pub unstable_build: BuildConfig,

@@ -14,11 +14,13 @@ automatic_scaling:
 # one can be rotated or revoked alone: the client deployment's
 # /api/build-server route holds one as PG_BUILD_SERVER_API_KEY. PG_API_KEY, a
 # single key, is read only while PG_API_KEYS holds no key.
-# PG_ALLOWED_HOSTS, comma-separated `name` or `name:port`, makes the build and
-# deploy routes answer 403 to a request whose Host is none of them: the host of
-# every client deployment's PG_BUILD_SERVER_URL, and any other name callers
-# reach this service by, each without a port. Unset, with API keys set, those
-# routes answer any Host and the server logs so at start-up.
+# PG_ALLOWED_HOSTS, comma-separated, makes the build and deploy routes answer
+# 403 to a request whose Host is none of its entries: `name` matches any port,
+# `name:port` that port only, so prefer the bare name. List the host of every
+# client deployment's PG_BUILD_SERVER_URL, and any other name callers reach
+# this service by, such as its *.appspot.com name if anything calls that.
+# Unset with a key set (PG_API_KEYS or PG_API_KEY), those routes answer any
+# Host and the server logs an error at start-up.
 env_variables:
   # Each cargo-build-sbf peaks ~3.7GB and ~1 core; sized with resources below for 10 concurrent builds, leaving 2 cores for serving.
   # Keep equal to BUILD_SLOTS in the Dockerfile, which warms that many build slots.
