@@ -1,0 +1,10 @@
+{
+  "root": "src",
+  "layers": ["app", "widgets", "features", "entities", "shared"],
+  "slices": ["widgets", "features", "entities"],
+  "entries": { "browser": "index.ts", "server": "server.mjs" },
+  "testFile": {
+    "names": ["test", "spec"],
+    "folders": ["__tests__", "__fixtures__"]
+  }
+}

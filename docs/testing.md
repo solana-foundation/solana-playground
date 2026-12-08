@@ -189,9 +189,12 @@ Precondition: B-7, or `yarn --cwd client-v2 setup:with-stubs` and `test-e2e:with
 leaves out the `@real-wasm` specs as [client-v2-with-stubs.yml](../.github/workflows/client-v2-with-stubs.yml) does; a
 free slot port from "Slots" in
 [Parallel runs](#8-parallel-runs), with no dev server on it, so the run starts its own. The suite needs no build
-server, no Postgres, and no default backend: every spec answers the account and model endpoints with `page.route`.
-`PG_AI_API_KEY=` on the command empties what `client-v2/.env` would set, so the dev server reports no default
-backend, as CI's does. With one configured, the panel opens with "Bring your own key" collapsed, and the specs that
+server, no Postgres, and no default backend: the specs answer the model endpoint and most account endpoints with
+`page.route`, and the `first-run` tests that do not stub `/api/auth/get-session` expect the dev server's own answer to
+an unconfigured sign-in. `AUTH_SECRET=` on the command empties sign-in, so that route answers the not-configured 503,
+as CI's does; with sign-in set in `client-v2/.env` and no Postgres on 5432, the route fails, Home cannot tell a first
+visit, and four `first-run` tests fail. `PG_AI_API_KEY=` on the command empties what `client-v2/.env` would set, so
+the dev server reports no default backend, as CI's does. With one configured, the panel opens with "Bring your own key" collapsed, and the specs that
 fill that form without expanding it fail. The platform RPC variables in `client-v2/.env`
 (`REACT_APP_DEVNET_RPC_URL`, `REACT_APP_MAINNET_RPC_URL` and `REACT_APP_TESTNET_RPC_URL`) can stay set: the suite's
 dev server blanks them ([playwright.config.mts](../client-v2/playwright.config.mts)), so Mainnet, Devnet and Testnet
@@ -201,7 +204,7 @@ Devnet.
 
 ```sh
 k=5
-PORT=$((13000 + 10 * k)) PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e
+PORT=$((13000 + 10 * k)) AUTH_SECRET= PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e
 grep -c '^\[chromium\] \|^[^#[]' client-v2/e2e/known-skips.txt
 ```
 
@@ -225,7 +228,7 @@ Firefox variant: a run without `--project` declares only the `chromium` project,
 ```sh
 k=5
 yarn --cwd client-v2 playwright install firefox
-PORT=$((13000 + 10 * k)) PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e --project=firefox
+PORT=$((13000 + 10 * k)) AUTH_SECRET= PG_AI_API_KEY= E2E_FULL=1 yarn --cwd client-v2 test-e2e --project=firefox
 grep -c '^\[firefox\] \|^[^#[]' client-v2/e2e/known-skips.txt
 ```
 
@@ -595,7 +598,7 @@ reload, and repeat steps 2 and 3. Expect only plain word suggestions from the op
 
 ### S-4. framework templates
 
-Steps: create a new project for each framework: Anchor and Native.
+Steps: create a new project for each framework New project offers.
 
 Expect: each project opens with the files from `client/src/frameworks/<framework>/files`; D-2 builds each one when the
 server is running.
@@ -761,7 +764,7 @@ Expect: `404` for `/unstable/build`; anything but `404` for `/build`, which prov
 A stub in production makes the `solana` and `spl-token` commands throw, and leaves Rust
 intellisense empty. The requirement is "A deployment never carries a wasm stub" in
 `openspec/specs/client-v2-build/spec.md`. The Vercel build already fails on a bundle that carries a stub or lacks the wasm-bindgen module of
-any of the four packages (`REAL_WASM_MARKERS` in `client-v2/scripts/wasm-stubs.mjs`; `node scripts/wasm-stubs.mjs check-build build` in the `buildCommand` of
+any of the packages `REAL_WASM_MARKERS` names (in `client-v2/scripts/wasm-stubs.mjs`; `node scripts/wasm-stubs.mjs check-build build` in the `buildCommand` of
 [vercel.json](../client-v2/vercel.json)), and CI runs the same check after its production build, in
 [reusable-client-v2.yml](../.github/workflows/reusable-client-v2.yml); this case checks what was deployed. For a protected preview, add
 `-H "x-vercel-protection-bypass: $VERCEL_BYPASS"` to each `curl` (S-6).
@@ -771,7 +774,7 @@ base=<deployment URL>
 curl -s "$base/asset-manifest.json" | jq -r '.files[] | select(endswith(".js"))' > <run folder>/chunks.txt
 while read -r f; do curl -s -o "<run folder>/$(basename "$f")" "$base$f"; done < <run folder>/chunks.txt
 grep -l 'local dev stub' <run folder>/*.js
-grep -o -h -e rust_analyzer_wasm_bg -e solana_cli_wasm_bg -e spl_token_cli_wasm_bg <run folder>/*.js | sort -u
+grep -o -h '[a-z_]*_wasm_bg' <run folder>/*.js | sort -u
 grep -l 'solana_cli_wasm_bg' <run folder>/*.js
 grep -o '"[0-9a-f]\{20\}"' <run folder>/<the chunk the previous grep listed>
 curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}\n' "$base/<that hash>.module.wasm"
@@ -779,8 +782,8 @@ curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}\n' "$base
 
 Expect:
 
-- [ ] the first `grep` prints nothing; the second prints all four names; the third lists one chunk, which names one
-      hash.
+- [ ] the first `grep` prints nothing; the second prints every name in `REAL_WASM_MARKERS`; the third lists one
+      chunk, which names one hash.
 - [ ] the last `curl` prints `200 application/wasm` and a size of megabytes. On 2026-10-19,
       `solana-playground-teal.vercel.app` served chunk `790` and `/cb0f9cf8e4161ad3396e.module.wasm`, 3,058,467 bytes.
 
@@ -1219,9 +1222,15 @@ Expect: the same answers as locally, and `429` once a loop passes the `/api/agen
 
 CI walks Hello Anchor from the intro card to the finish card in
 [tutorial-hello-anchor.e2e.spec.ts](../client-v2/e2e/tutorial-hello-anchor.e2e.spec.ts), with the build server and
-devnet answered in the test ([fake-build-server.ts](../client-v2/e2e/fake-build-server.ts),
-[fake-devnet.ts](../client-v2/e2e/fake-devnet.ts)). The fakes check no signature and model only what Hello Anchor
-sends: T-1 is the same walk against the real ones, which only a real network shows (the server's logs, devnet's answers and its faucet).
+devnet answered in the test ([fakes/build-server.ts](../client-v2/e2e/fakes/build-server.ts),
+[fakes/chain.ts](../client-v2/e2e/fakes/chain.ts)). The build server serves real Hello Anchor programs and the chain
+runs them in LiteSVM: T-1 is the same walk against the real ones, which only a real network shows (the server's logs, devnet's answers and its faucet).
+Specs and adapters see only the `TestChain` interface in `fakes/chain.ts`. `testChainOver` builds a `TestChain` over
+any `ChainBackend` ([fakes/chain-backend.ts](../client-v2/e2e/fakes/chain-backend.ts)) and keeps in the test process
+the genesis hash, the `faucet` and `index` switches, the `calls`, `unhandled`, and `sent` logs, and the dropped send.
+A backend only answers one JSON-RPC request at a time, serves WebSocket sessions, and seeds and inspects accounts,
+all async or message-based, so a backend reached over the network can implement it. `testChain` picks LiteSVM
+([fakes/chain-litesvm.ts](../client-v2/e2e/fakes/chain-litesvm.ts)); no other backend exists.
 
 ### T-1. Hello Anchor on the build server and devnet
 
@@ -1229,13 +1238,13 @@ Precondition: a network that reaches the build server and `api.devnet.solana.com
 its daily limit for this machine. Like the rest of the browser suite it takes no slot: leave `PORT` unset.
 
 ```sh
-PG_AI_API_KEY= E2E_LIVE=1 yarn --cwd client-v2 test-e2e:with-stubs e2e/tutorial-hello-anchor.e2e.spec.ts
+PG_AI_API_KEY= E2E_LIVE=1 yarn --cwd client-v2 test-e2e e2e/tutorial-hello-anchor.e2e.spec.ts
 ```
 
 Expect:
 
-- [ ] `1 passed` and `4 skipped`: the walk passes; the cases that steer the fakes skip, and so does the Call panel
-      case while it is a `fixme`.
+- [ ] `1 passed` and `10 skipped`: the walk passes; the cases that steer the test's build server and chain or need
+      no build skip, and so does the Call panel case while it is a `fixme`.
 - [ ] the run took under five minutes. A deploy that waits on the faucet longer is the faucet, not the flow: run again
       later.
 

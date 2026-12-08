@@ -15,11 +15,6 @@ const utils = vi.hoisted(() => ({
     PATHS: { ROOT_DIR_PATH: "/" },
   },
   PgCommon: { joinPaths: (...paths: string[]) => paths.join("") },
-  PgLanguage: {
-    getFromPath: (path: string) => ({
-      name: path.endsWith(".py") ? "Python" : "Rust",
-    }),
-  },
   PgGlobal: { update: vi.fn() },
   PgProgramInfo: {
     update: vi.fn(),
@@ -35,7 +30,17 @@ const utils = vi.hoisted(() => ({
   },
   PgSettings: { build: { flags: {} } },
 }));
-vi.mock("../../utils", () => utils);
+vi.mock("../../utils", async () => {
+  const { PgLanguage } = await vi.importActual<
+    typeof import("../../utils/language")
+  >("../../utils/language");
+  // Not `LANGUAGES`: it imports the utils barrel this file mocks
+  PgLanguage.all = [
+    { name: "Rust", extensions: ["rs"] },
+    { name: "Python", extensions: ["py"] },
+  ] as never;
+  return Object.assign(utils, { PgLanguage });
+});
 vi.mock("../../views/sidebar/assistant/bridge/build-output", () => ({
   PgBuildOutput: { set: vi.fn() },
 }));
@@ -108,6 +113,31 @@ describe("commands/build/build", () => {
     // No source files in the stub, so the build stops at its own check
     await expect(run()).rejects.toThrow("Couldn't find any Rust files.");
     expect(utils.PgGlobal.update).toHaveBeenCalledWith({ buildLoading: true });
+  });
+
+  // The build server refuses the whole request over one path it does not take
+  describe("client-v2-program-build: A file in src/ that is not a source", () => {
+    it("sends only the Rust sources of src/", async () => {
+      utils.PgExplorer.getFileContent.mockReturnValue(PROGRAM);
+      utils.PgExplorer.files = {
+        "/p/src/lib.rs": { content: PROGRAM },
+        "/p/src/notes.txt": { content: "hi" },
+      };
+      utils.PgServer.build.mockResolvedValue({ stderr: "", idl: undefined });
+
+      await run();
+
+      const [{ files }] = utils.PgServer.build.mock.calls[0];
+      expect(files.map(([path]: [string]) => path)).toEqual(["/src/lib.rs"]);
+    });
+  });
+
+  it("refuses a src/ with no Rust source without asking the server", async () => {
+    utils.PgExplorer.getFileContent.mockReturnValue(undefined);
+    utils.PgExplorer.files = { "/p/src/program.txt": { content: "x = 1" } };
+
+    await expect(run()).rejects.toThrow("Couldn't find any Rust files.");
+    expect(utils.PgServer.build).not.toHaveBeenCalled();
   });
 
   // Spec 13's variants are for the terminal's own lines, not the compiler's

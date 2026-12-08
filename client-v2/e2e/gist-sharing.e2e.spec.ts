@@ -1,5 +1,6 @@
 import type { Page, Request } from "@playwright/test";
 
+import { PHONE } from "../src/test-utils/fixtures/viewports";
 import {
   currentProject,
   expect,
@@ -13,7 +14,6 @@ import {
   TEST_USER,
 } from "./fixtures";
 import { lineOf, linesOn } from "./telemetry";
-import { PHONE } from "./viewports";
 
 /**
  * Sharing a project as a gist, against stubs: `/api/gists` answers as

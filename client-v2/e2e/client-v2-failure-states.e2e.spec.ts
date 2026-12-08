@@ -1,5 +1,5 @@
+import { WIDE_DESK } from "../src/test-utils/fixtures/viewports";
 import { consoleTrigger, expect, test } from "./fixtures";
-import { WIDE_DESK } from "./viewports";
 
 test.describe("on a 1440 px window", () => {
   test.use({ viewport: WIDE_DESK });

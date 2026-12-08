@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { DESK, DOCK_DESK } from "../src/test-utils/fixtures/viewports";
 import { editorTookFocus, expect, home, LONG, test } from "./fixtures";
-import { DESK, DOCK_DESK } from "./viewports";
 
 /**
  * The keyboard pass over the main dialogs and the keys that act globally

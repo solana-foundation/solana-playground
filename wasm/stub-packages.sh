@@ -5,18 +5,14 @@
 #
 # NOT GATED: run, this script writes the stubs whatever USE_WASM_STUBS says.
 # The gate is its one caller, client-v2/scripts/setup-wasm.sh, which runs it
-# only under USE_WASM_STUBS=true (the `:with-stubs` scripts and the manual
-# client-v2-with-stubs.yml). Every default path builds the real packages, so
-# never call this script from one. A stub written by hand reaches node_modules
-# at the next install into an empty folder; from there `yarn start`, `dev`,
-# `build-fast` and `test-e2e` refuse it, and `check-build` fails a bundle
-# that carries one.
+# only under USE_WASM_STUBS=true. Every default path builds the real packages,
+# so never call this script from one. A stub written by hand reaches
+# node_modules at the next install into an empty folder, where the stub checks
+# of client-v2/scripts/wasm-stubs.mjs refuse it.
 #
 # `yarn install` refuses to run while these folders are missing, and a real
-# build takes about an hour on a cold target. A stub loses Rust intellisense in
-# the editor and the `solana` and `spl-token` terminal commands.
-# The UI, Monaco, rustfmt, the wallet, and Rust
-# program builds via the build server work.
+# build takes about an hour on a cold target. Each stub below throws or answers
+# empty in place of its package; whatever needs none of them still works.
 #
 # Usage: yarn --cwd client-v2 setup:with-stubs
 # Back to the real packages: yarn --cwd client-v2 setup

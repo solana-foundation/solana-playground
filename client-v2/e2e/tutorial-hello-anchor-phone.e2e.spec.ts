@@ -1,13 +1,12 @@
 import type { Page } from "@playwright/test";
 
 import type { Ask } from "../src/entities/tutorial";
-import type { FakeBuildServer } from "./fake-build-server";
-import { fakeBuildServer } from "./fake-build-server";
-import type { FakeDevnet } from "./fake-devnet";
-import { fakeDevnet } from "./fake-devnet";
+import { PHONE } from "../src/test-utils/fixtures/viewports";
+import { routeBuildServer, type TestBuildServer } from "./fakes/build-server";
+import { type TestChain, testChain } from "./fakes/chain";
+import { DEVNET, routeChainFor } from "./fakes/chain-playwright";
 import { expect, LONG, test } from "./fixtures";
 import { beat, cardsFor, lesson, step, words } from "./hello-anchor";
-import { PHONE } from "./viewports";
 
 /**
  * Hello Anchor from the intro card to the finish card at 390 px, on the same
@@ -57,8 +56,8 @@ const wonOnThePhone = async (page: Page, id: string) => {
 };
 
 test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and devnet", () => {
-  let devnet: FakeDevnet;
-  let builds: FakeBuildServer;
+  let devnet: TestChain;
+  let builds: TestBuildServer;
 
   test.beforeEach(async ({ page }) => {
     // No default backend, whatever the dev server is configured with
@@ -66,8 +65,9 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
       // eslint-disable-next-line unicorn/no-null -- the endpoint's JSON says null
       route.fulfill({ json: { configured: false, model: null } })
     );
-    builds = await fakeBuildServer(page);
-    devnet = await fakeDevnet(page);
+    builds = await routeBuildServer(page);
+    devnet = testChain();
+    await routeChainFor(DEVNET)(devnet)(page);
   });
 
   test.afterEach(() => {
@@ -140,7 +140,7 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
     ).toBeVisible(LONG);
     await act(page, "s2.deploy").click(LONG);
     await wonOnThePhone(page, "deploy");
-    expect(devnet.programs()).toHaveLength(1);
+    expect(await devnet.programs()).toHaveLength(1);
 
     // The terminal drawer's bar opens and folds it in Code: the drawer
     // follows the phone's own console state, the one the bar writes. (It did
@@ -210,7 +210,7 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
     ).toBeVisible(LONG);
     await act(page, "s4.ship").click(LONG);
     await expect(feed(page).getByText("Upgraded").last()).toBeVisible(LONG);
-    expect(devnet.programs()).toHaveLength(1);
+    expect(await devnet.programs()).toHaveLength(1);
     await feed(page).getByRole("textbox", { name: "name" }).fill("Alex");
     await act(page, "s4.call").click(LONG);
     await wonOnThePhone(page, "greet-by-name");

@@ -222,7 +222,7 @@ const getBuildFiles = () => {
 
   const getUpdatedProgramIdContent = (path: string) => {
     const content = files[path].content;
-    if (content && PgLanguage.getFromPath(path)?.name === "Rust") {
+    if (content && PgLanguage.isPathRust(path)) {
       return updateIdRust(content);
     }
 
@@ -243,6 +243,8 @@ const getBuildFiles = () => {
   }, [] as string[]);
   for (const path of prioritizedFilePaths) {
     if (!path.startsWith(PgExplorer.getCurrentSrcPath())) continue;
+    // The build server refuses the whole request over a path that is not a Rust source
+    if (!PgLanguage.isPathRust(path)) continue;
 
     let content = files[path].content;
     if (!alreadyUpdatedId) {

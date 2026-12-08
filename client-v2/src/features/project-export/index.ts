@@ -9,11 +9,7 @@ export {
 } from "./model/export";
 export type { ConvertedExport, ProjectKind } from "./model/export";
 export { projectExportTelemetry } from "./model/telemetry";
-export type {
-  ConvertedProfile,
-  ConvertProfile,
-  ExportProfile,
-} from "./model/telemetry";
+export type { ConvertProfile } from "./model/telemetry";
 export {
   DEFAULT_KEYPAIR_PATH,
   KEYPAIR_VARIABLE,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { BrandButton } from "@/shared/ui/brand-button";
 import {
   Segmented,
   SegmentedCount,
@@ -15,8 +16,12 @@ import BaseTutorialGrid from "./BaseTutorialGrid";
 import CatalogSearch from "./CatalogSearch";
 
 export interface BaseNewProjectProps {
-  /** Start from scratch, drawn above the lists */
-  scratch: ReactNode;
+  /** The New project button's press: opens the New project dialog */
+  onNewProject: () => void;
+  /** The New project button waits */
+  disabled: boolean;
+  /** Import from GitHub, drawn below the New project button */
+  importFromUrl: ReactNode;
   tab: CatalogPage;
   onTab: (tab: CatalogPage) => void;
   counts: Record<CatalogPage, ListCount>;
@@ -42,13 +47,15 @@ const TABS: { value: CatalogPage; label: string }[] = [
 ];
 
 /**
- * The prototype's "What do you want to build?": start from scratch, then
+ * The prototype's "What do you want to build?": a new project or an import, then
  * Tutorials and Programs as one choice with a count each beside the search
  * field, then the chosen list's cards, as a page beside Tutorials and
  * Programs, at their width.
  */
 const BaseNewProject = ({
-  scratch,
+  onNewProject,
+  disabled,
+  importFromUrl,
   tab,
   onTab,
   counts,
@@ -67,7 +74,26 @@ const BaseNewProject = ({
       stays in this browser until you deploy.
     </p>
 
-    {scratch}
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface-panel p-4 md:p-5">
+      <div className="min-w-0">
+        <div className="text-control font-act text-foreground max-md:text-body">
+          Start from scratch
+        </div>
+        <div className="text-caption font-read text-muted-foreground max-md:text-control">
+          Anchor, Native or a TypeScript client.
+        </div>
+      </div>
+      <BrandButton
+        type="button"
+        variant="accent"
+        className="max-md:h-12 max-md:w-full"
+        disabled={disabled}
+        onClick={onNewProject}
+      >
+        New project
+      </BrandButton>
+    </div>
+    {importFromUrl}
 
     <div className="flex flex-wrap items-center gap-3">
       <Segmented

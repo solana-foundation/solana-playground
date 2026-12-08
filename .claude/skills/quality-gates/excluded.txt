@@ -1,0 +1,397 @@
+# Findings the code has, one `<gate id>: <key>` per line; `gates-check.mjs` prints each one's fix.
+# The list only shrinks: a new finding is fixed in the PR that adds it, not listed here.
+# Remove a line once its finding is fixed; `gates-check.mjs --update-excluded` rewrites the list.
+architecture/cohesive-module: cohesion: entities/cluster
+architecture/cohesive-module: cohesion: entities/tutorial
+architecture/cohesive-module: cohesion: entities/wallet
+architecture/cohesive-module: cohesion: features/agent
+architecture/cohesive-module: cohesion: features/api
+architecture/cohesive-module: cohesion: features/auth
+architecture/cohesive-module: cohesion: features/build-server
+architecture/cohesive-module: cohesion: features/deploy
+architecture/cohesive-module: cohesion: features/docs-link
+architecture/cohesive-module: cohesion: features/skills
+architecture/cohesive-module: cohesion: features/tutorial-conversation
+architecture/cohesive-module: cohesion: widgets/overlays
+architecture/narrow-exports: unused-export: entities/agent-tools#BUILTIN_TOOLS
+architecture/narrow-exports: unused-export: entities/agent-tools#ToolDeclaration
+architecture/narrow-exports: unused-export: entities/assistant-context#ContextChoice
+architecture/narrow-exports: unused-export: entities/cluster#ClusterInfo
+architecture/narrow-exports: unused-export: entities/cluster#ClusterKey
+architecture/narrow-exports: unused-export: entities/cluster#ClusterSelection
+architecture/narrow-exports: unused-export: entities/cluster#MaskedUrl
+architecture/narrow-exports: unused-export: entities/cluster#SelectedConnectionState
+architecture/narrow-exports: unused-export: entities/cluster#buildConnectionWith
+architecture/narrow-exports: unused-export: entities/cluster#checkRpcUrl
+architecture/narrow-exports: unused-export: entities/cluster#clustersFor
+architecture/narrow-exports: unused-export: entities/cluster#hostOf
+architecture/narrow-exports: unused-export: entities/cluster#isCluster
+architecture/narrow-exports: unused-export: entities/cluster#offeredOf
+architecture/narrow-exports: unused-export: entities/external-wallet#WatchOptions
+architecture/narrow-exports: unused-export: entities/project#AccountLimitExceeded
+architecture/narrow-exports: unused-export: entities/project#LimitReason
+architecture/narrow-exports: unused-export: entities/project#PROJECT_LIMITS
+architecture/narrow-exports: unused-export: entities/tutorial#DefinitionError
+architecture/narrow-exports: unused-export: entities/tutorial#Files
+architecture/narrow-exports: unused-export: entities/tutorial#LoadedDefinition
+architecture/narrow-exports: unused-export: entities/tutorial#RefusedError
+architecture/narrow-exports: unused-export: entities/tutorial#Repeat
+architecture/narrow-exports: unused-export: entities/tutorial#START_LADDER
+architecture/narrow-exports: unused-export: entities/tutorial#SayBeat
+architecture/narrow-exports: unused-export: entities/tutorial#WriteBeat
+architecture/narrow-exports: unused-export: entities/tutorial#argName
+architecture/narrow-exports: unused-export: entities/tutorial#checkDefinition
+architecture/narrow-exports: unused-export: entities/tutorial#conversationProgressOf
+architecture/narrow-exports: unused-export: entities/tutorial#docForLink
+architecture/narrow-exports: unused-export: entities/tutorial#formatError
+architecture/narrow-exports: unused-export: entities/tutorial#loadDefinitionsWith
+architecture/narrow-exports: unused-export: entities/tutorial#progressOf
+architecture/narrow-exports: unused-export: entities/tutorial#sectionOf
+architecture/narrow-exports: unused-export: features/auth#AccountDeleted
+architecture/narrow-exports: unused-export: features/auth#DeletionFailure
+architecture/narrow-exports: unused-export: features/auth#DeletionFailureReason
+architecture/narrow-exports: unused-export: features/auth#SignInFailure
+architecture/narrow-exports: unused-export: features/cli-deploy#BaseCliDeployGuide
+architecture/narrow-exports: unused-export: features/cli-deploy#BaseCliDeployGuideProps
+architecture/narrow-exports: unused-export: features/cli-deploy#BaseDownloadProgram
+architecture/narrow-exports: unused-export: features/cli-deploy#BaseDownloadProgramProps
+architecture/narrow-exports: unused-export: features/cli-deploy#CliDeployGuideProps
+architecture/narrow-exports: unused-export: features/cli-deploy#DownloadNote
+architecture/narrow-exports: unused-export: features/cli-deploy#cliDeployTelemetry
+architecture/narrow-exports: unused-export: features/deploy#BaseNotEnoughSolProps
+architecture/narrow-exports: unused-export: features/deploy#DeployCluster
+architecture/narrow-exports: unused-export: features/deploy#DeployFailedStep
+architecture/narrow-exports: unused-export: features/deploy#StageStop
+architecture/narrow-exports: unused-export: features/deploy#answerBackup
+architecture/narrow-exports: unused-export: features/deploy#deployTelemetry
+architecture/narrow-exports: unused-export: features/deploy#isBackupAnswered
+architecture/narrow-exports: unused-export: features/docs-link#BaseBrokenLinkProps
+architecture/narrow-exports: unused-export: features/docs-link#BaseRunButton
+architecture/narrow-exports: unused-export: features/docs-link#BaseRunButtonProps
+architecture/narrow-exports: unused-export: features/docs-link#BaseRunCallout
+architecture/narrow-exports: unused-export: features/docs-link#BaseRunCalloutProps
+architecture/narrow-exports: unused-export: features/docs-link#BaseRunConfirm
+architecture/narrow-exports: unused-export: features/docs-link#BaseRunConfirmProps
+architecture/narrow-exports: unused-export: features/docs-link#DOCS_HOME
+architecture/narrow-exports: unused-export: features/docs-link#DecodedDocsLink
+architecture/narrow-exports: unused-export: features/docs-link#DocsLink
+architecture/narrow-exports: unused-export: features/docs-link#DocsLinkFailure
+architecture/narrow-exports: unused-export: features/docs-link#LinkState
+architecture/narrow-exports: unused-export: features/docs-link#MAX_DOCS_LINK_BYTES
+architecture/narrow-exports: unused-export: features/docs-link#MAX_LINK_SOL
+architecture/narrow-exports: unused-export: features/docs-link#RunAnswer
+architecture/narrow-exports: unused-export: features/docs-link#RunOutcome
+architecture/narrow-exports: unused-export: features/docs-link#RunSourceInfo
+architecture/narrow-exports: unused-export: features/docs-link#RunState
+architecture/narrow-exports: unused-export: features/docs-link#encodeDocsLink
+architecture/narrow-exports: unused-export: features/feedback#FeedbackProvider
+architecture/narrow-exports: unused-export: features/feedback#FeedbackProviderContext
+architecture/narrow-exports: unused-export: features/feedback#FeedbackValues
+architecture/narrow-exports: unused-export: features/fund-wallet#AirdropState
+architecture/narrow-exports: unused-export: features/fund-wallet#BaseFundDialog
+architecture/narrow-exports: unused-export: features/fund-wallet#BaseFundDialogProps
+architecture/narrow-exports: unused-export: features/fund-wallet#BaseWalletChip
+architecture/narrow-exports: unused-export: features/fund-wallet#BaseWalletChipProps
+architecture/narrow-exports: unused-export: features/fund-wallet#FaucetRefusedToastProps
+architecture/narrow-exports: unused-export: features/fund-wallet#FundCluster
+architecture/narrow-exports: unused-export: features/fund-wallet#FundDialog
+architecture/narrow-exports: unused-export: features/fund-wallet#FundDialogProps
+architecture/narrow-exports: unused-export: features/fund-wallet#FundFailure
+architecture/narrow-exports: unused-export: features/fund-wallet#FundFrom
+architecture/narrow-exports: unused-export: features/fund-wallet#FundPayer
+architecture/narrow-exports: unused-export: features/fund-wallet#FundWalletOption
+architecture/narrow-exports: unused-export: features/fund-wallet#WalletChipProps
+architecture/narrow-exports: unused-export: features/fund-wallet#onDidRequestFundDialog
+architecture/narrow-exports: unused-export: features/gist#BaseShareGistProps
+architecture/narrow-exports: unused-export: features/gist#ExportFailure
+architecture/narrow-exports: unused-export: features/gist#ExportResult
+architecture/narrow-exports: unused-export: features/gist#GistCopiedLink
+architecture/narrow-exports: unused-export: features/gist#GistExportFailure
+architecture/narrow-exports: unused-export: features/gist#GistFiles
+architecture/narrow-exports: unused-export: features/gist#GistFormatError
+architecture/narrow-exports: unused-export: features/gist#GistFormatReason
+architecture/narrow-exports: unused-export: features/gist#GistImportFailure
+architecture/narrow-exports: unused-export: features/gist#GistImportSource
+architecture/narrow-exports: unused-export: features/gist#GistVisibility
+architecture/narrow-exports: unused-export: features/gist#MANIFEST_NAME
+architecture/narrow-exports: unused-export: features/gist#MAX_GIST_BYTES
+architecture/narrow-exports: unused-export: features/gist#MAX_GIST_FILES
+architecture/narrow-exports: unused-export: features/gist#ShareAction
+architecture/narrow-exports: unused-export: features/gist#ShareFailure
+architecture/narrow-exports: unused-export: features/gist#ShareFiles
+architecture/narrow-exports: unused-export: features/gist#ShareGistDeps
+architecture/narrow-exports: unused-export: features/gist#ShareGistOptions
+architecture/narrow-exports: unused-export: features/gist#ShareGistProject
+architecture/narrow-exports: unused-export: features/gist#ShareStep
+architecture/narrow-exports: unused-export: features/gist#exportProjectWith
+architecture/narrow-exports: unused-export: features/gist#fromGistFiles
+architecture/narrow-exports: unused-export: features/gist#gistTelemetry
+architecture/narrow-exports: unused-export: features/gist#isExportablePath
+architecture/narrow-exports: unused-export: features/gist#measureGist
+architecture/narrow-exports: unused-export: features/gist#toGistFiles
+architecture/narrow-exports: unused-export: features/idl-build-guide#BaseIdlBuildGuide
+architecture/narrow-exports: unused-export: features/idl-build-guide#BaseIdlBuildGuideProps
+architecture/narrow-exports: unused-export: features/idl-build-guide#Download
+architecture/narrow-exports: unused-export: features/idl-build-guide#GuideSurface
+architecture/narrow-exports: unused-export: features/idl-build-guide#IdlBuildGuideProps
+architecture/narrow-exports: unused-export: features/idl-build-guide#idlBuildGuideTelemetry
+architecture/narrow-exports: unused-export: features/new-project#ImportFromUrlProps
+architecture/narrow-exports: unused-export: features/new-project#newProjectTelemetry
+architecture/narrow-exports: unused-export: features/program-idl#IdlCommandRefusalReason
+architecture/narrow-exports: unused-export: features/program-idl#IdlSendFailedError
+architecture/narrow-exports: unused-export: features/program-idl#IdlUploadResult
+architecture/narrow-exports: unused-export: features/program-idl#NotProgramAuthorityError
+architecture/narrow-exports: unused-export: features/program-idl#ProjectIdlUpload
+architecture/narrow-exports: unused-export: features/program-idl#UnfinishedUpload
+architecture/narrow-exports: unused-export: features/program-idl#fetchProgramMetadataIdl
+architecture/narrow-exports: unused-export: features/program-idl#programIdlTelemetry
+architecture/narrow-exports: unused-export: features/program-idl#uploadProjectIdl
+architecture/narrow-exports: unused-export: features/program-interact#InteractFailedPhase
+architecture/narrow-exports: unused-export: features/program-keypair#BaseProgramKeypair
+architecture/narrow-exports: unused-export: features/program-keypair#BaseProgramKeypairProps
+architecture/narrow-exports: unused-export: features/program-keypair#KeypairNote
+architecture/narrow-exports: unused-export: features/program-keypair#programKeypairTelemetry
+architecture/narrow-exports: unused-export: features/project-export#ConvertProfile
+architecture/narrow-exports: unused-export: features/project-export#projectExportTelemetry
+architecture/narrow-exports: unused-export: features/project-files#ExportVia
+architecture/narrow-exports: unused-export: features/project-files#Exported
+architecture/narrow-exports: unused-export: features/project-files#ImportReason
+architecture/narrow-exports: unused-export: features/project-files#ImportVia
+architecture/narrow-exports: unused-export: features/project-files#projectFilesTelemetry
+architecture/narrow-exports: unused-export: features/run#RunErrorReason
+architecture/narrow-exports: unused-export: features/run#RunOutcome
+architecture/narrow-exports: unused-export: features/unknown-command#UnknownCommand
+architecture/narrow-exports: unused-export: widgets/app-nav#AppNavProps
+architecture/narrow-exports: unused-export: widgets/app-nav#NavItem
+architecture/narrow-exports: unused-export: widgets/app-nav#NavPage
+architecture/narrow-exports: unused-export: widgets/app-nav#navTelemetry
+architecture/narrow-exports: unused-export: widgets/assistant#AssistantComposer
+architecture/narrow-exports: unused-export: widgets/assistant#AssistantProps
+architecture/narrow-exports: unused-export: widgets/assistant#AssistantWiden
+architecture/narrow-exports: unused-export: widgets/assistant#BaseAssistantComposer
+architecture/narrow-exports: unused-export: widgets/assistant#BaseAssistantHead
+architecture/narrow-exports: unused-export: widgets/assistant#BaseAssistantHeadProps
+architecture/narrow-exports: unused-export: widgets/assistant#BaseEffortMenu
+architecture/narrow-exports: unused-export: widgets/assistant#BaseModelMenu
+architecture/narrow-exports: unused-export: widgets/assistant#BaseThread
+architecture/narrow-exports: unused-export: widgets/assistant#ComposerContextChip
+architecture/narrow-exports: unused-export: widgets/assistant#ConnectVia
+architecture/narrow-exports: unused-export: widgets/assistant#DefaultBackend
+architecture/narrow-exports: unused-export: widgets/assistant#EFFORT_LABELS
+architecture/narrow-exports: unused-export: widgets/assistant#ModelOption
+architecture/narrow-exports: unused-export: widgets/assistant#ModelShown
+architecture/narrow-exports: unused-export: widgets/assistant#Thread
+architecture/narrow-exports: unused-export: widgets/assistant#Turn
+architecture/narrow-exports: unused-export: widgets/assistant#TurnPhase
+architecture/narrow-exports: unused-export: widgets/assistant#modelOptions
+architecture/narrow-exports: unused-export: widgets/catalog#CatalogPage
+architecture/narrow-exports: unused-export: widgets/catalog#CatalogSlot
+architecture/narrow-exports: unused-export: widgets/catalog#CatalogVia
+architecture/narrow-exports: unused-export: widgets/catalog#NewProject
+architecture/narrow-exports: unused-export: widgets/catalog#NewProjectState
+architecture/narrow-exports: unused-export: widgets/catalog#ProgramsPage
+architecture/narrow-exports: unused-export: widgets/catalog#TutorialsPage
+architecture/narrow-exports: unused-export: widgets/catalog#catalogTelemetry
+architecture/narrow-exports: unused-export: widgets/catalog#useNewProject
+architecture/narrow-exports: unused-export: widgets/client-project-bar#BaseClientProjectBar
+architecture/narrow-exports: unused-export: widgets/client-project-bar#BaseClientProjectBarProps
+architecture/narrow-exports: unused-export: widgets/home#Home
+architecture/narrow-exports: unused-export: widgets/home#HomeAsk
+architecture/narrow-exports: unused-export: widgets/home#HomeLeaveVia
+architecture/narrow-exports: unused-export: widgets/home#HomeSlot
+architecture/narrow-exports: unused-export: widgets/home#HomeState
+architecture/narrow-exports: unused-export: widgets/home#PageView
+architecture/narrow-exports: unused-export: widgets/home#PhoneHome
+architecture/narrow-exports: unused-export: widgets/home#homeTelemetry
+architecture/narrow-exports: unused-export: widgets/layout-shell#LayoutShellProps
+architecture/narrow-exports: unused-export: widgets/layout-shell#StageConsole
+architecture/narrow-exports: unused-export: widgets/layout-shell#TutorialFrameSlot
+architecture/narrow-exports: unused-export: widgets/layout-shell#TutorialNavState
+architecture/narrow-exports: unused-export: widgets/layout-shell#TutorialPhoneSlot
+architecture/narrow-exports: unused-export: widgets/layout-shell#TutorialSpace
+architecture/narrow-exports: unused-export: widgets/layout-shell#layoutTelemetry
+architecture/narrow-exports: unused-export: widgets/observability#ObservabilityProps
+architecture/narrow-exports: unused-export: widgets/overlays#BaseStaleReleaseCallout
+architecture/narrow-exports: unused-export: widgets/overlays#ModalFrameProps
+architecture/narrow-exports: unused-export: widgets/overlays#ModalIdContext
+architecture/narrow-exports: unused-export: widgets/overlays#ModalPage
+architecture/narrow-exports: unused-export: widgets/overlays#ModalSize
+architecture/narrow-exports: unused-export: widgets/overlays#ModalSubmit
+architecture/narrow-exports: unused-export: widgets/overlays#OpenFocus
+architecture/narrow-exports: unused-export: widgets/overlays#SubmitVariant
+architecture/narrow-exports: unused-export: widgets/overlays#overlayTelemetry
+architecture/narrow-exports: unused-export: widgets/overlays#useModalIdIfAny
+architecture/narrow-exports: unused-export: widgets/session-footer#sessionTelemetry
+architecture/narrow-exports: unused-export: widgets/setup-list#SetupListProps
+architecture/narrow-exports: unused-export: widgets/setup-list#setupTelemetry
+architecture/narrow-exports: unused-export: widgets/status#StatusActions
+architecture/narrow-exports: unused-export: widgets/status#StatusProps
+architecture/narrow-exports: unused-export: widgets/status#statusTelemetry
+architecture/narrow-exports: unused-export: widgets/tutorial-conversation#ComposerTurn
+architecture/narrow-exports: unused-export: widgets/tutorial-conversation#ConversationSteps
+architecture/narrow-exports: unused-export: widgets/tutorial-conversation#PhoneStep
+architecture/narrow-exports: unused-export: widgets/tutorial-conversation#requestStepJump
+architecture/narrow-exports: unused-export: widgets/tutorial-conversation#tutorialTelemetry
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#BaseTutorialPhoneHeadProps
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#HeadSpaceSource
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#PhoneStep
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#SpaceSource
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#TutorialFrame
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#TutorialSpace
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#UseTutorialFrame
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#UseTutorialFrameOptions
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#UseTutorialSpace
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#UseTutorialSpaceOptions
+architecture/narrow-exports: unused-export: widgets/tutorial-frame#tutorialFrameTelemetry
+architecture/narrow-exports: unused-export: widgets/tutorial-workspace#LineMarks
+architecture/narrow-exports: unused-export: widgets/tutorial-workspace#TerminalStatus
+architecture/narrow-exports: unused-export: widgets/tutorial-workspace#TerminalTone
+architecture/narrow-exports: unused-export: widgets/tutorial-workspace#TutorialTerminal
+architecture/narrow-exports: unused-export: widgets/tutorial-workspace#TutorialWorkspaceProps
+architecture/narrow-exports: unused-export: widgets/tutorial-workspace#tutorialWorkspaceTelemetry
+specs/scenario-has-test: client-v2-auth: A blocked popup
+specs/scenario-has-test: client-v2-auth: A completed sign-in
+specs/scenario-has-test: client-v2-auth: The sign-in request does not reach the server
+specs/scenario-has-test: client-v2-layout: The editor on a desk
+specs/scenario-has-test: client-v2-layout: The editor on a phone
+specs/scenario-has-test: client-v2-lessons: How the step is checked
+specs/scenario-has-test: client-v2-lessons: One row at 1440
+specs/scenario-has-test: client-v2-lessons: One row at 834
+specs/scenario-has-test: client-v2-lessons: Starting a tutorial lands on the code
+specs/scenario-has-test: client-v2-lessons: Statuses on entry
+specs/scenario-has-test: client-v2-lessons: The band and the bar on a phone
+specs/scenario-has-test: client-v2-lessons: The page has no footer
+specs/scenario-has-test: client-v2-logging: A Sentry import in another logger provider
+specs/scenario-has-test: client-v2-logging: A bound logger
+specs/scenario-has-test: client-v2-logging: A component throws while rendering
+specs/scenario-has-test: client-v2-logging: A console call in a feature
+specs/scenario-has-test: client-v2-logging: A console call in a route
+specs/scenario-has-test: client-v2-logging: A driver error in a route
+specs/scenario-has-test: client-v2-logging: A module-level logger and a later initLogger
+specs/scenario-has-test: client-v2-logging: A per-call namespace
+specs/scenario-has-test: client-v2-logging: A reported error
+specs/scenario-has-test: client-v2-logging: A reported server error with Sentry on
+specs/scenario-has-test: client-v2-logging: A request's body, cookies and headers
+specs/scenario-has-test: client-v2-logging: A string is thrown
+specs/scenario-has-test: client-v2-logging: An error during start-up
+specs/scenario-has-test: client-v2-logging: An error from production
+specs/scenario-has-test: client-v2-logging: An error not marked for reporting
+specs/scenario-has-test: client-v2-logging: An unhandled rejection
+specs/scenario-has-test: client-v2-logging: Console output
+specs/scenario-has-test: client-v2-logging: No DSN
+specs/scenario-has-test: client-v2-logging: Output of the user's code
+specs/scenario-has-test: client-v2-logging: Production threshold
+specs/scenario-has-test: client-v2-logging: Requesting a source map
+specs/scenario-has-test: client-v2-logging: The app's configuration
+specs/scenario-has-test: client-v2-logging: The default namespace
+specs/scenario-has-test: client-v2-observability: A child throws while rendering
+specs/scenario-has-test: client-v2-observability: A child's first render
+specs/scenario-has-test: client-v2-observability: A deployment without ids
+specs/scenario-has-test: client-v2-observability: No ids
+specs/scenario-has-test: client-v2-observability: StrictMode renders twice
+specs/scenario-has-test: client-v2-observability: The app starts
+specs/scenario-has-test: client-v2-overlays: A long toast at the bottom left
+specs/scenario-has-test: client-v2-stages: A failed deploy
+specs/scenario-has-test: client-v2-stages: An instruction that takes nothing
+specs/scenario-has-test: client-v2-stages: An instruction with one argument and two accounts
+specs/scenario-has-test: client-v2-stages: Copy appears with a value
+specs/scenario-has-test: client-v2-stages: Deploy before a build
+specs/scenario-has-test: client-v2-telemetry: A change adds an event
+specs/scenario-has-test: client-v2-telemetry: A change touches a slice without changing its events
+specs/scenario-has-test: client-v2-telemetry: A failure is tracked
+specs/scenario-has-test: client-v2-telemetry: A map with a wide key type
+specs/scenario-has-test: client-v2-telemetry: A measurement id is set
+specs/scenario-has-test: client-v2-telemetry: A misspelt name or wrong parameter at a call site
+specs/scenario-has-test: client-v2-telemetry: A name at the limit
+specs/scenario-has-test: client-v2-telemetry: A name over the GA4 limit
+specs/scenario-has-test: client-v2-telemetry: A slice with server code only
+specs/scenario-has-test: client-v2-telemetry: A slice without a telemetry file
+specs/scenario-has-test: client-v2-telemetry: An event before gtag.js loads
+specs/scenario-has-test: client-v2-telemetry: An event before initialisation
+specs/scenario-has-test: client-v2-telemetry: An event from a dialog inside a widget
+specs/scenario-has-test: client-v2-telemetry: An event from code outside React
+specs/scenario-has-test: client-v2-telemetry: An event without a doc comment
+specs/scenario-has-test: client-v2-telemetry: An object is passed as a parameter
+specs/scenario-has-test: client-v2-telemetry: An unregistered prefix
+specs/scenario-has-test: client-v2-telemetry: No measurement id
+specs/scenario-has-test: client-v2-telemetry: Rendering on the server or in a test without initialisation
+specs/scenario-has-test: client-v2-telemetry: Two slices register the same prefix
+specs/scenario-has-test: client-v2-themes: A sheet's edge in the dark theme
+specs/scenario-has-test: client-v2-tutorials: A card on a phone
+specs/scenario-has-test: client-v2-tutorials: A first visit
+specs/scenario-has-test: client-v2-tutorials: A search with no match
+specs/scenario-has-test: client-v2-tutorials: A started tutorial's card
+specs/scenario-has-test: client-v2-tutorials: Everything done
+specs/scenario-has-test: client-v2-tutorials: Filtering by framework
+specs/scenario-has-test: client-v2-tutorials: Hello Anchor half done
+specs/scenario-has-test: client-v2-tutorials: Measuring the filter
+specs/scenario-has-test: client-v2-tutorials: New project lists the same cards
+specs/scenario-has-test: client-v2-tutorials: Opening a tutorial from its card
+specs/scenario-has-test: client-v2-tutorials: Show all
+specs/scenario-has-test: client-v2-tutorials: The banner gives way to a search
+specs/scenario-has-test: client-v2-tutorials: The banner moves on
+specs/scenario-has-test: client-v2-tutorials: The start lists the three v2 lessons
+specs/scenario-has-test: client-v2-tutorials: The word over a card's name
+specs/scenario-has-test: project-conflict-resolution: The banner on a phone
+specs/scenario-has-test: wallet-signing: A build with a key origin uses the key-origin provider
+specs/scenario-has-test: wallet-signing: A frame on another origin is ignored
+specs/scenario-has-test: wallet-signing: A message that is a transaction
+specs/scenario-has-test: wallet-signing: An account the provider holds no key for
+specs/scenario-has-test: wallet-signing: Import a file that is not a key
+specs/scenario-has-test: wallet-signing: No reply carries the key
+specs/scenario-has-test: wallet-signing: Setup makes the first account
+specs/scenario-has-test: wallet-signing: The dialog stays open while the panel works
+specs/scenario-has-test: wallet-signing: The first account cannot be made
+specs/scenario-has-test: wallet-signing: The key bytes handed out are a copy
+specs/scenario-has-test: wallet-signing: The key page refuses another app origin
+specs/scenario-has-test: wallet-signing: The local provider signs for an account
+specs/scenario-has-test: wallet-signing: The page's wallet signs through the key page
+specs/scenario-has-test: wallet-signing: The user closes Add without adding
+specs/scenario-has-test: wallet-signing: The wallet and Deploy share the first account
+specs/scenario-has-test: wallet-signing: solana balance with the built-in wallet
+specs/scenario-has-test: wallet-storage: A new wallet under the key-origin provider
+specs/scenario-has-test: wallet-storage: Remove stores the record, then forgets the key
+specs/scenario-has-test: wallet-storage: The key cannot be forgotten
+specs/scenario-has-test: wallet-storage: The key origin setting is dropped after the move
+specs/scenario-has-test: wallet-storage: The key page does not confirm one key
+specs/scenario-has-test: wallet-storage: The page's record names a key the key page lacks
+specs/scenario-has-test: wallet-storage: The record lands only in localStorage while the store lists the account
+specs/scenario-has-test: wallet-storage: The record without the account cannot be stored
+specs/scenario-has-test: wallet-storage: The store refuses a localStorage wallet
+specs/scenario-has-test: wallet-storage: The store refuses the record without keys
+specs/scenario-has-test: wallet-storage: The store refuses the set-aside write
+specs/scenario-has-test: wallet-storage: The stored record is not a wallet
+specs/scenario-has-test: wallet-storage: The stored record is not a wallet, and localStorage holds one
+specs/test-names-one-scenario: assistant-ai-status: No key configured, a key without sign-in
+specs/test-names-one-scenario: assistant-ai-status: No key configured, sign-in without a key
+specs/test-names-one-scenario: client-run: Test on a link's test file asks first too
+specs/test-names-one-scenario: client-run: The explorer's Run after adding a program
+specs/test-names-one-scenario: client-v2-buttons: A first build stops from the stage
+specs/test-names-one-scenario: client-v2-buttons: The ring brand button's label reads in the dark theme
+specs/test-names-one-scenario: client-v2-buttons: The ring brand button's label reads in the light theme
+specs/test-names-one-scenario: client-v2-custom-rpcs: The airdrop help names testnet SOL on a testnet RPC
+specs/test-names-one-scenario: client-v2-editor-head: A file picked in the docked tree takes the tab
+specs/test-names-one-scenario: client-v2-editor-head: A file picked in the tree takes the tab
+specs/test-names-one-scenario: client-v2-editor-head: A first visit too narrow to dock
+specs/test-names-one-scenario: client-v2-editor-head: File actions from the docked tree
+specs/test-names-one-scenario: client-v2-files: Show files with the tree undocked
+specs/test-names-one-scenario: client-v2-layout: A page over Home goes back to Home
+specs/test-names-one-scenario: client-v2-layout: A page over a lesson goes back to it
+specs/test-names-one-scenario: client-v2-stages: Interact
+specs/test-names-one-scenario: client-v2-stages: Open in editor goes to Write on the faulty file
+specs/test-names-one-scenario: client-v2-stages: Open in editor on a phone shows the code, not the chat
+specs/test-names-one-scenario: client-v2-stages: a file picked on a phone's menu page shows its code
+specs/test-names-one-scenario: client-v2-status: A stage whose code is gone after the reload points to a reload
+specs/test-names-one-scenario: client-v2-status: A stage whose code is gone reloads the page once
+specs/test-names-one-scenario: client-v2-status: Offline, a stage not loaded yet keeps the app up
+specs/test-names-one-scenario: client-v2-themes: Switching from a saved light to dark
+specs/test-names-one-scenario: client-v2-wallet-funding: No wallet installed
+specs/test-names-one-scenario: project-code-sandbox: A message to sign that is not bytes fails the call, not the run
+specs/test-names-one-scenario: project-code-sandbox: A run whose frame reloads ends
+specs/test-names-one-scenario: project-code-sandbox: The runtime is served sandboxed, for the app's frames only
+specs/test-names-one-scenario: project-code-sandbox: The runtime refuses to start on the app's origin
+specs/test-names-one-scenario: project-tracking: The lead is away
+specs/test-names-one-scenario: tutorial-runs: A refusal for another reason
+specs/test-names-one-scenario: wallet-storage: An unavailable wallet saves nothing over the stored one
+specs/test-names-one-scenario: wallet-storage: The wallet survives a reload
+specs/test-names-one-scenario: wallet-storage: Two tabs load at once

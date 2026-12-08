@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { PHONE } from "../src/test-utils/fixtures/viewports";
 import { expect, LONG, startProject, stubAiStatus, test } from "./fixtures";
-import { PHONE, waitForPhonePage } from "./viewports";
+import { waitForPhonePage } from "./viewports";
 
 /**
  * A long model name in the composer, laid out by a real browser: unit tests

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import { DESK, TABLET } from "../src/test-utils/fixtures/viewports";
 import { expect, LONG, test } from "./fixtures";
-import { DESK, TABLET } from "./viewports";
 
 /**
  * The document never scrolls; only the app's own panes do. On iPad Safari a

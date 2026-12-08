@@ -680,7 +680,7 @@ const Monaco = () => {
       if (!lang) return;
 
       let formatRust;
-      const isCurrentFileRust = lang.name === "Rust";
+      const isCurrentFileRust = PgLanguage.isRust(lang);
       if (isCurrentFileRust) {
         formatRust = async () => {
           const currentContent = editor.getValue();
@@ -954,7 +954,7 @@ const Monaco = () => {
 
       // Update in editor
       const currentLang = PgExplorer.getCurrentFileLanguage();
-      if (currentLang?.name !== "Rust") return;
+      if (!PgLanguage.isRust(currentLang)) return;
 
       const model = editor.getModel();
       if (!model) return;

@@ -1,18 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 
-import {
-  expect,
-  home,
-  LONG,
-  newProjectPage,
-  projectRow,
-  stubPrograms,
-  test,
-} from "./fixtures";
-import { DESK } from "./viewports";
+import { DESK } from "../src/test-utils/fixtures/viewports";
+import { expect, home, LONG, projectRow, stubPrograms, test } from "./fixtures";
 
 /**
- * New project, Tutorials and Programs are history entries of their own:
+ * Tutorials and Programs are history entries of their own (the navigation's
+ * New project opens a dialog; its page is reached by link, in
+ * `new-project.e2e.spec.ts`):
  * each keeps its path while it shows, Back closes it onto what it showed
  * over, Forward opens it again, and a reload stays on it (HOO-2719).
  */
@@ -30,7 +24,6 @@ const PAGES: Array<{
   path: RegExp;
   shown: (page: Page) => Locator;
 }> = [
-  { item: "New project", path: /\/new\/?$/, shown: newProjectPage },
   {
     item: "Tutorials",
     path: /\/tutorials\/?$/,

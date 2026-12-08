@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import { DESK } from "../src/test-utils/fixtures/viewports";
 import { expect, test } from "./fixtures";
-import { DESK } from "./viewports";
 
 /**
  * The composer's input after the assistant is folded and opened again. Flow

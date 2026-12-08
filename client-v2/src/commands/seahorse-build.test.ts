@@ -1,5 +1,6 @@
 // Spec client-v2-layout: after its removal Seahorse gets no handling of its
-// own. Outside `commands/build/`, whose folder name the spec-coverage gate
+// own: its Python is a file the build server does not take. Outside
+// `commands/build/`, whose folder name the spec-coverage gate
 // skips; it mocks the utils barrel as `build/build.test.ts` does.
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,11 +18,6 @@ const utils = vi.hoisted(() => ({
     PATHS: { ROOT_DIR_PATH: "/" },
   },
   PgCommon: { joinPaths: (...paths: string[]) => paths.join("") },
-  PgLanguage: {
-    getFromPath: (path: string) => ({
-      name: path.endsWith(".py") ? "Python" : "Rust",
-    }),
-  },
   PgGlobal: { update: vi.fn() },
   PgProgramInfo: {
     update: vi.fn(),
@@ -37,7 +33,17 @@ const utils = vi.hoisted(() => ({
   },
   PgSettings: { build: { flags: {} } },
 }));
-vi.mock("../utils", () => utils);
+vi.mock("../utils", async () => {
+  const { PgLanguage } = await vi.importActual<
+    typeof import("../utils/language")
+  >("../utils/language");
+  // Not `LANGUAGES`: it imports the utils barrel this file mocks
+  PgLanguage.all = [
+    { name: "Rust", extensions: ["rs"] },
+    { name: "Python", extensions: ["py"] },
+  ] as never;
+  return Object.assign(utils, { PgLanguage });
+});
 vi.mock("../views/sidebar/assistant/bridge/build-output", () => ({
   PgBuildOutput: { set: vi.fn() },
 }));
@@ -45,17 +51,14 @@ vi.mock("../views/sidebar/assistant/bridge/build-output", () => ({
 const { build } = await import("./build/build");
 
 describe("client-v2-layout: Building a Seahorse project", () => {
-  it("sends its src/ files to the build server as any project's", async () => {
+  it("refuses it as a src/ with no Rust source, asking nothing of the server", async () => {
     utils.PgExplorer.files = { "/p/src/fizzbuzz.py": { content: PYTHON } };
-    utils.PgServer.build.mockResolvedValue({ stderr: "", idl: undefined });
 
-    await (
-      build.handle as (input: { signal: AbortSignal }) => Promise<unknown>
-    )({ signal: new AbortController().signal });
-
-    expect(utils.PgServer.build).toHaveBeenCalledWith(
-      expect.objectContaining({ files: [["/src/fizzbuzz.py", PYTHON]] }),
-      expect.anything()
-    );
+    await expect(
+      (build.handle as (input: { signal: AbortSignal }) => Promise<unknown>)({
+        signal: new AbortController().signal,
+      })
+    ).rejects.toThrow("Couldn't find any Rust files.");
+    expect(utils.PgServer.build).not.toHaveBeenCalled();
   });
 });

@@ -231,6 +231,33 @@ tester.run("layers/curry-order", rules["curry-order"], {
   ].map(([code, messageId]) => ({ code, errors: [{ messageId }] })),
 });
 
+// The in-source block, the owner folder, and test files are covered through the real config in eslint-layers.test.mjs
+const OWNED = [{ owner: "entities/cluster", literals: ["devnet"] }];
+const JSX = { parserOptions: { ecmaFeatures: { jsx: true } } };
+const OWNED_ERROR = {
+  messageId: "owned",
+  data: { value: "devnet", owner: "entities/cluster" },
+};
+
+tester.run("layers/owned-literal", rules["owned-literal"], {
+  valid: [{ code: 'const x = "devnets";', options: OWNED }],
+  invalid: [
+    { code: "const x = `devnet`;", options: OWNED, errors: [OWNED_ERROR] },
+    {
+      code: "const x = <b>\n  devnet\n</b>;",
+      options: OWNED,
+      languageOptions: JSX,
+      errors: [OWNED_ERROR],
+    },
+    {
+      code: 'const x = <C cluster="devnet" />;',
+      options: OWNED,
+      languageOptions: JSX,
+      errors: [OWNED_ERROR],
+    },
+  ],
+});
+
 describe("layers/alias-across-modules options", () => {
   // A wrong `src` would place no file in a layer and pass everything
   for (const wrong of ["src", path.join(src, "missing")]) {

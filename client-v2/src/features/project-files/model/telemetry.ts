@@ -1,3 +1,4 @@
+import type { ExportProfile } from "@/entities/export-profile";
 import type { NoParams } from "@/shared/lib/telemetry";
 import { createTracker } from "@/shared/lib/telemetry";
 import type {
@@ -13,16 +14,6 @@ export type ImportVia = "github" | "files" | "temporary";
 
 /** Where an export started: the explorer's Export dialog or the settings page */
 export type ExportVia = "dialog" | "settings";
-
-/**
- * How a zip was made: a framework's conversion, the TypeScript profile, or
- * the project's files as they are. The same union as `ExportProfile` in
- * `features/project-export`, which declares the conversions and which this
- * slice may not import (a feature never imports another feature); the two
- * change together, and a profile added there without one here fails to
- * compile where the dialog hands the export's result to this slice
- */
-export type ExportProfile = "anchor" | "native" | "typescript" | "as-is";
 
 /**
  * Why an import or a GitHub link view failed (spec `client-v2-project-files`,

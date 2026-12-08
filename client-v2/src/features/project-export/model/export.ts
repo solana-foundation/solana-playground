@@ -1,12 +1,12 @@
+import type {
+  ConvertedProfile,
+  ExportProfile,
+} from "@/entities/export-profile";
 import { addImports, fetchJSDependencyMap } from "@/frameworks/common";
 import type { TupleFiles } from "@/utils";
 import { PgConnection, PgFramework } from "@/utils";
 
-import type {
-  ConvertedProfile,
-  ConvertProfile,
-  ExportProfile,
-} from "./telemetry";
+import type { ConvertProfile } from "./telemetry";
 import { projectExportTelemetry } from "./telemetry";
 import { toNodeProjectWith, toPublicEndpoint } from "./typescript-profile";
 
@@ -15,8 +15,7 @@ export type ProjectKind = "program" | "no-program";
 
 /**
  * The frameworks as the events name them; keyed by every `FrameworkName`, so
- * a new framework does not compile until it has a profile here and in
- * `ConvertedProfile`
+ * a new framework does not compile until it has a profile here
  */
 const FRAMEWORK_PROFILES: Record<FrameworkName, ConvertedProfile> = {
   Anchor: "anchor",

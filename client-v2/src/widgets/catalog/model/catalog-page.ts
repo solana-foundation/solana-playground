@@ -59,7 +59,7 @@ const subscribe = (cb: () => void) => {
  * by Back or Forward opens or closes its page.
  *
  * The page closes only on what the user picks: a card's Open finishing
- * (`useCardOpen`) or Start from scratch finishing (New project), a path
+ * (`useCardOpen`) or a project made in the New project dialog, a path
  * other than the page's own (a tutorial's route
  * among them), a project in the list (`onPicked`), Home or another page in the
  * navigation (`AppNav`), and the product asking for the assistant, which is

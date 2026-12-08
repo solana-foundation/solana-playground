@@ -1,7 +1,10 @@
 import { PgSession } from "../../features/auth";
 import { PgAccountList } from "../../features/persistence/model/account-list";
 import { report } from "../../features/persistence/model/diagnostics";
-import { reconcile } from "../../features/persistence/model/project-restore";
+import {
+  isWorkspaceListMissing,
+  reconcile,
+} from "../../features/persistence/model/project-restore";
 import { PgProjectSync } from "../../features/persistence/model/project-sync";
 import {
   isSyncedWorkspaceFile,
@@ -135,6 +138,9 @@ export const projectSync = (): Disposable => {
     }
   };
 
+  /** Whether the explorer showed a link's view at its last init or switch */
+  let isLastViewTemporary = PgExplorer.isTemporary;
+
   // Contents, then the shape of the tree. A rename or delete changes what the
   // snapshot should contain just as much as an edit does.
   //
@@ -193,6 +199,7 @@ export const projectSync = (): Disposable => {
     // reconcile unable to take the server's copy silently and turned an
     // ordinary "the other device is ahead" into a question.
     PgExplorer.onDidSwitchWorkspace(() => {
+      isLastViewTemporary = PgExplorer.isTemporary;
       flush();
       // A different project, so whatever was flagged was the last one's
       flagged = false;
@@ -330,7 +337,11 @@ export const projectSync = (): Disposable => {
     // being uploaded dozens of times a second.
     //
     // Dropping the second request rather than queueing it is right: a
-    // reconcile already in flight is about to read the same account.
+    // reconcile already in flight is about to read the same account. The one
+    // exception is a pass that stood down for want of the explorer's
+    // workspace list (a link's view); it decided nothing past where it stopped,
+    // so `finally` below asks
+    // again once the list is back.
     //
     // Kept although `reconcile` now runs one pass at a time and queues the
     // rest, which is what keeps this effect's passes apart from the session's.
@@ -341,13 +352,42 @@ export const projectSync = (): Disposable => {
     refreshing = true;
 
     PgProjectSync.holdPushes();
+    let stoodDown = false;
     void reconcile()
-      .catch((e) => report(`reconcile on ${what}`, e))
+      .then(
+        (result) => {
+          stoodDown = !!result.stoodDown;
+        },
+        (e) => report(`reconcile on ${what}`, e)
+      )
       .finally(() => {
         PgProjectSync.releasePushes();
         refreshing = false;
+        // The pass stood down beside a link's view that has closed since, and
+        // whatever closed it may have asked while this one ran -- dropped
+        // above. Asked again, or the account waits for a refocus. Not while
+        // the list is still loading: the init that ends the load asks.
+        if (stoodDown && !isWorkspaceListMissing()) {
+          refresh(`${what} after link`);
+        }
       });
   };
+
+  /**
+   * Leaving a link's view by navigation re-initialises the explorer, and does
+   * not always switch: with no stored workspace it fires only the init, so
+   * nothing else would ask for the pass that stood down beside the link.
+   * Leaving it from the project list switches, which the switch listener
+   * answers; it also resets `isLastViewTemporary`, so a later init is not read as
+   * leaving a view.
+   */
+  subscriptions.push(
+    PgExplorer.onDidInit(() => {
+      const hasLeftLink = isLastViewTemporary && !PgExplorer.isTemporary;
+      isLastViewTemporary = PgExplorer.isTemporary;
+      if (hasLeftLink) refresh("leave link");
+    })
+  );
 
   const onVisibilityChange = () => {
     if (!isVisible()) return flush();

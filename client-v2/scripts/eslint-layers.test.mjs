@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import fs from "node:fs/promises";
+import Module, { createRequire } from "node:module";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
 
-import { untypedEslintAt } from "./lib/untyped-eslint.mjs";
+import { untypedEslintAt, untypedEslintWith } from "./lib/untyped-eslint.mjs";
 
 const cwd = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const ENCODING = "utf8";
 
-const layersConfig = createRequire(import.meta.url)("../eslint-layers.js");
+const requireHere = createRequire(import.meta.url);
+const LAYERS_MODULE = requireHere.resolve("../eslint-layers.js");
+const BASELINE_MODULE = requireHere.resolve("../cluster-name-baseline.json");
+const layersConfig = requireHere(LAYERS_MODULE);
 
 /** The imports `ui-migration` task 1.4 removes, by file */
 const RECORDED_IMPORTS = {
@@ -218,7 +224,7 @@ const ALLOWED = [
 describe("eslint-layers.js linted from a process in the repository root", () => {
   it("still places files in their layers", async () => {
     const root = path.dirname(cwd);
-    const before = process.cwd();
+    const startDir = process.cwd();
     process.chdir(root);
     try {
       const eslint = untypedEslintAt(cwd);
@@ -231,7 +237,7 @@ describe("eslint-layers.js linted from a process in the repository root", () => 
       );
       assert.equal(errors.length, 1, JSON.stringify(result.messages));
     } finally {
-      process.chdir(before);
+      process.chdir(startDir);
     }
   });
 });
@@ -251,6 +257,230 @@ describe("eslint-layers.js", () => {
       assert.deepEqual(await layerMessages(file, code), []);
     });
   }
+});
+
+const OWNED_LITERAL = "layers/owned-literal";
+
+const ownedLiteralErrors = async (file, code) => {
+  const [result] = await untypedEslintAt(cwd).lintText(code, {
+    filePath: file,
+  });
+  return result.messages.filter((m) => m.ruleId === OWNED_LITERAL);
+};
+
+const assertOwnerNamed = (errors) => {
+  assert.equal(errors.length, 1, JSON.stringify(errors));
+  assert.equal(errors[0].severity, 2);
+  assert.match(errors[0].message, /entities\/cluster/);
+};
+
+/** The owned-literal errors of `code` at `file`, read in the enclosing describe's `before` hook */
+const lintedBefore = (file, code) => {
+  let errors;
+  before(async () => {
+    errors = await ownedLiteralErrors(file, code);
+  });
+  return () => errors;
+};
+
+const DEVNET = 'export const c = "devnet";\n';
+const OUTSIDE_OWNER = ["src/widgets/home/model/probe.ts", "api/probe.mjs"];
+
+// Scenario titles stay literal: the coverage check reads only literal titles
+describe("client-v2-layers: A cluster name outside its owner", () => {
+  describe('WHEN a production file under `src/` or `api/` outside `src/entities/cluster/` holds the string `"devnet"`', () => {
+    const errorsOf = OUTSIDE_OWNER.map((file) => lintedBefore(file, DEVNET));
+
+    it("THEN fails `yarn lint` with an error naming `entities/cluster`", () => {
+      for (const errors of errorsOf) assertOwnerNamed(errors());
+    });
+  });
+});
+
+describe("client-v2-layers: A cluster name in a legacy root", () => {
+  describe('WHEN a file under `src/utils/` holds the string `"devnet"`', () => {
+    const errors = lintedBefore("src/utils/probe.ts", DEVNET);
+
+    it("THEN fails `yarn lint` with an error naming `entities/cluster`", () =>
+      assertOwnerNamed(errors()));
+  });
+});
+
+describe("client-v2-layers: A cluster name inside its owner", () => {
+  describe('WHEN a file under `src/entities/cluster/` holds the string `"devnet"`', () => {
+    const errors = lintedBefore("src/entities/cluster/model/probe.ts", DEVNET);
+
+    it("THEN reports no `layers/owned-literal` error", () =>
+      assert.deepEqual(errors(), []));
+  });
+});
+
+describe("client-v2-layers: A cluster name in a test file", () => {
+  describe('WHEN a test file outside `src/entities/cluster/` holds the string `"devnet"`', () => {
+    const errors = lintedBefore("src/widgets/home/model/probe.test.ts", DEVNET);
+
+    it("THEN reports no `layers/owned-literal` error", () =>
+      assert.deepEqual(errors(), []));
+  });
+});
+
+describe("client-v2-layers: A cluster name only in an in-source test block", () => {
+  describe('WHEN a file outside the owner holds the string `"devnet"` only inside its `if (import.meta.vitest)` block', () => {
+    const errors = lintedBefore(
+      "src/widgets/home/model/probe.ts",
+      'if (import.meta.vitest) {\n  console.info("devnet");\n}\n'
+    );
+
+    it("THEN reports no `layers/owned-literal` error", () =>
+      assert.deepEqual(errors(), []));
+  });
+});
+
+describe("client-v2-layers: A cluster name in the else branch of an in-source test block", () => {
+  describe('WHEN a file outside the owner holds the string `"devnet"` in the `else` branch of its `if (import.meta.vitest)` block', () => {
+    const errors = lintedBefore(
+      "src/widgets/home/model/probe.ts",
+      'if (import.meta.vitest) {\n} else {\n  console.info("devnet");\n}\n'
+    );
+
+    it("THEN fails `yarn lint` with an error naming `entities/cluster`", () =>
+      assertOwnerNamed(errors()));
+  });
+});
+
+const STALE = {
+  missing: (file) => `${file} does not exist`,
+  clean: (file) => `${file} spells no cluster name`,
+};
+
+/** Each listed file that `read` finds no text for, or that spells no cluster name, as a {@link STALE} line */
+const staleEntriesWith = (read) => async (files) => {
+  const on = layersConfig.find((o) => Array.isArray(o.rules?.[OWNED_LITERAL]))
+    .rules[OWNED_LITERAL];
+  // The override comes after the baseline's "off", so the rule runs on the listed files
+  const eslint = untypedEslintWith({ [OWNED_LITERAL]: on })(cwd);
+  const stale = [];
+  for (const file of files) {
+    const text = await read(file);
+    if (text === undefined) {
+      stale.push(STALE.missing(file));
+      continue;
+    }
+    const [result] = await eslint.lintText(text, { filePath: file });
+    if (!result.messages.some((m) => m.ruleId === OWNED_LITERAL)) {
+      stale.push(STALE.clean(file));
+    }
+  }
+  return stale;
+};
+
+const readOnDisk = (file) =>
+  fs
+    .readFile(path.join(cwd, file), ENCODING)
+    .catch((e) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
+
+/** The loaded config exposes the baseline only as the `files` of the entry that turns the owned-literal rule off */
+const baselineOf = (config) =>
+  config.find((o) => o.rules?.[OWNED_LITERAL] === "off")?.files ?? [];
+
+/** eslint-layers.js loaded again with `baseline` in place of its JSON file */
+const layersConfigWith = (baseline) => {
+  const saved = [LAYERS_MODULE, BASELINE_MODULE].map((id) => [
+    id,
+    requireHere.cache[id],
+  ]);
+  const stub = new Module(BASELINE_MODULE);
+  stub.exports = baseline;
+  stub.loaded = true;
+  delete requireHere.cache[LAYERS_MODULE];
+  requireHere.cache[BASELINE_MODULE] = stub;
+  try {
+    return requireHere(LAYERS_MODULE);
+  } finally {
+    for (const [id, cached] of saved) requireHere.cache[id] = cached;
+  }
+};
+
+describe("the owned-literal baseline", () => {
+  it("lists, sorted, only files that still spell a cluster name", async () => {
+    const files = baselineOf(layersConfig);
+    assert.deepEqual(await staleEntriesWith(readOnDisk)(files), []);
+    assert.deepEqual(files, files.toSorted());
+  });
+});
+
+const PROBE = "src/widgets/home/model/probe.ts";
+const MISSING = "src/widgets/home/model/missing.ts";
+const probeHolding = (text) => async (file) =>
+  file === PROBE ? text : undefined;
+
+/** The stale entries of the baseline list `listed` loads into eslint-layers.js, read in the enclosing describe's `before` hook */
+const staleOfBaseline = (read, listed) => {
+  let stale;
+  before(async () => {
+    stale = await staleEntriesWith(read)(baselineOf(layersConfigWith(listed)));
+  });
+  return () => stale;
+};
+
+describe("client-v2-layers: A listed file that no longer spells a cluster name", () => {
+  describe("WHEN a file on the rule's baseline list holds no cluster name", () => {
+    const stale = staleOfBaseline(probeHolding("export const c = 1;\n"), [
+      PROBE,
+    ]);
+
+    it("THEN fails `scripts/eslint-layers.test.mjs`, naming the file", () =>
+      assert.deepEqual(stale(), [STALE.clean(PROBE)]));
+  });
+});
+
+describe("client-v2-layers: A listed file that no longer exists", () => {
+  describe("WHEN the rule's baseline list names a file that does not exist", () => {
+    const stale = staleOfBaseline(readOnDisk, [MISSING]);
+
+    it("THEN fails `scripts/eslint-layers.test.mjs`, naming the file", () =>
+      assert.deepEqual(stale(), [STALE.missing(MISSING)]));
+  });
+});
+
+describe("an empty owned-literal baseline", () => {
+  it("still lints, the rule on every file", async () => {
+    const eslint = new ESLint({
+      cwd,
+      overrideConfigFile: true,
+      overrideConfig: layersConfigWith([]),
+    });
+    const [result] = await eslint.lintText(DEVNET, {
+      filePath: "api/probe.mjs",
+    });
+    assert.deepEqual(
+      result.messages.map((m) => m.ruleId),
+      [OWNED_LITERAL]
+    );
+  });
+});
+
+const PACKAGE_JSON = "package.json";
+const LINT_LAYERS = "lint:layers";
+const API_ROOT = "api";
+
+// A package script cannot read layers.json, so it holds a copy this test pins
+describe(`the ${LINT_LAYERS} script`, () => {
+  it("lints each layer of layers.json and api/", async () => {
+    const model = requireHere("../layers.json");
+    const { scripts } = JSON.parse(
+      await fs.readFile(path.join(cwd, PACKAGE_JSON), ENCODING)
+    );
+    const folders = scripts[LINT_LAYERS].split(" ")
+      .filter((word) => !word.startsWith("-"))
+      .slice(1);
+    assert.deepEqual(
+      folders,
+      model.layers
+        .map((layer) => path.posix.join(model.root, layer))
+        .concat(API_ROOT)
+    );
+  });
 });
 
 // A new import across the pair, in a listed file or a newly listed one, or a

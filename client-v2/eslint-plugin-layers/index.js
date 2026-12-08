@@ -6,7 +6,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const LAYERS = new Set(["app", "widgets", "features", "entities", "shared"]);
+const MODEL = require("../layers.json");
+
+const LAYERS = new Set(MODEL.layers);
 
 /** `.mjs` is exempt: plain Node runs it and cannot resolve `@/` */
 const CHECKED_FILE = /\.(tsx?|mts)$/;
@@ -96,7 +98,7 @@ const aliasAcrossModules = {
     },
     messages: {
       alias:
-        '{{to}} is outside this module ({{from}}): write it as "{{alias}}". See client-v2/CLAUDE.md, Layers',
+        '{{to}} is outside this module ({{from}}): write it as "{{alias}}", because a relative path across modules breaks when either module moves. `--fix` rewrites it.',
     },
   },
   create(context) {
@@ -151,7 +153,9 @@ const aliasAcrossModules = {
 };
 
 /** Test files by the names vitest, `node --test` and Playwright collect */
-const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const TEST_FILE = new RegExp(
+  `\\.(${MODEL.testFile.names.join("|")})\\.[cm]?[jt]sx?$`
+);
 
 /** Playwright's folder: its helpers are test code without a test file name */
 const E2E_DIR = path.join(__dirname, "..", "e2e") + path.sep;
@@ -190,16 +194,62 @@ const noTestSpread = {
         ) {
           return;
         }
-        const inBlock = context.sourceCode
-          .getAncestors(node)
-          .some(
-            (ancestor) =>
-              isInSourceGuard(ancestor) &&
-              ancestor.consequent.range[0] <= node.range[0] &&
-              node.range[1] <= ancestor.consequent.range[1]
-          );
-        if (isTestFile || inBlock) {
+        if (isTestFile || isInSourceTest(context.sourceCode, node)) {
           context.report({ node, messageId: "spread" });
+        }
+      },
+    };
+  },
+};
+
+/** Whether `node` sits in the guarded branch of an in-source test block, which the production build drops */
+const isInSourceTest = (sourceCode, node) =>
+  sourceCode
+    .getAncestors(node)
+    .some(
+      (ancestor) =>
+        isInSourceGuard(ancestor) &&
+        ancestor.consequent.range[0] <= node.range[0] &&
+        node.range[1] <= ancestor.consequent.range[1]
+    );
+
+const ownedLiteral = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow a domain value spelled outside the module that owns it",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          literals: { type: "array", items: { type: "string" } },
+        },
+        required: ["owner", "literals"],
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      owned:
+        '"{{value}}" is spelled only in {{owner}}, so a renamed or added value changes one module: import its constant or predicate from {{owner}} instead.',
+    },
+  },
+  create(context) {
+    const { owner, literals } = context.options[0];
+    const owned = new Set(literals);
+    const check = (node, value) => {
+      if (!owned.has(value) || isInSourceTest(context.sourceCode, node)) return;
+      context.report({ node, messageId: "owned", data: { value, owner } });
+    };
+    return {
+      Literal: (node) => check(node, node.value),
+      // JSX text carries the line breaks and indentation around it, so it is compared trimmed
+      JSXText: (node) => check(node, node.value.trim()),
+      TemplateLiteral: (node) => {
+        if (node.expressions.length === 0) {
+          check(node, node.quasis[0].value.cooked);
         }
       },
     };
@@ -313,6 +363,7 @@ module.exports = {
     "alias-across-modules": aliasAcrossModules,
     "curry-order": curryOrder,
     "no-test-spread": noTestSpread,
+    "owned-literal": ownedLiteral,
     // `boundaries/dependencies` under a second id: a rule id has one severity
     // per file, and `eslint-layers.js` needs the recorded exception at "warn"
     "recorded-exception": require("eslint-plugin-boundaries").rules

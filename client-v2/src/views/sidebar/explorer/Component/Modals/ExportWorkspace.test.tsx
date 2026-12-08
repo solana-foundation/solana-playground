@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { ExportProfile } from "@/features/project-files";
+import type { ExportProfile } from "@/entities/export-profile";
 import {
   initLogger,
   memoryProvider as logMemory,

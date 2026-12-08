@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { DESK, PHONE } from "../src/test-utils/fixtures/viewports";
 import {
   expect,
   home,
@@ -13,7 +14,7 @@ import {
   test,
 } from "./fixtures";
 import { lineOf, linesOn } from "./telemetry";
-import { DESK, openPhoneMenu, PHONE, waitForPhonePage } from "./viewports";
+import { openPhoneMenu, waitForPhonePage } from "./viewports";
 
 test.describe("on a desktop window", () => {
   test.use({ viewport: DESK });

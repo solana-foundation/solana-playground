@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 
+import { DESK, PHONE } from "../src/test-utils/fixtures/viewports";
 import { requireFor } from "../src/test-utils/require-for";
 import {
   expect,
@@ -12,7 +13,7 @@ import {
   test,
 } from "./fixtures";
 import { lineOf, linesOn, linesRead } from "./telemetry";
-import { DESK, PHONE, waitForPhonePage } from "./viewports";
+import { waitForPhonePage } from "./viewports";
 
 /**
  * The assistant's composer: the model it names, sending without a key,

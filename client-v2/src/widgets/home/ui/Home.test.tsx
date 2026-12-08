@@ -173,7 +173,7 @@ it("offers only the start's tutorials, leaving the others out", async () => {
   expect(home.getByText("1 guided paths")).toBeTruthy();
 });
 
-it("reports New project and opens its page", async () => {
+it("reports New project and asks to open it", async () => {
   const { home, onOpenPage } = draw();
   await home.findByText("34 real programs");
   fireEvent.click(home.getByRole("button", { name: "New project" }));

@@ -183,8 +183,9 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `server/app.yaml`. `REQUEST_TIME_LIMIT` fits inside the `maxDuration` of
   `api/build-server.mjs` in `client-v2/vercel.json`: change the two together.
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says
-  otherwise.** Three of the four local `wasm/*/pkg` deps compile from Rust, and
-  `yarn install` refuses to run while those directories are missing. The fork
+  otherwise.** The local `wasm/*/pkg` deps that `REAL_WASM_MARKERS` names
+  compile from Rust, and `yarn install` refuses to run while their directories
+  are missing. The fork
   has no `wasm/anchor-cli`, since the terminal's `anchor` command is TypeScript
   (`client-v2/src/commands/anchor`), no `wasm/sugar-cli`, taken out until its
   subcommands are validated on Devnet (HOO-2866), and no `wasm/playnet` or
@@ -205,7 +206,7 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `spl-token` terminal commands throw. `yarn start`, `yarn dev`,
   `yarn dev-cra` (which `vercel dev` runs) and `yarn test-e2e` refuse stubs
   nobody asked for, `vercel-install.sh` refuses the variable, and the
-  Vercel build fails on a bundle that carries a stub or lacks any of the three
+  Vercel build fails on a bundle that carries a stub or lacks any of the
   real packages (`REAL_WASM_MARKERS` in `client-v2/scripts/wasm-stubs.mjs`);
   `openspec/specs/client-v2-build/spec.md` holds these requirements. yarn 1 copies a `file:`
   package again only when its folder is missing, so `setup-wasm.sh` clears
