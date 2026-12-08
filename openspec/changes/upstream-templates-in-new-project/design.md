@@ -81,8 +81,12 @@ sends no manifest, as before.
 - An export without conversion zips the project as it is; importing it runs
   the framework's import, which keeps no `Cargo.toml`. The re-imported
   project builds with `legacy` on unstable.
-- Sync (`isSyncedPath`) and the explorer treat `Cargo.toml` as any root
-  file: it syncs, shows in the tree and opens in the editor.
+- Sync (`isSyncedPath`) treats `Cargo.toml` as any root file: it syncs.
+- The explorer lists only folders at a project's root
+  (`views/sidebar/explorer/Component/Folders.tsx`), so the manifest is
+  stored and synced but not shown in the tree, as any root file is today.
+  That also keeps the file the server matches byte for byte out of casual
+  edits; listing root files is a follow-up.
 - `getIsCurrent` reads only Rust sources, so detection is unchanged.
 
 ## Risks / Trade-offs
