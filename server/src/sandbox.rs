@@ -1216,8 +1216,9 @@ mod tests {
     use super::*;
 
     /// Image the sandbox tests run in: the start-up image builds make it from
-    /// `images/Dockerfile.bundle`. Tests that need it are `#[ignore]`, since CI has no sandbox
-    /// images; run them with `cargo test --all-features -- --ignored`.
+    /// `images/Dockerfile.bundle`. Tests that need it are `#[ignore]`, so `cargo test` runs
+    /// without Docker; run them with `cargo test --all-features -- --ignored` once the images
+    /// are built, as CI's `Test server sandbox` job does.
     fn test_image() -> String {
         Sandbox::get_image_name("bundle")
     }

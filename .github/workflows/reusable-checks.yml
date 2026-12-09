@@ -108,6 +108,35 @@ jobs:
       - name: Run tests
         run: cargo test --locked --all-features
 
+  # Runs the tests that `Test server` skips: they are `#[ignore]` because they start sandbox
+  # containers, which need Docker and the images the unstable server builds at start-up.
+  sandbox_server:
+    name: Test server sandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    if: inputs.server
+    needs: format_server
+
+    defaults:
+      run:
+        working-directory: server
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # The names and the build context `build_images` in `src/setup.rs` gives them
+      - name: Build the sandbox images
+        run: |
+          for image in bundle proxy; do
+            docker build --file "images/Dockerfile.$image" --tag "solpg-server-sandbox-$image" .
+          done
+
+      # `--ignored` runs the ignored tests alone; the proxy test also reaches the npm registry
+      - name: Run the sandbox tests
+        run: cargo test --locked --all-features -- --ignored
+
   # Builds the image App Engine deploys, so a download whose pinned checksum
   # no longer matches fails here before it fails a deploy. The last step
   # proves the check bites: each of server/Dockerfile's checksums, set wrong,
