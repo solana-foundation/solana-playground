@@ -166,7 +166,9 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `wasm-bindgen` binary at the exact crate version, and
   `client-v2/scripts/vercel-install.sh` installs it from what those pins lock
   (`client-v2/docs/deploy-client-vercel.md`, "wasm-bindgen"). A bump changes
-  the pin and the lockfile together.
+  the pin and the lockfile together. `wasm/anchor-idl-convert`, also outside
+  the workspace and built by nothing in the fork, pins the workspace's version
+  exactly, so a regenerated lock cannot move it.
 - **`wasm/` also carries the built-in wallet's CLI signing, which an upstream
   sync must keep:** the wallet signs the CLIs' transactions at the send step
   under the key origin (OpenSpec `wallet-cli-signing`). Keep
@@ -185,13 +187,18 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `server/app.yaml`. `REQUEST_TIME_LIMIT` fits inside the `maxDuration` of
   `api/build-server.mjs` in `client-v2/vercel.json`: change the two together.
   The unstable server's images carry fork-owned pins too: `images/Dockerfile.program`
-  installs Solana, the platform tools and Criterion by checksum for each
-  `SOLANA_VERSION` a template names (a new pinned version needs its arms there
-  and in the tool-stage loop of `reusable-checks.yml`), and `images/Dockerfile.proxy`
-  installs its apt packages from a dated Ubuntu snapshot. `setup::build_images`
-  runs `docker build` with inherited output, so a refused image build shows
-  Docker's message, and the root `compose.yaml` publishes the build server on
-  `127.0.0.1` only, since the unstable server holds the Docker socket.
+  installs Solana, `cargo-build-sbf` (`--locked`), the platform tools and
+  Criterion by checksum for each `solana_version` and `cargo_build_sbf_version`
+  a template in `src/templates` names (a new version needs its arms there; the
+  tool-stage step of `reusable-checks.yml` reads the versions from the
+  templates), and `images/Dockerfile.proxy` installs its apt packages from a
+  dated Ubuntu snapshot. `setup::build_images` runs `docker build` with
+  inherited output, so a refused image build shows Docker's message, and the
+  root `compose.yaml` publishes the build server on `127.0.0.1` only, since the
+  unstable server holds the Docker socket. `config.rs` refuses to start on a
+  `PG_` value that does not parse and on an unstable limit's name from before
+  upstream renamed them (`RENAMED`), and the unstable build route's response
+  limit defaults to `MAX_RESPONSE_LEN`, the largest response it can give.
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says
   otherwise.** The local `wasm/*/pkg` deps that `REAL_WASM_MARKERS` names
   compile from Rust, and `yarn install` refuses to run while their directories
