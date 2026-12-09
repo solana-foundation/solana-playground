@@ -151,6 +151,8 @@ mod tests {
     fn guarded_app() -> Router {
         let mut config = Config::from_env().unwrap();
         config.api_keys = ApiKeys::new(Some("s3cret,other"), None).unwrap();
+        // The default, which a root `.env` copied from `.env.example` would lower to 8 MiB
+        config.unstable_deploy.limits.route.response_size = solpg_server::program::MAX_BINARY_LEN;
         app(config)
     }
 
