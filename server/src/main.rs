@@ -104,7 +104,8 @@ fn check_unstable_api_keys(api_keys: Option<&ApiKeys>, allow_no_api_keys: bool) 
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let config = Config::from_env()?;
+    #[cfg_attr(not(feature = "unstable"), allow(unused_mut))]
+    let mut config = Config::from_env()?;
     log::init(config.verbose);
     info!("Config loaded: {config:#?}");
 
@@ -113,7 +114,15 @@ async fn main() -> Result<()> {
         check_unstable_api_keys(config.api_keys.as_ref(), config.unstable_allow_no_api_keys)?;
     }
     #[cfg(feature = "unstable")]
-    setup::setup().await?;
+    {
+        let supports_storage_limit = setup::setup().await?;
+        config.apply_storage_support(supports_storage_limit)?;
+        info!(
+            "Sandbox storage limits: build {:?}, bundle {:?}",
+            config.unstable_build.limits.sandbox.storage,
+            config.unstable_bundle.limits.sandbox.storage
+        );
+    }
 
     match &config.api_keys {
         Some(keys) => info!(

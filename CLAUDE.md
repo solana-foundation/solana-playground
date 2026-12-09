@@ -199,6 +199,12 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `PG_` value that does not parse and on an unstable limit's name from before
   upstream renamed them (`RENAMED`), and the unstable build route's response
   limit defaults to `MAX_RESPONSE_LEN`, the largest response it can give.
+  The unstable server bounds its disk (HOO-3125): setup starts a sweep that
+  removes the folders under `programs/out` and `packages/out` no request has
+  held (`host_fs::InUse`) for 24 hours, and gives each sandbox a default
+  storage limit when Docker accepts `--storage-opt` (overlay2 over xfs with
+  `pquota`; Docker Desktop does not), refusing to start on a set limit where
+  it does not.
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says
   otherwise.** The local `wasm/*/pkg` deps that `REAL_WASM_MARKERS` names
   compile from Rust, and `yarn install` refuses to run while their directories

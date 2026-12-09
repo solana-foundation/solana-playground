@@ -1,24 +1,97 @@
+use std::time::{Duration, SystemTime};
+
 use anyhow::{anyhow, Result};
 use solpg_server::{
     command::AsyncCommand,
-    log::{debug, info, warn},
+    host_fs::remove_unused_older_than,
+    log::{debug, error, info, warn},
     package, program,
     templates::get_all_templates,
     Sandbox,
 };
-use tokio::{fs, process::Command};
+use tokio::{fs, process::Command, task, time::interval};
 
 /// Images directory path
 const IMAGES_DIR: &str = "images";
 
-/// Setup the server.
-pub async fn setup() -> Result<()> {
+/// How long a kept output no request uses stays on the server, as the stable route's build
+/// directories do
+const OUTPUT_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How often unused outputs are looked for
+const OUTPUT_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// Setup the server, and return whether Docker enforces a sandbox's storage limit here.
+///
+/// Must be called inside a Tokio runtime: it starts removing unused outputs in the background.
+pub async fn setup() -> Result<bool> {
     info!("Setting up the server");
     check_requirements().await?;
     remove_previous_artifacts().await?;
     build_images().await?;
+    let supports_storage_limit = supports_storage_limit().await?;
+    start_output_sweep();
     info!("Setup completed");
-    Ok(())
+    Ok(supports_storage_limit)
+}
+
+/// Whether Docker accepts `--storage-opt size=`, which needs the `overlay2` driver on `xfs`
+/// mounted with `pquota` (see `Sandbox::storage_limit`). Docker Desktop does not.
+///
+/// The probe creates a container from an image setup has built and removes it, never running it:
+/// the size is refused when the container's layer is created.
+async fn supports_storage_limit() -> Result<bool> {
+    debug!("Checking the storage limit support");
+    let output = Command::new("docker")
+        .arg("create")
+        .arg("--storage-opt")
+        .arg("size=1g")
+        .arg(Sandbox::get_image_name("bundle"))
+        // Never run; an image without a command of its own is refused without one
+        .arg("true")
+        .output()
+        .await?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        info!("Docker refuses a storage limit here: {}", stderr.trim());
+        return Ok(false);
+    }
+
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let removed = Command::new("docker").arg("rm").arg(&id).output().await?;
+    if !removed.status.success() {
+        warn!("Failed to remove the probe container {id}");
+    }
+    Ok(true)
+}
+
+/// Remove, every [`OUTPUT_SWEEP_INTERVAL`], the outputs under the program and package output
+/// directories that no request has used for longer than [`OUTPUT_RETENTION`].
+fn start_output_sweep() {
+    tokio::spawn(async {
+        let mut ticks = interval(OUTPUT_SWEEP_INTERVAL);
+        loop {
+            ticks.tick().await;
+            let sweep = task::spawn_blocking(|| {
+                let now = SystemTime::now();
+                remove_unused_older_than(
+                    &program::get_out_path(),
+                    program::is_out_dir_name,
+                    OUTPUT_RETENTION,
+                    now,
+                );
+                remove_unused_older_than(
+                    &package::get_out_path(),
+                    package::is_out_dir_name,
+                    OUTPUT_RETENTION,
+                    now,
+                );
+            });
+            if let Err(e) = sweep.await {
+                error!("Failed to remove unused outputs: {e}");
+            }
+        }
+    });
 }
 
 /// Check server requirements.

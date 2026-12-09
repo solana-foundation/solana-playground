@@ -432,6 +432,12 @@ pub fn get_program_out_path(uuid: &str) -> PathBuf {
     get_out_path().join(uuid)
 }
 
+/// Whether `name` is a folder the unstable routes keep under [`get_out_path`]: a program's,
+/// named by its UUID, or a request's scratch folder.
+pub fn is_out_dir_name(name: &str) -> bool {
+    check_uuid(name).is_ok() || crate::host_fs::is_scratch_name(name)
+}
+
 /// Largest program binary the unstable routes keep and serve: Solana's
 /// `MAX_PERMITTED_DATA_LENGTH`, the largest account a program can be deployed to.
 pub const MAX_BINARY_LEN: usize = 10 * 1024 * 1024; // 10 MiB
@@ -461,6 +467,14 @@ mod tests {
             let error = check_uuid(uuid).unwrap_err();
             assert_eq!(error.to_string(), "Invalid UUID", "{uuid}");
         }
+    }
+
+    #[test]
+    fn out_dir_names_are_program_uuids_and_scratch_folders() {
+        assert!(is_out_dir_name(&Uuid::new_v4().to_string()));
+        assert!(is_out_dir_name(&format!("tmp-{}", Uuid::new_v4())));
+        assert!(!is_out_dir_name("Cargo.toml"));
+        assert!(!is_out_dir_name(".."));
     }
 
     #[test]

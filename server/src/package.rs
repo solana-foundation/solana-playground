@@ -39,6 +39,16 @@ pub fn get_out_path() -> PathBuf {
     Path::new(PACKAGES_DIR).join(OUT_DIR)
 }
 
+/// Whether `name` is a folder the bundle route keeps under [`get_out_path`]: a cache entry, named
+/// by the hex of its request's BLAKE3 hash, or a request's scratch folder.
+pub fn is_out_dir_name(name: &str) -> bool {
+    let is_hash = name.len() == 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    is_hash || crate::host_fs::is_scratch_name(name)
+}
+
 /// Manifest fields that list dependencies
 const DEPENDENCY_FIELDS: [&str; 4] = [
     "dependencies",
@@ -425,6 +435,15 @@ fn is_package_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn out_dir_names_are_bundle_hashes_and_scratch_folders() {
+        assert!(is_out_dir_name(&blake3::hash(b"manifest").to_string()));
+        assert!(is_out_dir_name(&format!("tmp-{}", uuid::Uuid::new_v4())));
+        assert!(!is_out_dir_name(&"A".repeat(64)));
+        assert!(!is_out_dir_name(BUNDLE_FILE));
+        assert!(!is_out_dir_name(".."));
+    }
 
     fn cmd(args: &[&str]) -> Vec<String> {
         args.iter().map(|arg| arg.to_string()).collect()

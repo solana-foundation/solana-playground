@@ -2,7 +2,7 @@ use std::{str::FromStr, time::Duration};
 
 use anyhow::{anyhow, Result};
 use dotenv::dotenv;
-use solpg_server::{program::MAX_BINARY_LEN, SandboxLimits};
+use solpg_server::{log::warn, program::MAX_BINARY_LEN, SandboxLimits};
 
 use crate::{
     middlewares::{AllowedHosts, ApiKeys, DEFAULT_ALLOWED_HOSTS},
@@ -153,6 +153,59 @@ impl Config {
             },
         })
     }
+
+    /// Give each unstable sandbox its default storage limit where Docker enforces one
+    /// (`supported`, which setup finds out), and refuse a limit set where Docker does not.
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+    pub fn apply_storage_support(&mut self, supported: bool) -> Result<()> {
+        default_storage(
+            &mut self.unstable_build.limits.sandbox,
+            "UNSTABLE_BUILD_LIMITS_SANDBOX_STORAGE",
+            DEFAULT_BUILD_STORAGE,
+            supported,
+        )?;
+        default_storage(
+            &mut self.unstable_bundle.limits.sandbox,
+            "UNSTABLE_BUNDLE_LIMITS_SANDBOX_STORAGE",
+            DEFAULT_BUNDLE_STORAGE,
+            supported,
+        )
+    }
+}
+
+/// Default disk a build sandbox may write: the program's build output and the crates it fetches
+const DEFAULT_BUILD_STORAGE: usize = 4 * 1024 * 1024 * 1024; // 4 GiB
+
+/// Default disk a bundle sandbox may write: the installed packages, unpacked from at most the
+/// download limit, and the bundle
+const DEFAULT_BUNDLE_STORAGE: usize = 2 * 1024 * 1024 * 1024; // 2 GiB
+
+/// Why Docker refuses a storage limit, for the messages that name `PG_<key>`
+const STORAGE_LIMIT_NEEDS: &str =
+    "Docker limits a container's storage only on the overlay2 driver over xfs mounted with pquota";
+
+/// Set `limits.storage` to `default` when `PG_<key>` left it unset and Docker enforces it
+/// (`supported`). Without the support, an unset limit stays unset with a warning, and a set one
+/// fails, since every sandbox would fail to start with it.
+fn default_storage(
+    limits: &mut SandboxLimits,
+    key: &str,
+    default: usize,
+    supported: bool,
+) -> Result<()> {
+    match (limits.storage, supported) {
+        (None, true) => limits.storage = Some(default),
+        (None, false) => {
+            warn!("PG_{key} is unset and {STORAGE_LIMIT_NEEDS}: the sandboxes' disk is unbounded")
+        }
+        (Some(_), false) => {
+            return Err(anyhow!(
+                "PG_{key} is set, but {STORAGE_LIMIT_NEEDS}, which this Docker does not use"
+            ))
+        }
+        (Some(_), true) => {}
+    }
+    Ok(())
 }
 
 /// Build route configuration
@@ -327,6 +380,40 @@ mod tests {
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect();
         api_keys_from(|name| Ok(vars.get(name).cloned()))
+    }
+
+    #[test]
+    fn an_unset_storage_limit_gets_the_default_where_docker_enforces_it() {
+        let mut limits = SandboxLimits::default();
+        default_storage(&mut limits, "KEY", 42, true).unwrap();
+        assert_eq!(limits.storage, Some(42));
+    }
+
+    #[test]
+    fn a_set_storage_limit_is_kept_where_docker_enforces_it() {
+        let mut limits = SandboxLimits {
+            storage: Some(7),
+            ..Default::default()
+        };
+        default_storage(&mut limits, "KEY", 42, true).unwrap();
+        assert_eq!(limits.storage, Some(7));
+    }
+
+    #[test]
+    fn an_unset_storage_limit_stays_unset_where_docker_cannot_enforce_it() {
+        let mut limits = SandboxLimits::default();
+        default_storage(&mut limits, "KEY", 42, false).unwrap();
+        assert_eq!(limits.storage, None);
+    }
+
+    #[test]
+    fn a_set_storage_limit_fails_where_docker_cannot_enforce_it() {
+        let mut limits = SandboxLimits {
+            storage: Some(7),
+            ..Default::default()
+        };
+        let error = default_storage(&mut limits, "KEY", 42, false).unwrap_err();
+        assert!(error.to_string().starts_with("PG_KEY is set"));
     }
 
     #[test]

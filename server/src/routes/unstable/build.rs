@@ -11,7 +11,7 @@ use axum::{
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use solpg_server::{
-    host_fs::{replace, write_new, ScratchDir},
+    host_fs::{replace, write_new, InUse, ScratchDir},
     program::{
         check_uuid, get_out_path, get_program_out_path, BINARY_FILE, MAX_BINARY_LEN,
         MAX_FILE_AMOUNT, MAX_PATH_LEN,
@@ -233,6 +233,7 @@ pub async fn build(
     // Keep the binary for the deploy route, in place of what an earlier build kept
     if let Some(binary) = output.files.get(&output_binary_path) {
         let host_path = get_program_out_path(&uuid);
+        let _in_use = InUse::hold(&host_path);
         fs::create_dir_all(&host_path)
             .await
             .map_err(|e| anyhow!("Failed to create host dir: {host_path:?}: {e}"))?;

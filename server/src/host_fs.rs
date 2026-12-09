@@ -9,10 +9,17 @@
 //! - [`write_new`] creates a file and fails if anything, a link included, already has its name.
 //! - [`replace`] writes a new file beside the old one and renames it over the old name.
 //! - [`read_regular`] refuses a link, refuses anything but a regular file, and caps the bytes.
+//!
+//! What they keep is removed once unused: a route holds an [`InUse`] on each kept folder it
+//! touches, and [`remove_unused_older_than`] removes the folders nobody holds that no request
+//! has used for longer than a retention.
 
 use std::{
+    collections::HashMap,
     io,
     path::{Path, PathBuf},
+    sync::{LazyLock, Mutex, MutexGuard, PoisonError},
+    time::{Duration, SystemTime},
 };
 
 use tokio::{
@@ -21,7 +28,128 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::log::warn;
+use crate::log::{error, info, warn};
+
+/// Kept folders a request is using, with how many requests use each
+static IN_USE: LazyLock<Mutex<HashMap<PathBuf, usize>>> = LazyLock::new(Default::default);
+
+/// Lock [`IN_USE`], whose map stays valid even if a holder panicked.
+fn in_use() -> MutexGuard<'static, HashMap<PathBuf, usize>> {
+    IN_USE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Marks a kept folder as in use until dropped, so [`remove_unused_older_than`] leaves it alone.
+///
+/// Taking it counts as a use: the folder's modification time is set to now, if the folder
+/// exists, so its age counts from the last request that touched it. A folder being removed is
+/// removed whole before this returns, and a request then finds it missing.
+#[derive(Debug)]
+pub struct InUse(PathBuf);
+
+impl InUse {
+    pub fn hold(path: &Path) -> Self {
+        let mut in_use = in_use();
+        *in_use.entry(path.to_owned()).or_default() += 1;
+        if let Err(e) = touch(path)
+            && e.kind() != io::ErrorKind::NotFound
+        {
+            warn!("Failed to mark {path:?} as used: {e}");
+        }
+        Self(path.to_owned())
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let mut in_use = in_use();
+        if let Some(count) = in_use.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 {
+                in_use.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Set the modification time of the folder at `path` to now.
+fn touch(path: &Path) -> io::Result<()> {
+    std::fs::File::open(path)?.set_modified(SystemTime::now())
+}
+
+/// Remove the folders directly under `root` whose name `is_kept` accepts, that no [`InUse`]
+/// holds and that were last used more than `retention` before `now`; return how many were
+/// removed.
+///
+/// A folder's last use is its modification time, which [`InUse::hold`] and any write of a file
+/// in it set. A missing `root` removes nothing.
+pub fn remove_unused_older_than(
+    root: &Path,
+    is_kept: impl Fn(&str) -> bool,
+    retention: Duration,
+    now: SystemTime,
+) -> usize {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return 0,
+        Err(e) => {
+            error!("Failed to read {root:?}: {e}");
+            return 0;
+        }
+    };
+
+    let mut removed = 0;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                warn!("Failed to read an entry of {root:?}: {e}");
+                continue;
+            }
+        };
+        if !entry.file_name().to_str().is_some_and(&is_kept) {
+            continue;
+        }
+
+        // Held through the removal, so no request starts using the folder meanwhile
+        let in_use = in_use();
+        let path = entry.path();
+        if in_use.contains_key(&path) {
+            continue;
+        }
+        // Not followed: a link is never a kept folder
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) => {
+                warn!("Failed to read the age of {path:?}: {e}");
+                continue;
+            }
+        };
+        // A modification time after `now` is not old
+        let is_old = meta.modified().is_ok_and(|modified| {
+            now.duration_since(modified)
+                .is_ok_and(|age| age > retention)
+        });
+        if !is_old || !meta.is_dir() {
+            continue;
+        }
+        match std::fs::remove_dir_all(&path) {
+            Ok(()) => removed += 1,
+            Err(e) => error!("Failed to remove {path:?}: {e}"),
+        }
+        drop(in_use);
+    }
+
+    if removed > 0 {
+        info!("Removed {removed} unused folders from {root:?}");
+    }
+    removed
+}
+
+/// Whether `name` is a [`ScratchDir`]'s: one left behind is removed like a kept folder.
+pub fn is_scratch_name(name: &str) -> bool {
+    name.strip_prefix("tmp-")
+        .is_some_and(|id| Uuid::try_parse(id).is_ok())
+}
 
 /// A fresh folder for one request, removed when dropped unless [`ScratchDir::persist`] moved it.
 ///
@@ -197,6 +325,81 @@ mod tests {
         })
         .await
         .unwrap_or_else(|_| panic!("{path:?} is still there"));
+    }
+
+    #[test]
+    fn remove_unused_older_than_removes_only_old_unheld_kept_folders() {
+        let root = test_dir();
+        let [old, recent, held, other] =
+            ["old", "recent", "held", "other"].map(|name| root.join(name));
+        for dir in [&old, &recent, &held, &other] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("file"), b"x").unwrap();
+        }
+        let file = root.join("file-old");
+        std::fs::write(&file, b"x").unwrap();
+        let is_kept = |name: &str| name != "other";
+        let day = Duration::from_secs(24 * 60 * 60);
+        let now = SystemTime::now() + day + Duration::from_secs(60);
+        // Only `recent` was used since
+        touch_at(&recent, now);
+        // Old by `now` too, but held
+        let hold = InUse::hold(&held);
+
+        assert_eq!(remove_unused_older_than(&root, is_kept, day, now), 1);
+        assert!(!old.exists());
+        assert!(recent.exists());
+        assert!(held.exists());
+        assert!(other.exists());
+        assert!(file.exists());
+
+        drop(hold);
+        assert_eq!(remove_unused_older_than(&root, is_kept, day, now), 1);
+        assert!(!held.exists());
+    }
+
+    #[test]
+    fn remove_unused_older_than_keeps_a_folder_another_request_still_holds() {
+        let root = test_dir();
+        let dir = root.join("dir");
+        std::fs::create_dir(&dir).unwrap();
+        let now = SystemTime::now() + Duration::from_secs(60);
+        let first = InUse::hold(&dir);
+        let second = InUse::hold(&dir);
+        drop(first);
+        assert_eq!(
+            remove_unused_older_than(&root, |_| true, Duration::ZERO, now),
+            0
+        );
+        drop(second);
+        assert_eq!(
+            remove_unused_older_than(&root, |_| true, Duration::ZERO, now),
+            1
+        );
+    }
+
+    #[test]
+    fn remove_unused_older_than_ignores_a_missing_root() {
+        let root = std::env::temp_dir().join(format!("solpg-host-fs-{}", Uuid::new_v4()));
+        assert_eq!(
+            remove_unused_older_than(&root, |_| true, Duration::ZERO, SystemTime::now()),
+            0
+        );
+    }
+
+    #[test]
+    fn scratch_names_are_tmp_and_a_uuid() {
+        assert!(is_scratch_name(&format!("tmp-{}", Uuid::new_v4())));
+        assert!(!is_scratch_name("tmp-"));
+        assert!(!is_scratch_name("tmp-x"));
+        assert!(!is_scratch_name(&Uuid::new_v4().to_string()));
+    }
+
+    fn touch_at(path: &Path, time: SystemTime) {
+        std::fs::File::open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
     }
 
     #[test]

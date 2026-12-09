@@ -5,7 +5,7 @@ use axum::{extract::State, response::IntoResponse, Json};
 use blake3::{Hash, Hasher};
 use serde::{Deserialize, Serialize};
 use solpg_server::{
-    host_fs::{read_regular, write_new, ScratchDir},
+    host_fs::{read_regular, write_new, InUse, ScratchDir},
     package::{
         check_bundle_request, get_out_path, BUNDLE_FILE, LOCK_FILE, MANIFEST_FILE, PACKAGES_DIR,
         REGISTRY_DOMAINS, TYPES_FILE,
@@ -120,6 +120,8 @@ pub async fn bundle(
 
     let out_path = get_out_path();
     let host_path = out_path.join(hash.to_string());
+    // Until the response is read: a cache hit is a use, and the sweep cannot remove the entry
+    let _in_use = InUse::hold(&host_path);
     let response_size = state.config.limits.route.response_size;
     let is_cached = fs::try_exists(&host_path)
         .await
