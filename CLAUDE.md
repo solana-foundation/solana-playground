@@ -31,7 +31,9 @@ checks on what that build emits. To run these jobs locally, take the
 `act` commands from `client-v2/docs/local-ci-with-act.md`: they run
 `reusable-client-v2.yml` with `workflow_call` from `client-v2/`, where its
 `.actrc` sits, and need `--trust-project-actrc`. `ci.yml`
-and `client-v2.yml` run on pushes to `master` and on every PR: a
+and `client-v2.yml` run on pushes to `master` and on every PR, and `ci.yml`
+also runs twice a week on a schedule, which builds the template images
+whose pinned downloads a PR checks only when it changes them: a
 `pull_request` run reads the workflow from the PR's merge commit, and no
 `pull_request` workflow runs while the PR has a merge conflict.
 Once `PREVIEW_DB_PROVIDER` is `cloud-sql`, the Vercel Git integration's
@@ -182,6 +184,14 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `PG_BUILD_QUEUE_LIMIT` and `PG_BUILD_QUEUE_WAIT_SECS` in `config.rs` and
   `server/app.yaml`. `REQUEST_TIME_LIMIT` fits inside the `maxDuration` of
   `api/build-server.mjs` in `client-v2/vercel.json`: change the two together.
+  The unstable server's images carry fork-owned pins too: `images/Dockerfile.program`
+  installs Solana, the platform tools and Criterion by checksum for each
+  `SOLANA_VERSION` a template names (a new pinned version needs its arms there
+  and in the tool-stage loop of `reusable-checks.yml`), and `images/Dockerfile.proxy`
+  installs its apt packages from a dated Ubuntu snapshot. `setup::build_images`
+  runs `docker build` with inherited output, so a refused image build shows
+  Docker's message, and the root `compose.yaml` publishes the build server on
+  `127.0.0.1` only, since the unstable server holds the Docker socket.
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says
   otherwise.** The local `wasm/*/pkg` deps that `REAL_WASM_MARKERS` names
   compile from Rust, and `yarn install` refuses to run while their directories
