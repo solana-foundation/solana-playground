@@ -150,11 +150,12 @@ jobs:
 
       # A proxy container removes itself when it stops, and a test reports only "Container became
       # unhealthy": follow each proxy from its start, its output and the last state Docker
-      # reports for it (exit code, health check results), for the last step to print
+      # reports for it (exit code, health check results), for the last step to print. No
+      # background process keeps the step's output open: the runner waits 5 seconds for it
       - name: Record the sandbox proxies' output
         run: |
           mkdir -p "$RUNNER_TEMP/proxies"
-          docker events --filter type=container --filter event=start --format '{{.Actor.Attributes.name}}' |
+          docker events --filter type=container --filter event=start --format '{{.Actor.Attributes.name}}' 2>/dev/null |
             while read -r name; do
               case "$name" in solpg-server-sandbox-proxy-*) ;; *) continue ;; esac
               out="$RUNNER_TEMP/proxies/$name"
