@@ -128,13 +128,30 @@ jobs:
 
       # The names and the build context `build_images` in `src/setup.rs` gives them
       - name: Build the sandbox images
+        id: images
         run: |
           for image in bundle proxy; do
             docker build --file "images/Dockerfile.$image" --tag "solpg-server-sandbox-$image" .
           done
 
+      # The proxy stops at start-up when `nft` cannot create its byte quotas, which needs a
+      # kernel built with nftables quotas (`CONFIG_NFT_QUOTA`); Docker Desktop's kernel is not
+      - name: Check the kernel supports the proxy's nftables quotas
+        run: |
+          docker run --rm --cap-drop=ALL --cap-add=NET_ADMIN --entrypoint=/bin/sh \
+            solpg-server-sandbox-proxy -c '
+              set -eu
+              echo "kernel $(uname -r)"
+              nft add table inet probe
+              nft add quota inet probe bytes_out "{ over 1000 bytes; }"
+              nft add chain inet probe out "{ type filter hook output priority 0; policy accept; }"
+              nft add rule inet probe out quota name bytes_out drop
+            ' || { echo "::error::nft could not create the proxy's quota rules on this kernel, see its output above"; exit 1; }
+
+      # Runs after a failed kernel check too, so the job reports every test
       # `--ignored` runs the ignored tests alone; the proxy test also reaches the npm registry
       - name: Run the sandbox tests
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
         run: cargo test --locked --all-features -- --ignored
 
   # Builds the image App Engine deploys, so a download whose pinned checksum
