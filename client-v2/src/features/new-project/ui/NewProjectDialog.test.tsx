@@ -242,6 +242,23 @@ describe("client-v2-layout: Template versions with the unstable setting on", () 
     ]);
   });
 
+  it("chooses the newest on the first open after the setting is turned on", () => {
+    PgSettings.experimental.unstable = false;
+    render(
+      <NewProjectDialog
+        onCreated={on.created}
+        onFollowTutorial={on.tutorials}
+      />
+    );
+
+    PgSettings.experimental.unstable = true;
+    act(() => openNewProject("nav"));
+
+    expect(screen.getByRole("combobox", { name: "Version" }).textContent).toBe(
+      "1.2.2"
+    );
+  });
+
   it("names Native's template version and makes the project from it", async () => {
     draw("nav");
     pick("Native");

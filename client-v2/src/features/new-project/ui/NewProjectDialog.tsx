@@ -83,8 +83,10 @@ const NewProjectDialog = ({
   // The versions follow the setting while the dialog is mounted
   useRenderOnChange(PgSettings.onDidChangeExperimentalUnstable);
   const versions = versionsOf(start);
-  const [picked, setVersion] = useState<string | undefined>(versions[0]);
-  // A version the setting no longer offers falls back to the newest
+  // Only the user's pick is stored: until then, and when the setting no longer
+  // offers it, the newest offered is chosen, so turning the setting on while
+  // the dialog is closed still opens it on the newest template
+  const [picked, setVersion] = useState<string | undefined>(undefined);
   const version =
     picked !== undefined && versions.includes(picked) ? picked : versions[0];
   const [name, setName] = useState("");
@@ -96,7 +98,7 @@ const NewProjectDialog = ({
 
   const handleStart = (next: ProjectStart) => {
     setStart(next);
-    setVersion(versionsOf(next)[0]);
+    setVersion(undefined);
     if (!isCreating) checkName(name);
   };
 
