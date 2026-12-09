@@ -564,7 +564,7 @@ impl<'a> Sandbox<'a> {
                                 local dns_output
                                 local resolved_ip
 
-                                dns_output=$(mktemp /tmp/sni-dns) || return 2
+                                dns_output=$(mktemp /tmp/sni-dns.XXXXXX) || return 2
 
                                 if ! getent ahostsv4 "$sni" >"$dns_output"; then
                                     rm -f "$dns_output"
@@ -609,10 +609,11 @@ impl<'a> Sandbox<'a> {
                                 destination_matches_sni "$sni" "$dst"
                                 result=$?
 
+                                # Not `BH` when the check fails: `squid` splices a connection
+                                # whose check ends without an answer
                                 case "$result" in
                                     0) printf '%s\n' OK ;;
-                                    1) printf '%s\n' ERR ;;
-                                    *) printf '%s\n' BH ;;
+                                    *) printf '%s\n' ERR ;;
                                 esac
                             done
                             SH
@@ -1454,10 +1455,15 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs Docker, the sandbox images and the network"]
     async fn proxy_allows_only_the_registry_domains() {
-        // `curl -w` prints the HTTP status, or `000` when no response arrives
+        // `curl -w` prints the HTTP status, or `000` when no response arrives. The last probe
+        // sends a registry domain to github.com's address, which answers it with a redirect
+        // when nothing stops it; `-k` accepts github.com's certificate for that domain.
         let probe = sh(
             "for url in https://registry.npmjs.org/ https://github.com/; do \
-             curl -s -o /dev/null -m 20 -w \"$url %{http_code}\\n\" \"$url\"; done; true",
+             curl -s -o /dev/null -m 20 -w \"$url %{http_code}\\n\" \"$url\"; done; \
+             curl -sk -o /dev/null -m 20 -w \"at github.com %{http_code}\\n\" \
+             --connect-to registry.npmjs.org:443:github.com:443 https://registry.npmjs.org/; \
+             true",
         );
         let output = test_sandbox()
             .proxy(crate::package::REGISTRY_DOMAINS)
@@ -1471,5 +1477,6 @@ mod tests {
             "{stdout}"
         );
         assert!(stdout.contains("https://github.com/ 000"), "{stdout}");
+        assert!(stdout.contains("at github.com 000"), "{stdout}");
     }
 }
