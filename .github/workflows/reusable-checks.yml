@@ -148,11 +148,43 @@ jobs:
               nft add rule inet probe out quota name bytes_out drop
             ' || { echo "::error::nft could not create the proxy's quota rules on this kernel, see its output above"; exit 1; }
 
+      # A proxy container removes itself when it stops, and a test reports only "Container became
+      # unhealthy": follow each proxy from its start, its output and the last state Docker
+      # reports for it (exit code, health check results), for the last step to print
+      - name: Record the sandbox proxies' output
+        run: |
+          mkdir -p "$RUNNER_TEMP/proxies"
+          docker events --filter type=container --filter event=start --format '{{.Actor.Attributes.name}}' |
+            while read -r name; do
+              case "$name" in solpg-server-sandbox-proxy-*) ;; *) continue ;; esac
+              out="$RUNNER_TEMP/proxies/$name"
+              docker logs --follow --timestamps "$name" > "$out.log" 2>&1 &
+              (
+                while docker inspect --format '{{json .State}}' "$name" > "$out.next" 2>/dev/null; do
+                  mv "$out.next" "$out.state.json"
+                  sleep 0.1
+                done
+              ) &
+            done > /dev/null 2>&1 &
+
       # Runs after a failed kernel check too, so the job reports every test
       # `--ignored` runs the ignored tests alone; the proxy test also reaches the npm registry
       - name: Run the sandbox tests
         if: ${{ !cancelled() && steps.images.outcome == 'success' }}
         run: cargo test --locked --all-features -- --ignored
+
+      - name: Print the sandbox proxies' output
+        if: failure()
+        run: |
+          shopt -s nullglob
+          logs=("$RUNNER_TEMP"/proxies/*.log)
+          [ ${#logs[@]} -gt 0 ] || echo "No proxy container started"
+          for log in "${logs[@]}"; do
+            echo "=== ${log##*/}"
+            cat "$log"
+            echo "--- last state"
+            jq . "${log%.log}.state.json" 2>/dev/null || echo "none recorded"
+          done
 
   # Builds the image App Engine deploys, so a download whose pinned checksum
   # no longer matches fails here before it fails a deploy. The last step
