@@ -40,6 +40,15 @@ const IDL_FILE: &str = "idl.json";
 /// Maximum program build output length, for `stdout` and for `stderr` each
 const MAX_STDOUT_LEN: usize = 1024 * 1024; // 1 MiB
 
+/// Maximum IDL length the build reads back from the sandbox
+const MAX_IDL_LEN: usize = 1024 * 1024; // 1 MiB
+
+/// The largest response the route can give, the default of its response limit: JSON escapes a
+/// control byte, such as the escape that starts each colour code of the compiler's output, as the
+/// six bytes `\u001b`, so `stdout`, `stderr` and the IDL may each grow sixfold; 1 KiB covers the
+/// field names and the UUID. A smaller limit answers a build with long coloured output `500`.
+pub const MAX_RESPONSE_LEN: usize = 6 * (2 * MAX_STDOUT_LEN + MAX_IDL_LEN) + 1024;
+
 /// Build request
 #[derive(Deserialize)]
 pub struct BuildRequest {
@@ -202,7 +211,7 @@ pub async fn build(
         // Read by name inside the container, so a link there resolves there; a missing file,
         // such as the binary of a failed compilation, is left out
         .fetch(&output_binary_path, MAX_BINARY_LEN)
-        .fetch(&output_idl_path, state.config.limits.route.response_size)
+        .fetch(&output_idl_path, MAX_IDL_LEN)
         .run()
         .await?;
     drop(input);
@@ -245,4 +254,25 @@ pub async fn build(
         uuid: respond_with_uuid.then_some(uuid),
         idl,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_longest_coloured_output_fits_the_default_response_limit() {
+        // Every byte the escape that starts a colour code, which JSON writes as `\u001b`
+        let output = "\x1b".repeat(MAX_STDOUT_LEN);
+        let idl = serde_json::Value::String("\x1b".repeat(MAX_IDL_LEN));
+        let response = BuildResponse {
+            success: true,
+            stdout: output.clone(),
+            stderr: output,
+            uuid: Some(Uuid::new_v4().to_string()),
+            idl: Some(idl),
+        };
+        let len = serde_json::to_vec(&response).unwrap().len();
+        assert!(len <= MAX_RESPONSE_LEN, "{len} > {MAX_RESPONSE_LEN}");
+    }
 }

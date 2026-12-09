@@ -6,7 +6,9 @@ use solpg_server::{program::MAX_BINARY_LEN, SandboxLimits};
 
 use crate::{
     middlewares::{AllowedHosts, ApiKeys, DEFAULT_ALLOWED_HOSTS},
-    routes::{QueueLimits, DEFAULT_MAX_WAITING, DEFAULT_MAX_WAIT_SECS},
+    routes::{
+        unstable::MAX_BUILD_RESPONSE_LEN, QueueLimits, DEFAULT_MAX_WAITING, DEFAULT_MAX_WAIT_SECS,
+    },
 };
 
 /// Server configuration
@@ -49,58 +51,55 @@ impl Config {
     /// `.env` file is supported.
     pub fn from_env() -> Result<Config> {
         dotenv().ok();
+        refuse_renamed(read_env)?;
 
         Ok(Config {
             client_urls: get_env::<String>(
                 "CLIENT_URLS",
                 "http://localhost,http://127.0.0.1,https://beta.solpg.io,https://playground.solana.com,https://solana-playground-two.vercel.app",
-            )
+            )?
             .split(',')
             .map(str::trim)
             .map(ToOwned::to_owned)
             .collect(),
-            port: get_env("PORT", 8080u16),
-            payload_limit: get_env("PAYLOAD_LIMIT", 1024usize * 1024),
-            verbose: get_env("VERBOSE", false),
+            port: get_env("PORT", 8080u16)?,
+            payload_limit: get_env("PAYLOAD_LIMIT", 1024usize * 1024)?,
+            verbose: get_env("VERBOSE", false)?,
             // Same as `PG_BUILD_CONCURRENCY` in `app.yaml` and `BUILD_SLOTS` in the Dockerfile
-            build_concurrency: get_env("BUILD_CONCURRENCY", 10usize),
+            build_concurrency: get_env("BUILD_CONCURRENCY", 10usize)?,
             build_queue: QueueLimits {
-                max_waiting: get_env("BUILD_QUEUE_LIMIT", DEFAULT_MAX_WAITING),
+                max_waiting: get_env("BUILD_QUEUE_LIMIT", DEFAULT_MAX_WAITING)?,
                 max_wait: Duration::from_secs(get_env(
                     "BUILD_QUEUE_WAIT_SECS",
                     DEFAULT_MAX_WAIT_SECS,
-                )),
+                )?),
             },
             api_keys: api_keys_from(read_env)?,
             unstable_allowed_hosts: AllowedHosts::new(&get_env::<String>(
                 "UNSTABLE_ALLOWED_HOSTS",
                 DEFAULT_ALLOWED_HOSTS,
-            ))
+            )?)
             .map_err(|e| anyhow!("PG_UNSTABLE_ALLOWED_HOSTS: {e}"))?,
-            unstable_allow_no_api_keys: get_env("UNSTABLE_ALLOW_NO_API_KEYS", false),
+            unstable_allow_no_api_keys: get_env("UNSTABLE_ALLOW_NO_API_KEYS", false)?,
             unstable_build: BuildConfig {
                 limits: SandboxedRouteLimits {
                     route: RouteLimits {
-                        concurrency: get_env("UNSTABLE_BUILD_LIMITS_ROUTE_CONCURRENCY", 16usize),
+                        concurrency: get_env("UNSTABLE_BUILD_LIMITS_ROUTE_CONCURRENCY", 16usize)?,
                         response_size: get_env(
                             "UNSTABLE_BUILD_LIMITS_ROUTE_RESPONSE_SIZE",
-                            1024usize * 1024, // 1 MiB
-                        ),
+                            MAX_BUILD_RESPONSE_LEN,
+                        )?,
                     },
                     sandbox: SandboxLimits {
-                        timeout: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_TIMEOUT", 30u64)),
-                        cpu: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_CPU", 1usize)),
+                        timeout: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_TIMEOUT", 30u64)?),
+                        cpu: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_CPU", 1usize)?),
                         memory: Some(get_env(
                             "UNSTABLE_BUILD_LIMITS_SANDBOX_MEMORY",
                             2usize * 1024 * 1024 * 1024, // 2 GiB
-                        )),
-                        swap: get_env_raw("UNSTABLE_BUILD_LIMITS_SANDBOX_SWAP")
-                            .map(|v| v.parse())
-                            .transpose()?,
-                        process: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_PROCESS", 64usize)),
-                        storage: get_env_raw("UNSTABLE_BUILD_LIMITS_SANDBOX_STORAGE")
-                            .map(|v| v.parse())
-                            .transpose()?,
+                        )?),
+                        swap: get_env_opt("UNSTABLE_BUILD_LIMITS_SANDBOX_SWAP")?,
+                        process: Some(get_env("UNSTABLE_BUILD_LIMITS_SANDBOX_PROCESS", 64usize)?),
+                        storage: get_env_opt("UNSTABLE_BUILD_LIMITS_SANDBOX_STORAGE")?,
                         ..Default::default()
                     },
                 },
@@ -108,13 +107,13 @@ impl Config {
             unstable_deploy: DeployConfig {
                 limits: DeployLimits {
                     route: RouteLimits {
-                        concurrency: get_env("UNSTABLE_DEPLOY_LIMITS_ROUTE_CONCURRENCY", 64usize),
+                        concurrency: get_env("UNSTABLE_DEPLOY_LIMITS_ROUTE_CONCURRENCY", 64usize)?,
                         // The response is the binary alone, so any binary the build route
                         // stores fits by default
                         response_size: get_env(
                             "UNSTABLE_DEPLOY_LIMITS_ROUTE_RESPONSE_SIZE",
                             MAX_BINARY_LEN,
-                        ),
+                        )?,
                     },
                 },
             },
@@ -122,37 +121,33 @@ impl Config {
                 // TODO: Re-evaulate defaults before stabilization
                 limits: SandboxedRouteLimits {
                     route: RouteLimits {
-                        concurrency: get_env("UNSTABLE_BUNDLE_LIMITS_ROUTE_CONCURRENCY", 4usize),
+                        concurrency: get_env("UNSTABLE_BUNDLE_LIMITS_ROUTE_CONCURRENCY", 4usize)?,
                         response_size: get_env(
                             "UNSTABLE_BUNDLE_LIMITS_ROUTE_RESPONSE_SIZE",
                             64usize * 1024 * 1024, // 64 MiB
-                        ),
+                        )?,
                     },
                     sandbox: SandboxLimits {
-                        timeout: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_TIMEOUT", 120u64)),
+                        timeout: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_TIMEOUT", 120u64)?),
                         // Diminishing returns after 4
-                        cpu: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_CPU", 4usize)),
+                        cpu: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_CPU", 4usize)?),
                         memory: Some(get_env(
                             "UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY",
                             4usize * 1024 * 1024 * 1024, // 4 GiB (also affects speed)
-                        )),
-                        swap: get_env_raw("UNSTABLE_BUNDLE_LIMITS_SANDBOX_SWAP")
-                            .map(|v| v.parse())
-                            .transpose()?,
-                        process: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_PROCESS", 64usize)),
-                        storage: get_env_raw("UNSTABLE_BUNDLE_LIMITS_SANDBOX_STORAGE")
-                            .map(|v| v.parse())
-                            .transpose()?,
+                        )?),
+                        swap: get_env_opt("UNSTABLE_BUNDLE_LIMITS_SANDBOX_SWAP")?,
+                        process: Some(get_env("UNSTABLE_BUNDLE_LIMITS_SANDBOX_PROCESS", 64usize)?),
+                        storage: get_env_opt("UNSTABLE_BUNDLE_LIMITS_SANDBOX_STORAGE")?,
                         // For reference, the legacy template uses ~54MiB
                         download: Some(get_env(
                             "UNSTABLE_BUNDLE_LIMITS_SANDBOX_DOWNLOAD",
                             128usize * 1024 * 1024, // 128 MiB
-                        )),
+                        )?),
                         // For reference, the legacy template uses ~1MiB
                         upload: Some(get_env(
                             "UNSTABLE_BUNDLE_LIMITS_SANDBOX_UPLOAD",
                             4usize * 1024 * 1024, // 4 MiB
-                        )),
+                        )?),
                     },
                 },
             },
@@ -206,11 +201,95 @@ pub struct DeployLimits {
     pub route: RouteLimits,
 }
 
-/// Get and parse the environment variable or return the given `default`.
-fn get_env<T: FromStr>(key: &str, default: impl Into<T>) -> T {
-    get_env_raw(key)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(default.into())
+/// Get and parse `PG_<key>`, or `default` when it is not set.
+fn get_env<T: FromStr>(key: &str, default: impl Into<T>) -> Result<T> {
+    Ok(get_env_opt(key)?.unwrap_or(default.into()))
+}
+
+/// Get and parse `PG_<key>`, `None` when it is not set.
+fn get_env_opt<T: FromStr>(key: &str) -> Result<Option<T>> {
+    parse_env(read_env, key)
+}
+
+/// Parse `PG_<key>` through `read`, which takes a name without the `PG_`
+/// prefix. A value that does not parse is an error rather than the default, so
+/// `PG_UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY=1g` stops the server instead of
+/// running it with 4 GiB. The error holds the value: never parse a secret here.
+fn parse_env<T: FromStr>(
+    read: impl Fn(&str) -> Result<Option<String>>,
+    key: &str,
+) -> Result<Option<T>> {
+    read(key)?
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|_| anyhow!("PG_{key} is set to {value:?}, which does not parse"))
+        })
+        .transpose()
+}
+
+/// The unstable limits' names before upstream's `8c490a5c` renamed them, each
+/// with its new name. Nothing reads an old name, so a server still set by one
+/// would run with the default without a word: [`refuse_renamed`] stops it.
+const RENAMED: [(&str, &str); 12] = [
+    (
+        "UNSTABLE_BUILD_CONCURRENCY_LIMIT",
+        "UNSTABLE_BUILD_LIMITS_ROUTE_CONCURRENCY",
+    ),
+    (
+        "UNSTABLE_BUILD_CPU_LIMIT",
+        "UNSTABLE_BUILD_LIMITS_SANDBOX_CPU",
+    ),
+    (
+        "UNSTABLE_BUILD_MEMORY_LIMIT",
+        "UNSTABLE_BUILD_LIMITS_SANDBOX_MEMORY",
+    ),
+    (
+        "UNSTABLE_BUILD_PROCESS_LIMIT",
+        "UNSTABLE_BUILD_LIMITS_SANDBOX_PROCESS",
+    ),
+    (
+        "UNSTABLE_BUILD_STORAGE_LIMIT",
+        "UNSTABLE_BUILD_LIMITS_SANDBOX_STORAGE",
+    ),
+    (
+        "UNSTABLE_BUILD_TIMEOUT_LIMIT",
+        "UNSTABLE_BUILD_LIMITS_SANDBOX_TIMEOUT",
+    ),
+    (
+        "UNSTABLE_BUNDLE_CONCURRENCY_LIMIT",
+        "UNSTABLE_BUNDLE_LIMITS_ROUTE_CONCURRENCY",
+    ),
+    (
+        "UNSTABLE_BUNDLE_CPU_LIMIT",
+        "UNSTABLE_BUNDLE_LIMITS_SANDBOX_CPU",
+    ),
+    (
+        "UNSTABLE_BUNDLE_MEMORY_LIMIT",
+        "UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY",
+    ),
+    (
+        "UNSTABLE_BUNDLE_PROCESS_LIMIT",
+        "UNSTABLE_BUNDLE_LIMITS_SANDBOX_PROCESS",
+    ),
+    (
+        "UNSTABLE_BUNDLE_STORAGE_LIMIT",
+        "UNSTABLE_BUNDLE_LIMITS_SANDBOX_STORAGE",
+    ),
+    (
+        "UNSTABLE_BUNDLE_TIMEOUT_LIMIT",
+        "UNSTABLE_BUNDLE_LIMITS_SANDBOX_TIMEOUT",
+    ),
+];
+
+/// Fail when a name in [`RENAMED`] is set, through `read` as [`parse_env`].
+fn refuse_renamed(read: impl Fn(&str) -> Result<Option<String>>) -> Result<()> {
+    for (old, new) in RENAMED {
+        if read(old)?.is_some() {
+            return Err(anyhow!("PG_{old} was renamed: set PG_{new} instead"));
+        }
+    }
+    Ok(())
 }
 
 /// The API keys from `PG_API_KEYS` and `PG_API_KEY`, through `read`, which
@@ -225,21 +304,15 @@ fn api_keys_from(read: impl Fn(&str) -> Result<Option<String>>) -> Result<Option
 
 /// Read the environment variable `PG_<key>`; `None` only when it is not set.
 ///
-/// Unlike [`get_env_raw`], a value that is not valid UTF-8 is an error, not
-/// unset: for the API keys, unset means open. The error never holds the value.
+/// All environment variables are prefixed with `PG_` in order to prevent
+/// clashes. A value that is not valid UTF-8 is an error, not unset: for the API
+/// keys, unset means open. The error never holds the value.
 fn read_env(key: &str) -> Result<Option<String>> {
     match dotenv::var(format!("PG_{key}")) {
         Ok(value) => Ok(Some(value)),
         Err(dotenv::Error::EnvVar(std::env::VarError::NotPresent)) => Ok(None),
         Err(_) => Err(anyhow!("PG_{key} is set but is not valid UTF-8")),
     }
-}
-
-/// Get the raw string environment variable.
-///
-/// All environment variables are prefixed with `PG_` in order to prevent clashes.
-fn get_env_raw(key: &str) -> Option<String> {
-    dotenv::var(format!("PG_{key}")).ok()
 }
 
 #[cfg(test)]
@@ -302,5 +375,58 @@ mod tests {
         for key in ["s3cret", "other"] {
             assert!(!printed.contains(key), "{printed}");
         }
+    }
+
+    fn reader(vars: &[(&str, &str)]) -> impl Fn(&str) -> Result<Option<String>> {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        move |name| Ok(vars.get(name).cloned())
+    }
+
+    #[test]
+    fn a_set_value_is_parsed() {
+        let read = reader(&[("UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY", "1073741824")]);
+        let memory: Option<usize> =
+            parse_env(read, "UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY").unwrap();
+        assert_eq!(memory, Some(1024 * 1024 * 1024));
+    }
+
+    #[test]
+    fn an_unset_value_is_none() {
+        let memory: Option<usize> =
+            parse_env(reader(&[]), "UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY").unwrap();
+        assert_eq!(memory, None);
+    }
+
+    #[test]
+    fn a_value_that_does_not_parse_fails_with_its_name() {
+        let read = reader(&[("UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY", "1g")]);
+        let error = parse_env::<usize>(read, "UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY").unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("PG_UNSTABLE_BUNDLE_LIMITS_SANDBOX_MEMORY"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_renamed_variable_fails_with_its_new_name() {
+        let read = reader(&[("UNSTABLE_BUILD_TIMEOUT_LIMIT", "10")]);
+        let error = refuse_renamed(read).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("PG_UNSTABLE_BUILD_LIMITS_SANDBOX_TIMEOUT"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_current_names_pass_the_rename_check() {
+        let read = reader(&[("UNSTABLE_BUILD_LIMITS_SANDBOX_TIMEOUT", "10")]);
+        assert!(refuse_renamed(read).is_ok());
     }
 }
