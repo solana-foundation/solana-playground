@@ -389,8 +389,8 @@ impl<'a> Sandbox<'a> {
                     );
 
                     // Quotas
-                    let download_quota = self.cfg.limits.download.unwrap_or(usize::MAX);
-                    let upload_quota = self.cfg.limits.upload.unwrap_or(usize::MAX);
+                    let download_quota = proxy_quota(self.cfg.limits.download);
+                    let upload_quota = proxy_quota(self.cfg.limits.upload);
 
                     // Logging (inside the proxy container)
                     let (access_log, cache_log) = if enabled_debug!() {
@@ -1173,6 +1173,16 @@ async fn run_capped(cmd: &mut Command, stdout_limit: usize, stderr_limit: usize)
     }
 }
 
+/// The bytes the proxy's `nft` quota allows for a download or upload limit, or for no limit.
+///
+/// The kernel refuses a quota over `i64::MAX` bytes with `EOVERFLOW` (`nft_quota_do_init` in
+/// `net/netfilter/nft_quota.c`), which stops the proxy at start-up, so no limit and a larger
+/// limit both get `i64::MAX`.
+fn proxy_quota(limit: Option<usize>) -> u64 {
+    const KERNEL_MAX: u64 = i64::MAX as u64;
+    limit.map_or(KERNEL_MAX, |limit| (limit as u64).min(KERNEL_MAX))
+}
+
 /// Wait until the Docker resource is "healthy".
 ///
 /// An error is returned if the container becomes "unhealthy".
@@ -1221,6 +1231,14 @@ mod tests {
     /// are built, as CI's `Test server sandbox` job does.
     fn test_image() -> String {
         Sandbox::get_image_name("bundle")
+    }
+
+    #[test]
+    fn proxy_quota_stays_within_what_the_kernel_accepts() {
+        const KERNEL_MAX: u64 = i64::MAX as u64;
+        assert_eq!(proxy_quota(None), KERNEL_MAX);
+        assert_eq!(proxy_quota(Some(usize::MAX)), KERNEL_MAX);
+        assert_eq!(proxy_quota(Some(128 * 1024 * 1024)), 128 * 1024 * 1024);
     }
 
     #[tokio::test]
