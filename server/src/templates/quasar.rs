@@ -11,7 +11,7 @@ pub const fn quasar_0_2_0() -> Template {
         solana_version: None,
         cargo_build_sbf_version: Some("4.4.0"),
         installation_command: Some(
-            "cargo install quasar-cli \
+            "cargo install --locked quasar-cli \
                 --git https://github.com/blueshift-gg/quasar \
                 --rev 863ee777a4520dba165f15bb1037bed1f2f739b8",
         ),

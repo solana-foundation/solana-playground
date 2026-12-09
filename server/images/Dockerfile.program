@@ -58,7 +58,6 @@ RUN [ -z "${SOLANA_VERSION}" ] || { case "${SOLANA_VERSION}" in \
       1.18.17) sum="e2344551cf2d8382b931d5d31b516cc41d993152555decca0718f0b11add19de" ;; \
       2.1.0) sum="7fe66a4fde1c0a905b022c4db3f68c399bcf6294abc9d81bdaf61930b3af90e1" ;; \
       2.3.0) sum="56241fbe862495ff01b2b875195e44f94c22e9f2a504591a3ade1b9d82862730" ;; \
-      3.1.10) sum="a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd9749882984a1" ;; \
       *) echo "no pinned checksum for Solana ${SOLANA_VERSION}" >&2; exit 1 ;; \
     esac \
     && curl --proto '=https' --tlsv1.2 -sSfLo /tmp/solana-release.tar.bz2 \
@@ -71,39 +70,54 @@ RUN [ -z "${SOLANA_VERSION}" ] || { case "${SOLANA_VERSION}" in \
     && rm /tmp/solana-release.tar.bz2; }
 ENV PATH="${SOLANA_VERSION:+${HOME}/.local/share/solana/install/active_release/bin:}${PATH}"
 
-# Install `cargo-build-sbf` conditionally
+# Install `cargo-build-sbf` when the template names a version, with the
+# `Cargo.lock` the crate publishes (`--locked`), so its dependencies do not move
+# between image builds
 ARG CARGO_BUILD_SBF_VERSION
 RUN if [ -n "${CARGO_BUILD_SBF_VERSION}" ]; then \
-        cargo install cargo-build-sbf --version ${CARGO_BUILD_SBF_VERSION}; \
+        cargo install --locked cargo-build-sbf --version ${CARGO_BUILD_SBF_VERSION}; \
     fi
 
-# The platform tools and Criterion that version's SDK would download unchecked
-# on its first build, placed where it looks first
+# The platform tools, and for a Solana SDK Criterion, that the template's build
+# would download unchecked on its first run, placed where it looks first
 # (~/.cache/solana/<version>/<name>), each checked against a pinned SHA-256.
-# The versions are the ones that Solana version's SDK names. GitHub publishes
-# a digest for platform tools v1.52; the others have none, so theirs were taken
-# from the download.
-RUN [ -z "${SOLANA_VERSION}" ] || { case "${SOLANA_VERSION}" in \
-      1.17.25) tools="v1.37" tools_sum="8d5153589dbe19635affe937663cf4555a7e69a62d91ab4a1df064aaa8d5f066" ;; \
-      1.18.17) tools="v1.41" tools_sum="d464229ce31fa36aaf1184505701a2da5c7bb48e29d34004f5b2055dfd9fb0b8" ;; \
-      2.1.0) tools="v1.43" tools_sum="7a497174a0484bf8eee2d0a5a03a48f91ea0b5d1ba2d4055f37ef975a64ca8f6" ;; \
-      2.3.0) tools="v1.48" tools_sum="a9d3157f937d5f6faf4321a35a8035e0f827114a663b0150db492e893ec27597" ;; \
-      3.1.10) tools="v1.52" tools_sum="8b3861e93daf085ec12b65c4fac374d9bec4587a3de16871da6b08ab0c1d907e" ;; \
-      *) echo "no pinned platform tools for Solana ${SOLANA_VERSION}" >&2; exit 1 ;; \
-    esac \
-    && criterion="v2.3.3" criterion_sum="ee7f92d7268563848aa3ae90bbf5df86604b8d0fb0e4942b0ecfbf6201596550" \
+# The versions are the defaults of that Solana version's SDK, or of that
+# `cargo-build-sbf` (`DEFAULT_PLATFORM_TOOLS_VERSION` in its `toolchain.rs`),
+# which downloads no Criterion. A version missing here fails the build: add
+# its pins with the template. GitHub publishes a digest for platform tools
+# v1.57 and v1.58; the others have none, so theirs were taken from the download.
+RUN if [ -n "${SOLANA_VERSION}" ]; then \
+      case "${SOLANA_VERSION}" in \
+        1.17.25) tools="v1.37" tools_sum="8d5153589dbe19635affe937663cf4555a7e69a62d91ab4a1df064aaa8d5f066" ;; \
+        1.18.17) tools="v1.41" tools_sum="d464229ce31fa36aaf1184505701a2da5c7bb48e29d34004f5b2055dfd9fb0b8" ;; \
+        2.1.0) tools="v1.43" tools_sum="7a497174a0484bf8eee2d0a5a03a48f91ea0b5d1ba2d4055f37ef975a64ca8f6" ;; \
+        2.3.0) tools="v1.48" tools_sum="a9d3157f937d5f6faf4321a35a8035e0f827114a663b0150db492e893ec27597" ;; \
+        *) echo "no pinned platform tools for Solana ${SOLANA_VERSION}" >&2; exit 1 ;; \
+      esac; \
+      criterion="v2.3.3" criterion_sum="ee7f92d7268563848aa3ae90bbf5df86604b8d0fb0e4942b0ecfbf6201596550"; \
+    elif [ -n "${CARGO_BUILD_SBF_VERSION}" ]; then \
+      case "${CARGO_BUILD_SBF_VERSION}" in \
+        4.4.0) tools="v1.57" tools_sum="b0f7af104adf726fff2a6a09ea2eb2f2d2965c92295f4d7388c08d140e0c2b00" ;; \
+        4.6.0) tools="v1.58" tools_sum="7b82eb420b5aebd1e5590db0ae25c523eca06724d4238ae02139690535636c37" ;; \
+        *) echo "no pinned platform tools for cargo-build-sbf ${CARGO_BUILD_SBF_VERSION}" >&2; exit 1 ;; \
+      esac; \
+      criterion=""; \
+    else \
+      exit 0; \
+    fi \
     && curl --proto '=https' --tlsv1.2 -sSfLo /tmp/platform-tools.tar.bz2 \
       "https://github.com/anza-xyz/platform-tools/releases/download/${tools}/platform-tools-linux-x86_64.tar.bz2" \
     && echo "${tools_sum}  /tmp/platform-tools.tar.bz2" | sha256sum -c - \
     && mkdir -p "${HOME}/.cache/solana/${tools}/platform-tools" \
     && tar -xjf /tmp/platform-tools.tar.bz2 -C "${HOME}/.cache/solana/${tools}/platform-tools" \
     && rm /tmp/platform-tools.tar.bz2 \
-    && curl --proto '=https' --tlsv1.2 -sSfLo /tmp/criterion.tar.bz2 \
-      "https://github.com/Snaipe/Criterion/releases/download/${criterion}/criterion-${criterion}-linux-x86_64.tar.bz2" \
-    && echo "${criterion_sum}  /tmp/criterion.tar.bz2" | sha256sum -c - \
-    && mkdir -p "${HOME}/.cache/solana/${criterion}/criterion" \
-    && tar --strip-components 1 -xjf /tmp/criterion.tar.bz2 -C "${HOME}/.cache/solana/${criterion}/criterion" \
-    && rm /tmp/criterion.tar.bz2; }
+    && { [ -z "${criterion}" ] || { \
+      curl --proto '=https' --tlsv1.2 -sSfLo /tmp/criterion.tar.bz2 \
+        "https://github.com/Snaipe/Criterion/releases/download/${criterion}/criterion-${criterion}-linux-x86_64.tar.bz2" \
+      && echo "${criterion_sum}  /tmp/criterion.tar.bz2" | sha256sum -c - \
+      && mkdir -p "${HOME}/.cache/solana/${criterion}/criterion" \
+      && tar --strip-components 1 -xjf /tmp/criterion.tar.bz2 -C "${HOME}/.cache/solana/${criterion}/criterion" \
+      && rm /tmp/criterion.tar.bz2; }; }
 
 FROM solana AS final
 

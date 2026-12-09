@@ -207,14 +207,26 @@ jobs:
         run: docker build --output type=cacheonly server
 
       # The per-template images the server builds under its `unstable`
-      # feature: the stage that installs rustup, Solana, the platform tools and
-      # Criterion, for each Solana version a template pins.
+      # feature: the stage that installs rustup, Solana or `cargo-build-sbf`, the
+      # platform tools and Criterion, for each `solana_version` and each
+      # `cargo_build_sbf_version` a template in `server/src/templates` names.
       - name: Build the template images' tool stage
         if: inputs.template_images
         run: |
-          for version in 1.17.25 1.18.17 2.1.0 2.3.0 3.1.10; do
-            docker build --file server/images/Dockerfile.program --target solana \
-              --output type=cacheonly --build-arg "SOLANA_VERSION=$version" server
+          set -euo pipefail
+          for arg in solana_version:SOLANA_VERSION cargo_build_sbf_version:CARGO_BUILD_SBF_VERSION; do
+            IFS=: read -r field build_arg <<<"$arg"
+            versions=$(grep -ho "$field: Some(\"[^\"]*\")" server/src/templates/*.rs | cut -d'"' -f2 | sort -u)
+            if [ -z "$versions" ]; then
+              echo "::error::no template names a $field"
+              exit 1
+            fi
+            for version in $versions; do
+              echo "::group::$build_arg=$version"
+              docker build --file server/images/Dockerfile.program --target solana \
+                --output type=cacheonly --build-arg "$build_arg=$version" server
+              echo "::endgroup::"
+            done
           done
 
       # The unstable server's sandbox proxy, which installs pinned apt packages from a dated
