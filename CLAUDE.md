@@ -205,6 +205,12 @@ Asked to build something in the client, look in `openspec/changes/` first.
   storage limit when Docker accepts `--storage-opt` (overlay2 over xfs with
   `pquota`; Docker Desktop does not), refusing to start on a set limit where
   it does not.
+  A stable build cannot read the server's files (HOO-3121, SF#259): sources
+  are checked before writing (`program::check_sources`), the server is
+  non-dumpable (`isolation.rs`), and in the image builds run as `solpg-build`
+  through `sudo` and `server/build-user/`; CI's `Image server` job runs
+  `server/build-user/probe.sh` against the image. The platform tools' rustc is
+  a dev build that honours `#![feature]`, which is why the check refuses it.
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says
   otherwise.** The local `wasm/*/pkg` deps that `REAL_WASM_MARKERS` names
   compile from Rust, and `yarn install` refuses to run while their directories

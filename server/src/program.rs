@@ -294,8 +294,8 @@ enum Refusal {
     Feature,
     /// Inline assembly, whose `.incbin` embeds a file
     Assembly,
-    /// A macro variable inside brackets, or a `${...}` expression, through which a macro could
-    /// assemble any of the above from pieces
+    /// A `${...}` macro expression, or a macro variable inside brackets in a source that names a
+    /// file attribute: through either, a macro could assemble one of the above from pieces
     MacroVariable,
     /// A source the check cannot read that holds a word the check looks for
     Unreadable,
@@ -311,7 +311,8 @@ impl Refusal {
             Self::Feature => "turns on an unstable compiler feature (`#![feature]`)",
             Self::Assembly => "uses inline assembly",
             Self::MacroVariable => {
-                "uses a macro variable inside brackets or a `${...}` macro expression"
+                "could assemble a `path` attribute from a macro variable inside brackets, or uses \
+                 a `${...}` macro expression"
             }
             Self::Unreadable => "could not be checked; fix its syntax and build again",
         }
@@ -343,73 +344,105 @@ fn check_sources(files: &Files) -> anyhow::Result<()> {
     static CHECKED_WORDS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"include|asm|feature|debugger_visualizer|path\s*=|\$").unwrap()
     });
+    let refuse = |path: &str, refusal: Refusal| {
+        anyhow!(
+            "{path} {}, which the build server does not allow",
+            refusal.reason()
+        )
+    };
+    // A macro defined in one file can be called from another, so these two count across files
+    let mut macro_variable_in_brackets = None;
+    let mut names_file_attribute = false;
     for (path, content) in files {
-        let refusal = match content.parse::<TokenStream>() {
-            Ok(tokens) => refusal(tokens, false),
-            Err(_) if CHECKED_WORDS.is_match(content) => Some(Refusal::Unreadable),
-            Err(_) => None,
+        let Ok(tokens) = content.parse::<TokenStream>() else {
+            if CHECKED_WORDS.is_match(content) {
+                return Err(refuse(path, Refusal::Unreadable));
+            }
+            continue;
         };
-        if let Some(refusal) = refusal {
-            return Err(anyhow!(
-                "{path} {}, which the build server does not allow",
-                refusal.reason()
-            ));
+        let mut scan = Scan::default();
+        scan.walk(tokens, false);
+        if let Some(refusal) = scan.refusal {
+            return Err(refuse(path, refusal));
         }
+        if scan.macro_variable_in_brackets {
+            macro_variable_in_brackets.get_or_insert(path);
+        }
+        names_file_attribute |= scan.names_file_attribute;
     }
-    Ok(())
+    match macro_variable_in_brackets {
+        Some(path) if names_file_attribute => Err(refuse(path, Refusal::MacroVariable)),
+        _ => Ok(()),
+    }
 }
 
-/// What in `tokens` could read a file at compile time; `in_brackets` is set inside a bracket
-/// group, where attributes live.
-fn refusal(tokens: TokenStream, in_brackets: bool) -> Option<Refusal> {
-    let mut tokens = tokens.into_iter().peekable();
-    while let Some(token) = tokens.next() {
-        match token {
-            TokenTree::Ident(ident) => {
-                let name = ident.to_string();
-                let name = name.strip_prefix("r#").unwrap_or(&name);
-                if let Some((_, refusal)) = REFUSED_NAMES.iter().find(|(n, _)| *n == name) {
-                    return Some(*refusal);
-                }
-                if !in_brackets {
-                    continue;
-                }
-                let next = tokens.peek();
-                // `==` is two `=` puncts, the first joint
-                let assigns = matches!(
-                    next,
-                    Some(TokenTree::Punct(p)) if p.as_char() == '=' && p.spacing() == Spacing::Alone
-                );
-                let calls = matches!(
-                    next,
-                    Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis
-                );
-                if (name == "path" && assigns) || name == "debugger_visualizer" {
-                    return Some(Refusal::FileAttribute);
-                }
-                if name == "feature" && calls {
-                    return Some(Refusal::Feature);
-                }
+/// What one source holds that could read a file at compile time.
+#[derive(Default)]
+struct Scan {
+    /// The first construct refused on its own
+    refusal: Option<Refusal>,
+    /// A macro variable inside a bracket group, where it could fill in an attribute
+    macro_variable_in_brackets: bool,
+    /// The name of an attribute that loads a file, anywhere: an attribute assembled by a macro
+    /// still takes its name from the source
+    names_file_attribute: bool,
+}
+
+impl Scan {
+    /// Walk `tokens`; `in_brackets` is set inside a bracket group, where attributes live.
+    fn walk(&mut self, tokens: TokenStream, in_brackets: bool) {
+        let mut tokens = tokens.into_iter().peekable();
+        while let Some(token) = tokens.next() {
+            if self.refusal.is_some() {
+                return;
             }
-            TokenTree::Punct(punct) if punct.as_char() == '$' => {
-                let expression = matches!(
-                    tokens.peek(),
-                    Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Brace
-                );
-                if in_brackets || expression {
-                    return Some(Refusal::MacroVariable);
+            match token {
+                TokenTree::Ident(ident) => {
+                    let name = ident.to_string();
+                    let name = name.strip_prefix("r#").unwrap_or(&name);
+                    if let Some((_, refusal)) = REFUSED_NAMES.iter().find(|(n, _)| *n == name) {
+                        self.refusal = Some(*refusal);
+                    }
+                    if name == "path" || name == "debugger_visualizer" {
+                        self.names_file_attribute = true;
+                    }
+                    if !in_brackets {
+                        continue;
+                    }
+                    let next = tokens.peek();
+                    // `==` is two `=` puncts, the first joint
+                    let assigns = matches!(
+                        next,
+                        Some(TokenTree::Punct(p)) if p.as_char() == '=' && p.spacing() == Spacing::Alone
+                    );
+                    let calls = matches!(
+                        next,
+                        Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis
+                    );
+                    if (name == "path" && assigns) || name == "debugger_visualizer" {
+                        self.refusal = Some(Refusal::FileAttribute);
+                    } else if name == "feature" && calls {
+                        self.refusal = Some(Refusal::Feature);
+                    }
                 }
-            }
-            TokenTree::Group(group) => {
-                let brackets = in_brackets || group.delimiter() == Delimiter::Bracket;
-                if let Some(refusal) = refusal(group.stream(), brackets) {
-                    return Some(refusal);
+                TokenTree::Punct(punct) if punct.as_char() == '$' => {
+                    let expression = matches!(
+                        tokens.peek(),
+                        Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Brace
+                    );
+                    if expression {
+                        self.refusal = Some(Refusal::MacroVariable);
+                    }
+                    self.macro_variable_in_brackets |= in_brackets;
                 }
+                TokenTree::Group(group) => {
+                    let brackets = in_brackets || group.delimiter() == Delimiter::Bracket;
+                    self.walk(group.stream(), brackets);
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
-    None
 }
 
 /// How often [`run_with_time_limit`] checks whether the process has ended
@@ -1060,11 +1093,39 @@ mod tests {
                 r#"macro_rules! m { ($a:ident, $p:literal) => { #[$a = $p] mod x; } } m!(path, "/x");"#,
                 r#"macro_rules! m { ($($t:tt)*) => { #[$($t)*] mod x; } } m!(path = "/x");"#,
                 r#"macro_rules! m { ($p:literal) => { ${concat(inc, lude_bytes)}!($p) } }"#,
-                // Refused too, though harmless: an array built from a macro variable
-                "macro_rules! m { ($x:expr) => { [$x] } }",
             ],
             Refusal::MacroVariable,
         );
+        // Refused too, though harmless: the source also names `path`
+        assert_refused(
+            &["macro_rules! m { ($x:expr) => { [$x] } } fn f(path: &str) {}"],
+            Refusal::MacroVariable,
+        );
+    }
+
+    #[test]
+    fn check_sources_refuses_a_macro_variable_and_a_file_attribute_name_in_different_files() {
+        let files = sources(&[
+            ("/src/lib.rs", r#"#[macro_use] mod a; m!(path, "/x");"#),
+            (
+                "/src/a.rs",
+                "macro_rules! m { ($a:ident, $p:literal) => { #[$a = $p] mod x; } }",
+            ),
+        ]);
+        let error = check_sources(&files).unwrap_err().to_string();
+        assert!(error.starts_with("/src/a.rs "), "{error}");
+        assert!(error.contains(Refusal::MacroVariable.reason()), "{error}");
+    }
+
+    #[test]
+    fn check_sources_passes_a_macro_variable_in_brackets_when_no_file_attribute_is_named() {
+        let code = r#"
+            macro_rules! signer_seeds {
+                ($seed:expr, $bump:expr) => { &[$seed.as_ref(), &[$bump]] };
+            }
+            macro_rules! list { ($($x:expr),*) => { vec![$($x),*] } }
+        "#;
+        assert!(check_sources(&sources(&[("/src/lib.rs", code)])).is_ok());
     }
 
     #[test]
