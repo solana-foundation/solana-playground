@@ -5,6 +5,7 @@ import { createLogger } from "@/shared/lib/logger";
 import { PgCommon } from "../common";
 import type { Disposable } from "../types";
 import { PgExplorer } from "./explorer";
+import { FILES_DB_NAME, filesBackend } from "./files-lock";
 import { idbBackend } from "./idb-backend";
 
 const log = createLogger("explorer:fs");
@@ -16,6 +17,23 @@ export interface WriteEvent {
   /** What was written to it */
   data: string;
 }
+
+/**
+ * The options `PgFs` opens the files with. `backend` is read by lightning-fs
+ * but missing from its `FS.Options`, so it is typed here rather than cast.
+ */
+const FILES_OPTIONS: FS.Options & { backend: ReturnType<typeof filesBackend> } =
+  {
+    // lightning-fs's defaults for this name, so existing files carry over.
+    // Its `index.d.ts` types `db` wrongly, see `IdbBackend`.
+    db: idbBackend(
+      FILES_DB_NAME,
+      `${FILES_DB_NAME}_files`
+    ) as unknown as FS.IDB,
+    // Frees the cross-tab lock when the files fail to load or save, see
+    // `filesBackend`
+    backend: filesBackend(),
+  };
 
 export class PgFs {
   static readonly events = {
@@ -53,14 +71,7 @@ export class PgFs {
   }
 
   /** Async `indexedDB` based file system instance */
-  private static _fs = new FS("solana-playground", {
-    // lightning-fs's defaults for this name, so existing files carry over.
-    // Its `index.d.ts` types `db` wrongly, see `IdbBackend`.
-    db: idbBackend(
-      "solana-playground",
-      "solana-playground_files"
-    ) as unknown as FS.IDB,
-  }).promises;
+  private static _fs = new FS(FILES_DB_NAME, FILES_OPTIONS).promises;
 
   /**
    * Write a file.
