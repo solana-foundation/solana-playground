@@ -390,7 +390,23 @@ struct Scan {
 
 impl Scan {
     /// Walk `tokens`; `in_brackets` is set inside a bracket group, where attributes live.
+    ///
+    /// Groups wait on a work list rather than the call stack: the source comes from the caller,
+    /// and nesting deep enough to overflow the stack would stop the whole server.
     fn walk(&mut self, tokens: TokenStream, in_brackets: bool) {
+        let mut pending = vec![(tokens, in_brackets)];
+        while let Some((tokens, in_brackets)) = pending.pop() {
+            self.walk_flat(tokens, in_brackets, &mut pending);
+        }
+    }
+
+    /// Walk the tokens of one group, leaving the groups inside it on `pending`.
+    fn walk_flat(
+        &mut self,
+        tokens: TokenStream,
+        in_brackets: bool,
+        pending: &mut Vec<(TokenStream, bool)>,
+    ) {
         let mut tokens = tokens.into_iter().peekable();
         while let Some(token) = tokens.next() {
             if self.refusal.is_some() {
@@ -437,7 +453,7 @@ impl Scan {
                 }
                 TokenTree::Group(group) => {
                     let brackets = in_brackets || group.delimiter() == Delimiter::Bracket;
-                    self.walk(group.stream(), brackets);
+                    pending.push((group.stream(), brackets));
                 }
                 _ => {}
             }
@@ -1101,6 +1117,19 @@ mod tests {
             &["macro_rules! m { ($x:expr) => { [$x] } } fn f(path: &str) {}"],
             Refusal::MacroVariable,
         );
+    }
+
+    #[test]
+    fn check_sources_survives_a_deeply_nested_source() {
+        // Fits in the 1 MiB body limit; deeper than a thread's stack can recurse
+        let depth = 200_000;
+        let code = format!("fn f() {{ {}{} }}", "(".repeat(depth), ")".repeat(depth));
+        let nested = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || check_sources(&sources(&[("/src/lib.rs", &code)])).is_ok())
+            .unwrap()
+            .join();
+        assert!(matches!(nested, Ok(true)), "{nested:?}");
     }
 
     #[test]
