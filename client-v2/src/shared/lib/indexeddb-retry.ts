@@ -52,11 +52,11 @@ const STORAGE_LOST_NAMES: Readonly<Record<StorageLostCause, string>> = {
 };
 
 /** The error the files backend refuses a database with for `cause` */
-export const storageLostError =
+export const storageLostErrorFor =
   (cause: StorageLostCause) => (message: string) =>
     namedError(STORAGE_LOST_NAMES[cause], message);
 
-/** Which refusal `error` is (`storageLostError`), or `undefined` for any other error */
+/** Which refusal `error` is (`storageLostErrorFor`), or `undefined` for any other error */
 export const storageLostCauseOf = (
   error: unknown
 ): StorageLostCause | undefined => {

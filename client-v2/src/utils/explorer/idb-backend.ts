@@ -4,7 +4,7 @@ import {
   isStorageLost,
   limitOpenWith,
   namedError,
-  storageLostError,
+  storageLostErrorFor,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
@@ -105,7 +105,7 @@ const createStore =
  * page load starts from what the account holds.
  */
 const refuseDeleted: OnMissing = (request) =>
-  storageLostError("deleted")(
+  storageLostErrorFor("deleted")(
     `${request.result.name} was deleted while the page had it open`
   );
 
@@ -361,7 +361,7 @@ class ReopeningIdbBackend implements IdbBackend {
     const connection = this._connect();
     const { db, canWrite } = await this._waitFor(connection, wait);
     if (mode === "readwrite" && !canWrite) {
-      throw storageLostError("unverified")(
+      throw storageLostErrorFor("unverified")(
         `${this._dbName} was reopened with no marker to tell it from a recreated one, so it is not written`
       );
     }
@@ -405,7 +405,7 @@ class ReopeningIdbBackend implements IdbBackend {
       );
       if (identity.marker === undefined) return { db, canWrite: false };
       if (found !== identity.marker) {
-        throw storageLostError("replaced")(
+        throw storageLostErrorFor("replaced")(
           `${this._dbName} was deleted and recreated while the page had it open`
         );
       }

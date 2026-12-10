@@ -73,7 +73,7 @@ const detailsOf = (error: unknown) => {
 };
 
 /**
- * Records a refusal of the files database (`storageLostError`). The first one
+ * Records a refusal of the files database (`storageLostErrorFor`). The first one
  * reports it and shows the notice, or owes it until something registers to
  * show it. A later one shows the notice again once `RESHOW_AFTER_MS` has
  * passed since it was last shown, and reports nothing: the logger reports no
@@ -137,7 +137,7 @@ if (import.meta.vitest) {
     });
 
     let logged: ReturnType<typeof logger.memoryProvider>;
-    const deleted = () => retry.storageLostError("deleted")("x was deleted");
+    const deleted = () => retry.storageLostErrorFor("deleted")("x was deleted");
 
     beforeEach(() => {
       vi.useFakeTimers();
@@ -198,7 +198,7 @@ if (import.meta.vitest) {
       const showNotice = vi.fn();
       setStorageLostNotice(showNotice);
 
-      noticeStorageLost(retry.storageLostError("unverified")("no marker"));
+      noticeStorageLost(retry.storageLostErrorFor("unverified")("no marker"));
       vi.advanceTimersByTime(RESHOW_AFTER_MS);
       noticeStorageLost(deleted());
 

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RAIL_WIDTH } from "@/shared/lib/hooks/use-viewport";
-import { storageLostError } from "@/shared/lib/indexeddb-retry";
+import { storageLostErrorFor } from "@/shared/lib/indexeddb-retry";
 import {
   initLogger,
   memoryProvider as logMemory,
@@ -499,7 +499,7 @@ it("should show a notice that came due before the toast host was up", () => {
 
 describe("a files database gone under the page", () => {
   const gone = () =>
-    storageLostError("replaced")("solana-playground was recreated");
+    storageLostErrorFor("replaced")("solana-playground was recreated");
 
   const lose = () => {
     act(() => {
@@ -535,7 +535,7 @@ describe("a files database gone under the page", () => {
   it("should name a database it cannot verify, not a cleared one", () => {
     render(<ToastHost />);
     act(() => {
-      noticeStorageLost(storageLostError("unverified")("no marker"));
+      noticeStorageLost(storageLostErrorFor("unverified")("no marker"));
     });
     act(() => {
       vi.advanceTimersByTime(50);

@@ -157,7 +157,7 @@ export const ToastHost = () => {
         show({
           elementable: StorageLostToast,
           props: {
-            componentProps: { cause, reload },
+            componentProps: { cause, onReload: reload },
             options: {
               name: "storage-lost",
               id: "storage-lost",
