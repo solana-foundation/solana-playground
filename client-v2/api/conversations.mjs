@@ -357,12 +357,7 @@ async function handler(req, res) {
       return sendJson(res, 200, {
         written: await appendMessages(
           user.id,
-          {
-            threadId,
-            projectId,
-            title: title ?? null,
-            clearedAt: clearedAt ?? null,
-          },
+          { threadId, projectId, title: title ?? null, clearedAt },
           items
         ),
       });
