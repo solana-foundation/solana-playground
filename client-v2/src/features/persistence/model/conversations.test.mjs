@@ -4,10 +4,12 @@ import { before, beforeEach, describe, it } from "node:test";
 
 import {
   appendMessages,
+  clearThread,
   getThread,
   listMessages,
   listThreads,
   NotYours,
+  ThreadCleared,
   ThreadDeleted,
 } from "./conversations.mjs";
 import { query } from "./db.mjs";
@@ -334,6 +336,149 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
           ]),
         NotYours
       );
+    });
+  });
+
+  describe("a cleared thread", () => {
+    const count = async (n) => {
+      const { rows } = await query(
+        "select count(*)::int as n from messages where conversation_id = $1",
+        [thread(n)]
+      );
+      return rows[0].n;
+    };
+
+    it("is emptied and kept, under the same id", async () => {
+      await appendMessages(userId, on(1), [item(1), item(2)]);
+
+      const cleared = await clearThread(userId, thread(1));
+
+      assert.equal(cleared.id, thread(1));
+      assert.ok(cleared.clearedAt instanceof Date);
+      assert.deepEqual(await listMessages(userId, thread(1)), []);
+      const read = await getThread(userId, thread(1));
+      assert.equal(read.clearedAt.getTime(), cleared.clearedAt.getTime());
+      // The project still resolves to this one thread
+      const listed = await listThreads(userId, "p1");
+      assert.deepEqual(
+        listed.map((t) => t.id),
+        [thread(1)]
+      );
+    });
+
+    it("reads as never cleared until it is", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      assert.equal((await getThread(userId, thread(1))).clearedAt, null);
+    });
+
+    it("refuses a push that has not heard of the clear, and writes nothing", async () => {
+      // Another device still holds the messages, and a push upserts by id:
+      // accepting it would bring every cleared message back
+      await appendMessages(userId, on(1), [item(1), item(2)]);
+      const { clearedAt } = await clearThread(userId, thread(1));
+
+      await assert.rejects(
+        () => appendMessages(userId, on(1), [item(1), item(2)]),
+        (e) =>
+          e instanceof ThreadCleared &&
+          e.clearedAt.getTime() === clearedAt.getTime()
+      );
+      assert.equal(await count(1), 0);
+    });
+
+    it("refuses a push that names an earlier clear", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      const first = await clearThread(userId, thread(1));
+      await clearThread(userId, thread(1));
+
+      await assert.rejects(
+        () =>
+          appendMessages(
+            userId,
+            on(1, { clearedAt: first.clearedAt.toISOString() }),
+            [item(1)]
+          ),
+        ThreadCleared
+      );
+      assert.equal(await count(1), 0);
+    });
+
+    it("takes a push that carries the current clear", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      const { clearedAt } = await clearThread(userId, thread(1));
+
+      // As the client sends it: the ISO string the JSON answer carried
+      await appendMessages(
+        userId,
+        on(1, { clearedAt: clearedAt.toISOString() }),
+        [item(3)]
+      );
+
+      assert.deepEqual(
+        (await listMessages(userId, thread(1))).map((i) => i.text),
+        ["m3"]
+      );
+    });
+
+    it("refuses a push that names a clear the thread never had", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+
+      await assert.rejects(
+        () =>
+          appendMessages(
+            userId,
+            on(1, { clearedAt: new Date().toISOString() }),
+            [item(2)]
+          ),
+        ThreadCleared
+      );
+      assert.equal(await count(1), 1);
+    });
+
+    it("answers a stranger's thread as not found, and leaves it alone", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+
+      await assert.rejects(() => clearThread(other, thread(1)), NotYours);
+      assert.equal(await count(1), 1);
+      assert.equal((await getThread(userId, thread(1))).clearedAt, null);
+    });
+
+    it("answers an unknown id as not found", async () => {
+      await assert.rejects(() => clearThread(userId, thread(9)), NotYours);
+    });
+
+    it("names the project when the project was deleted", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      await deleteProject(userId, "p1");
+
+      await assert.rejects(
+        () => clearThread(userId, thread(1)),
+        (e) => e instanceof ThreadDeleted && e.scope === "project"
+      );
+    });
+
+    it("names the thread when only the thread was deleted", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      await query("update conversations set deleted_at = now() where id = $1", [
+        thread(1),
+      ]);
+
+      await assert.rejects(
+        () => clearThread(userId, thread(1)),
+        (e) => e instanceof ThreadDeleted && e.scope === "thread"
+      );
+    });
+
+    it("never lets a push that races a clear survive it", async () => {
+      // A push and a clear of one thread serialise on its row: a push that
+      // commits first is emptied, one that comes second is refused
+      await appendMessages(userId, on(1), [item(1)]);
+      await Promise.all([
+        appendMessages(userId, on(1), [item(2)]).catch((e) => e),
+        clearThread(userId, thread(1)),
+      ]);
+
+      assert.deepEqual(await listMessages(userId, thread(1)), []);
     });
   });
 

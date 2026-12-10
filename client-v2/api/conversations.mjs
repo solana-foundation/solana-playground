@@ -13,6 +13,8 @@ import {
 import { isAllowedOrigin, requireUser } from "../src/features/auth/server.mjs";
 import {
   appendMessages,
+  CLEARED_REASON,
+  clearThread,
   DELETED_REASON,
   getThread,
   isEnabled,
@@ -24,6 +26,7 @@ import {
   NoProject,
   NotYours,
   OverChatLimit,
+  ThreadCleared,
   ThreadDeleted,
 } from "../src/features/persistence/server.mjs";
 import { createServerLogger } from "../src/shared/lib/logger/server.mjs";
@@ -101,6 +104,30 @@ export const isValidItem = (i) =>
       !Number.isNaN(Date.parse(i.updatedAt)))) &&
   KINDS.has(i.kind);
 
+/**
+ * How a time reaches us from a clear's answer: `Date#toJSON`, the only
+ * spelling a client ever echoes back, since it only ever sends the value a
+ * clear or a read gave it.
+ */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * Whether a push's `clearedAt` is something the server can compare: absent or
+ * null (the device has heard of no clear), or an instant in the spelling a
+ * clear answers with. Checked here because the model casts it to
+ * `timestamptz`, and a value the cast refuses would surface as a 500 for what
+ * is plainly a bad request.
+ *
+ * Exported for `api/conversations.test.mjs`: the POST branch is behind the
+ * auth gate, which a direct call cannot pass.
+ */
+export const isClearedAt = (value) =>
+  value === undefined ||
+  value === null ||
+  (typeof value === "string" &&
+    ISO_INSTANT.test(value) &&
+    new Date(value).toJSON() === value);
+
 const sendJson = (res, status, body) => {
   res.statusCode = status;
   res.setHeader("content-type", "application/json");
@@ -138,7 +165,7 @@ export const readBody = async (req) => {
 /**
  * What to answer when a write throws.
  *
- * Four failures are a client's to act on and get a status of their own. An id
+ * Five failures are a client's to act on and get a status of their own. An id
  * that is somebody else's reads the same as one that does not exist:
  * confirming which would turn this route into an oracle for guessed uuids. A
  * thread deleted with its project is 410, and the distinction matters at the
@@ -155,6 +182,12 @@ export const readBody = async (req) => {
  * oracle either way: projects are keyed by account. A push past an account
  * cap is 413 with the cap named, the same status and shape as the project
  * cap's `too-many-projects` in `api/projects.mjs`.
+ *
+ * A push to a thread cleared since its device last heard is 409 `cleared`
+ * with the thread's `clearedAt` (HOO-1742): the device drops its copy and
+ * adopts that value. A client from before clearing existed reads it as a 409
+ * it does not know, keeps its copy and tries again later -- nothing is lost,
+ * and nothing cleared comes back.
  *
  * Anything else is ours, so the client gets a generic 500 and the driver's
  * own text stays server side -- it names columns, constraints and sometimes
@@ -177,6 +210,16 @@ export const describeFailure = (e) => {
   }
   if (e instanceof OverChatLimit) {
     return { status: 413, body: { error: e.message, ...e.limit } };
+  }
+  if (e instanceof ThreadCleared) {
+    return {
+      status: 409,
+      body: {
+        error: e.message,
+        reason: CLEARED_REASON,
+        clearedAt: e.clearedAt,
+      },
+    };
   }
   if (e instanceof ThreadDeleted) {
     return {
@@ -250,7 +293,7 @@ async function handler(req, res) {
       }
       if (read.error) return sendJson(res, 400, { error: "Body must be JSON" });
 
-      const { threadId, projectId, title, items } = read.body;
+      const { threadId, projectId, title, items, clearedAt } = read.body;
       if (typeof threadId !== "string" || !isUuid(threadId)) {
         return sendJson(res, 400, { error: "threadId must be a uuid" });
       }
@@ -268,6 +311,10 @@ async function handler(req, res) {
         return sendJson(res, 400, { error: "Malformed title" });
       }
 
+      if (!isClearedAt(clearedAt)) {
+        return sendJson(res, 400, { error: "Malformed clearedAt" });
+      }
+
       if (items.length > MAX_ITEMS) {
         return sendJson(res, 413, {
           error: `At most ${MAX_ITEMS} items`,
@@ -281,9 +328,25 @@ async function handler(req, res) {
       return sendJson(res, 200, {
         written: await appendMessages(
           user.id,
-          { threadId, projectId, title: title ?? null },
+          {
+            threadId,
+            projectId,
+            title: title ?? null,
+            clearedAt: clearedAt ?? null,
+          },
           items
         ),
+      });
+    }
+    // Empty one thread and keep it (HOO-1742). Answers the thread with its
+    // new `clearedAt`, which every later push of it has to carry.
+    if (req.method === "DELETE") {
+      const threadId = url.searchParams.get("threadId");
+      if (!threadId || !isUuid(threadId)) {
+        return sendJson(res, 400, { error: "threadId must be a uuid" });
+      }
+      return sendJson(res, 200, {
+        thread: await clearThread(user.id, threadId),
       });
     }
   } catch (e) {

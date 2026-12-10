@@ -79,7 +79,7 @@ describe("/api/conversations", () => {
     process.env.SYNC_ENABLED = "true";
     const mod = await load();
     const res = makeRes();
-    await mod.default({ method: "DELETE", url: "/", headers: {} }, res);
+    await mod.default({ method: "PATCH", url: "/", headers: {} }, res);
     // Signed out first: the auth gate is deliberately ahead of the method check
     assert.equal(res.statusCode, 401);
   });
@@ -211,6 +211,27 @@ describe("/api/conversations", () => {
         limit
       );
       assert.equal(typeof body.error, "string");
+    });
+
+    it("maps a push that missed a clear to 409 cleared, with the clear it missed", async () => {
+      // Today's client reads a 409 it does not recognise as transient and
+      // keeps its copy; the panel's client drops it and adopts `clearedAt`
+      const mod = await load();
+      const { ThreadCleared, CLEARED_REASON } = await import(
+        "../src/features/persistence/server.mjs"
+      );
+      const at = new Date("2026-12-10T19:00:00.123Z");
+
+      const { status, body } = mod.describeFailure(new ThreadCleared(at));
+
+      assert.equal(status, 409);
+      assert.equal(body.reason, CLEARED_REASON);
+      assert.equal(CLEARED_REASON, "cleared");
+      // As it reaches the client: the JSON spelling of the stored instant
+      assert.equal(
+        JSON.parse(JSON.stringify(body)).clearedAt,
+        "2026-12-10T19:00:00.123Z"
+      );
     });
 
     it("keeps the driver's own text out of any other answer", async () => {
@@ -488,6 +509,64 @@ describe("/api/conversations", () => {
       const mod = await load();
       assert.equal(mod.isValidItem({ ...item, kind: "system" }), false);
       assert.equal(mod.isValidItem(null), false);
+    });
+  });
+
+  describe("isClearedAt", () => {
+    // A push's `clearedAt` is cast to `timestamptz`; validated first so a bad
+    // one is a 400 here, not a driver error surfacing as a 500
+    it("accepts what a clear answers, and a push that saw no clear", async () => {
+      const mod = await load();
+      assert.equal(mod.isClearedAt(undefined), true);
+      assert.equal(mod.isClearedAt(null), true);
+      assert.equal(mod.isClearedAt("2026-12-10T19:00:00.123Z"), true);
+    });
+
+    it("refuses anything the cast would not take as that instant", async () => {
+      const mod = await load();
+      for (const bad of [
+        "",
+        "yesterday",
+        "2026-12-10",
+        "2026-12-10 19:00:00",
+        "2026-13-10T19:00:00.000Z",
+        1765393200123,
+        {},
+      ]) {
+        assert.equal(mod.isClearedAt(bad), false, String(bad));
+      }
+    });
+  });
+
+  describe("DELETE", () => {
+    it("401s when signed out, before reaching the database", async () => {
+      enableSync();
+      const mod = await load();
+      const res = makeRes();
+      await mod.default(
+        makeReq({
+          method: "DELETE",
+          url: "/?threadId=11111111-0000-4000-8000-000000000001",
+        }),
+        res
+      );
+      assert.equal(res.statusCode, 401);
+    });
+
+    it("refuses another origin before the session lookup", async () => {
+      enableSync();
+      process.env.AUTH_BASE_URL = "https://solpg.example";
+      const mod = await load();
+      const res = makeRes();
+      await mod.default(
+        makeReq({
+          method: "DELETE",
+          url: "/?threadId=11111111-0000-4000-8000-000000000001",
+          headers: { origin: "https://evil.example" },
+        }),
+        res
+      );
+      assert.equal(res.statusCode, 403);
     });
   });
 });
