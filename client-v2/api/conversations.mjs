@@ -184,10 +184,11 @@ export const readBody = async (req) => {
  * cap's `too-many-projects` in `api/projects.mjs`.
  *
  * A push to a thread cleared since its device last heard is 409 `cleared`
- * with the thread's `clearedAt` (HOO-1742): the device drops its copy and
- * adopts that value. A client from before clearing existed reads it as a 409
- * it does not know, keeps its copy and tries again later -- nothing is lost,
- * and nothing cleared comes back.
+ * with the thread's `clearedAt` (HOO-1742). The contract for the panel's
+ * client (HOO-1741): drop its copy and adopt that value. Today's client
+ * reads it as a 409 it does not know, keeps its copy and tries again on the
+ * next turn, reporting each refusal -- nothing is lost, and nothing cleared
+ * comes back. No thread is cleared before HOO-1741 ships.
  *
  * Anything else is ours, so the client gets a generic 500 and the driver's
  * own text stays server side -- it names columns, constraints and sometimes

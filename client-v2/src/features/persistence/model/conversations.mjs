@@ -70,7 +70,10 @@ export class ThreadDeleted extends Error {
  * the client adopts and sends with its next push.
  */
 export class ThreadCleared extends Error {
-  /** @param {Date} clearedAt the conversation's last clear */
+  /**
+   * @param {Date | null} clearedAt the conversation's last clear; null when
+   * the push named a clear the conversation never had
+   */
   constructor(clearedAt) {
     super("Thread was cleared");
     this.name = "ThreadCleared";
@@ -326,15 +329,22 @@ export const clearThread = async (userId, threadId) => {
     // Ownership first, then liveness, as in `ensureThread`
     const { rows } = await run(
       client,
-      `select c.deleted_at, p.deleted_at as project_deleted_at
-         from conversations c
-         left join projects p on p.user_id = c.user_id and p.id = c.project_id
-        where c.id = $1 and c.user_id = $2
-          for update of c`,
+      `select project_id, deleted_at from conversations
+        where id = $1 and user_id = $2
+          for update`,
       [threadId, userId]
     );
     if (!rows.length) throw new NotYours();
-    if (rows[0].project_deleted_at) throw new ThreadDeleted("project");
+    // A statement of its own, after the lock: a `deleteProject` this clear
+    // waited on has committed by now, and only a new statement's snapshot
+    // sees its project row. Not locked: `deleteProject` takes the project
+    // row before the thread's, so locking it here could deadlock.
+    const { rows: project } = await run(
+      client,
+      `select deleted_at from projects where user_id = $1 and id = $2`,
+      [userId, rows[0].project_id]
+    );
+    if (project[0]?.deleted_at) throw new ThreadDeleted("project");
     if (rows[0].deleted_at) throw new ThreadDeleted("thread");
 
     await run(client, "delete from messages where conversation_id = $1", [
@@ -342,7 +352,12 @@ export const clearThread = async (userId, threadId) => {
     ]);
     const { rows: cleared } = await run(
       client,
-      `update conversations set cleared_at = now(), updated_at = now()
+      // Strictly later than the clear before it: two clears in one
+      // millisecond would otherwise store one value, and a device that heard
+      // only of the first would pass as having heard of the second.
+      `update conversations
+          set cleared_at = greatest(now(), cleared_at + interval '1 millisecond'),
+              updated_at = now()
         where id = $1
         returning ${THREAD_COLUMNS}`,
       [threadId]

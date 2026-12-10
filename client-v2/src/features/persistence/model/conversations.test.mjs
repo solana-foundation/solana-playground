@@ -12,7 +12,7 @@ import {
   ThreadCleared,
   ThreadDeleted,
 } from "./conversations.mjs";
-import { query } from "./db.mjs";
+import { getPool, query } from "./db.mjs";
 import { deleteProject } from "./projects.mjs";
 
 // `yarn test-api` loads `.env`; without a database this suite skips rather
@@ -350,11 +350,14 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
 
     it("is emptied and kept, under the same id", async () => {
       await appendMessages(userId, on(1), [item(1), item(2)]);
+      const before = await getThread(userId, thread(1));
 
       const cleared = await clearThread(userId, thread(1));
 
       assert.equal(cleared.id, thread(1));
       assert.ok(cleared.clearedAt instanceof Date);
+      // Moved, so a device listing threads by `updatedAt` sees it changed
+      assert.ok(cleared.updatedAt.getTime() >= before.updatedAt.getTime());
       assert.deepEqual(await listMessages(userId, thread(1)), []);
       const read = await getThread(userId, thread(1));
       assert.equal(read.clearedAt.getTime(), cleared.clearedAt.getTime());
@@ -364,6 +367,33 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
         listed.map((t) => t.id),
         [thread(1)]
       );
+    });
+
+    it("leaves the project's other threads and the account's other projects alone", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      await appendMessages(userId, on(2), [item(2)]);
+      await appendMessages(userId, { threadId: thread(3), projectId: "p2" }, [
+        item(3),
+      ]);
+
+      await clearThread(userId, thread(1));
+
+      assert.equal(await count(1), 0);
+      assert.equal(await count(2), 1);
+      assert.equal(await count(3), 1);
+    });
+
+    it("moves its mark on every clear, however close together", async () => {
+      // Equal marks would let a device that heard of the first clear pass as
+      // having heard of the second
+      await appendMessages(userId, on(1), [item(1)]);
+      const marks = [];
+      for (let i = 0; i < 5; i++) {
+        marks.push((await clearThread(userId, thread(1))).clearedAt.getTime());
+      }
+      for (let i = 1; i < marks.length; i++) {
+        assert.ok(marks[i] > marks[i - 1], `clear ${i} did not move the mark`);
+      }
     });
 
     it("reads as never cleared until it is", async () => {
@@ -471,16 +501,40 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       );
     });
 
-    it("never lets a push that races a clear survive it", async () => {
-      // A push and a clear of one thread serialise on its row: a push that
-      // commits first is emptied, one that comes second is refused
+    it("makes a push that waited on a clear re-read the mark", async () => {
+      // A clear holding the thread's row: what `clearThread` does, held open
+      // so the push is certain to arrive while it runs. Without the push's
+      // `for share` it would read the row from before the clear, pass, and
+      // write its messages into the cleared thread.
       await appendMessages(userId, on(1), [item(1)]);
-      await Promise.all([
-        appendMessages(userId, on(1), [item(2)]).catch((e) => e),
-        clearThread(userId, thread(1)),
-      ]);
+      const held = await (await getPool()).connect();
+      try {
+        await held.query("begin");
+        await held.query(
+          "select id from conversations where id = $1 for update",
+          [thread(1)]
+        );
+        await held.query("delete from messages where conversation_id = $1", [
+          thread(1),
+        ]);
+        await held.query(
+          "update conversations set cleared_at = now() where id = $1",
+          [thread(1)]
+        );
 
-      assert.deepEqual(await listMessages(userId, thread(1)), []);
+        const push = appendMessages(userId, on(1), [item(2)]).then(
+          () => "written",
+          (e) => e
+        );
+        // Long enough for the push to reach the row and wait on it
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await held.query("commit");
+
+        assert.ok((await push) instanceof ThreadCleared);
+      } finally {
+        held.release();
+      }
+      assert.equal(await count(1), 0);
     });
   });
 
