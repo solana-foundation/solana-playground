@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-<defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0">
-<stop offset="0" stop-color="#3A2893"/><stop offset=".55" stop-color="#7A56DA"/><stop offset="1" stop-color="#9945FF"/>
-</linearGradient></defs>
-<rect width="16" height="16" rx="3.5" fill="url(#g)"/>
-<g fill="#fff"><path d="M2 4L7.5 8L2 12Z"/><path fill-rule="evenodd" d="M6 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0ZM8 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0Z"/></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><defs><linearGradient id="a" x1="0" x2="1" y1="1" y2="0"><stop offset="0" stop-color="#3a2893"/><stop offset=".55" stop-color="#7a56da"/><stop offset="1" stop-color="#9945ff"/></linearGradient></defs><rect width="16" height="16" fill="url(#a)" rx="3.5"/><g fill="#fff"><path d="m2 4 5.5 4L2 12Z"/><path fill-rule="evenodd" d="M6 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0m2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></g></svg>

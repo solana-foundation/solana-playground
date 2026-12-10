@@ -178,7 +178,7 @@ The page icon, the home-screen icon and the install icons, rendered by design
 gradient, with the fork's `manifest.json`. The three `favicon*` files carry a
 simpler mark drawn for 16-96 px (Almaz, 8 Dec 2026, DES-304): a solid play
 shape and a heavier ring, since the full mark's cuts get lost at tab size. The
-other icons keep the full mark. They replace upstream's
+other icons keep the full mark. The brand icons replace upstream's
 `favicon.ico` and `manifest.json`. The served page's head points at these files,
 sets `theme-color`, and carries the share card (Open Graph and Twitter tags,
 with `og.png`), so a browser, a crawler, a link preview or a home screen reads
@@ -190,7 +190,7 @@ page reaches `yarn dev` after a restart.
 
 | File | Used for |
 | --- | --- |
-| `favicon.ico` | 16 and 32 px tab icon; what crawlers read |
+| `favicon.ico` | 16, 32 and 48 px tab icon; what crawlers read |
 | `favicon.svg` | tab icon in browsers that take SVG |
 | `favicon-96x96.png` | larger tab and shortcut icon |
 | `apple-touch-icon.png` | iOS home screen, 180 px, square and opaque: iOS rounds it |
