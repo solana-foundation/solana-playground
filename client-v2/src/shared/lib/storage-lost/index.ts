@@ -110,11 +110,16 @@ export const setStorageLostNotice = (next: ShowStorageLostNotice) => {
   };
 };
 
-/** Test seam: nothing lost, nothing registered, and `reload` for the notice's button */
-export const resetStorageLost = (options?: { reload?: () => void }) => {
+/** Test seam: nothing lost, nothing registered, the page's own reload */
+export const resetStorageLost = () => {
   state = { kind: "fine" };
   show = undefined;
-  reload = options?.reload ?? (() => globalThis.location.reload());
+  reload = () => globalThis.location.reload();
+};
+
+/** Test seam: what the notice's Reload calls, until `resetStorageLost` */
+export const setStorageLostReload = (next: () => void) => {
+  reload = next;
 };
 
 if (import.meta.vitest) {
@@ -203,7 +208,7 @@ if (import.meta.vitest) {
 
     it("gives the notice a reload that calls the page's", () => {
       const pageReload = vi.fn();
-      resetStorageLost({ reload: pageReload });
+      setStorageLostReload(pageReload);
       const showNotice = vi.fn<ShowStorageLostNotice>();
       setStorageLostNotice(showNotice);
 

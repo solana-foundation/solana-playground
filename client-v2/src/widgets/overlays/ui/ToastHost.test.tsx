@@ -16,6 +16,7 @@ import {
 import {
   noticeStorageLost,
   resetStorageLost,
+  setStorageLostReload,
   STORAGE_LOST_MESSAGE,
   STORAGE_LOST_SYNCED_MESSAGE,
 } from "@/shared/lib/storage-lost";
@@ -82,7 +83,8 @@ let logs: ReturnType<typeof logMemory>;
 beforeEach(() => {
   stale.newPage?.();
   pageReload.mockClear();
-  resetStorageLost({ reload: pageReload });
+  resetStorageLost();
+  setStorageLostReload(pageReload);
   signedIn.value = false;
   vi.useFakeTimers();
   // jsdom has no matchMedia, which the host's width check listens on
