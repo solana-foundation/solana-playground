@@ -350,14 +350,14 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
 
     it("is emptied and kept, under the same id", async () => {
       await appendMessages(userId, on(1), [item(1), item(2)]);
-      const before = await getThread(userId, thread(1));
+      const stored = await getThread(userId, thread(1));
 
       const cleared = await clearThread(userId, thread(1));
 
       assert.equal(cleared.id, thread(1));
       assert.ok(cleared.clearedAt instanceof Date);
       // Moved, so a device listing threads by `updatedAt` sees it changed
-      assert.ok(cleared.updatedAt.getTime() >= before.updatedAt.getTime());
+      assert.ok(cleared.updatedAt.getTime() >= stored.updatedAt.getTime());
       assert.deepEqual(await listMessages(userId, thread(1)), []);
       const read = await getThread(userId, thread(1));
       assert.equal(read.clearedAt.getTime(), cleared.clearedAt.getTime());
