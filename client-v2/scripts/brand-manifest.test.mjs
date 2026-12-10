@@ -48,13 +48,13 @@ test("the share image is a 1200x630 PNG in public/", async () => {
 });
 
 const head = await fs.readFile(path.join(PUBLIC, "index.html"), "utf8");
-const attributeOf = (name) => (tag) =>
+const attributeFor = (name) => (tag) =>
   tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
 const iconLinks = [...head.matchAll(/<link\b[^>]*>/g)]
   .map(([tag]) => ({
-    rel: attributeOf("rel")(tag),
-    file: attributeOf("href")(tag)?.replace("%PUBLIC_URL%/", ""),
-    sizes: attributeOf("sizes")(tag),
+    rel: attributeFor("rel")(tag),
+    file: attributeFor("href")(tag)?.replace("%PUBLIC_URL%/", ""),
+    sizes: attributeFor("sizes")(tag),
   }))
   .filter(({ rel }) => rel === "icon" || rel === "apple-touch-icon");
 const sizesOf = (file) => iconLinks.find((link) => link.file === file)?.sizes;
