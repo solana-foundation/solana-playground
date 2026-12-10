@@ -9,6 +9,14 @@
 export const DELETED_REASON = "deleted";
 
 /**
+ * The `reason` a push gets when its conversation was cleared since the push's
+ * device last heard (HOO-1742). Spelled here for the same reason as
+ * `DELETED_REASON`: the server sends it, and the browser drops its copy of the
+ * thread on it.
+ */
+export const CLEARED_REASON = "cleared";
+
+/**
  * Whether a value names one of the two tombstones a conversation write can
  * hit: its thread's, or its project's.
  *

@@ -19,6 +19,7 @@
  */
 export {
   appendMessages,
+  clearThread,
   getThread,
   listMessages,
   listAccountThreads,
@@ -26,6 +27,7 @@ export {
   NoProject,
   NotYours,
   OverChatLimit,
+  ThreadCleared,
   ThreadDeleted,
 } from "./model/conversations.mjs";
 
@@ -38,7 +40,11 @@ export {
   MAX_BATCH_ITEMS,
 } from "./model/chat-batch.mjs";
 
-export { DELETED_REASON, isDeletedScope } from "./model/deleted.mjs";
+export {
+  CLEARED_REASON,
+  DELETED_REASON,
+  isDeletedScope,
+} from "./model/deleted.mjs";
 
 export {
   getPool,
