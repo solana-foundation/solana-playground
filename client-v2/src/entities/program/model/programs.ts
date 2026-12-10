@@ -29,7 +29,7 @@ const isListing = (entry: unknown): entry is ProgramListing => {
 
 /** The edge turned this client away from the listing, leaving these marks */
 class ListingRefused extends Error {
-  name = "ListingRefused";
+  override name = "ListingRefused";
 
   constructor(message: string, readonly marks: EdgeMarks) {
     super(message);
