@@ -36,28 +36,45 @@ export const namedError = (name: string, message: string) =>
   Object.assign(new Error(message), { name });
 
 /**
- * The names the files backend (`utils/explorer/idb-backend`) refuses a
- * database with once the one the page loaded is gone: deleted under it
- * (`DatabaseDeletedError`), recreated by another tab
- * (`DatabaseReplacedError`), or reopened with no marker to tell
- * (`DatabaseUnverifiedError`)
+ * Why the files backend (`utils/explorer/idb-backend`) refuses a database
+ * that is no longer the one the page loaded: it was deleted under the page
+ * (`deleted`), another tab created it afresh (`replaced`), or a reopen has no
+ * marker to tell it from one recreated, because the first open had no room
+ * to write one (`unverified`)
  */
-const STORAGE_LOST = new Set([
-  "DatabaseDeletedError",
-  "DatabaseReplacedError",
-  "DatabaseUnverifiedError",
-]);
+export type StorageLostCause = "deleted" | "replaced" | "unverified";
+
+/** The error name of each cause, which error tracking groups by */
+const STORAGE_LOST_NAMES: Readonly<Record<StorageLostCause, string>> = {
+  deleted: "DatabaseDeletedError",
+  replaced: "DatabaseReplacedError",
+  unverified: "DatabaseUnverifiedError",
+};
+
+/** The error the files backend refuses a database with for `cause` */
+export const storageLostError =
+  (cause: StorageLostCause) => (message: string) =>
+    namedError(STORAGE_LOST_NAMES[cause], message);
+
+/** Which refusal `error` is (`storageLostError`), or `undefined` for any other error */
+export const storageLostCauseOf = (
+  error: unknown
+): StorageLostCause | undefined => {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { name } = error as { name?: unknown };
+  return (Object.keys(STORAGE_LOST_NAMES) as StorageLostCause[]).find(
+    (cause) => STORAGE_LOST_NAMES[cause] === name
+  );
+};
 
 /**
  * Whether `error` is the files backend refusing a database that is no longer
  * the page's: every later request fails the same way until a reload, so the
- * page tells the user once and reports once (`shared/lib/storage-lost`), and
- * the logger reports no other copy
+ * page tells the user and reports once (`shared/lib/storage-lost`), and the
+ * logger reports no other copy
  */
 export const isStorageLost = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  STORAGE_LOST.has((error as { name?: unknown }).name as string);
+  storageLostCauseOf(error) !== undefined;
 
 /** The name an IndexedDB open that answered too late for its caller rejects with */
 const OPEN_TIMEOUT = "DatabaseOpenTimeoutError";

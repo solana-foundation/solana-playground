@@ -153,11 +153,11 @@ export const ToastHost = () => {
   // The files database gone under the page: nothing is saved until a reload
   useEffect(
     () =>
-      setStorageLostNotice(() =>
+      setStorageLostNotice((cause, reload) =>
         show({
           elementable: StorageLostToast,
           props: {
-            componentProps: { reload: () => globalThis.location.reload() },
+            componentProps: { cause, reload },
             options: {
               name: "storage-lost",
               id: "storage-lost",

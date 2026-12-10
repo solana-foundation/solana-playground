@@ -73,8 +73,10 @@ const isResizeObserverLoopNotice = (event: ErrorEvent) =>
  * an unhandled rejection: a chunk failure goes to `recoverFromStaleChunk`,
  * which with a network reloads the page or asks the user to, and offline
  * leaves a breadcrumb; it wins over `markExpected`, as the terminal marks
- * every failed command. One marked with `markExpected` is a warning; anything
- * else a panic. For a
+ * every failed command. A files database gone under the page
+ * (`isStorageLost`) is dropped: the files backend told the user and reported
+ * it where it was refused. One marked with `markExpected` is a warning;
+ * anything else a panic. For a
  * promise with nowhere to go (the terminal's Enter), which
  * would otherwise reach the browser's console as "Uncaught (in promise)".
  *

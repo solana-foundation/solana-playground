@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RAIL_WIDTH } from "@/shared/lib/hooks/use-viewport";
+import { storageLostError } from "@/shared/lib/indexeddb-retry";
 import {
   initLogger,
   memoryProvider as logMemory,
@@ -65,6 +66,9 @@ vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
   };
 });
 
+/** The page's reload, as the storage-lost notice's Reload calls it */
+const pageReload = vi.fn<() => void>();
+
 // Signed out unless a test says otherwise
 const { signedIn } = vi.hoisted(() => ({
   signedIn: { value: false as boolean | undefined },
@@ -77,7 +81,8 @@ let sent: ReturnType<typeof memoryProvider>;
 let logs: ReturnType<typeof logMemory>;
 beforeEach(() => {
   stale.newPage?.();
-  resetStorageLost();
+  pageReload.mockClear();
+  resetStorageLost({ reload: pageReload });
   signedIn.value = false;
   vi.useFakeTimers();
   // jsdom has no matchMedia, which the host's width check listens on
@@ -489,9 +494,7 @@ it("should show a notice that came due before the toast host was up", () => {
 
 describe("a files database gone under the page", () => {
   const gone = () =>
-    Object.assign(new Error("solana-playground is gone"), {
-      name: "DatabaseReplacedError",
-    });
+    storageLostError("replaced")("solana-playground was recreated");
 
   const lose = () => {
     act(() => {
@@ -510,9 +513,10 @@ describe("a files database gone under the page", () => {
       vi.advanceTimersByTime(60_000);
     });
 
-    expect(screen.getAllByText(STORAGE_LOST_MESSAGE)).toHaveLength(1);
+    expect(screen.getAllByText(STORAGE_LOST_MESSAGE.replaced)).toHaveLength(1);
     expect(screen.queryByText(STORAGE_LOST_SYNCED_MESSAGE)).toBeNull();
-    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    act(() => screen.getByRole("button", { name: "Reload" }).click());
+    expect(pageReload).toHaveBeenCalledOnce();
   });
 
   it("should add that synced work is safe for someone signed in", () => {
@@ -523,6 +527,38 @@ describe("a files database gone under the page", () => {
     expect(screen.getByText(STORAGE_LOST_SYNCED_MESSAGE)).toBeTruthy();
   });
 
+  it("should name a database it cannot verify, not a cleared one", () => {
+    render(<ToastHost />);
+    act(() => {
+      noticeStorageLost(storageLostError("unverified")("no marker"));
+    });
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(screen.getByText(STORAGE_LOST_MESSAGE.unverified)).toBeTruthy();
+  });
+
+  it("should show the notice again on a failed save a minute after it was closed", () => {
+    render(<ToastHost />);
+    lose();
+    act(() => {
+      toast.dismiss("storage-lost");
+    });
+    // Sonner removes a closed toast after its exit animation
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    act(() => {
+      vi.advanceTimersByTime(59_000);
+    });
+    expect(screen.queryByText(STORAGE_LOST_MESSAGE.replaced)).toBeNull();
+
+    lose();
+
+    expect(screen.getAllByText(STORAGE_LOST_MESSAGE.replaced)).toHaveLength(1);
+  });
+
   it("should show the notice that came due before the toast host was up", () => {
     lose();
     render(<ToastHost />);
@@ -530,6 +566,6 @@ describe("a files database gone under the page", () => {
       vi.advanceTimersByTime(50);
     });
 
-    expect(screen.getByText(STORAGE_LOST_MESSAGE)).toBeTruthy();
+    expect(screen.getByText(STORAGE_LOST_MESSAGE.replaced)).toBeTruthy();
   });
 });
