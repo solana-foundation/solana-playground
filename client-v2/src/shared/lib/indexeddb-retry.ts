@@ -35,6 +35,30 @@ export const withCause = (error: unknown, cause: unknown) => {
 export const namedError = (name: string, message: string) =>
   Object.assign(new Error(message), { name });
 
+/**
+ * The names the files backend (`utils/explorer/idb-backend`) refuses a
+ * database with once the one the page loaded is gone: deleted under it
+ * (`DatabaseDeletedError`), recreated by another tab
+ * (`DatabaseReplacedError`), or reopened with no marker to tell
+ * (`DatabaseUnverifiedError`)
+ */
+const STORAGE_LOST = new Set([
+  "DatabaseDeletedError",
+  "DatabaseReplacedError",
+  "DatabaseUnverifiedError",
+]);
+
+/**
+ * Whether `error` is the files backend refusing a database that is no longer
+ * the page's: every later request fails the same way until a reload, so the
+ * page tells the user once and reports once (`shared/lib/storage-lost`), and
+ * the logger reports no other copy
+ */
+export const isStorageLost = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  STORAGE_LOST.has((error as { name?: unknown }).name as string);
+
 /** The name an IndexedDB open that answered too late for its caller rejects with */
 const OPEN_TIMEOUT = "DatabaseOpenTimeoutError";
 

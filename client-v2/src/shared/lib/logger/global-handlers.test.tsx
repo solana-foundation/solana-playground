@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react";
 
+import { namedError } from "@/shared/lib/indexeddb-retry";
+
 import { LoggerErrorBoundary } from "./error-boundary";
 import { installGlobalHandlers, markExpected } from "./global-handlers";
 import { initLogger, resetLogger } from "./logger";
@@ -86,6 +88,25 @@ describe("installGlobalHandlers", () => {
       }),
     ]);
   });
+
+  it.each([
+    "DatabaseDeletedError",
+    "DatabaseReplacedError",
+    "DatabaseUnverifiedError",
+  ])(
+    "should log nothing for a %s: the files backend told the user and reported it",
+    (name) => {
+      reject(namedError(name, "solana-playground is gone"));
+      globalThis.dispatchEvent(
+        new ErrorEvent("error", {
+          message: "x",
+          error: namedError(name, "solana-playground is gone"),
+        })
+      );
+
+      expect(logged.entries).toEqual([]);
+    }
+  );
 
   it.each([
     ["a TypeError", () => new TypeError("x is undefined")],

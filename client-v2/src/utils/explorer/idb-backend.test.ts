@@ -12,6 +12,10 @@ import {
   memoryProvider,
   resetLogger,
 } from "../../shared/lib/logger";
+import {
+  resetStorageLost,
+  setStorageLostNotice,
+} from "../../shared/lib/storage-lost";
 import { idbBackend } from "./idb-backend";
 
 // lightning-fs's defaults for `new FS("solana-playground")`
@@ -133,6 +137,7 @@ describe("utils/explorer/idb-backend", () => {
   });
 
   afterEach(() => {
+    resetStorageLost();
     resetLogger();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -559,6 +564,54 @@ describe("utils/explorer/idb-backend", () => {
     expect(
       await settled(backend.writeFile(2, Uint8Array.of(2)))
     ).toHaveProperty("name", "DatabaseUnverifiedError");
+  });
+
+  it("tells the page once, and reports once, however many requests fail for a deleted database", async () => {
+    const show = vi.fn();
+    setStorageLostNotice(show);
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await deleteDatabase(DB_NAME);
+
+    await settled(backend.writeFile(2, Uint8Array.of(2)));
+    await settled(backend.readFile(1));
+    await settled(backend.saveSuperblock(new Map()));
+
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(logged.entries.filter((entry) => entry.report)).toEqual([
+      expect.objectContaining({
+        ns: "persistence:storage-lost",
+        context: expect.objectContaining({ name: "DatabaseDeletedError" }),
+      }),
+    ]);
+  });
+
+  it("tells the page when a reopen finds a database another tab recreated", async () => {
+    const show = vi.fn();
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await deleteDatabase(DB_NAME);
+    await idbBackend(DB_NAME, STORE_NAME).writeFile(1, Uint8Array.of(9));
+
+    await settled(backend.writeFile(1, Uint8Array.of(1)));
+    // Registered late, as the toaster mounts after the first load
+    setStorageLostNotice(show);
+
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the page nothing for a request's own failure", async () => {
+    const show = vi.fn();
+    setStorageLostNotice(show);
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+
+    await settled(backend.writeFile(2, Uint8Array.of(2)));
+
+    expect(show).not.toHaveBeenCalled();
   });
 
   it("keeps a newer write when an older one to the same file is retried", async () => {

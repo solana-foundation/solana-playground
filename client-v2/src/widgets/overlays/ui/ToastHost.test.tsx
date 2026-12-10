@@ -13,6 +13,12 @@ import {
   STALE_RELEASE_MESSAGE,
 } from "@/shared/lib/stale-release";
 import {
+  noticeStorageLost,
+  resetStorageLost,
+  STORAGE_LOST_MESSAGE,
+  STORAGE_LOST_SYNCED_MESSAGE,
+} from "@/shared/lib/storage-lost";
+import {
   initTelemetry,
   memoryProvider,
   resetTelemetry,
@@ -59,10 +65,21 @@ vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
   };
 });
 
+// Signed out unless a test says otherwise
+const { signedIn } = vi.hoisted(() => ({
+  signedIn: { value: false as boolean | undefined },
+}));
+vi.mock("@/features/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/auth")>()),
+  useSignedIn: () => signedIn.value,
+}));
+
 let sent: ReturnType<typeof memoryProvider>;
 let logs: ReturnType<typeof logMemory>;
 beforeEach(() => {
   stale.newPage?.();
+  resetStorageLost();
+  signedIn.value = false;
   vi.useFakeTimers();
   // jsdom has no matchMedia, which the host's width check listens on
   Object.defineProperty(window, "matchMedia", {
@@ -469,4 +486,51 @@ it("should show a notice that came due before the toast host was up", () => {
 
   expect(reload).not.toHaveBeenCalled();
   expect(screen.getByText(STALE_RELEASE_MESSAGE)).toBeTruthy();
+});
+
+describe("a files database gone under the page", () => {
+  const gone = () =>
+    Object.assign(new Error("solana-playground is gone"), {
+      name: "DatabaseReplacedError",
+    });
+
+  const lose = () => {
+    act(() => {
+      noticeStorageLost(gone());
+      noticeStorageLost(gone());
+    });
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+  };
+
+  it("should say the files are not saved, in a toast that stays", () => {
+    render(<ToastHost />);
+    lose();
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(screen.getAllByText(STORAGE_LOST_MESSAGE)).toHaveLength(1);
+    expect(screen.queryByText(STORAGE_LOST_SYNCED_MESSAGE)).toBeNull();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+
+  it("should add that synced work is safe for someone signed in", () => {
+    signedIn.value = true;
+    render(<ToastHost />);
+    lose();
+
+    expect(screen.getByText(STORAGE_LOST_SYNCED_MESSAGE)).toBeTruthy();
+  });
+
+  it("should show the notice that came due before the toast host was up", () => {
+    lose();
+    render(<ToastHost />);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(screen.getByText(STORAGE_LOST_MESSAGE)).toBeTruthy();
+  });
 });

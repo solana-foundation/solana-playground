@@ -1,11 +1,13 @@
 import { uuid } from "@/shared/lib/ids";
 import {
   isConnectionLost,
+  isStorageLost,
   limitOpenWith,
   namedError,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
+import { noticeStorageLost } from "@/shared/lib/storage-lost";
 
 const log = createLogger("explorer:idb-backend");
 
@@ -322,9 +324,20 @@ class ReopeningIdbBackend implements IdbBackend {
    * lost connection. A request's own failure (quota, a value that cannot be
    * stored) would fail again anywhere, a refused open would be refused
    * again, and an open that timed out is still pending for the next request,
-   * so none is retried.
+   * so none is retried. A refusal of a database that is no longer the page's
+   * tells the page (`noticeStorageLost`, once per page) before it rejects.
    */
   private async _run<T>(step: Step<T>) {
+    try {
+      return await this._runOnce(step);
+    } catch (error) {
+      if (isStorageLost(error)) noticeStorageLost(error);
+      throw error;
+    }
+  }
+
+  /** `_run` before the notice: the attempt, and its one retry */
+  private async _runOnce<T>(step: Step<T>) {
     try {
       return await this._attempt(step);
     } catch (first) {
