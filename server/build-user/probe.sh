@@ -88,7 +88,7 @@ for _ in $(seq 20); do
 done
 [ -n "$sleeper" ] || fail "the test process did not start"
 as solpg sudo -n -u solpg-build -- /usr/local/libexec/solpg/kill-build "$sleeper" || fail "kill-build failed"
-! as root pgrep -u solpg-build -x sleep >/dev/null || fail "kill-build left the build user's process running"
+as root ps -o stat= -p "$sleeper" | grep -qv '^Z' && fail "kill-build left the build user's process running"
 wait || true
 
 echo "builds are kept from the server"
