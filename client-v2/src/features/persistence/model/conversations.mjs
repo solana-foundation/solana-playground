@@ -305,6 +305,34 @@ export const listMessages = async (userId, threadId) => {
 };
 
 /**
+ * One thread with its messages, oldest first, read in one statement.
+ *
+ * One statement is one snapshot. Read in two, a clear and a push landing
+ * between them pair the thread's old `clearedAt` with messages written after
+ * the clear -- and the client decides by that mark which of its own messages
+ * the account has dropped.
+ *
+ * @returns {Promise<{thread: object, items: object[]} | undefined>}
+ * undefined when the id names no live thread of this account
+ */
+export const readThread = async (userId, threadId) => {
+  const { rows } = await query(
+    `select ${THREAD_COLUMNS},
+            coalesce(
+              (select jsonb_agg(m.payload order by m.created_at, m.id)
+                 from messages m
+                where m.conversation_id = c.id),
+              '[]'::jsonb) as items
+       from conversations c
+      where c.id = $1 and c.user_id = $2 and c.deleted_at is null`,
+    [threadId, userId]
+  );
+  if (!rows.length) return undefined;
+  const { items, ...thread } = rows[0];
+  return { thread, items };
+};
+
+/**
  * Empty one of the account's threads, keeping the thread (HOO-1742).
  *
  * Its messages are deleted and its row stays, under the same id, so the

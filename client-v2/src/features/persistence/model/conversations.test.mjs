@@ -9,6 +9,7 @@ import {
   listMessages,
   listThreads,
   NotYours,
+  readThread,
   ThreadCleared,
   ThreadDeleted,
 } from "./conversations.mjs";
@@ -394,6 +395,35 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       for (let i = 1; i < marks.length; i++) {
         assert.ok(marks[i] > marks[i - 1], `clear ${i} did not move the mark`);
       }
+    });
+
+    it("reads its mark and its messages from one snapshot", async () => {
+      // Two reads let a clear and a new push land between them: the old mark
+      // paired with messages from after the clear, which the client would
+      // keep as if they came before it
+      await appendMessages(userId, on(1), [item(2), item(1)]);
+      const { clearedAt } = await clearThread(userId, thread(1));
+      await appendMessages(
+        userId,
+        on(1, { clearedAt: clearedAt.toISOString() }),
+        [item(4), item(3)]
+      );
+
+      const read = await readThread(userId, thread(1));
+
+      assert.equal(read.thread.id, thread(1));
+      assert.equal(read.thread.clearedAt.getTime(), clearedAt.getTime());
+      // Oldest first, as `listMessages` orders them
+      assert.deepEqual(
+        read.items.map((i) => i.text),
+        ["m3", "m4"]
+      );
+      assert.equal(await readThread(other, thread(1)), undefined);
+    });
+
+    it("reads a thread with no messages as an empty list", async () => {
+      await appendMessages(userId, on(1), []);
+      assert.deepEqual((await readThread(userId, thread(1))).items, []);
     });
 
     it("reads as never cleared until it is", async () => {

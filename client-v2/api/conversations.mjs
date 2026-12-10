@@ -16,9 +16,7 @@ import {
   CLEARED_REASON,
   clearThread,
   DELETED_REASON,
-  getThread,
   isEnabled,
-  listMessages,
   listThreads,
   MAX_BATCH_BYTES,
   MAX_BATCH_ITEMS,
@@ -26,6 +24,7 @@ import {
   NoProject,
   NotYours,
   OverChatLimit,
+  readThread,
   ThreadCleared,
   ThreadDeleted,
 } from "../src/features/persistence/server.mjs";
@@ -266,12 +265,11 @@ async function handler(req, res) {
         if (!isUuid(threadId)) {
           return sendJson(res, 400, { error: "threadId must be a uuid" });
         }
-        const thread = await getThread(user.id, threadId);
-        if (!thread) return sendJson(res, 404, { error: "No such thread" });
-        return sendJson(res, 200, {
-          thread,
-          items: await listMessages(user.id, threadId),
-        });
+        // One read, so the thread's `clearedAt` and its messages come from
+        // the same moment (`readThread`)
+        const read = await readThread(user.id, threadId);
+        if (!read) return sendJson(res, 404, { error: "No such thread" });
+        return sendJson(res, 200, read);
       }
 
       // Every thread on a project, without their messages
