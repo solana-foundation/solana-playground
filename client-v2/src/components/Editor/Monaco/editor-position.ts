@@ -65,6 +65,8 @@ export const positionOrReattach = (
     if (attempt > MAX_HEALS) return;
     heals.set(model, attempt);
     onDesync({ error, attempt, ...reattach(editor, { model, selection }) });
+    // Not redundant: without it `noImplicitReturns` fails the build (TS7030)
+    return;
   }
 };
 
