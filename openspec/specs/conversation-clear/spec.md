@@ -24,17 +24,17 @@ with `reason: "deleted"` and the `scope` of the tombstone when the
 conversation or its project was deleted, and 503 when sync is disabled. A
 refused request SHALL change nothing.
 
-#### Scenario: A cleared conversation reads back empty (manual)
+#### Scenario: A cleared conversation reads back empty
 - **WHEN** an account clears a conversation that holds messages
 - **THEN** the answer is 200 with the conversation's id unchanged and `clearedAt` set
 - **AND** a read of that conversation returns no messages and the same `clearedAt`
 - **AND** a read of its project still lists that one conversation
 
-#### Scenario: Another account's conversation is not found (manual)
+#### Scenario: Another account's conversation is not found
 - **WHEN** an account clears a conversation id that belongs to another account
 - **THEN** the answer is 404 and the other account's messages are untouched
 
-#### Scenario: A deleted conversation is gone (manual)
+#### Scenario: A deleted conversation is gone
 - **WHEN** an account clears a conversation whose project was deleted
 - **THEN** the answer is 410 with `reason: "deleted"` and `scope: "project"`
 
@@ -60,20 +60,20 @@ value, another spelling of a valid time included, SHALL be refused with 400.
 Each clear SHALL set a `clearedAt` later than the conversation's previous one,
 so two clears never share a value.
 
-#### Scenario: A stale device's push is refused (manual)
+#### Scenario: A stale device's push is refused
 - **WHEN** a conversation has been cleared
 - **AND** a device pushes its old messages with no `clearedAt`, or an earlier one
 - **THEN** the answer is 409 `cleared` with the current `clearedAt`
 - **AND** a read of the conversation still returns no messages
 
-#### Scenario: A clearedAt in another spelling is refused (manual)
+#### Scenario: A clearedAt in another spelling is refused
 - **WHEN** a push carries `clearedAt: "2026-12-11T12:00:00Z"`
 - **THEN** the answer is 400 and nothing is written
 
-#### Scenario: A device that saw the clear goes on (manual)
+#### Scenario: A device that saw the clear goes on
 - **WHEN** a device pushes new messages with the `clearedAt` the clear returned
 - **THEN** the push is written and a read returns only those messages
 
-#### Scenario: A clear and a push do not interleave (manual)
+#### Scenario: A clear and a push do not interleave
 - **WHEN** a clear and a push of the same conversation run at once
 - **THEN** either the push lands first and the clear empties it, or the clear lands first and the push is refused 409 `cleared`

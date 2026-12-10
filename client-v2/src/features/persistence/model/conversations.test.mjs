@@ -348,7 +348,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       return rows[0].n;
     };
 
-    it("is emptied and kept, under the same id", async () => {
+    it("conversation-clear: A cleared conversation reads back empty", async () => {
       await appendMessages(userId, on(1), [item(1), item(2)]);
       const stored = await getThread(userId, thread(1));
 
@@ -402,7 +402,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       assert.equal((await getThread(userId, thread(1))).clearedAt, null);
     });
 
-    it("refuses a push that has not heard of the clear, and writes nothing", async () => {
+    it("conversation-clear: A stale device's push is refused", async () => {
       // Another device still holds the messages, and a push upserts by id:
       // accepting it would bring every cleared message back
       await appendMessages(userId, on(1), [item(1), item(2)]);
@@ -434,7 +434,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       assert.equal(await count(1), 0);
     });
 
-    it("takes a push that carries the current clear", async () => {
+    it("conversation-clear: A device that saw the clear goes on", async () => {
       await appendMessages(userId, on(1), [item(1)]);
       const { clearedAt } = await clearThread(userId, thread(1));
 
@@ -466,7 +466,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       assert.equal(await count(1), 1);
     });
 
-    it("answers a stranger's thread as not found, and leaves it alone", async () => {
+    it("conversation-clear: Another account's conversation is not found", async () => {
       await appendMessages(userId, on(1), [item(1)]);
 
       await assert.rejects(() => clearThread(other, thread(1)), NotYours);
@@ -479,7 +479,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       await assert.rejects(() => clearThread(userId, thread(9)), NotYours);
     });
 
-    it("names the project when the project was deleted", async () => {
+    it("conversation-clear: A deleted conversation is gone", async () => {
       await appendMessages(userId, on(1), [item(1)]);
       await deleteProject(userId, "p1");
 
@@ -501,7 +501,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       );
     });
 
-    it("makes a push that waited on a clear re-read the mark", async () => {
+    it("conversation-clear: A clear and a push do not interleave", async () => {
       // A clear holding the thread's row: what `clearThread` does, held open
       // so the push is certain to arrive while it runs. Without the push's
       // `for share` it would read the row from before the clear, pass, and

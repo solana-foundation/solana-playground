@@ -523,13 +523,14 @@ describe("/api/conversations", () => {
       assert.equal(mod.isClearedAt("2026-12-10T19:00:00.123Z"), true);
     });
 
-    it("refuses anything the cast would not take as that instant", async () => {
+    it("conversation-clear: A clearedAt in another spelling is refused", async () => {
       const mod = await load();
       for (const bad of [
         "",
         "yesterday",
         "2026-12-10",
         "2026-12-10 19:00:00",
+        "2026-12-11T12:00:00Z",
         "2026-13-10T19:00:00.000Z",
         1765393200123,
         {},
