@@ -250,7 +250,7 @@ async function handler(req, res) {
 
   const url = new URL(req.url, "http://localhost");
 
-  // One `try` around both branches that reach the database: without it a
+  // One `try` around every branch that reaches the database: without it a
   // driver error is an unhandled rejection on the platform rather than a
   // response. `describeFailure` names the failures that map to a status of
   // their own; anything else either conflicts harmlessly, which the

@@ -1,22 +1,21 @@
-# Spec Delta
+# conversation-clear Specification
 
 ## Purpose
-
 **Area:** conversation sync to the account (client-v2 API)
 
 How a signed-in account empties one of its conversations, and how the account
 keeps it empty while other devices still hold the cleared messages.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: An account empties one of its conversations
 
 `DELETE /api/conversations?threadId=<uuid>` SHALL delete every message of the
 caller's conversation with that id and SHALL keep the conversation itself: the
 same id, project and title, still listed for its project. It SHALL stamp the
-conversation with a new `clearedAt`, an ISO time set by the server, and answer
-200 with `{thread}`, the conversation as a read returns it, `clearedAt`
-included.
+conversation with a new `clearedAt`, an ISO time set by the server, move its
+`updatedAt` so a device listing threads sees it changed, and answer 200 with
+`{thread}`, the conversation as a read returns it, `clearedAt` included.
 
 It SHALL answer 400 when `threadId` is not a uuid, 401 when no one is signed
 in, 403 when the request comes from another origin, 404 when the id names no

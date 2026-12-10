@@ -526,8 +526,18 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
           () => "written",
           (e) => e
         );
-        // Long enough for the push to reach the row and wait on it
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        // Until the push is waiting on the held row, not merely started
+        const waiting = async () => {
+          const { rows } = await held.query(
+            `select count(*)::int as n from pg_locks
+              where not granted and pid <> pg_backend_pid()`
+          );
+          return rows[0].n > 0;
+        };
+        for (let i = 0; i < 100 && !(await waiting()); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.ok(await waiting(), "the push never waited on the row");
         await held.query("commit");
 
         assert.ok((await push) instanceof ThreadCleared);
