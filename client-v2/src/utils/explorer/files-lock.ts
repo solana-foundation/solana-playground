@@ -1,5 +1,6 @@
 import DefaultBackend from "@isomorphic-git/lightning-fs/src/DefaultBackend";
 
+import { isStorageLost } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
 
 const log = createLogger("explorer:files-lock");
@@ -38,9 +39,10 @@ let own: DefaultBackend | undefined;
  */
 export const filesBackend = () => {
   const backend = new DefaultBackend();
-  let hasGivenUp = false;
+  /** Why this backend gave the lock up; set once it has */
+  let givenUpFor: { error: unknown } | undefined;
   const giveUp = async (error: unknown) => {
-    hasGivenUp = true;
+    givenUpFor ??= { error };
     await releaseLock(backend, error);
     throw error;
   };
@@ -51,9 +53,14 @@ export const filesBackend = () => {
   backend.deactivate = () => deactivate().catch(giveUp);
   const saveTree = backend._saveSuperblock.bind(backend);
   backend._saveSuperblock = async () => {
-    if (hasGivenUp) {
+    if (givenUpFor) {
+      // A database gone under the page stays the reason: the user was told
+      // and it was reported once (`isStorageLost`), while a refusal of its
+      // own reached the global handler on every debounced save
+      if (isStorageLost(givenUpFor.error)) throw givenUpFor.error;
       throw new Error(
-        "The folder tree is not saved: this tab gave up the files lock"
+        "The folder tree is not saved: this tab gave up the files lock",
+        { cause: givenUpFor.error }
       );
     }
     await saveTree();

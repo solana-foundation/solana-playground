@@ -73,8 +73,10 @@ const fakeDb = () => {
       if (db.shouldFailLoad) throw new Error("load failed");
       return undefined;
     },
+    /** What a failing save rejects with */
+    saveFailure: new Error("save failed") as Error,
     saveSuperblock: async () => {
-      if (db.shouldFailSave) throw new Error("save failed");
+      if (db.shouldFailSave) throw db.saveFailure;
       db.saves++;
     },
     readFile: async () => undefined,
@@ -154,6 +156,32 @@ describe("utils/explorer/files-lock", () => {
     // without activating it first
     await expect(failing.flush()).rejects.toThrow("files lock");
     expect(db.saves).toBe(0);
+  });
+
+  it("refuses a later save with the database's own error once it was gone under the page", async () => {
+    const db = fakeDb();
+    const failing = await activeBackend(db);
+    db.shouldFailSave = true;
+    db.saveFailure = Object.assign(new Error("solana-playground is gone"), {
+      name: "DatabaseDeletedError",
+    });
+    await failing.deactivate().catch(() => undefined);
+
+    // The user was told once; a refusal of its own would reach the global
+    // handler on every debounced save
+    await expect(failing.flush()).rejects.toBe(db.saveFailure);
+  });
+
+  it("names the reason a later save is refused", async () => {
+    const db = fakeDb();
+    const failing = await activeBackend(db);
+    db.shouldFailSave = true;
+    await failing.deactivate().catch(() => undefined);
+
+    await expect(failing.flush()).rejects.toHaveProperty(
+      "cause",
+      db.saveFailure
+    );
   });
 
   it("frees the lock when loading the tree on activation fails", async () => {
