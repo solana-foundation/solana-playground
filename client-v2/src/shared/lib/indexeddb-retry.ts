@@ -69,8 +69,9 @@ export const storageLostCauseOf = (
 
 /**
  * Whether `error` is the files backend refusing a database that is no longer
- * the page's: every later request fails the same way until a reload, so the
- * page tells the user and reports once (`shared/lib/storage-lost`), and the
+ * the page's, or that it cannot tell from one recreated. Until a reload no
+ * write is saved (`unverified` still reads), so the page reports the first
+ * refusal once and keeps the user told (`shared/lib/storage-lost`), and the
  * logger reports no other copy
  */
 export const isStorageLost = (error: unknown) =>

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  resetStorageLost,
+  setStorageLostNotice,
+} from "@/shared/lib/storage-lost";
+
+import {
   FILES_DB_NAME,
   filesBackend,
   isFilesLockHeldElsewhere,
@@ -170,6 +175,25 @@ describe("utils/explorer/files-lock", () => {
     // The user was told once; a refusal of its own would reach the global
     // handler on every debounced save
     await expect(failing.flush()).rejects.toBe(db.saveFailure);
+  });
+
+  it("tells the page again on a later save, which reaches no other request", async () => {
+    const db = fakeDb();
+    const failing = await activeBackend(db);
+    db.shouldFailSave = true;
+    db.saveFailure = Object.assign(new Error("solana-playground is gone"), {
+      name: "DatabaseDeletedError",
+    });
+    await failing.deactivate().catch(() => undefined);
+    const show = vi.fn();
+    setStorageLostNotice(show);
+
+    await failing.flush().catch(() => undefined);
+
+    // lightning-fs fails every other call with the kept deactivation and
+    // never reaches the backend: this save is what brings a closed notice back
+    expect(show).toHaveBeenCalledWith("deleted", expect.any(Function));
+    resetStorageLost();
   });
 
   it("names the reason a later save is refused", async () => {

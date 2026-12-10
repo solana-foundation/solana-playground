@@ -74,9 +74,12 @@ const pageReload = vi.fn<() => void>();
 const { signedIn } = vi.hoisted(() => ({
   signedIn: { value: false as boolean | undefined },
 }));
-vi.mock("@/features/auth", () => ({
-  useSignedIn: () => signedIn.value,
-}));
+// The real slice, with only the signed-in answer replaced
+vi.mock("@/features/auth", async (importOriginal) =>
+  Object.assign({}, await importOriginal<typeof import("@/features/auth")>(), {
+    useSignedIn: () => signedIn.value,
+  })
+);
 
 let sent: ReturnType<typeof memoryProvider>;
 let logs: ReturnType<typeof logMemory>;

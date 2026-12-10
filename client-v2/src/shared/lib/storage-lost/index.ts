@@ -2,8 +2,10 @@
  * The browser can delete the files database under an open page (site data
  * cleared, Safari's storage eviction), and another tab can then create it
  * afresh. The files backend refuses that database from then on, so nothing
- * the page writes is saved until a reload (HOO-3087). Every request fails the
- * same way, so the page reports it once, here, and keeps the user told.
+ * the page writes is saved until a reload (HOO-3087); a database the backend
+ * cannot tell from a recreated one still reads, but takes no write either.
+ * Every write fails the same way, so the page reports the first refusal
+ * once, here, and keeps the user told.
  */
 import type { StorageLostCause } from "@/shared/lib/indexeddb-retry";
 import { storageLostCauseOf } from "@/shared/lib/indexeddb-retry";

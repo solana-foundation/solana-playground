@@ -325,7 +325,8 @@ class ReopeningIdbBackend implements IdbBackend {
    * stored) would fail again anywhere, a refused open would be refused
    * again, and an open that timed out is still pending for the next request,
    * so none is retried. A refusal of a database that is no longer the page's
-   * tells the page (`noticeStorageLost`, once per page) before it rejects.
+   * tells the page (`noticeStorageLost`, which reports the first and shows
+   * the notice again at most once a minute) before it rejects.
    */
   private async _run<T>(step: Step<T>) {
     try {
