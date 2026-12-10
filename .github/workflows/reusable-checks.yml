@@ -188,8 +188,9 @@ jobs:
           done
 
   # Builds the image App Engine deploys, so a download whose pinned checksum
-  # no longer matches fails here before it fails a deploy. The last step
-  # proves the check bites: each of server/Dockerfile's checksums, set wrong,
+  # no longer matches fails here before it fails a deploy, then runs a copy of
+  # it to check that builds are kept from the server. The last step proves the
+  # checksum check bites: each of server/Dockerfile's checksums, set wrong,
   # must stop the build.
   image_server:
     name: Image server

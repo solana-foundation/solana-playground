@@ -102,6 +102,8 @@ pub fn build(
     if !fs::exists(&concurrency_ready_path)? {
         info!("Initializing concurrency id {concurrency_id}");
         fs::create_dir_all(&concurrency_path)?;
+        // A slot past the ones the image warmed: the build user writes its `target` here
+        builder.share_dir(&concurrency_path)?;
         fs::copy(
             Path::new(PROGRAMS_DIR).join("Cargo.toml"),
             concurrency_path.join("Cargo.toml"),
@@ -139,10 +141,8 @@ pub fn build(
         fs::write(item_path, content)?;
     }
 
-    // The build user writes the binary here; the server's own files stay out of its reach
-    if matches!(builder, Builder::User(_)) {
-        fs::set_permissions(&program_path, fs::Permissions::from_mode(0o775))?;
-    }
+    // The build user writes the binary and its keypair here
+    builder.share_dir(&program_path)?;
 
     // Stamp the directory as used now: the cleanup counts its age from this build
     fs::File::open(&program_path)?.set_modified(SystemTime::now())?;
@@ -186,35 +186,40 @@ const BUILD_WRAPPER: &str = "/usr/local/libexec/solpg/build-sbf";
 /// The wrapper that kills a build's processes as the build user; installed with [`BUILD_WRAPPER`]
 const KILL_WRAPPER: &str = "/usr/local/libexec/solpg/kill-build";
 
+/// How long a killed build run by another user gets to end before the server stops waiting for it
+const KILLED_BUILD_GRACE: Duration = Duration::from_secs(10);
+
 /// Who runs the compiler for a build.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Builder {
-    /// The server's own user
-    #[default]
+    /// The server's own user: what the compiler reads, the server's files included, is limited
+    /// only by [`check_sources`]. For local runs; the image selects [`Builder::User`].
     Server,
-    /// Another user, through `sudo` and the wrappers the image installs.
+    /// Another user, through `sudo` and the wrappers the image installs (`server/build-user/`).
     ///
-    /// That user cannot read the server's environment (`PG_API_KEYS`) through `/proc`, nor the
-    /// server binary.
+    /// A different uid cannot read the server binary (mode 700) nor signal the server. The
+    /// server's environment is closed to every user by `isolation::hide_from_builds`, and other
+    /// programs' sources only by [`check_sources`]: the build user shares the server's group.
     User(String),
 }
 
 impl Builder {
     /// The command that runs `cargo-build-sbf`, before its arguments.
     ///
-    /// The environment is cleared: the server's own runs with only the toolchain locators `PATH`
-    /// and `HOME`, and `sudo` resets it and the wrapper sets its own.
+    /// [`Builder::Server`]: the environment is cleared, then only the toolchain locators `PATH`
+    /// and `HOME` are set back. [`Builder::User`]: cleared, then `sudo` resets it to its own
+    /// minimal set and the wrapper sets the toolchain's `PATH` and `HOME`.
     fn command(&self) -> Command {
-        let toolchain_env = ["PATH", "HOME"].into_iter().filter_map(|key| {
-            std::env::var(key)
-                .inspect_err(|e| warn!("Failed to get env variable: `{key}`: {e}"))
-                .ok()
-                .map(|value| (key, value))
-        });
         match self {
             Self::Server => {
                 let mut cmd = Command::new("cargo-build-sbf");
-                cmd.env_clear().envs(toolchain_env);
+                cmd.env_clear()
+                    .envs(["PATH", "HOME"].into_iter().filter_map(|key| {
+                        std::env::var(key)
+                            .inspect_err(|e| warn!("Failed to get env variable: `{key}`: {e}"))
+                            .ok()
+                            .map(|value| (key, value))
+                    }));
                 cmd
             }
             Self::User(user) => {
@@ -226,86 +231,185 @@ impl Builder {
         }
     }
 
+    /// Check at startup that builds can run as configured, so a broken image shows in the log
+    /// before the first build fails.
+    pub fn check(&self) -> anyhow::Result<()> {
+        let mut cmd = self.command();
+        let output = cmd.arg("--version").stdin(Stdio::null()).output()?;
+        if !output.status.success() {
+            return Err(anyhow!(
+                "`cargo-build-sbf --version` as {self:?} failed ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Make a directory the server created writable by the build user, which writes the binary
+    /// and its build output there.
+    fn share_dir(&self, dir: &Path) -> io::Result<()> {
+        match self {
+            Self::Server => Ok(()),
+            Self::User(_) => fs::set_permissions(dir, fs::Permissions::from_mode(0o775)),
+        }
+    }
+
     /// Kill every process in the process group `group`, which a build leads.
     ///
-    /// The server cannot signal another user's processes, so for [`Builder::User`] the kill runs
-    /// as that user too, and also reaches a group `sudo` may have started the build in.
-    fn kill_group(&self, group: u32) {
-        if let Self::User(user) = self {
-            match Command::new("/usr/bin/sudo")
-                .env_clear()
-                .args(["-n", "-u", user, "--", KILL_WRAPPER, &group.to_string()])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-            {
-                Ok(status) if status.success() => {}
-                Ok(status) => error!("Failed to kill build group {group} as {user}: {status}"),
-                Err(e) => error!("Failed to kill build group {group} as {user}: {e}"),
-            }
+    /// Used at the time limit, when stderr stays open past the build, and whenever a build is
+    /// dropped before it ends. The server cannot signal another user's processes, so for
+    /// [`Builder::User`] the kill runs as that user, through [`KILL_WRAPPER`].
+    fn kill_build(&self, group: u32) {
+        let Self::User(user) = self else {
+            kill_group(group);
+            return;
+        };
+        match Command::new("/usr/bin/sudo")
+            .env_clear()
+            .args(["-n", "-u", user, "--", KILL_WRAPPER, &group.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .output()
+        {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => error!(
+                "Failed to kill build group {group} as {user} ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+            Err(e) => error!("Failed to kill build group {group} as {user}: {e}"),
         }
-        kill_group(group);
     }
 }
 
-/// The macros that read a file at compile time, by any name a call can reach them through
-const INCLUDE_MACROS: [&str; 3] = ["include", "include_bytes", "include_str"];
+/// Why [`check_sources`] refuses a source
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    /// `include!`, `include_bytes!` or `include_str!`, called or named
+    Include,
+    /// The `path` or `debugger_visualizer` attribute, which load a file
+    FileAttribute,
+    /// `#![feature]`: the platform tools' compiler is a dev build and honours it
+    Feature,
+    /// Inline assembly, whose `.incbin` embeds a file
+    Assembly,
+    /// A macro variable inside brackets, or a `${...}` expression, through which a macro could
+    /// assemble any of the above from pieces
+    MacroVariable,
+    /// A source the check cannot read that holds a word the check looks for
+    Unreadable,
+}
 
-/// Refuse sources that read a file at compile time.
+impl Refusal {
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Include => "reads a file with `include!`, `include_bytes!` or `include_str!`",
+            Self::FileAttribute => {
+                "loads a file through a `path` or `debugger_visualizer` attribute"
+            }
+            Self::Feature => "turns on an unstable compiler feature (`#![feature]`)",
+            Self::Assembly => "uses inline assembly",
+            Self::MacroVariable => {
+                "uses a macro variable inside brackets or a `${...}` macro expression"
+            }
+            Self::Unreadable => "could not be checked; fix its syntax and build again",
+        }
+    }
+}
+
+/// Names that read a file at compile time, or embed one, wherever they appear
+const REFUSED_NAMES: [(&str, Refusal); 7] = [
+    ("include", Refusal::Include),
+    ("include_bytes", Refusal::Include),
+    ("include_str", Refusal::Include),
+    ("asm", Refusal::Assembly),
+    ("global_asm", Refusal::Assembly),
+    ("naked_asm", Refusal::Assembly),
+    ("llvm_asm", Refusal::Assembly),
+];
+
+/// Refuse sources that could read a file at compile time.
 ///
-/// The compiler runs on the server, so such a read reaches the server's own files: the bytes end up
-/// in the binary `/deploy` returns, or in the compiler errors `/build` returns. A source is refused
-/// when it names an include macro anywhere, has a bracket group holding `path =` (the `path`
-/// attribute loads a module from any file, also inside `cfg_attr`), or has a bracket group holding a
-/// macro metavariable, through which a macro could assemble either from pieces. The check works on
-/// tokens, so comments and string literals never trip it.
+/// The compiler runs on the server, so such a read reaches the server's files: the bytes end up
+/// in the binary `/deploy` returns, or in the compiler errors `/build` returns. The check works on
+/// tokens, so comments and string literals never trip it; see [`Refusal`] for what it refuses.
+/// An identifier with a refused name is refused whether or not it is called.
+///
+/// A source that does not tokenize cannot compile either, and the compiler stops before it expands
+/// a macro in it, so it goes on to the compiler, which reports the syntax error, unless its text
+/// holds a word the check looks for.
 fn check_sources(files: &Files) -> anyhow::Result<()> {
+    static CHECKED_WORDS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"include|asm|feature|debugger_visualizer|path\s*=|\$").unwrap()
+    });
     for (path, content) in files {
-        let tokens: TokenStream = content
-            .parse()
-            .map_err(|_| anyhow!("{path} could not be read as Rust source"))?;
-        if reads_a_file(tokens, false) {
+        let refusal = match content.parse::<TokenStream>() {
+            Ok(tokens) => refusal(tokens, false),
+            Err(_) if CHECKED_WORDS.is_match(content) => Some(Refusal::Unreadable),
+            Err(_) => None,
+        };
+        if let Some(refusal) = refusal {
             return Err(anyhow!(
-                "{path} reads a file at compile time (`include!`, `include_bytes!`, \
-                 `include_str!` or a `path` attribute), which the build server does not allow"
+                "{path} {}, which the build server does not allow",
+                refusal.reason()
             ));
         }
     }
     Ok(())
 }
 
-/// Whether `tokens` hold a compile-time file read; `in_brackets` is set inside a bracket group.
-fn reads_a_file(tokens: TokenStream, in_brackets: bool) -> bool {
+/// What in `tokens` could read a file at compile time; `in_brackets` is set inside a bracket
+/// group, where attributes live.
+fn refusal(tokens: TokenStream, in_brackets: bool) -> Option<Refusal> {
     let mut tokens = tokens.into_iter().peekable();
     while let Some(token) = tokens.next() {
         match token {
             TokenTree::Ident(ident) => {
                 let name = ident.to_string();
                 let name = name.strip_prefix("r#").unwrap_or(&name);
-                if INCLUDE_MACROS.contains(&name) {
-                    return true;
+                if let Some((_, refusal)) = REFUSED_NAMES.iter().find(|(n, _)| *n == name) {
+                    return Some(*refusal);
                 }
+                if !in_brackets {
+                    continue;
+                }
+                let next = tokens.peek();
                 // `==` is two `=` puncts, the first joint
                 let assigns = matches!(
-                    tokens.peek(),
+                    next,
                     Some(TokenTree::Punct(p)) if p.as_char() == '=' && p.spacing() == Spacing::Alone
                 );
-                if in_brackets && name == "path" && assigns {
-                    return true;
+                let calls = matches!(
+                    next,
+                    Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis
+                );
+                if (name == "path" && assigns) || name == "debugger_visualizer" {
+                    return Some(Refusal::FileAttribute);
+                }
+                if name == "feature" && calls {
+                    return Some(Refusal::Feature);
                 }
             }
-            TokenTree::Punct(punct) if in_brackets && punct.as_char() == '$' => return true,
+            TokenTree::Punct(punct) if punct.as_char() == '$' => {
+                let expression = matches!(
+                    tokens.peek(),
+                    Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Brace
+                );
+                if in_brackets || expression {
+                    return Some(Refusal::MacroVariable);
+                }
+            }
             TokenTree::Group(group) => {
                 let brackets = in_brackets || group.delimiter() == Delimiter::Bracket;
-                if reads_a_file(group.stream(), brackets) {
-                    return true;
+                if let Some(refusal) = refusal(group.stream(), brackets) {
+                    return Some(refusal);
                 }
             }
             _ => {}
         }
     }
-    false
+    None
 }
 
 /// How often [`run_with_time_limit`] checks whether the process has ended
@@ -359,7 +463,7 @@ fn run_with_time_limit(
     let stderr = match receiver.recv_timeout(grace) {
         Ok(stderr) => stderr,
         Err(RecvTimeoutError::Timeout) => {
-            builder.kill_group(group.child.id());
+            builder.kill_build(group.child.id());
             receiver.recv_timeout(grace).map_err(|_| output_error())?
         }
         Err(RecvTimeoutError::Disconnected) => return Err(output_error()),
@@ -385,13 +489,29 @@ impl Drop for ProcessGroup {
             return;
         }
         let id = self.child.id();
-        self.builder.kill_group(id);
-        if let Err(e) = self.child.kill() {
-            // `sudo` runs as root: it ends once the build it ran is killed
-            let is_sudo = matches!(self.builder, Builder::User(_));
-            if !(is_sudo && e.kind() == io::ErrorKind::PermissionDenied) {
-                error!("Failed to kill build process {id}: {e}");
+        self.builder.kill_build(id);
+        if matches!(self.builder, Builder::User(_)) {
+            // The build process is `sudo`, which runs as root: the server cannot kill it, and it
+            // ends once the build it ran is killed. A wait for it is bounded, so a kill that did
+            // not take holds the request no longer than this
+            let deadline = Instant::now() + KILLED_BUILD_GRACE;
+            loop {
+                match self.child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) if Instant::now() < deadline => thread::sleep(POLL_INTERVAL),
+                    Ok(None) => {
+                        error!("Build {id} still runs {KILLED_BUILD_GRACE:?} after its kill");
+                        return;
+                    }
+                    Err(e) => {
+                        error!("Failed to wait for build process {id}: {e}");
+                        return;
+                    }
+                }
             }
+        }
+        if let Err(e) = self.child.kill() {
+            error!("Failed to kill build process {id}: {e}");
         }
         if let Err(e) = self.child.wait() {
             error!("Failed to reap build process {id}: {e}");
@@ -799,72 +919,6 @@ mod tests {
     }
 
     #[test]
-    fn check_sources_passes_ordinary_program_code() {
-        let code = r#"
-            use anchor_lang::prelude::*;
-            mod instructions;
-            declare_id!("11111111111111111111111111111111");
-            #[derive(Accounts)]
-            pub struct Init<'info> {
-                #[account(init, payer = user, space = 8 + 8, seeds = [b"path"], bump)]
-                pub data: Account<'info, Data>,
-                #[account(mut)]
-                pub user: Signer<'info>,
-                pub system_program: Program<'info, System>,
-            }
-            #[account]
-            pub struct Data { pub included: u64 }
-            fn f(path: &str) -> bool { let path_len = path.len(); path_len > 0 }
-            #[doc = "A path"]
-            fn g() {}
-            macro_rules! double { ($x:expr) => { $x * 2 } }
-            // Comments and strings may say include_bytes!("/x") or #[path = "/x"]
-            const NOTE: &str = "include_str!(\"/x\")";
-            #[account(constraint = path == other, has_one = user)]
-            pub struct H {}
-        "#;
-        assert!(check_sources(&sources(&[("/src/lib.rs", code)])).is_ok());
-    }
-
-    #[test]
-    fn check_sources_rejects_the_include_macros() {
-        for code in [
-            r#"static S: &[u8] = include_bytes!("/proc/1/environ");"#,
-            r#"const S: &str = include_str!("../../0/Cargo.toml");"#,
-            r#"include!("/etc/hosts");"#,
-            r#"static S: &[u8] = ::core::include_bytes !("/x");"#,
-            r#"macro_rules! m { ($i:ident) => { $i!("/x") } } m!(include_bytes);"#,
-            r#"use core::include_str as read; const S: &str = read!("/x");"#,
-            r#"#[doc = include_str!("/x")] fn f() {}"#,
-        ] {
-            let error = check_sources(&sources(&[("/src/lib.rs", code)]))
-                .unwrap_err()
-                .to_string();
-            assert!(error.contains("/src/lib.rs"), "{code}: {error}");
-        }
-    }
-
-    #[test]
-    fn check_sources_rejects_a_path_attribute() {
-        for code in [
-            r#"#[path = "/proc/1/environ"] mod env;"#,
-            r#"#[ path="/x" ] mod x;"#,
-            r#"#[cfg_attr(all(), path = "/x")] mod x;"#,
-            r#"#![path = "/x"]"#,
-            r#"# [path = "/x"] mod x;"#,
-            r#"macro_rules! m { ($a:ident, $p:literal) => { #[$a = $p] mod x; } } m!(path, "/x");"#,
-            r#"macro_rules! m { ($($t:tt)*) => { #[$($t)*] mod x; } } m!(path = "/x");"#,
-            r#"macro_rules! m { ($p:tt) => { $p [path = "/x"] mod x; } } m!(#);"#,
-            r#"static S: &[u8] = r#include_bytes!("/x");"#,
-        ] {
-            let error = check_sources(&sources(&[("/src/lib.rs", code)]))
-                .unwrap_err()
-                .to_string();
-            assert!(error.contains("/src/lib.rs"), "{code}: {error}");
-        }
-    }
-
-    #[test]
     fn a_build_user_runs_the_wrapper_through_sudo_with_no_server_env() {
         let cmd = Builder::User("solpg-build".into()).command();
         assert_eq!(cmd.get_program(), "/usr/bin/sudo");
@@ -885,11 +939,139 @@ mod tests {
     }
 
     #[test]
-    fn check_sources_rejects_a_source_it_cannot_read() {
-        let error = check_sources(&sources(&[("/src/lib.rs", "fn f() {")]))
-            .unwrap_err()
+    fn check_sources_passes_ordinary_program_code() {
+        let code = r###"
+            use anchor_lang::prelude::*;
+            mod instructions;
+            declare_id!("11111111111111111111111111111111");
+            #[derive(Accounts)]
+            pub struct Init<'info> {
+                #[account(init, payer = user, space = 8 + 8, seeds = [b"path"], bump)]
+                pub data: Account<'info, Data>,
+                #[account(mut)]
+                pub user: Signer<'info>,
+                pub system_program: Program<'info, System>,
+            }
+            #[account]
+            pub struct Data { pub included: u64 }
+            fn f(path: &str) -> bool { let path_len = path.len(); path_len > 0 }
+            #[doc = "A path"]
+            fn g() {}
+            #[cfg(feature = "devnet")]
+            fn h() {}
+            macro_rules! double { ($x:expr) => { $x * 2 } }
+            macro_rules! seeds { ($k:expr) => { ($k, b"x") } }
+            // Comments and strings may say include_bytes!("/x") or #[path = "/x"]
+            /* nested /* include!("/x") */ global_asm!("") */
+            const NOTE: &str = "include_str!(\"/x\")";
+            const RAW: &str = r##"#![feature(asm)] include!("/x")"##;
+            const QUOTE: char = '\'';
+            #[account(constraint = path == other, has_one = user)]
+            pub struct H {}
+        "###;
+        assert_eq!(
+            check_sources(&sources(&[("/src/lib.rs", code)])).map_err(|e| e.to_string()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn check_sources_passes_the_default_program() {
+        let code = include_str!("../programs/default/src/lib.rs");
+        assert!(check_sources(&sources(&[("/src/lib.rs", code)])).is_ok());
+    }
+
+    /// The refusal `check_sources` gives `code` as `/src/lib.rs`, checked to name the file
+    fn refused(code: &str) -> String {
+        let error = check_sources(&sources(&[("/src/lib.rs", code)]))
+            .expect_err(code)
             .to_string();
-        assert!(error.contains("/src/lib.rs"), "{error}");
+        assert!(error.starts_with("/src/lib.rs "), "{code}: {error}");
+        error
+    }
+
+    fn assert_refused(cases: &[&str], refusal: Refusal) {
+        for code in cases {
+            let error = refused(code);
+            assert!(error.contains(refusal.reason()), "{code}: {error}");
+        }
+    }
+
+    #[test]
+    fn check_sources_refuses_the_include_macros() {
+        assert_refused(
+            &[
+                r#"static S: &[u8] = include_bytes!("/proc/1/environ");"#,
+                r#"const S: &str = include_str!("../../0/Cargo.toml");"#,
+                r#"include!("/etc/hosts");"#,
+                r#"static S: &[u8] = ::core::include_bytes !("/x");"#,
+                r#"macro_rules! m { ($i:ident) => { $i!("/x") } } m!(include_bytes);"#,
+                r#"use core::include_str as read; const S: &str = read!("/x");"#,
+                r#"#[doc = include_str!("/x")] fn f() {}"#,
+                r#"static S: &[u8] = r#include_bytes!("/x");"#,
+                r#"m! { include_bytes!("/x") }"#,
+                r#"/* /* */ */ const S: &[u8] = include_bytes!("/x");"#,
+                r#"const Q: char = '\''; include!("/x");"#,
+                r###"const R: &str = r#"x"#; include!("/x");"###,
+                "let include = true;",
+            ],
+            Refusal::Include,
+        );
+    }
+
+    #[test]
+    fn check_sources_refuses_a_file_attribute() {
+        assert_refused(
+            &[
+                r#"#[path = "/proc/1/environ"] mod env;"#,
+                r#"#[ path="/x" ] mod x;"#,
+                r#"#[cfg_attr(all(), path = "/x")] mod x;"#,
+                r#"#![path = "/x"]"#,
+                r#"# [path = "/x"] mod x;"#,
+                r#"macro_rules! m { ($p:tt) => { $p [path = "/x"] mod x; } } m!(#);"#,
+                r#"#![debugger_visualizer(gdb_script_file = "/proc/1/environ")]"#,
+            ],
+            Refusal::FileAttribute,
+        );
+    }
+
+    #[test]
+    fn check_sources_refuses_unstable_features_and_assembly() {
+        assert_refused(
+            &[
+                "#![feature(asm_experimental_arch)]",
+                "#![cfg_attr(all(), feature(macro_metavar_expr_concat))]",
+            ],
+            Refusal::Feature,
+        );
+        assert_refused(
+            &[
+                r#"core::arch::global_asm!(".incbin \"/proc/1/environ\"");"#,
+                r#"fn f() { unsafe { core::arch::asm!(".incbin \"/x\"") } }"#,
+            ],
+            Refusal::Assembly,
+        );
+    }
+
+    #[test]
+    fn check_sources_refuses_a_macro_variable_that_could_assemble_a_read() {
+        assert_refused(
+            &[
+                r#"macro_rules! m { ($a:ident, $p:literal) => { #[$a = $p] mod x; } } m!(path, "/x");"#,
+                r#"macro_rules! m { ($($t:tt)*) => { #[$($t)*] mod x; } } m!(path = "/x");"#,
+                r#"macro_rules! m { ($p:literal) => { ${concat(inc, lude_bytes)}!($p) } }"#,
+                // Refused too, though harmless: an array built from a macro variable
+                "macro_rules! m { ($x:expr) => { [$x] } }",
+            ],
+            Refusal::MacroVariable,
+        );
+    }
+
+    #[test]
+    fn check_sources_passes_an_untokenizable_source_to_the_compiler() {
+        // The compiler reports the syntax error; it expands no macro in a source it cannot lex
+        assert!(check_sources(&sources(&[("/src/lib.rs", "fn f() {")])).is_ok());
+        assert_refused(&[r#"fn f() { include_bytes!("/x")"#], Refusal::Unreadable);
     }
 
     #[test]
@@ -899,8 +1081,27 @@ mod tests {
             ("/src/a.rs", r#"const A: &str = include_str!("/x");"#),
         ]);
         let error = check_sources(&files).unwrap_err().to_string();
-        assert!(error.contains("/src/a.rs"), "{error}");
-        assert!(!error.contains("/src/lib.rs"), "{error}");
+        assert!(error.starts_with("/src/a.rs "), "{error}");
+        assert!(error.contains(Refusal::Include.reason()), "{error}");
+    }
+
+    #[test]
+    fn build_refuses_a_source_before_writing_anything() {
+        let program = Uuid::new_v4().to_string();
+        let files = sources(&[("/src/lib.rs", r#"include!("/x");"#)]);
+
+        let error = build(
+            0,
+            &program,
+            &files,
+            Duration::from_secs(1),
+            &Builder::Server,
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(error.contains(Refusal::Include.reason()), "{error}");
+        assert!(!Path::new(PROGRAMS_DIR).join(&program).exists());
     }
 
     #[test]

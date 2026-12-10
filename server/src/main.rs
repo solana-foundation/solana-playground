@@ -15,6 +15,7 @@ use axum::{
 use solpg_server::{
     isolation,
     log::{self, error, info},
+    program::Builder,
 };
 use tokio::net::TcpListener;
 
@@ -142,6 +143,18 @@ async fn main() -> Result<()> {
             "Neither PG_API_KEYS nor PG_API_KEY is set: build, deploy and unstable routes are open"
         ),
     }
+    match &config.builder {
+        Builder::User(user) => match config.builder.check() {
+            Ok(()) => info!("Builds run as {user}"),
+            Err(e) => error!("Builds cannot run as {user}: {e}"),
+        },
+        // `error!`, as for open routes above: a production server must show it in its logs
+        Builder::Server => error!(
+            "PG_BUILD_USER is not set: builds run as the server's own user, with only the source \
+             check between them and the server's files"
+        ),
+    }
+
     let port = config.port;
     let app = app(config);
 

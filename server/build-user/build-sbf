@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs cargo-build-sbf for the build server as the build user (see sudoers). sudo resets the
 # environment, so the toolchain's is set here; the image fills in @HOME@ and @PATH@.
-# Files it writes stay writable by the server's group, which the build slots are shared with.
+# Its group is the server's, so with this umask what it writes stays writable by the server.
 umask 002
 export HOME='@HOME@' PATH='@PATH@'
 exec cargo-build-sbf "$@"

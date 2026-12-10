@@ -120,13 +120,14 @@ WORKDIR /home/${USER}
 # Builds run as a user of their own, so a program compiled here cannot read the server's
 # environment (PG_API_KEYS) through /proc, nor the server binary. The server reaches that user only
 # through two root-owned wrappers sudo lets it run (build-user/): one builds, one kills a build at
-# its time limit. The build user is in the server's group, for the toolchain and the build slots,
-# which are made writable to that group once they are warm.
+# its time limit. The build user's group is the server's, for the toolchain and the build slots,
+# which are made writable to that group once they are warm; what either writes, the other can.
 ARG BUILD_USER=solpg-build
 USER root
 RUN apt-get update -qq && apt-get install -qq sudo procps && rm -rf /var/lib/apt/lists/*
 COPY build-user /tmp/build-user
-RUN useradd -M -d "/home/${USER}" -u 1002 -s /usr/sbin/nologin -G "${USER}" "${BUILD_USER}" \
+RUN useradd -M -d "/home/${USER}" -u 1002 -s /usr/sbin/nologin -g "${USER}" "${BUILD_USER}" \
+    && test -x /usr/bin/sudo && test -x /usr/bin/kill && test -x /usr/bin/pgrep \
     && mkdir -p /usr/local/libexec/solpg \
     && sed -e "s|@HOME@|/home/${USER}|" -e "s|@PATH@|${PATH}|" /tmp/build-user/build-sbf \
       > /usr/local/libexec/solpg/build-sbf \
@@ -169,6 +170,8 @@ RUN chmod 750 "${HOME}" \
     && chmod -R g+w programs "${HOME}/.cargo/registry" \
     && chmod g+w "${HOME}/.cargo" \
     && find "${HOME}/.cargo" -maxdepth 1 -type f -name '.*' -exec chmod g+w {} +
+# The build user can reach the toolchain through sudo: a broken wrapper or rule fails here
+RUN sudo -n -u "${BUILD_USER}" -- /usr/local/libexec/solpg/build-sbf --version
 
 # Start server
 COPY --from=build /build/target/release/solpg-server .
