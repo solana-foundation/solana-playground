@@ -368,6 +368,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
 
     it("reads as never cleared until it is", async () => {
       await appendMessages(userId, on(1), [item(1)]);
+      // eslint-disable-next-line unicorn/no-null -- the column reads back as SQL null
       assert.equal((await getThread(userId, thread(1))).clearedAt, null);
     });
 
@@ -440,6 +441,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
 
       await assert.rejects(() => clearThread(other, thread(1)), NotYours);
       assert.equal(await count(1), 1);
+      // eslint-disable-next-line unicorn/no-null -- the column reads back as SQL null
       assert.equal((await getThread(userId, thread(1))).clearedAt, null);
     });
 

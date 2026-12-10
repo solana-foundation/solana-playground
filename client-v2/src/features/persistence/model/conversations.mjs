@@ -199,7 +199,7 @@ const THREAD_COLUMNS = `id, project_id as "projectId", title,
  * last heard
  */
 const ensureThread = async (client, userId, thread) => {
-  const { threadId, projectId, title = null, clearedAt = null } = thread;
+  const { threadId, projectId, title = null, clearedAt } = thread;
 
   // `(user_id, id)`, not `id`: a tutorial's id is derived, so every user who
   // starts the same one produces the same string.
@@ -234,7 +234,8 @@ const ensureThread = async (client, userId, thread) => {
   // `for share` for the same reason as the project's above, against
   // `clearThread`, which takes this row first: a clear either waits for the
   // push and then empties what it wrote, or lands first and this re-read sees
-  // its `cleared_at`.
+  // its `cleared_at`. An absent `clearedAt` is sent as SQL null: a device
+  // that has heard of no clear.
   const { rows } = await run(
     client,
     `select id, deleted_at, cleared_at,

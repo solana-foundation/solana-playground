@@ -518,6 +518,7 @@ describe("/api/conversations", () => {
     it("accepts what a clear answers, and a push that saw no clear", async () => {
       const mod = await load();
       assert.equal(mod.isClearedAt(undefined), true);
+      // eslint-disable-next-line unicorn/no-null -- JSON's null, as a body carries it
       assert.equal(mod.isClearedAt(null), true);
       assert.equal(mod.isClearedAt("2026-12-10T19:00:00.123Z"), true);
     });
