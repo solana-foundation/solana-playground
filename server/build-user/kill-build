@@ -1,0 +1,12 @@
+#!/bin/sh
+# Kills a build of the build server at its time limit, as the build user (see sudoers): the
+# server cannot signal another user's processes. $1 is the process group the server started the
+# build in, led by sudo; a group sudo's child leads is killed too. Only the build user's
+# processes can be reached from here.
+case "$1" in '' | *[!0-9]*) echo "usage: kill-build <process group>" >&2; exit 2 ;; esac
+for child in $(pgrep -P "$1"); do
+  group=$(ps -o pgid= -p "$child" | tr -d ' ')
+  [ -n "$group" ] && /usr/bin/kill -s KILL -- "-$group" 2>/dev/null
+done
+/usr/bin/kill -s KILL -- "-$1" 2>/dev/null
+exit 0

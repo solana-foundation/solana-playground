@@ -117,6 +117,29 @@ ARG USER=solpg
 # Set the workdir
 WORKDIR /home/${USER}
 
+# Builds run as a user of their own, so a program compiled here cannot read the server's
+# environment (PG_API_KEYS) through /proc, nor the server binary. The server reaches that user only
+# through two root-owned wrappers sudo lets it run (build-user/): one builds, one kills a build at
+# its time limit. The build user is in the server's group, for the toolchain and the build slots,
+# which are made writable to that group once they are warm.
+ARG BUILD_USER=solpg-build
+USER root
+RUN apt-get update -qq && apt-get install -qq sudo procps && rm -rf /var/lib/apt/lists/*
+COPY build-user /tmp/build-user
+RUN useradd -M -d "/home/${USER}" -u 1002 -s /usr/sbin/nologin -G "${USER}" "${BUILD_USER}" \
+    && mkdir -p /usr/local/libexec/solpg \
+    && sed -e "s|@HOME@|/home/${USER}|" -e "s|@PATH@|${PATH}|" /tmp/build-user/build-sbf \
+      > /usr/local/libexec/solpg/build-sbf \
+    && cp /tmp/build-user/kill-build /usr/local/libexec/solpg/kill-build \
+    && chmod 755 /usr/local/libexec/solpg/build-sbf /usr/local/libexec/solpg/kill-build \
+    && sed -e "s|@USER@|${USER}|g" -e "s|@BUILD_USER@|${BUILD_USER}|g" /tmp/build-user/sudoers \
+      > /etc/sudoers.d/solpg-build \
+    && chmod 440 /etc/sudoers.d/solpg-build \
+    && visudo -cf /etc/sudoers.d/solpg-build \
+    && rm -r /tmp/build-user
+USER ${USER}
+ENV PG_BUILD_USER=${BUILD_USER}
+
 # Copy programs dir and build the default program
 COPY --chown=${USER}:${USER} programs programs
 # Cloud Build's legacy builder strips the owner write bit from context files; the server rewrites programs/<id>/Cargo.toml at runtime
@@ -140,10 +163,16 @@ RUN for id in $(seq 0 $((BUILD_SLOTS - 1))); do \
       || exit 1; \
     done
 
+# The build user writes into the slots, takes cargo's locks in CARGO_HOME and keeps its registry
+# caches; the toolchain binaries stay the server user's, and the home stays closed to others
+RUN chmod 750 "${HOME}" \
+    && chmod -R g+w programs "${HOME}/.cargo/registry" \
+    && chmod g+w "${HOME}/.cargo" \
+    && find "${HOME}/.cargo" -maxdepth 1 -type f -name '.*' -exec chmod g+w {} +
+
 # Start server
 COPY --from=build /build/target/release/solpg-server .
-# Restrict the server binary to its owner so a future unprivileged builder
-# user (e.g. for sandboxed cargo-build-sbf) cannot read it.
+# Restrict the server binary to its owner, so the build user cannot read it.
 RUN chmod 700 solpg-server
 EXPOSE 8080
 CMD ["./solpg-server"]
