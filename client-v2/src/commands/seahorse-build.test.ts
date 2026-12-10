@@ -17,6 +17,7 @@ import {
   PgGlobal,
   PgProgramInfo,
   PgServer,
+  PgSettings,
   PgTerminal,
 } from "../utils";
 import { build } from "./build/build";
@@ -27,6 +28,9 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("client-v2-layout: Building a Seahorse project", () => {
   it("refuses it as a src/ with no Rust source, asking nothing of the server", async () => {
+    // `PgSettings` defines its getters in `init`, which no test runs; the
+    // build reads only this setting before it refuses
+    Object.assign(PgSettings, { experimental: { unstable: false } });
     vi.spyOn(PgExplorer, "getFileContent").mockReturnValue(undefined);
     vi.spyOn(PgExplorer, "files", "get").mockReturnValue({
       "/p/src/fizzbuzz.py": { content: PYTHON },
