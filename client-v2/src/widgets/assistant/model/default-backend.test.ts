@@ -242,7 +242,7 @@ describe("probeDefaultBackend", () => {
       expect(events.events.map((e) => [e.name, e.params])).toEqual([
         [
           "assistant_default_probe_failed",
-          { reason: "refused", mitigated: "deny", server: "vercel" },
+          { reason: "refused", mitigated: "deny", edge_server: "vercel" },
         ],
       ]);
       expect(PgAssistant.defaultProbe).toBe("unreachable");

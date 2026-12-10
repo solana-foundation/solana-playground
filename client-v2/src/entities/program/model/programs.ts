@@ -153,7 +153,7 @@ if (import.meta.vitest) {
       const refused = await fetchPrograms().catch((e: unknown) => e);
       expect(listingRefusal(refused)).toEqual({
         mitigated: "deny",
-        server: "vercel",
+        edge_server: "vercel",
       });
 
       page(500);

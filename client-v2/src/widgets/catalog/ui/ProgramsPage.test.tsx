@@ -142,7 +142,7 @@ it("client-v2-tutorials: The Firewall denies the listing", async () => {
     ["catalog:programs", "warn", false],
   ]);
   expect(named("catalog_programs_refused").map((e) => e.params)).toEqual([
-    { mitigated: "deny", server: "vercel" },
+    { mitigated: "deny", edge_server: "vercel" },
   ]);
   expect(listing).not.toHaveBeenCalled();
 });

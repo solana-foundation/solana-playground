@@ -25,7 +25,7 @@ export type EdgeServer = "vercel" | "other" | "none";
  */
 export type EdgeMarks = {
   mitigated: EdgeMitigation;
-  server: EdgeServer;
+  edge_server: EdgeServer;
 };
 
 /** A header's value, trimmed and lower-cased, or `undefined` when absent or empty */
@@ -45,7 +45,7 @@ const serverOf = (value: string | undefined): EdgeServer => {
 /** The edge's marks on a response's headers */
 export const getEdgeMarks = (headers: Headers): EdgeMarks => ({
   mitigated: mitigationOf(headerOf(headers, "x-vercel-mitigated")),
-  server: serverOf(headerOf(headers, "server")),
+  edge_server: serverOf(headerOf(headers, "server")),
 });
 
 if (import.meta.vitest) {
@@ -68,10 +68,10 @@ if (import.meta.vitest) {
         getEdgeMarks(
           new Headers({ "x-vercel-mitigated": "deny", server: "Vercel" })
         )
-      ).toEqual({ mitigated: "deny", server: "vercel" });
+      ).toEqual({ mitigated: "deny", edge_server: "vercel" });
       expect(
         getEdgeMarks(new Headers({ "x-vercel-mitigated": "challenge" }))
-      ).toEqual({ mitigated: "challenge", server: "none" });
+      ).toEqual({ mitigated: "challenge", edge_server: "none" });
     });
 
     it("reads an unknown value as other and a missing header as none", () => {
@@ -79,10 +79,10 @@ if (import.meta.vitest) {
         getEdgeMarks(
           new Headers({ "x-vercel-mitigated": "rate-limit", server: "nginx" })
         )
-      ).toEqual({ mitigated: "other", server: "other" });
+      ).toEqual({ mitigated: "other", edge_server: "other" });
       expect(getEdgeMarks(new Headers())).toEqual({
         mitigated: "none",
-        server: "none",
+        edge_server: "none",
       });
     });
   });
