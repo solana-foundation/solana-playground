@@ -11,6 +11,7 @@
  * probe in `/api/sync` and the dev server both need that.
  */
 import { betterAuth } from "better-auth";
+import { getSessionCookie } from "better-auth/cookies";
 import { oAuthProxy } from "better-auth/plugins";
 
 import { authEnv } from "../../../shared/config/server-env.mjs";
@@ -274,6 +275,14 @@ export const getAuth = async () => {
       // that `mapProfileToUser` returns (`parseAdditionalUserInputFromProviderProfile`),
       // so `login` had never been stored.
       disabledPaths: ["/update-user"],
+      // Better Auth 1.7 checks the tables against its schema on each new
+      // instance, and requests wait for that check until it first passes: a
+      // connection through the Cloud SQL connector and a scan of the catalog,
+      // a signed-out session read included (HOO-3067). dbmate owns the schema
+      // (`db/migrations`); `api/auth-schema.test.mjs` runs the same check against the
+      // migrated database in CI, and a column missing in production still
+      // fails the query that needs it.
+      advanced: { database: { validateSchema: false } },
       user: {
         additionalFields: {
           // The @handle. Better Auth's core schema has `name` and `image` but
@@ -326,11 +335,67 @@ export const getAuth = async () => {
 export const ACCOUNT_OPTIONS = Object.freeze({ encryptOAuthTokens: true });
 
 /**
+ * Whether a request carries a session cookie at all: Better Auth's
+ * session-token cookie under its default name, with or without the
+ * `__Secure-` prefix it adds on HTTPS. Says nothing about whether the session
+ * is valid; only Better Auth, with the database, can say that. `getAuth` sets
+ * no cookie prefix or name, and `auth.test.mjs` checks that the name the
+ * instance issues is one this recognises.
+ *
+ * @param {{ headers: import("node:http").IncomingHttpHeaders }} req
+ */
+export const hasSessionCookie = (req) => {
+  const cookie = req.headers.cookie;
+  if (!cookie) return false;
+  return Boolean(getSessionCookie(new Headers({ cookie })));
+};
+
+/**
+ * Whether a request carries Better Auth's session-data cookie (the cookie
+ * cache), whole or in chunks, under the same default name and prefix as
+ * `hasSessionCookie`. A session read clears a leftover one, so only Better
+ * Auth may answer such a read.
+ *
+ * @param {{ headers: import("node:http").IncomingHttpHeaders }} req
+ */
+export const hasSessionDataCookie = (req) =>
+  (req.headers.cookie ?? "").split(";").some((pair) => {
+    const name = pair
+      .split("=")[0]
+      .trim()
+      .replace(/^__Secure-/, "");
+    return (
+      name === "better-auth.session_data" ||
+      name.startsWith("better-auth.session_data.")
+    );
+  });
+
+/**
+ * Whether the request is known to be signed out before auth is built: sign-in
+ * is configured and no session cookie came with it, so every session lookup
+ * would answer nobody before reading a row. Asked first because building auth
+ * is what costs: on a cold function it opens the pool, which on Cloud SQL
+ * loads Google's libraries and calls Google before the first query (HOO-3067).
+ * A deployment without sign-in is never known signed out, so it keeps saying
+ * it is not configured.
+ *
+ * @param {{ headers: import("node:http").IncomingHttpHeaders }} req
+ */
+export const isKnownSignedOut = (req) =>
+  missingConfig().length === 0 && !hasSessionCookie(req);
+
+/**
  * Who a request is signed in as. Never throws: `unavailable` when building auth
  * or the lookup threw, `unconfigured` when sign-in lacks its settings.
  *
- * A route that spends something on the user's behalf answers `unavailable` with
- * "try again", not "sign in": signing in needs the same lookup. Unverified:
+ * A request with no session cookie is `signed-out` without a lookup
+ * (`isKnownSignedOut`), even while the database is down: whoever sent it is
+ * signed out either way, and the outage still reaches the log from every
+ * request that does need the database, a sign-in among them.
+ *
+ * With a session cookie, `unavailable` is never `signed-out`: a route that
+ * spends something on the user's behalf answers it with "try again", not
+ * "sign in", since signing in needs the same lookup. Unverified:
  * which Better Auth failures throw rather than answer `null`; a database outage
  * is assumed to throw.
  *
@@ -344,6 +409,7 @@ export const ACCOUNT_OPTIONS = Object.freeze({ encryptOAuthTokens: true });
  */
 export const readSession = async (req) => {
   try {
+    if (isKnownSignedOut(req)) return { status: "signed-out" };
     // Inside the `try`: building the instance opens the pool, and a route such
     // as `/api/mcp` must keep serving signed-out callers when that throws
     const auth = await getAuth();

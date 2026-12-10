@@ -288,7 +288,9 @@ describe("oauthProxyPlugins", () => {
       asPreview();
       const { readSession } = await load();
       const host = new URL(OTHER).host;
-      assert.deepEqual(await readSession({ headers: { host } }), {
+      // A session cookie, or the read stops before the base URL is resolved
+      const cookie = "better-auth.session_token=t";
+      assert.deepEqual(await readSession({ headers: { host, cookie } }), {
         status: "signed-out",
       });
     }

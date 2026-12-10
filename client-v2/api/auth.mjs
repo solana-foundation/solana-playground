@@ -20,6 +20,8 @@ import {
 import {
   AUTH_NOT_CONFIGURED,
   getAuth,
+  hasSessionDataCookie,
+  isKnownSignedOut,
   missingConfig,
 } from "../src/features/auth/server.mjs";
 
@@ -48,6 +50,24 @@ export const restorePath = (req) => {
 };
 
 /**
+ * Whether the request is a session read Better Auth would answer with nobody
+ * without reading a row or setting a cookie: `get-session`, known signed out
+ * (`isKnownSignedOut`), with no session-data cookie for it to clear.
+ * Called after `restorePath`, so the path is the one the browser asked for.
+ * The dev servers (`scripts/api-route.mjs`) mount the routes on `/api` and
+ * leave the rest in `req.url`, so the mount is put back in front. The path is
+ * Better Auth's default `basePath` with its endpoint; `getAuth` sets none.
+ *
+ * @param {import("node:http").IncomingMessage & { baseUrl?: string }} req
+ */
+const isAnonymousSessionRead = (req) =>
+  req.method === "GET" &&
+  new URL(`${req.baseUrl ?? ""}${req.url ?? "/"}`, "http://localhost")
+    .pathname === "/api/auth/get-session" &&
+  isKnownSignedOut(req) &&
+  !hasSessionDataCookie(req);
+
+/**
  * Exported for tests only; `handler` below is the route.
  *
  * @param {import("node:http").IncomingMessage} req
@@ -55,6 +75,18 @@ export const restorePath = (req) => {
  */
 async function handler(req, res) {
   warnAboutMissingObservabilityIds();
+  restorePath(req);
+  // Every visitor's page reads the session, signed in or not. Answered here,
+  // a signed-out read never waits for the pool, which a cold function builds
+  // first (HOO-3067). Status, body and headers are Better Auth's own for the
+  // same read, which `auth-shortcut.test.mjs` compares.
+  if (isAnonymousSessionRead(req)) {
+    res.statusCode = 200;
+    res.setHeader("content-type", "application/json");
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("pragma", "no-cache");
+    return res.end("null");
+  }
   let auth;
   try {
     auth = await getAuth();
@@ -90,7 +122,6 @@ async function handler(req, res) {
     );
   }
 
-  restorePath(req);
   return toNodeHandler(auth)(req, res);
 }
 
