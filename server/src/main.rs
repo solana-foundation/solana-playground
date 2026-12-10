@@ -12,7 +12,10 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use solpg_server::log::{self, error, info};
+use solpg_server::{
+    isolation,
+    log::{self, error, info},
+};
 use tokio::net::TcpListener;
 
 use self::{config::Config, middlewares::*, routes::*};
@@ -33,6 +36,7 @@ fn app(config: Config) -> Router {
             post(build).with_state(BuildState::new(
                 config.build_concurrency,
                 config.build_queue,
+                config.builder,
             )),
         )
         .route("/deploy/{uuid}", get(deploy))
@@ -107,6 +111,9 @@ async fn main() -> Result<()> {
     #[cfg_attr(not(feature = "unstable"), allow(unused_mut))]
     let mut config = Config::from_env()?;
     log::init(config.verbose);
+
+    // Before anything is built: a build must not read the keys in this process's environment
+    isolation::hide_from_builds()?;
     info!("Config loaded: {config:#?}");
 
     // Before `setup`, so a server that would refuse builds no image

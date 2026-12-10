@@ -202,9 +202,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # No step runs an image, so `type=cacheonly` leaves out the export: the later builds read BuildKit's build cache, not the image store.
+      # The deployed image itself is never run, so `type=cacheonly` leaves out the export: the later builds read BuildKit's build cache, not the image store.
       - name: Build image
         run: docker build --output type=cacheonly server
+
+      # Runs the image, with one build slot instead of ten, and checks that a build cannot reach
+      # the server: it runs as the build user, a source that reads a file is refused, and the
+      # server's environment stays closed (server/build-user/probe.sh).
+      - name: Check that builds are kept from the server
+        run: |
+          docker build --build-arg BUILD_SLOTS=1 --tag solpg-server-probe server
+          server/build-user/probe.sh solpg-server-probe
 
       # The per-template images the server builds under its `unstable`
       # feature: the stage that installs rustup, Solana or `cargo-build-sbf`, the
