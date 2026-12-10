@@ -1,6 +1,6 @@
 import { isNetworkFailure } from "@/shared/lib/ai";
 import type { EdgeMarks } from "@/shared/lib/edge-refusal";
-import { isEdgeRefusal, readEdgeMarks } from "@/shared/lib/edge-refusal";
+import { getEdgeMarks, isEdgeRefusal } from "@/shared/lib/edge-refusal";
 
 /** Where the ecosystem programs are listed, `public/programs/programs.json` */
 export const PROGRAMS_URL = "/programs/programs.json";
@@ -59,7 +59,7 @@ export const fetchPrograms = async (): Promise<ProgramListing[]> => {
   if (isEdgeRefusal(res.status)) {
     throw new ListingRefused(
       `${PROGRAMS_URL}: ${res.status}`,
-      readEdgeMarks(res.headers)
+      getEdgeMarks(res.headers)
     );
   }
   if (!res.ok) throw new Error(`${PROGRAMS_URL}: ${res.status}`);

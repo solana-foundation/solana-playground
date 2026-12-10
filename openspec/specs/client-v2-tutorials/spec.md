@@ -185,6 +185,24 @@ open from the banner SHALL send `catalog_open_failed` with `page`
 - **THEN** `catalog_filtered` is sent once with `page` `tutorials` and
   `framework` `Anchor`
 
+### Requirement: A refused programs listing is counted
+
+When the hosting edge refuses the programs listing (`/programs/programs.json`
+answers `403` or `429`, which a static file never sends), the catalog SHALL
+send `catalog_programs_refused` with the edge's marks as fixed words:
+`mitigated` from the `x-vercel-mitigated` header (`deny`, `challenge`,
+`other`, or `none` when absent) and `server` from the `server` header
+(`vercel`, `other` or `none`), never the headers' raw text. The refusal SHALL
+be logged as a warning and not reported, and the page SHALL show its failure
+with Retry. A dropped connection SHALL send no `catalog_programs_refused`.
+
+#### Scenario: The Firewall denies the listing
+
+- **WHEN** `/programs/programs.json` answers `403` with `x-vercel-mitigated: deny`
+  and `server: Vercel`
+- **THEN** `catalog_programs_refused` is sent once with `mitigated` `deny` and
+  `server` `vercel`, nothing is reported, and the page offers Retry
+
 ### Requirement: The About page introduces the tutorial
 
 A tutorial's About page SHALL show "Go back to tutorials", the tutorial's

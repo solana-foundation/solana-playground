@@ -126,11 +126,11 @@ it("shows Try again for a listing it cannot read, and reports it", async () => {
   ]);
 });
 
-it("shows Try again for a listing the edge refused, and only warns of it", async () => {
+it("client-v2-tutorials: The Firewall denies the listing", async () => {
   vi.mocked(globalThis.fetch).mockResolvedValueOnce({
     ok: false,
     status: 403,
-    headers: new Headers({ "x-vercel-mitigated": "deny" }),
+    headers: new Headers({ "x-vercel-mitigated": "deny", server: "Vercel" }),
     json: async () => {
       throw new SyntaxError(`Unexpected token '<', "<!DOCTYPE "...`);
     },
@@ -140,6 +140,9 @@ it("shows Try again for a listing the edge refused, and only warns of it", async
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
   expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
     ["catalog:programs", "warn", false],
+  ]);
+  expect(named("catalog_programs_refused").map((e) => e.params)).toEqual([
+    { mitigated: "deny", server: "vercel" },
   ]);
   expect(listing).not.toHaveBeenCalled();
 });

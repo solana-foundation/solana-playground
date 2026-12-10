@@ -43,7 +43,7 @@ const serverOf = (value: string | undefined): EdgeServer => {
 };
 
 /** The edge's marks on a response's headers */
-export const readEdgeMarks = (headers: Headers): EdgeMarks => ({
+export const getEdgeMarks = (headers: Headers): EdgeMarks => ({
   mitigated: mitigationOf(headerOf(headers, "x-vercel-mitigated")),
   server: serverOf(headerOf(headers, "server")),
 });
@@ -65,22 +65,22 @@ if (import.meta.vitest) {
 
     it("reads the Firewall's marks as fixed words", () => {
       expect(
-        readEdgeMarks(
+        getEdgeMarks(
           new Headers({ "x-vercel-mitigated": "deny", server: "Vercel" })
         )
       ).toEqual({ mitigated: "deny", server: "vercel" });
       expect(
-        readEdgeMarks(new Headers({ "x-vercel-mitigated": "challenge" }))
+        getEdgeMarks(new Headers({ "x-vercel-mitigated": "challenge" }))
       ).toEqual({ mitigated: "challenge", server: "none" });
     });
 
     it("reads an unknown value as other and a missing header as none", () => {
       expect(
-        readEdgeMarks(
+        getEdgeMarks(
           new Headers({ "x-vercel-mitigated": "rate-limit", server: "nginx" })
         )
       ).toEqual({ mitigated: "other", server: "other" });
-      expect(readEdgeMarks(new Headers())).toEqual({
+      expect(getEdgeMarks(new Headers())).toEqual({
         mitigated: "none",
         server: "none",
       });

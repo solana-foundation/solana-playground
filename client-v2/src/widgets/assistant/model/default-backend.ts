@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { isNetworkFailure } from "@/shared/lib/ai";
-import { isEdgeRefusal, readEdgeMarks } from "@/shared/lib/edge-refusal";
+import { getEdgeMarks, isEdgeRefusal } from "@/shared/lib/edge-refusal";
 import { createLogger } from "@/shared/lib/logger";
 
 import { PgAssistant } from "../../../views/sidebar/assistant/store";
@@ -137,7 +137,7 @@ const ask = async (): Promise<Asked> => {
     // again, but nothing for error tracking (SOLANA-PLAYGROUND-1W). The
     // edge's marks go with the count: whether every refusal carries
     // `x-vercel-mitigated` decides if `isEdgeRefusal` can require it
-    const marks = readEdgeMarks(res.headers);
+    const marks = getEdgeMarks(res.headers);
     log.warn("the edge refused to ask for the AI status", {
       context: { status: res.status, ...marks },
     });
