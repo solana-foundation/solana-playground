@@ -8,6 +8,46 @@
 export const isEdgeRefusal = (status: number) =>
   status === 403 || status === 429;
 
+/**
+ * What the Firewall's `x-vercel-mitigated` header says it did: denied the
+ * request, challenged it, something else, or nothing (`none`, no header)
+ */
+export type EdgeMitigation = "deny" | "challenge" | "other" | "none";
+
+/** Who the `server` header says answered: Vercel, someone else, or nobody said */
+export type EdgeServer = "vercel" | "other" | "none";
+
+/**
+ * The marks the edge leaves on a refusal, as telemetry counts them. Whether
+ * every Firewall refusal carries `x-vercel-mitigated` is not confirmed; these
+ * counts are how to find out, and then whether `isEdgeRefusal` can require
+ * it. Each is a fixed word, never the header's raw text.
+ */
+export type EdgeMarks = {
+  mitigated: EdgeMitigation;
+  server: EdgeServer;
+};
+
+/** A header's value, trimmed and lower-cased, or `undefined` when absent or empty */
+const headerOf = (headers: Headers, name: string) =>
+  headers.get(name)?.trim().toLowerCase() || undefined;
+
+const mitigationOf = (value: string | undefined): EdgeMitigation => {
+  if (!value) return "none";
+  return value === "deny" || value === "challenge" ? value : "other";
+};
+
+const serverOf = (value: string | undefined): EdgeServer => {
+  if (!value) return "none";
+  return value === "vercel" ? "vercel" : "other";
+};
+
+/** The edge's marks on a response's headers */
+export const readEdgeMarks = (headers: Headers): EdgeMarks => ({
+  mitigated: mitigationOf(headerOf(headers, "x-vercel-mitigated")),
+  server: serverOf(headerOf(headers, "server")),
+});
+
 if (import.meta.vitest) {
   const { describe, it, expect } = import.meta.vitest;
 
@@ -21,6 +61,29 @@ if (import.meta.vitest) {
       for (const status of [200, 401, 404, 500, 503]) {
         expect(isEdgeRefusal(status)).toBe(false);
       }
+    });
+
+    it("reads the Firewall's marks as fixed words", () => {
+      expect(
+        readEdgeMarks(
+          new Headers({ "x-vercel-mitigated": "deny", server: "Vercel" })
+        )
+      ).toEqual({ mitigated: "deny", server: "vercel" });
+      expect(
+        readEdgeMarks(new Headers({ "x-vercel-mitigated": "challenge" }))
+      ).toEqual({ mitigated: "challenge", server: "none" });
+    });
+
+    it("reads an unknown value as other and a missing header as none", () => {
+      expect(
+        readEdgeMarks(
+          new Headers({ "x-vercel-mitigated": "rate-limit", server: "nginx" })
+        )
+      ).toEqual({ mitigated: "other", server: "other" });
+      expect(readEdgeMarks(new Headers())).toEqual({
+        mitigated: "none",
+        server: "none",
+      });
     });
   });
 }

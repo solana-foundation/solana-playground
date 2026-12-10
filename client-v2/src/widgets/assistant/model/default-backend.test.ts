@@ -226,6 +226,10 @@ describe("probeDefaultBackend", () => {
       vi.spyOn(globalThis, "fetch").mockResolvedValue({
         ok: false,
         status,
+        headers: new Headers({
+          "x-vercel-mitigated": "deny",
+          server: "Vercel",
+        }),
         json: async () => {
           throw new SyntaxError("Unexpected token '<'");
         },
@@ -234,8 +238,12 @@ describe("probeDefaultBackend", () => {
       expect(logs.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
         ["assistant:connect", "warn", false],
       ]);
+      // The edge's marks go with the count, as fixed words
       expect(events.events.map((e) => [e.name, e.params])).toEqual([
-        ["assistant_default_probe_failed", { reason: "refused" }],
+        [
+          "assistant_default_probe_failed",
+          { reason: "refused", mitigated: "deny", server: "vercel" },
+        ],
       ]);
       expect(PgAssistant.defaultProbe).toBe("unreachable");
     }

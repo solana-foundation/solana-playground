@@ -1,3 +1,4 @@
+import type { EdgeMarks } from "@/shared/lib/edge-refusal";
 import { createTracker } from "@/shared/lib/telemetry";
 
 import type { FrameworkFilter } from "../lib/levels";
@@ -40,6 +41,12 @@ type CatalogEvents = {
   catalog_banner_opened: { banner_state: BannerState };
   /** In New project, the user picked the other list; `tab` is the one now shown */
   catalog_tab_switched: { tab: CatalogPage };
+  /**
+   * The edge refused this client the programs listing (a 403 or 429, which a
+   * static file never answers); `mitigated` and `server` are the edge's marks
+   * (`EdgeMarks`). The page shows its failure with Retry.
+   */
+  catalog_programs_refused: EdgeMarks;
 };
 
 export const catalogTelemetry = createTracker<CatalogEvents>();

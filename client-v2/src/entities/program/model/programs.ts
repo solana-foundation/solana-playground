@@ -1,5 +1,6 @@
 import { isNetworkFailure } from "@/shared/lib/ai";
-import { isEdgeRefusal } from "@/shared/lib/edge-refusal";
+import type { EdgeMarks } from "@/shared/lib/edge-refusal";
+import { isEdgeRefusal, readEdgeMarks } from "@/shared/lib/edge-refusal";
 
 /** Where the ecosystem programs are listed, `public/programs/programs.json` */
 export const PROGRAMS_URL = "/programs/programs.json";
@@ -26,10 +27,18 @@ const isListing = (entry: unknown): entry is ProgramListing => {
   );
 };
 
-/** The edge turned this client away from the listing */
+/** The edge turned this client away from the listing, leaving these marks */
 class ListingRefused extends Error {
   name = "ListingRefused";
+
+  constructor(message: string, readonly marks: EdgeMarks) {
+    super(message);
+  }
 }
+
+/** The edge's marks when `fetchPrograms` failed on its refusal, else none */
+export const listingRefusal = (error: unknown): EdgeMarks | undefined =>
+  error instanceof ListingRefused ? error.marks : undefined;
 
 /**
  * Whether `fetchPrograms` failed for a reason outside the deployment: the
@@ -48,7 +57,10 @@ export const fetchPrograms = async (): Promise<ProgramListing[]> => {
   const res = await fetch(PROGRAMS_URL);
   // A refused answer is the edge's HTML page: never parsed as the listing
   if (isEdgeRefusal(res.status)) {
-    throw new ListingRefused(`${PROGRAMS_URL}: ${res.status}`);
+    throw new ListingRefused(
+      `${PROGRAMS_URL}: ${res.status}`,
+      readEdgeMarks(res.headers)
+    );
   }
   if (!res.ok) throw new Error(`${PROGRAMS_URL}: ${res.status}`);
   const body: unknown = await res.json();
@@ -83,15 +95,17 @@ if (import.meta.vitest) {
         json: async () => body,
       } as Response);
 
-    /** An answer whose body is an HTML page, as the edge sends when it refuses */
-    const page = (status: number) =>
+    /** An answer with these headers whose body is an HTML page, as the edge sends when it refuses */
+    const pageWith = (headers: Headers) => (status: number) =>
       vi.spyOn(globalThis, "fetch").mockResolvedValue({
         ok: status >= 200 && status < 300,
         status,
+        headers,
         json: async () => {
           throw new SyntaxError(`Unexpected token '<', "<!DOCTYPE "...`);
         },
       } as unknown as Response);
+    const page = pageWith(new Headers());
 
     afterEach(() => vi.restoreAllMocks());
     it("reads the listing", async () => {
@@ -131,6 +145,21 @@ if (import.meta.vitest) {
         expect(isListingUnreachable(error)).toBe(true);
       }
     );
+
+    it("keeps the edge's marks on a refusal, and none on another failure", async () => {
+      pageWith(new Headers({ "x-vercel-mitigated": "deny", server: "Vercel" }))(
+        403
+      );
+      const refused = await fetchPrograms().catch((e: unknown) => e);
+      expect(listingRefusal(refused)).toEqual({
+        mitigated: "deny",
+        server: "vercel",
+      });
+
+      page(500);
+      const failed = await fetchPrograms().catch((e: unknown) => e);
+      expect(listingRefusal(failed)).toBeUndefined();
+    });
 
     it("reads a dropped connection as unreachable", async () => {
       vi.spyOn(globalThis, "fetch").mockRejectedValue(

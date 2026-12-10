@@ -4,12 +4,14 @@ import type { ProgramListing } from "@/entities/program";
 import {
   fetchPrograms,
   isListingUnreachable,
+  listingRefusal,
   PROGRAMS_URL,
 } from "@/entities/program";
 import { createLogger } from "@/shared/lib/logger";
 
 import { matchesProgram } from "../lib/filter";
 import type { CardList, CardOpenOf } from "./lists";
+import { catalogTelemetry } from "./telemetry";
 
 const listLog = createLogger("catalog:programs");
 
@@ -40,13 +42,12 @@ export const useProgramList = (
         if (isListingUnreachable(e)) {
           // Refused by the edge or dropped on the way: the card says so and
           // offers Retry, and no code of ours failed (SOLANA-PLAYGROUND-2Y,
-          // -35). A refusal can still be our Firewall's doing, which its
-          // Overview shows.
-          // TODO: count these in telemetry, as the AI probe counts its own
-          // refusals, so a firewall rule that turns users away shows up
-          // (queued to Intake from the HOO-3064 review)
+          // -35). A refusal can still be our Firewall's doing, so it is
+          // counted with the edge's marks, as the AI probe counts its own
+          const marks = listingRefusal(e);
+          if (marks) catalogTelemetry.track("catalog_programs_refused", marks);
           listLog.warn(`could not reach the programs: ${String(e)}`, {
-            context: { url: PROGRAMS_URL, attempt },
+            context: { url: PROGRAMS_URL, attempt, ...marks },
           });
         } else {
           listLog.error(e, {

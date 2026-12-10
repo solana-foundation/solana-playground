@@ -6,6 +6,11 @@ import {
   memoryProvider as memoryLogs,
   resetLogger,
 } from "@/shared/lib/logger";
+import {
+  initTelemetry,
+  memoryProvider as memoryTelemetry,
+  resetTelemetry,
+} from "@/shared/lib/telemetry";
 
 const deps = vi.hoisted(() => ({
   fetchPrograms: vi.fn(),
@@ -24,7 +29,11 @@ vi.mock("@/entities/program", () => ({
   fetchPrograms: deps.fetchPrograms,
   // The entity's own test holds what counts; here a marked error does
   isListingUnreachable: (e: unknown) =>
-    e instanceof Error && e.message === "refused",
+    e instanceof Error && (e.message === "refused" || e.message === "dropped"),
+  listingRefusal: (e: unknown) =>
+    e instanceof Error && e.message === "refused"
+      ? { mitigated: "deny", server: "vercel" }
+      : undefined,
   PROGRAMS_URL: "/programs/programs.json",
 }));
 vi.mock("@/utils", () => ({ PgTutorial: deps.PgTutorial }));
@@ -57,6 +66,7 @@ const program = (name: string, categories = ["DeFi"]) => ({
 const noOpen = () => undefined;
 
 let logged: ReturnType<typeof memoryLogs>;
+let counted: ReturnType<typeof memoryTelemetry>;
 beforeEach(() => {
   deps.PgTutorial.all = [tutorial("Hello Anchor"), tutorial("Escrow")];
   progress.clear();
@@ -65,8 +75,13 @@ beforeEach(() => {
     .mockResolvedValue([program("drift"), program("bubblegum")]);
   logged = memoryLogs();
   initLogger({ providers: [logged] });
+  counted = memoryTelemetry();
+  initTelemetry({ providers: [counted] });
 });
-afterEach(() => resetLogger());
+afterEach(() => {
+  resetLogger();
+  resetTelemetry();
+});
 
 it("counts every tutorial whatever the query", () => {
   const { result } = renderHook(() => useTutorialList("escrow", noOpen));
@@ -150,11 +165,25 @@ it("warns of a program list it cannot reach, without a report, and still offers 
   expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
     ["catalog:programs", "warn", false],
   ]);
+  expect(counted.events.map((e) => [e.name, e.params])).toEqual([
+    ["catalog_programs_refused", { mitigated: "deny", server: "vercel" }],
+  ]);
   const list = result.current.list;
   act(() => {
     if (list.state === "failed") list.onRetry();
   });
   await waitFor(() => expect(result.current.count).toBe(1));
+});
+
+it("does not count a dropped connection as a refusal", async () => {
+  deps.fetchPrograms.mockReset().mockRejectedValueOnce(new Error("dropped"));
+  const { result } = renderHook(() => useProgramList("", noOpen));
+
+  await waitFor(() => expect(result.current.count).toBe("failed"));
+  expect(logged.entries.map((e) => [e.ns, e.level])).toEqual([
+    ["catalog:programs", "warn"],
+  ]);
+  expect(counted.events).toEqual([]);
 });
 
 it("tags a program with its framework and first category only", async () => {

@@ -130,6 +130,7 @@ it("shows Try again for a listing the edge refused, and only warns of it", async
   vi.mocked(globalThis.fetch).mockResolvedValueOnce({
     ok: false,
     status: 403,
+    headers: new Headers({ "x-vercel-mitigated": "deny" }),
     json: async () => {
       throw new SyntaxError(`Unexpected token '<', "<!DOCTYPE "...`);
     },
