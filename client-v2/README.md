@@ -175,7 +175,10 @@ build fails on a listed name whose folder or `data.json` is missing
 
 The page icon, the home-screen icon and the install icons, rendered by design
 (Almaz, 4 Nov 2026, HOO-2568) from the triangle-and-circle mark on the brand
-gradient, with the fork's `manifest.json`. They replace upstream's
+gradient, with the fork's `manifest.json`. The three `favicon*` files carry a
+simpler mark drawn for 16-96 px (Almaz, 8 Dec 2026, DES-304): a solid play
+shape and a heavier ring, since the full mark's cuts get lost at tab size. The
+other icons keep the full mark. They replace upstream's
 `favicon.ico` and `manifest.json`. The served page's head points at these files,
 sets `theme-color`, and carries the share card (Open Graph and Twitter tags,
 with `og.png`), so a browser, a crawler, a link preview or a home screen reads

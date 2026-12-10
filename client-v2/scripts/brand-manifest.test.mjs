@@ -46,3 +46,36 @@ test("the share image is a 1200x630 PNG in public/", async () => {
   // Unfurlers skip large images (X caps them at 5 MB); stay well under
   assert.ok(png.length < 1_000_000, `${png.length} bytes`);
 });
+
+test("each icon the page head links is a file in public/ of the size it declares", async () => {
+  const head = await fs.readFile(path.join(PUBLIC, "index.html"), "utf8");
+  const links = [
+    ...head.matchAll(
+      /<link rel="(?:icon|apple-touch-icon)" href="%PUBLIC_URL%\/([^"]+)"/g
+    ),
+  ].map(([, file]) => file);
+
+  assert.deepEqual(links, [
+    "favicon.ico",
+    "favicon.svg",
+    "favicon-96x96.png",
+    "apple-touch-icon.png",
+  ]);
+  for (const file of links) {
+    await fs.access(path.join(PUBLIC, file));
+  }
+
+  const png = await fs.readFile(path.join(PUBLIC, "favicon-96x96.png"));
+  assert.equal(png.readUInt32BE(16), 96);
+  assert.equal(png.readUInt32BE(20), 96);
+
+  // An ICO directory entry gives width then height, one byte each; 0 means 256
+  const ico = await fs.readFile(path.join(PUBLIC, "favicon.ico"));
+  const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) =>
+    ico.readUInt8(6 + 16 * i)
+  );
+  assert.ok(sizes.includes(16) && sizes.includes(32), `ico sizes ${sizes}`);
+
+  const svg = await fs.readFile(path.join(PUBLIC, "favicon.svg"), "utf8");
+  assert.match(svg, /^<svg [^>]*viewBox=/);
+});
