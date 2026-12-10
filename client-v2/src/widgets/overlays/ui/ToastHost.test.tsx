@@ -69,8 +69,7 @@ vi.mock("@/shared/lib/stale-release", async (importOriginal) => {
 const { signedIn } = vi.hoisted(() => ({
   signedIn: { value: false as boolean | undefined },
 }));
-vi.mock("@/features/auth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/features/auth")>()),
+vi.mock("@/features/auth", () => ({
   useSignedIn: () => signedIn.value,
 }));
 
