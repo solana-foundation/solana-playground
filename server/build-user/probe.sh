@@ -37,7 +37,9 @@ build() {
 
 # Controls: the checks below that expect a failure would pass on a wrong path or user otherwise
 [ "$(as root cat /proc/1/comm)" = solpg-server ] || fail "PID 1 is not the server"
-as root cat /proc/1/environ | tr '\0' '\n' | grep -qx "PG_API_KEYS=$key" || fail "the key is not in PID 1's environment"
+# Root without CAP_SYS_PTRACE cannot read a non-dumpable process's environment either
+docker exec --privileged -u root "$container" cat /proc/1/environ | tr '\0' '\n' |
+  grep -qx "PG_API_KEYS=$key" || fail "the key is not in PID 1's environment"
 as solpg test -r solpg-server || fail "the server binary is not where the checks look"
 as solpg-build test -r programs/default/src/lib.rs || fail "the build user cannot read the programs"
 
