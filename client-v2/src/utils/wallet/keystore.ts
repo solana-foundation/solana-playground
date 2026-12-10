@@ -1,5 +1,6 @@
 import {
   isConnectionLost,
+  limitOpenWith,
   namedError,
   withCause,
 } from "../../shared/lib/indexeddb-retry";
@@ -54,11 +55,18 @@ export const isIndexedDbMissing = (error: unknown) =>
   error instanceof Error && error.message === INDEXEDDB_MISSING;
 
 /**
- * How long an open may take before it fails. An open that never answers (some
- * private modes, a stalled browser) would otherwise hold the lock and the
- * app's start forever; `walletStorageWith` then falls back for the page.
+ * How long a call waits for the open before it fails with `openTimedOut`. An
+ * open that never answers (some private modes, a stalled browser) would
+ * otherwise hold the lock and the app's start forever. The open itself goes
+ * on and serves the next call.
  */
 const OPEN_TIMEOUT_MS = 5000;
+
+/**
+ * How long an open may stay unanswered before the next call gives up on it
+ * and opens afresh: a late open is worth keeping, a dropped one is not
+ */
+const ABANDON_OPEN_MS = 30_000;
 const RECORD_KEY = "wallet";
 const SET_ASIDE_KEY = "set-aside";
 
@@ -92,60 +100,98 @@ const requestWith =
  * sit where an upload can reach it. The database opens on first use, and
  * again after the browser closes the connection; a request that fails for a
  * lost connection runs once more on a fresh one (`withDb`). Every method but
- * `exclusive` rejects when IndexedDB is missing or refuses to open.
+ * `exclusive` rejects when IndexedDB is missing or refuses to open, and with
+ * `openTimedOut` when the open has not answered within `OPEN_TIMEOUT_MS`; that
+ * open stays pending for the next call.
  *
  * @param name database name
  */
 export const indexedDbStoreFor = (name: string): WalletStore => {
+  /**
+   * The open in progress or done. A caller that stops waiting for it leaves
+   * it here: an open that answers late serves the next call instead of being
+   * closed and started over, which on a slow device would time out again.
+   */
   let opened: Promise<IDBDatabase> | undefined;
-  const open = () => {
-    opened ??= new Promise<IDBDatabase>((resolve, reject) => {
+  /** Open the database; `onLost` runs when the browser closes the connection */
+  const startOpen = (onLost: () => void) =>
+    new Promise<IDBDatabase>((resolve, reject) => {
       if (typeof indexedDB === "undefined") {
         reject(new Error(INDEXEDDB_MISSING));
         return;
       }
       let isSettled = false;
-      const fail = (error: unknown) => {
-        isSettled = true;
-        reject(error);
-      };
-      const timeout = setTimeout(
-        () => fail(new Error("indexedDB open timed out")),
-        OPEN_TIMEOUT_MS
-      );
       const request = indexedDB.open(name, 1);
       request.onupgradeneeded = () => {
         request.result.createObjectStore(STORE_NAME);
       };
       request.onsuccess = () => {
-        clearTimeout(timeout);
         const db = request.result;
-        // Opened after a timeout or a block was already reported: close it, so
-        // it cannot hold up a later upgrade
+        // Opened after a block was already reported: close it, so it cannot
+        // hold up a later upgrade
         if (isSettled) return db.close();
         // A closed connection (eviction, another tab's upgrade) is dropped so
         // the next call opens a fresh one instead of failing forever
         db.onversionchange = () => {
           db.close();
-          opened = undefined;
+          onLost();
         };
-        db.onclose = () => (opened = undefined);
+        db.onclose = onLost;
         isSettled = true;
         resolve(db);
       };
       request.onerror = () => {
-        clearTimeout(timeout);
-        fail(request.error);
+        isSettled = true;
+        reject(request.error);
       };
       request.onblocked = () => {
-        clearTimeout(timeout);
-        fail(new Error("indexedDB open is blocked"));
+        isSettled = true;
+        reject(new Error("indexedDB open is blocked"));
       };
     });
-    // A failed open is retried on the next call rather than cached
-    opened.catch(() => (opened = undefined));
-    return opened;
+  /** When the open in `opened` started, while the browser has not answered it */
+  let pendingSince: number | undefined;
+  /**
+   * The open in progress or done, started when there is none, or when the
+   * one in progress has gone unanswered for `ABANDON_OPEN_MS`. An abandoned
+   * open that answers after all is closed.
+   */
+  const connect = () => {
+    if (
+      opened &&
+      pendingSince !== undefined &&
+      Date.now() - pendingSince >= ABANDON_OPEN_MS
+    ) {
+      log.warn(
+        `the wallet's store did not open in ${ABANDON_OPEN_MS} ms; opening again`
+      );
+      opened.then(
+        (db) => db.close(),
+        // Its failure reached the calls that waited for it; nothing to close
+        () => undefined
+      );
+      opened = undefined;
+    }
+    if (opened) return opened;
+    const opening: Promise<IDBDatabase> = startOpen(() => {
+      // Only this open's own connection: a newer one may have replaced it
+      if (opened === opening) opened = undefined;
+    });
+    opened = opening;
+    pendingSince = Date.now();
+    const settle = () => {
+      if (opened === opening) pendingSince = undefined;
+    };
+    opening.then(settle, () => {
+      settle();
+      // A failed open is retried on the next call rather than cached
+      if (opened === opening) opened = undefined;
+    });
+    return opening;
   };
+  const waitForOpen = limitOpenWith(OPEN_TIMEOUT_MS)(
+    "indexedDB open timed out"
+  );
 
   /**
    * Run `task` on the connection, and once more on a fresh one when it
@@ -160,14 +206,14 @@ export const indexedDbStoreFor = (name: string): WalletStore => {
    * Not retried: a request's own failure (quota, a value that cannot be
    * stored), which would fail on any connection, and a failed open, whose
    * error is the caller's: IndexedDB missing or the open blocked would fail
-   * again at once, and a timed-out open has already waited. The next call
-   * opens afresh either way.
+   * again at once, and an open that timed out is still pending. The next call
+   * opens afresh after a failure, or takes the pending open.
    */
   const withDb = async <T>(task: (db: IDBDatabase) => Promise<T>) => {
     /** Run `task` once, dropping the connection when it was lost */
     const attempt = async () => {
-      const connection = open();
-      const db = await connection;
+      const connection = connect();
+      const db = await waitForOpen(connection);
       try {
         return await task(db);
       } catch (error) {
@@ -351,6 +397,39 @@ if (import.meta.vitest) {
         return request;
       },
     });
+
+    /**
+     * An `indexedDB` whose opens answer only once `release` is called, as a
+     * slow first open on a weak device does; `opens` counts the opens started
+     */
+    const holdingOpens = () => {
+      const factory = indexedDB;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let opens = 0;
+      const open = (dbName: string) => {
+        opens += 1;
+        const request = {} as IDBOpenDBRequest;
+        void held.then(() => {
+          // The store's own version, the only one it opens
+          const real = factory.open(dbName, 1);
+          real.onupgradeneeded = (event) => {
+            Object.assign(request, { result: real.result });
+            request.onupgradeneeded?.(event as IDBVersionChangeEvent);
+          };
+          real.onsuccess = (event) => {
+            Object.assign(request, { result: real.result });
+            request.onsuccess?.(event);
+          };
+        });
+        return request;
+      };
+      return {
+        factory: { open },
+        release: () => release(),
+        opens: () => opens,
+      };
+    };
 
     /** A `navigator.locks` that grants every request, recording the names */
     const grantingLocks = () => {
@@ -627,6 +706,66 @@ if (import.meta.vitest) {
       await vi.advanceTimersByTimeAsync(5000);
 
       await settled;
+    });
+
+    it("rejects a late open as timed out, by name", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal("indexedDB", stalledFactoryWith("never"));
+      const read = indexedDbStoreFor("pg-wallet").read();
+      const settled = expect(read).rejects.toHaveProperty(
+        "name",
+        "DatabaseOpenTimeoutError"
+      );
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await settled;
+    });
+
+    // Sentry SOLANA-PLAYGROUND-1P: a first open on a weak phone took longer
+    // than 5 seconds; the next read must not start it over
+    it("keeps an open that answers after the timeout for the next call, opening once", async () => {
+      const store = indexedDbStoreFor("pg-wallet");
+      await store.write(walletOf("Wallet 1"));
+      const opens = holdingOpens();
+      vi.stubGlobal("indexedDB", opens.factory);
+      const fresh = indexedDbStoreFor("pg-wallet");
+      vi.useFakeTimers();
+
+      const late = fresh.read().then(
+        () => "resolved",
+        (e: unknown) => e
+      );
+      await vi.advanceTimersByTimeAsync(5000);
+      vi.useRealTimers();
+      opens.release();
+
+      expect(await late).toHaveProperty("name", "DatabaseOpenTimeoutError");
+      expect(await fresh.read()).toEqual(walletOf("Wallet 1"));
+      expect(opens.opens()).toBe(1);
+    });
+
+    it("opens afresh once an open has gone unanswered for 30 seconds", async () => {
+      const store = indexedDbStoreFor("pg-wallet");
+      await store.write(walletOf("Wallet 1"));
+      const factory = indexedDB;
+      vi.stubGlobal("indexedDB", stalledFactoryWith("never"));
+      const fresh = indexedDbStoreFor("pg-wallet");
+      // fake-indexeddb answers on `setImmediate`, which stays real
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+      const dropped = fresh.read().then(
+        () => "resolved",
+        (e: unknown) => e
+      );
+      await vi.advanceTimersByTimeAsync(30_000);
+      vi.stubGlobal("indexedDB", factory);
+      const read = fresh.read();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await dropped).toHaveProperty("name", "DatabaseOpenTimeoutError");
+      expect(await read).toEqual(walletOf("Wallet 1"));
+      vi.useRealTimers();
     });
 
     it("rejects an open that is blocked", async () => {

@@ -8,19 +8,23 @@
  *
  * So failures are recorded here and reported through the logger at `error`,
  * which reaches the console and error tracking in production too: this fires
- * when data the user created failed to be stored, retrieved or synced. The
- * one exception is a request whose connection dropped (`isNetworkFailure`):
- * it is recorded, warned of and counted (`sync_request_dropped`), never
- * reported, since the next push, pull or reconcile asks again, and each one
- * reached Sentry as noise (SOLANA-PLAYGROUND-E). An `AbortError` is still reported: here it is as
- * likely an aborted IndexedDB write, or a timeout of ours on an engine that
- * drops the signal's reason, as a request the browser let go.
+ * when data the user created failed to be stored, retrieved or synced. Two
+ * failures are recorded and warned of, never reported. A request whose
+ * connection dropped (`isNetworkFailure`) is also counted
+ * (`sync_request_dropped`): the next push, pull or reconcile asks again, and
+ * each one reached Sentry as noise (SOLANA-PLAYGROUND-E). The browser's
+ * storage not opening in time (`isOpenTimeout`) is a slow device or a stalled
+ * WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store keeps that open for
+ * its next request (`limitOpenWith`). An `AbortError` is still reported:
+ * here it is as likely an aborted IndexedDB write, or a timeout of ours on an
+ * engine that drops the signal's reason, as a request the browser let go.
  *
  * While diagnosing, the whole list is one command away in the browser console:
  *
  *   __pgSyncDiagnostics.failures()
  */
 import { isNetworkFailure } from "@/shared/lib/ai";
+import { isOpenTimeout } from "@/shared/lib/indexeddb-retry";
 import { isMissing } from "@/shared/lib/is-missing";
 import { createLogger } from "@/shared/lib/logger";
 
@@ -53,6 +57,12 @@ export const report = (what: string, error: unknown) => {
   if (isNetworkFailure(error)) {
     log.warn(`${what} failed: the connection dropped`, { context });
     persistenceTelemetry.track("sync_request_dropped", { op: opOf(what) });
+    return;
+  }
+  if (isOpenTimeout(error)) {
+    log.warn(`${what} failed: the browser's storage did not open in time`, {
+      context,
+    });
     return;
   }
   // A failure with no error object, such as an HTTP answer, is named by what
@@ -98,6 +108,10 @@ if (import.meta.vitest) {
     let events: ReturnType<typeof telemetry.memoryProvider>;
     beforeAll(async () => {
       telemetry = await import("@/shared/lib/telemetry");
+    });
+    let openTimedOut: typeof import("@/shared/lib/indexeddb-retry").openTimedOut;
+    beforeAll(async () => {
+      ({ openTimedOut } = await import("@/shared/lib/indexeddb-retry"));
     });
 
     beforeEach(() => {
@@ -189,6 +203,25 @@ if (import.meta.vitest) {
         expect.objectContaining({ level: "error", report: true }),
       ]);
       expect(events.events).toEqual([]);
+    });
+
+    it("records, but does not report, a read whose storage did not open in time", async () => {
+      const error = openTimedOut("Opening solana-playground timed out");
+
+      report("read chat owner", error);
+
+      expect(getLastFailure()).toMatchObject({
+        what: "read chat owner",
+        error,
+      });
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          ns: "persistence:diagnostics",
+          level: "warn",
+          context: { what: "read chat owner failed" },
+        }),
+      ]);
+      expect(logged.entries.some((e) => e.report)).toBe(false);
     });
 
     it("counts an operation it does not list as other", () => {

@@ -1,3 +1,4 @@
+import { isOpenTimeout } from "../../shared/lib/indexeddb-retry";
 import { createLogger, toError } from "../../shared/lib/logger";
 import { PgCommon } from "../common";
 import { PgWeb3 } from "../web3";
@@ -84,9 +85,21 @@ const isMessageSafe = (error: unknown) =>
  * `isMessageSafe` allows, so no property, `cause` or quoted input holding
  * wallet state can reach a log provider or error tracking. Callers pass
  * counts, never accounts.
+ *
+ * A store that did not open in time is warned of, not reported: a slow
+ * device or a stalled browser, not a defect (Sentry SOLANA-PLAYGROUND-1P).
+ * What follows is the caller's, as for any store failure (`migrate`,
+ * `write`); where it asks the store again, the store's open is still pending
+ * and serves that call once it answers.
  */
 const reportFailureWith =
   (context: Record<string, number>) => (what: string, error: unknown) => {
+    if (isOpenTimeout(error)) {
+      log.warn(`${what}: the browser's storage did not open in time`, {
+        context,
+      });
+      return;
+    }
     const original = toError(error);
     const detail = isMessageSafe(error)
       ? `${original.name}: ${original.message}`
@@ -996,6 +1009,10 @@ if (import.meta.vitest) {
         "../../shared/lib/logger"
       ));
     });
+    let openTimedOut: typeof import("../../shared/lib/indexeddb-retry").openTimedOut;
+    beforeAll(async () => {
+      ({ openTimedOut } = await import("../../shared/lib/indexeddb-retry"));
+    });
 
     beforeEach(() => {
       logged = memoryProvider();
@@ -1688,6 +1705,26 @@ if (import.meta.vitest) {
 
       expect(read).toEqual(UNAVAILABLE);
       expect(logged.entries).toHaveLength(1);
+    });
+
+    it("warns of a store that did not open in time, never reporting it", async () => {
+      const store = memoryStore(undefined);
+      store.read.mockRejectedValue(openTimedOut("indexedDB open timed out"));
+
+      const read = await walletStorageWith(store)(
+        memoryLocal(undefined)
+      ).read();
+
+      expect(read).toEqual(UNAVAILABLE);
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          ns: "wallet:storage",
+          level: "warn",
+          message:
+            "Wallet store unavailable: the browser's storage did not open in time",
+        }),
+      ]);
+      expect(logged.entries[0].report).not.toBe(true);
     });
 
     it("reads none when IndexedDB is missing and localStorage holds no wallet", async () => {
