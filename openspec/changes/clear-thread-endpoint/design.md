@@ -86,8 +86,9 @@ constant.
   learning of the clear goes with it. Clear means clear; the panel's
   confirmation says so.
 - [Old clients after the first real clear] → their pushes for that thread fail
-  until reload; they keep their copy and report the refusal once per reason.
-  Only reachable once HOO-1741 ships, which ships the client that handles it.
+  until reload; they keep their copy, and `PgChatSync` reports each refused
+  push as an unrecognised 409 (not once per reason). Only reachable once
+  HOO-1741 ships, which ships the client that handles `cleared`.
 
 ## Migration Plan
 

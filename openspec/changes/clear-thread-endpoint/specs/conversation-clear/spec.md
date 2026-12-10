@@ -54,14 +54,22 @@ server SHALL NOT compare message times against it, so no device's clock decides
 what survives.
 
 A push to a conversation that does not exist yet, or was never cleared, without
-`clearedAt` SHALL behave as before. A `clearedAt` that is not a time SHALL be
-refused with 400.
+`clearedAt` SHALL behave as before. A `clearedAt` SHALL be spelled as the
+server answers it, `YYYY-MM-DDTHH:mm:ss.sssZ` (UTC, milliseconds); any other
+value, another spelling of a valid time included, SHALL be refused with 400.
+
+Each clear SHALL set a `clearedAt` later than the conversation's previous one,
+so two clears never share a value.
 
 #### Scenario: A stale device's push is refused (manual)
 - **WHEN** a conversation has been cleared
 - **AND** a device pushes its old messages with no `clearedAt`, or an earlier one
 - **THEN** the answer is 409 `cleared` with the current `clearedAt`
 - **AND** a read of the conversation still returns no messages
+
+#### Scenario: A clearedAt in another spelling is refused (manual)
+- **WHEN** a push carries `clearedAt: "2026-12-11T12:00:00Z"`
+- **THEN** the answer is 400 and nothing is written
 
 #### Scenario: A device that saw the clear goes on (manual)
 - **WHEN** a device pushes new messages with the `clearedAt` the clear returned
