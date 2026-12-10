@@ -1,12 +1,28 @@
 #!/bin/sh
-# Kills a build of the build server at its time limit, as the build user (see sudoers): the
-# server cannot signal another user's processes. $1 is the process group the server started the
-# build in, led by sudo; a group sudo's child leads is killed too. Only the build user's
-# processes can be reached from here.
-case "$1" in '' | *[!0-9]*) echo "usage: kill-build <process group>" >&2; exit 2 ;; esac
+# Kills a build of the build server as the build user (see sudoers): the server cannot signal
+# another user's processes. Used at a build's time limit and whenever the server drops a build
+# before it ends. $1 is the process group the server started the build in, led by sudo, which
+# keeps the build in it (no pty); a group a child of sudo leads is killed too, in case a sudo
+# version starts one. Only the build user's processes can be reached from here.
+# Exits non-zero, saying why, when a process of the build is still there after the kill.
+set -u
+case "${1:-}" in '' | *[!0-9]* | 0 | 1) echo "usage: kill-build <process group above 1>" >&2; exit 2 ;; esac
+
+groups="$1"
 for child in $(pgrep -P "$1"); do
   group=$(ps -o pgid= -p "$child" | tr -d ' ')
-  [ -n "$group" ] && /usr/bin/kill -s KILL -- "-$group" 2>/dev/null
+  [ -n "$group" ] && [ "$group" != "$1" ] && groups="$groups $group"
 done
-/usr/bin/kill -s KILL -- "-$1" 2>/dev/null
-exit 0
+for group in $groups; do
+  # Fails when the group is already empty, which is the outcome wanted
+  /usr/bin/kill -s KILL -- "-$group" 2>/dev/null || true
+done
+
+# A killed process is gone at once, but give the kernel a moment before calling it a failure
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  left=$(for group in $groups; do pgrep -g "$group" -u "$(id -u)"; done)
+  [ -z "$left" ] && exit 0
+  sleep 0.1
+done
+echo "processes of group(s) $groups still run after the kill: $(echo $left)" >&2
+exit 1

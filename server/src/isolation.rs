@@ -3,7 +3,8 @@
 use std::io;
 
 /// Mark this process as not dumpable, which on Linux closes its `/proc/<pid>` files (`environ`,
-/// `mem`, `maps`) to every other process without `CAP_SYS_PTRACE`, its own user's included.
+/// `mem`, `maps`) to every other process without `CAP_SYS_PTRACE`, its own user's included. Root
+/// with that capability can still read them; builds never run as root.
 ///
 /// The server's environment holds `PG_API_KEYS`, and the programs it builds are compiled by
 /// processes it starts: a source that read `/proc/1/environ` at compile time would carry the keys
@@ -30,6 +31,12 @@ mod tests {
 
     #[test]
     fn another_process_of_the_same_user_cannot_read_the_environment() {
+        // Root reads it anyway; the flag also stays on for the rest of this test binary
+        // SAFETY: `geteuid` takes no arguments and cannot fail
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("skipped: root can read a non-dumpable process's environment");
+            return;
+        }
         let environ = format!("/proc/{}/environ", std::process::id());
         let can_read = || {
             Command::new("cat")
