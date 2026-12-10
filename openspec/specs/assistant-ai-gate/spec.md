@@ -79,7 +79,8 @@ The assistant widget SHALL report, through its tracker:
 - `assistant_ai_off_shown` when `#assistant-ai-off` appears, with `reason` one of `"no-key"`, `"signed-out"` or `"unreachable"`, at most once per reason while the composer stays mounted;
 - `assistant_default_probe_retried` (no parameters) when **Try again** in the row asks the status route again;
 - `assistant_connect_opened` with `via` `"ai-off"` when the row's **Add an API key** opens Connect a model;
-- `assistant_default_probe_failed` with `reason` `"session"` when the status route answers `reason: "unavailable"`, and with `reason` `"refused"`, logged as a warning and not reported, when the edge answers the probe with a `403` or `429`, which the route never sends, carrying the edge's marks as fixed words: `mitigated` from the `x-vercel-mitigated` header (`"deny"`, `"challenge"`, `"other"`, or `"none"` when absent) and `edge_server` from the `server` header (`"vercel"`, `"other"` or `"none"`), never the headers' raw text; alongside its existing `"network"`, `"status"` and `"body"`.
+- `assistant_default_probe_failed` with `reason` `"session"` when the status route answers `reason: "unavailable"`, and with `reason` `"refused"`, logged as a warning and not reported, when the edge answers the probe with a `403` or `429`, which the route never sends; alongside its existing `"network"`, `"status"` and `"body"`.
+- with that refusal, `assistant_probe_refused_mitigated` when the answer carries an `x-vercel-mitigated` header and `assistant_probe_refused_plain` when it does not, so GA4 tells them apart by name without a custom dimension; both carry the edge's marks as fixed words: `mitigated` from the `x-vercel-mitigated` header (`"deny"`, `"challenge"`, `"other"`, or `"none"` when absent) and `edge_server` from the `server` header (`"vercel"`, `"other"` or `"none"`), never the headers' raw text.
 
 #### Scenario: The off row is reported once per reason (manual)
 

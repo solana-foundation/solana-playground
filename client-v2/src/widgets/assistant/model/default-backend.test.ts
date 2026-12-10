@@ -219,6 +219,25 @@ describe("probeDefaultBackend", () => {
     expectFailure("status");
   });
 
+  it("counts an edge refusal without `x-vercel-mitigated` under its plain name", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: new Headers(),
+      json: async () => {
+        throw new SyntaxError("Unexpected token '<'");
+      },
+    } as unknown as Response);
+    expect(await probeDefaultBackend()).toEqual({ state: "unreachable" });
+    expect(events.events.map((e) => [e.name, e.params])).toEqual([
+      [
+        "assistant_probe_refused_plain",
+        { mitigated: "none", edge_server: "none" },
+      ],
+      ["assistant_default_probe_failed", { reason: "refused" }],
+    ]);
+  });
+
   it.each([403, 429])(
     "is unreachable, warned of and counted, not reported, when the edge refuses this client (%i)",
     async (status) => {
@@ -241,9 +260,10 @@ describe("probeDefaultBackend", () => {
       // The edge's marks go with the count, as fixed words
       expect(events.events.map((e) => [e.name, e.params])).toEqual([
         [
-          "assistant_default_probe_failed",
-          { reason: "refused", mitigated: "deny", edge_server: "vercel" },
+          "assistant_probe_refused_mitigated",
+          { mitigated: "deny", edge_server: "vercel" },
         ],
+        ["assistant_default_probe_failed", { reason: "refused" }],
       ]);
       expect(PgAssistant.defaultProbe).toBe("unreachable");
     }

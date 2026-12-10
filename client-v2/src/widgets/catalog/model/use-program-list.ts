@@ -7,6 +7,7 @@ import {
   listingRefusal,
   PROGRAMS_URL,
 } from "@/entities/program";
+import { isMitigated } from "@/shared/lib/edge-refusal";
 import { createLogger } from "@/shared/lib/logger";
 
 import { matchesProgram } from "../lib/filter";
@@ -45,7 +46,14 @@ export const useProgramList = (
           // -35). A refusal can still be our Firewall's doing, so it is
           // counted with the edge's marks, as the AI probe counts its own
           const marks = listingRefusal(e);
-          if (marks) catalogTelemetry.track("catalog_programs_refused", marks);
+          if (marks) {
+            catalogTelemetry.track(
+              isMitigated(marks)
+                ? "catalog_programs_refused_mitigated"
+                : "catalog_programs_refused_plain",
+              marks
+            );
+          }
           listLog.warn(`could not reach the programs: ${String(e)}`, {
             context: { url: PROGRAMS_URL, attempt, ...marks },
           });

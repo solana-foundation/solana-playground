@@ -49,10 +49,14 @@ export type AssistantEvents = {
   assistant_turn_capped: { provider: ModelProvider };
   /** A turn on a key-based backend ended on the provider refusing the key with a 401. Never the key, the model or the base URL. */
   assistant_key_rejected: { provider: ModelProvider };
-  /** The probe of `GET /api/ai/status` failed and the hosted model was treated as unreachable; `reason` says whether the request, the status (not a 404, which is a deployment without the route), the edge refusing this client (a 403 or 429, which the route never answers; `mitigated` and `edge_server` are then the edge's marks, `EdgeMarks`), the body, or the server's reading of the session (`reason: "unavailable"` in the answer). */
-  assistant_default_probe_failed:
-    | { reason: "network" | "status" | "body" | "session" }
-    | ({ reason: "refused" } & EdgeMarks);
+  /** The probe of `GET /api/ai/status` failed and the hosted model was treated as unreachable; `reason` says whether the request, the status (not a 404, which is a deployment without the route), the edge refusing this client (a 403 or 429, which the route never answers; `assistant_probe_refused_mitigated` or `_plain` goes with it), the body, or the server's reading of the session (`reason: "unavailable"` in the answer). */
+  assistant_default_probe_failed: {
+    reason: "network" | "status" | "refused" | "body" | "session";
+  };
+  /** The edge refused the probe and marked its answer with `x-vercel-mitigated`; the fields are its marks. The name, not a field, says it: GA4 shows names without a registered dimension */
+  assistant_probe_refused_mitigated: EdgeMarks;
+  /** The edge refused the probe with no `x-vercel-mitigated` header; the fields are its marks */
+  assistant_probe_refused_plain: EdgeMarks;
   /** The user pressed Try again in the composer's off row, which asks `GET /api/ai/status` again. */
   assistant_default_probe_retried: NoParams;
   /** The user answered an approval card, once per card; `kind` says whether it proposed a patch, a command (build or deploy), or a call to a tool of an MCP server the user added (`tool`), `decision` what the user chose. */

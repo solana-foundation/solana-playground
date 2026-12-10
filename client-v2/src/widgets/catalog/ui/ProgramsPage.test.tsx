@@ -141,10 +141,28 @@ it("client-v2-tutorials: The Firewall denies the listing", async () => {
   expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
     ["catalog:programs", "warn", false],
   ]);
-  expect(named("catalog_programs_refused").map((e) => e.params)).toEqual([
-    { mitigated: "deny", edge_server: "vercel" },
-  ]);
+  expect(
+    named("catalog_programs_refused_mitigated").map((e) => e.params)
+  ).toEqual([{ mitigated: "deny", edge_server: "vercel" }]);
   expect(listing).not.toHaveBeenCalled();
+});
+
+it("client-v2-tutorials: The edge refuses the listing unmarked", async () => {
+  vi.mocked(globalThis.fetch).mockResolvedValueOnce({
+    ok: false,
+    status: 429,
+    headers: new Headers(),
+    json: async () => {
+      throw new SyntaxError(`Unexpected token '<', "<!DOCTYPE "...`);
+    },
+  } as unknown as Response);
+  render(<ProgramsPage />);
+
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(named("catalog_programs_refused_plain").map((e) => e.params)).toEqual([
+    { mitigated: "none", edge_server: "none" },
+  ]);
+  expect(named("catalog_programs_refused_mitigated")).toEqual([]);
 });
 
 it("shows Try again for a listing whose connection dropped, and only warns of it", async () => {

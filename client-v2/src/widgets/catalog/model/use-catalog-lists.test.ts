@@ -166,7 +166,10 @@ it("warns of a program list it cannot reach, without a report, and still offers 
     ["catalog:programs", "warn", false],
   ]);
   expect(counted.events.map((e) => [e.name, e.params])).toEqual([
-    ["catalog_programs_refused", { mitigated: "deny", edge_server: "vercel" }],
+    [
+      "catalog_programs_refused_mitigated",
+      { mitigated: "deny", edge_server: "vercel" },
+    ],
   ]);
   const list = result.current.list;
   act(() => {

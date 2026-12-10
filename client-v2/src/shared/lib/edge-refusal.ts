@@ -42,6 +42,13 @@ const serverOf = (value: string | undefined): EdgeServer => {
   return value === "vercel" ? "vercel" : "other";
 };
 
+/**
+ * Whether the edge marked its refusal with `x-vercel-mitigated`. The refusal
+ * events carry it in their name (`_mitigated` or `_plain`), because GA4 shows
+ * an event's name without a custom dimension registered for its fields
+ */
+export const isMitigated = (marks: EdgeMarks) => marks.mitigated !== "none";
+
 /** The edge's marks on a response's headers */
 export const getEdgeMarks = (headers: Headers): EdgeMarks => ({
   mitigated: mitigationOf(headerOf(headers, "x-vercel-mitigated")),
@@ -84,6 +91,18 @@ if (import.meta.vitest) {
         mitigated: "none",
         edge_server: "none",
       });
+    });
+
+    it("reads any x-vercel-mitigated value as marked, and none as plain", () => {
+      expect(isMitigated({ mitigated: "deny", edge_server: "none" })).toBe(
+        true
+      );
+      expect(isMitigated({ mitigated: "other", edge_server: "vercel" })).toBe(
+        true
+      );
+      expect(isMitigated({ mitigated: "none", edge_server: "vercel" })).toBe(
+        false
+      );
     });
   });
 }

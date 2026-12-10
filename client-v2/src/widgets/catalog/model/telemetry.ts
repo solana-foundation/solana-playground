@@ -43,10 +43,14 @@ type CatalogEvents = {
   catalog_tab_switched: { tab: CatalogPage };
   /**
    * The edge refused this client the programs listing (a 403 or 429, which a
-   * static file never answers); `mitigated` and `edge_server` are the edge's marks
-   * (`EdgeMarks`). The page shows its failure with Retry.
+   * static file never answers) and marked its answer with
+   * `x-vercel-mitigated`; the fields are its marks (`EdgeMarks`). The name,
+   * not a field, says it: GA4 shows names without a registered dimension.
+   * The page shows its failure with Retry.
    */
-  catalog_programs_refused: EdgeMarks;
+  catalog_programs_refused_mitigated: EdgeMarks;
+  /** As `catalog_programs_refused_mitigated`, with no `x-vercel-mitigated` header */
+  catalog_programs_refused_plain: EdgeMarks;
 };
 
 export const catalogTelemetry = createTracker<CatalogEvents>();
