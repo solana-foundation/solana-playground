@@ -18,9 +18,16 @@ for group in $groups; do
   /usr/bin/kill -s KILL -- "-$group" 2>/dev/null || true
 done
 
+# Live processes of the build user in the groups: a killed one whose parent has not reaped it
+# yet stays a zombie, which runs nothing. Orphans go to PID 1, the server, which never reaps them.
+alive() {
+  ps -e -o pid=,pgid=,uid=,stat= | awk -v uid="$(id -u)" -v groups=" $groups " \
+    'index(groups, " " $2 " ") && $3 == uid && $4 !~ /^Z/ { print $1 }'
+}
+
 # A killed process is gone at once, but give the kernel a moment before calling it a failure
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  left=$(for group in $groups; do pgrep -g "$group" -u "$(id -u)"; done)
+  left=$(alive)
   [ -z "$left" ] && exit 0
   sleep 0.1
 done
