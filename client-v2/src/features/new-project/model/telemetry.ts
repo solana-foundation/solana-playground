@@ -2,13 +2,12 @@ import type { NoParams } from "@/shared/lib/telemetry";
 import { createTracker } from "@/shared/lib/telemetry";
 
 import type { LinkImportFailure, LinkSource } from "./link-import";
-import type { NotOfferedFramework } from "./not-offered";
 
 /** What opened the New project dialog */
 export type NewProjectEntry = "nav" | "home" | "new_page";
 
 /** A framework a new project starts from */
-export type OfferedFramework = Exclude<FrameworkName, NotOfferedFramework>;
+export type OfferedFramework = FrameworkName;
 
 /** A start that makes a project: a framework, or a client with no program */
 export type ProjectStart = OfferedFramework | "TypeScript client";

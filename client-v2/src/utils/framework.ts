@@ -122,7 +122,7 @@ const UNKNOWN_FRAMEWORK = "Could not identify framework";
  * TypeScript project)
  */
 const NOT_A_PROGRAM =
-  "This doesn't look like a Solana program. Playground opens Anchor, native Rust and Seahorse programs.";
+  "This doesn't look like a Solana program. Playground opens Anchor and native Rust programs.";
 
 /**
  * An import with nothing to open: no program and no TypeScript or JavaScript
@@ -279,8 +279,8 @@ const ROOT_MANIFEST_REGEX = /^(Cargo\.toml|Xargo\.toml)$/;
 
 /**
  * Whether every program source file is Rust under `src/` and no crate manifest
- * sits at the root, as in a Rust project Export writes. Python is left to
- * Seahorse: a `.py` no framework claims is refused.
+ * sits at the root, as in a Rust project Export writes. No framework claims
+ * Python, so a `.py` program is refused.
  */
 const isPlaygroundProgramLayout = (paths: string[]) =>
   paths
@@ -914,7 +914,7 @@ if (import.meta.vitest) {
           expect(await imported(files)).toEqual(files);
         });
 
-        it("refuses an unmarked Python program, which only Seahorse may claim", async () => {
+        it("refuses a Python program, which no framework claims", async () => {
           await expect(
             imported([
               ["src/main.py", "x"],

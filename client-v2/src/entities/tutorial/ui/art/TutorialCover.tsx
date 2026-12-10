@@ -4,19 +4,15 @@ import {
   Axe,
   Coins,
   Compass,
-  Droplet,
   GraduationCap,
-  Grid3x3,
   Hand,
   Hash,
   Landmark,
-  ListChecks,
   MapIcon,
   MemoryStick,
   Receipt,
   Swords,
   Vault,
-  Waves,
 } from "lucide-react";
 
 import { cn } from "@/shared/lib/utils";
@@ -121,27 +117,22 @@ const fieldLayer = (f: Field) => {
 const GROUND_BY_FRAMEWORK: Record<FrameworkName, Ground> = {
   Anchor: "deep",
   Native: "explore",
-  Seahorse: "violet",
 };
 
 /* What each lesson is about, drawn in the middle of its cover. A tutorial
    with no icon here, a new one, gets the cap */
 const ICONS: Record<string, LucideIcon> = {
   "Hello Anchor": Anchor,
-  "Hello Seahorse": Waves,
   "Hello Solana": Hand,
   "Bank Simulator": Landmark,
   "Battle Coins": Coins,
   "Boss Battle": Swords,
   "Counter PDA Tutorial": Hash,
   "Expense Tracker": Receipt,
-  "Faucet Seahorse": Droplet,
   Lumberjack: Axe,
   "Spl Token Vault": Vault,
-  "Tictactoe Seahorse": Grid3x3,
   "Tiny Adventure": MapIcon,
   "Tiny Adventure Two": Compass,
-  "Todo App Seahorse": ListChecks,
   "Zero Copy": MemoryStick,
 };
 

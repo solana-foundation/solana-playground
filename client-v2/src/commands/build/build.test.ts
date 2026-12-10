@@ -15,7 +15,6 @@ const utils = vi.hoisted(() => ({
     PATHS: { ROOT_DIR_PATH: "/" },
   },
   PgCommon: { joinPaths: (...paths: string[]) => paths.join("") },
-  PgPackage: { import: vi.fn() },
   PgGlobal: { update: vi.fn() },
   PgProgramInfo: {
     update: vi.fn(),
@@ -107,7 +106,7 @@ describe("commands/build/build", () => {
     });
   });
 
-  // A Python project has no lib.rs; it goes on to the build as before
+  // A program may live in other files; with no lib.rs the build goes on
   it("builds a project with no lib.rs", async () => {
     utils.PgExplorer.getFileContent.mockReturnValue(undefined);
 
@@ -353,37 +352,6 @@ describe("commands/build/build", () => {
       utils.PgExplorer.files = { "/p/src/lib.rs": { content: PROGRAM } };
     });
 
-    // Seahorse loads its compiler before the request goes out: a project
-    // opened meanwhile must not lend its identity to this build's audit row
-    it("sends the project the build started in", async () => {
-      utils.PgExplorer.getFileContent.mockReturnValue(undefined);
-      utils.PgExplorer.files = {
-        "/p/src/fizz.py": { content: "from seahorse.prelude import *" },
-      };
-      utils.PgPackage.import.mockImplementation(async () => {
-        utils.PgExplorer.currentWorkspaceId = "id-b";
-        utils.PgExplorer.currentWorkspaceName = "b";
-        utils.PgProgramInfo.uuid = "u-b";
-        return {
-          compileSeahorse: () => ["/src/lib.rs", "# [program] mod fizz {}"],
-        };
-      });
-      utils.PgServer.build.mockResolvedValue({
-        stderr: "",
-        uuid: "u",
-      });
-
-      await run();
-
-      expect(utils.PgServer.build).toHaveBeenCalledWith(
-        expect.objectContaining({
-          project: { id: "id-a", name: "a" },
-          uuid: "u-a",
-        }),
-        expect.anything()
-      );
-    });
-
     it.each([
       // eslint-disable-next-line unicorn/no-null -- the build response carries `null` for no IDL
       ["a reply", async () => ({ stderr: "Finished release", idl: null })],
@@ -505,22 +473,6 @@ describe("commands/build/build", () => {
       ]);
     });
 
-    it("counts Seahorse's own compile error as compile", async () => {
-      utils.PgExplorer.getFileContent.mockReturnValue(undefined);
-      utils.PgExplorer.files = {
-        "/p/src/fizz.py": { content: "from seahorse.prelude import *" },
-      };
-      utils.PgPackage.import.mockResolvedValue({ compileSeahorse: () => [] });
-
-      await expect(run()).rejects.toThrow("Seahorse compile failed");
-
-      expect(utils.PgServer.build).not.toHaveBeenCalled();
-      expect(buildEvents()).toEqual([
-        ["build_started", { framework: "seahorse" }],
-        ["build_failed", { framework: "seahorse", reason: "compile" }],
-      ]);
-    });
-
     // By shape, as `buildFailureOf` reads a `PgServerError`
     it.each([
       ["network", { answered: false }],
@@ -599,17 +551,9 @@ describe("commands/build/build", () => {
 
 describe("commands/build/build frameworkOf", () => {
   it.each([
-    ["seahorse", [["/src/fizz.py", "from seahorse.prelude import *"]]],
     ["anchor", [["/src/lib.rs", "use anchor_lang::prelude::*;"]]],
     ["native", [["/src/lib.rs", "use solana_program::entrypoint;"]]],
     ["native", [["/src/lib.rs", "// not anchor_lang, a native program"]]],
-    [
-      "seahorse",
-      [
-        ["/src/fizz.py", "from seahorse.prelude import *"],
-        ["/src/lib.rs", "use anchor_lang::prelude::*;"],
-      ],
-    ],
   ] as const)("reads %s", async (framework, files) => {
     const { frameworkOf } = await import("./build");
     expect(frameworkOf(files.map(([p, c]) => [p, c]))).toBe(framework);

@@ -5,7 +5,6 @@ import rcompare from "semver/functions/rcompare";
 import { PgFramework } from "@/utils";
 
 import { closeNewProject, useNewProjectOpen } from "../model/dialog";
-import { NOT_OFFERED } from "../model/not-offered";
 import type { OfferedFramework, ProjectStart } from "../model/telemetry";
 import { newProjectTelemetry } from "../model/telemetry";
 import {
@@ -37,22 +36,13 @@ const iconOf = (name: OfferedFramework, icon: string) =>
     <img src={icon} alt="" className="size-5 rounded-[4px]" />
   );
 
-const isOffered = (name: FrameworkName): name is OfferedFramework =>
-  !NOT_OFFERED.some((n) => n === name);
-
-/** The offered frameworks, then the client, as the spec orders them */
+/** The frameworks, then the client, as the spec orders them */
 const startsOf = (): StartChoice[] => [
-  ...PgFramework.all.flatMap((f) =>
-    isOffered(f.name)
-      ? [
-          {
-            name: f.name,
-            description: DESCRIPTIONS[f.name],
-            icon: iconOf(f.name, f.icon),
-          },
-        ]
-      : []
-  ),
+  ...PgFramework.all.map((f) => ({
+    name: f.name,
+    description: DESCRIPTIONS[f.name],
+    icon: iconOf(f.name, f.icon),
+  })),
   { name: CLIENT, description: DESCRIPTIONS[CLIENT], icon: <FileCode /> },
 ];
 

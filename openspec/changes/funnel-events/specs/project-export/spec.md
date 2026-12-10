@@ -6,7 +6,7 @@
 
 The `project-export` slice SHALL send `export_convert_failed`, when
 "Convert and export" could not convert and the dialog falls back to the
-plain zip, with `profile` (`anchor`, `native`, `seahorse`, `typescript`;
+plain zip, with `profile` (`anchor`, `native`, `typescript`;
 `unknown` when no framework recognised the program) and `reason`
 (`unknown-framework`, or `error` for any other failure, which is also
 reported).

@@ -202,8 +202,8 @@ test.describe("client-v2-themes", () => {
   }) => {
     // A tutorial page renders Markdown through the same CodeBlock as the
     // assistant's answers, and needs no backend. Upstream's pages stay;
-    // Hello Seahorse's first one holds code
-    await page.goto("/tutorials/hello-seahorse");
+    // Hello Solana's first one holds code
+    await page.goto("/tutorials/hello-solana");
     await page.getByRole("button", { name: "Start", exact: true }).click(LONG);
     const code = page.locator("pre.shiki").first();
     await expect(code).toBeVisible(LONG);

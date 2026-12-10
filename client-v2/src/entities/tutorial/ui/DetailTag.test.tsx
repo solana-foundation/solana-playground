@@ -10,7 +10,7 @@ vi.mock("../../../utils", () => ({
   PgFramework: {
     get: (name: string) =>
       ({
-        Seahorse: { icon: "/seahorse.png", circleImage: true },
+        Native: { icon: "/native.png", circleImage: true },
         Anchor: { icon: "/anchor.png" },
       }[name]),
   },
@@ -30,8 +30,8 @@ beforeEach(() => {
 afterEach(() => resetLogger());
 
 it("rounds the icon of a framework whose image is a circle", () => {
-  render(<DetailTag kind="framework" value="Seahorse" />);
-  expect(tagOf("Seahorse")?.className).toContain("[&>img]:rounded-full");
+  render(<DetailTag kind="framework" value="Native" />);
+  expect(tagOf("Native")?.className).toContain("[&>img]:rounded-full");
 });
 
 it("keeps a square icon for any other framework", () => {

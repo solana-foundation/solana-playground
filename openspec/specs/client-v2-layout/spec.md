@@ -127,6 +127,22 @@ Interact) SHALL sit in a 44 px row at the top of the work column with a
 - **THEN** the stage tabs row is 44 px tall and its bottom line is level
   with the assistant head's bottom line
 
+### Requirement: A Seahorse project opens as any project
+
+A project holding Seahorse's Python (a `.py` file under `src/` that imports
+`seahorse.prelude`), whether the user already had it, it came from a shared
+link, or it is a started Hello Seahorse tutorial, SHALL open with its files
+unchanged, as any project does. The Playground SHALL give Seahorse no handling
+of its own: Build treats its Python as any file under `src/` that is not a
+Rust source, and Export downloads it as is (`project-export`).
+
+#### Scenario: Building a Seahorse project
+
+- **WHEN** a user builds a project whose only file under `src/` is
+  `fizzbuzz.py`, importing `seahorse.prelude`
+- **THEN** Build reports "Couldn't find any Rust files." and sends nothing to
+  the build server, as for any `src/` with no Rust source
+
 ### Requirement: New project opens as a dialog
 
 The "New project" navigation button, Home's New project tile and a "New

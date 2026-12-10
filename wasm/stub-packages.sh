@@ -62,7 +62,6 @@ JS
 
 stub_cli solana-cli       runSolana
 stub_cli spl-token-cli    runSplToken
-stub_cli seahorse-compile compileSeahorse
 
 # Rust Analyzer needs to resolve successfully: initRustAnalyzer retries worker
 # creation forever if it fails. Return empty-but-well-shaped results so the

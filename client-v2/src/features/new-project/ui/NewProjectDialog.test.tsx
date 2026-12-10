@@ -37,7 +37,6 @@ vi.hoisted(() => {
 vi.mock("@/utils/package", () => ({ PgPackage: {} }));
 
 import { closeNewProject, openNewProject } from "../model/dialog";
-import { NOT_OFFERED } from "../model/not-offered";
 import NewProjectDialog from "./NewProjectDialog";
 
 const frameworkOf = (name: FrameworkName) => ({
@@ -51,7 +50,6 @@ const frameworkOf = (name: FrameworkName) => ({
 const stubs = {
   anchor: frameworkOf("Anchor"),
   native: frameworkOf("Native"),
-  notOffered: frameworkOf(NOT_OFFERED[0]),
   PgExplorer: {
     createWorkspace: vi.fn(),
     storedWorkspaceNames: [] as string[],
@@ -72,8 +70,7 @@ let sent: ReturnType<typeof memoryProvider>;
 let logged: ReturnType<typeof memoryLogs>;
 const on = { created: vi.fn(), tutorials: vi.fn() };
 beforeEach(() => {
-  // Not offered first: a dialog that offered it would start on it
-  PgFramework.all = [stubs.notOffered, stubs.anchor, stubs.native] as never;
+  PgFramework.all = [stubs.anchor, stubs.native] as never;
   vi.spyOn(PgExplorer, "createWorkspace").mockImplementation(
     stubs.PgExplorer.createWorkspace
   );
@@ -217,15 +214,10 @@ describe("client-v2-layout: Closing without a project", () => {
   });
 });
 
-it("offers every framework but the ones not offered, then the client, and starts on Anchor", () => {
+it("offers every framework, then the client, and starts on Anchor", () => {
   draw("nav");
 
   expect(screen.getAllByRole("radio")).toHaveLength(3);
-  expect(
-    screen.queryByRole("radio", {
-      name: (name) => name.includes(stubs.notOffered.name),
-    })
-  ).toBeNull();
   expect(
     screen.getByRole("radio", { name: /Anchor/ }).getAttribute("aria-checked")
   ).toBe("true");

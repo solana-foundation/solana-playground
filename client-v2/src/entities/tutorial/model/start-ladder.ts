@@ -59,7 +59,7 @@ if (import.meta.vitest) {
     it("keeps only the ladder's tutorials, in its order", () => {
       expect(
         startTutorials(
-          named("Zero Copy", "Hello Seahorse", "Lumberjack", "Hello Anchor")
+          named("Zero Copy", "Hello Solana", "Lumberjack", "Hello Anchor")
         ).map((t) => t.name)
       ).toEqual(["Hello Anchor", "Lumberjack", "Zero Copy"]);
     });
@@ -85,7 +85,7 @@ if (import.meta.vitest) {
       expect(ladderLine("Zero Copy")?.done).toBe(
         "You read 40 KB without copying it"
       );
-      expect(ladderLine("Hello Seahorse")).toBeUndefined();
+      expect(ladderLine("Hello Solana")).toBeUndefined();
     });
   });
 }

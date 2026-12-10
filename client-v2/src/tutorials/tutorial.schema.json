@@ -60,7 +60,7 @@
       "enum": ["Beginner", "Intermediate", "Advanced"]
     },
     "framework": {
-      "enum": ["Anchor", "Native", "Seahorse"]
+      "enum": ["Anchor", "Native"]
     },
     "languages": {
       "type": "array",

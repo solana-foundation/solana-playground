@@ -11,7 +11,6 @@ import {
   PgExplorer,
   PgGlobal,
   PgLanguage,
-  PgPackage,
   PgProgramInfo,
   PgServer,
   PgSettings,
@@ -61,9 +60,9 @@ export const build = createCmd({
 
     try {
       const files = getBuildFiles();
-      // Taken with the files: Seahorse awaits its compiler before the request
-      // goes out, and a project opened meanwhile must not lend its identity
-      const buildTarget = buildProgramFor(currentTarget());
+      // Taken with the files, so a project opened meanwhile never lends its
+      // identity to this build
+      const buildTarget = buildRustFor(currentTarget());
       const framework = frameworkOf(files);
       buildTelemetry.track("build_started", { framework });
       const result = await buildTarget(files, signal).catch((e: unknown) => {
@@ -133,18 +132,9 @@ export const build = createCmd({
   },
 });
 
-/** Seahorse's compiler refused the Python sources */
-class SeahorseCompileError extends Error {
-  constructor() {
-    super("Seahorse compile failed");
-    this.name = "SeahorseCompileError";
-  }
-}
-
 /**
- * What the build's sources are written with, for its events: Python is
- * Seahorse, a Rust file naming an `anchor_lang::` path is Anchor, any other
- * Rust Native.
+ * What the build's sources are written with, for its events: a Rust file
+ * naming an `anchor_lang::` path is Anchor, any other Rust Native.
  * By the file name and content, not `PgLanguage` or `PgFramework`: the
  * command's tests stand the utils barrel in with a mock.
  *
@@ -152,7 +142,6 @@ class SeahorseCompileError extends Error {
  * @returns the framework
  */
 export const frameworkOf = (files: TupleFiles): BuildFramework => {
-  if (files.some(([path]) => path.endsWith(".py"))) return "seahorse";
   const isAnchorSource = ([path, content]: [string, string]) =>
     path.endsWith(".rs") && /\banchor_lang::/.test(content);
   if (files.some(isAnchorSource)) return "anchor";
@@ -168,7 +157,6 @@ export const frameworkOf = (files: TupleFiles): BuildFramework => {
  * @returns the reason
  */
 const reasonOf = (err: unknown): BuildFailedReason => {
-  if (err instanceof SeahorseCompileError) return "compile";
   if (isBusyRefusalError(err)) return "busy";
   return (err as { answered?: unknown } | null)?.answered === false
     ? "network"
@@ -176,28 +164,7 @@ const reasonOf = (err: unknown): BuildFailedReason => {
 };
 
 /**
- * Compile the current project.
- *
- * @param target the project the build started in; the build runs with it applied
- * @param buildFiles the files `getBuildFiles` gathered
- * @param signal aborts the request to the build server
- * @returns the build response
- */
-const buildProgramFor =
-  (target: BuildTarget) =>
-  async (buildFiles: TupleFiles, signal: AbortSignal) => {
-    const pythonFiles = buildFiles.filter(([path]) =>
-      PgLanguage.isPathPython(path)
-    );
-    if (pythonFiles.length > 0) {
-      return await buildPythonFor(target)(pythonFiles, signal);
-    }
-    return await buildRustFor(target)(buildFiles, signal);
-  };
-
-/**
- * Get the Rust and Python sources of `src/`: the build server takes Rust, and
- * Seahorse compiles Python into it first.
+ * Get the files necessary for the build process.
  *
  * @returns the necessary data for the build request
  */
@@ -253,25 +220,10 @@ const getBuildFiles = () => {
     return { content: newContent, updated };
   };
 
-  const updateIdPython = (content: string) => {
-    let updated = false;
-
-    const pythonDeclareIdRegex = /^declare_id\(("|')(\w*)("|')\)/gm;
-    const newContent = content.replace(pythonDeclareIdRegex, (match) => {
-      const res = pythonDeclareIdRegex.exec(match);
-      if (!res) return match;
-      updated = true;
-      return `declare_id('${programPkStr}')`;
-    });
-
-    return { content: newContent, updated };
-  };
-
   const getUpdatedProgramIdContent = (path: string) => {
     const content = files[path].content;
-    if (content) {
-      if (PgLanguage.isPathRust(path)) return updateIdRust(content);
-      if (PgLanguage.isPathPython(path)) return updateIdPython(content);
+    if (content && PgLanguage.isPathRust(path)) {
+      return updateIdRust(content);
     }
 
     return { content, updated: false };
@@ -291,9 +243,8 @@ const getBuildFiles = () => {
   }, [] as string[]);
   for (const path of prioritizedFilePaths) {
     if (!path.startsWith(PgExplorer.getCurrentSrcPath())) continue;
-    // The build server refuses the whole request over a path that is not a Rust source, and Seahorse turns Python into one
-    if (!PgLanguage.isPathRust(path) && !PgLanguage.isPathPython(path))
-      continue;
+    // The build server refuses the whole request over a path that is not a Rust source
+    if (!PgLanguage.isPathRust(path)) continue;
 
     let content = files[path].content;
     if (!alreadyUpdatedId) {
@@ -313,45 +264,6 @@ const getBuildFiles = () => {
 
   return buildFiles;
 };
-
-/**
- * Convert Python files into Rust with seahorse-compile-wasm and run `_buildRust`.
- *
- * @param target the project the build started in; the build runs with it applied
- * @param pythonFiles Python files in `src/`
- * @param signal aborts the request to the build server
- * @returns the build response
- */
-const buildPythonFor =
-  (target: BuildTarget) =>
-  async (pythonFiles: TupleFiles, signal: AbortSignal) => {
-    const { compileSeahorse } = await PgPackage.import("seahorse-compile");
-
-    const rustFiles = pythonFiles.flatMap(([path, content]) => {
-      const seahorseProgramName =
-        PgExplorer.getItemNameFromPath(path).split(".py")[0];
-      const compiledContent = compileSeahorse(content, seahorseProgramName);
-
-      if (compiledContent.length === 0) {
-        throw new SeahorseCompileError();
-      }
-
-      // Seahorse compile outputs a flattened array like [filepath, content, filepath, content]
-      const files: TupleFiles = [];
-      for (let i = 0; i < compiledContent.length; i += 2) {
-        const filePath = compiledContent[i];
-        let fileContent = compiledContent[i + 1];
-        // The build server detects #[program] to determine if Anchor
-        // Seahorse (without rustfmt) outputs # [program]
-        fileContent = fileContent.replace("# [program]", "#[program]");
-        files.push([filePath, fileContent]);
-      }
-
-      return files;
-    });
-
-    return await buildRustFor(target)(rustFiles, signal);
-  };
 
 /**
  * Build Rust files and return the output.

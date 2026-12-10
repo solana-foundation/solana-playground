@@ -20,7 +20,6 @@ export type ProjectKind = "program" | "no-program";
 const FRAMEWORK_PROFILES: Record<FrameworkName, ConvertedProfile> = {
   Anchor: "anchor",
   Native: "native",
-  Seahorse: "seahorse",
 };
 
 /**

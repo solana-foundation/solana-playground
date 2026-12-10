@@ -159,7 +159,7 @@ secret key. The README SHALL name both variables and their defaults.
 The `project-export` slice SHALL send these events:
 
 - `export_downloaded`, when a zip download starts, with `profile`
-  (`anchor`, `native`, `seahorse`, `typescript`, or `as-is` for an export
+  (`anchor`, `native`, `typescript`, or `as-is` for an export
   without changes or a fallback) and `files` (the number of files in the
   zip).
 - `export_convert_failed`, when "Convert and export" could not convert and
@@ -170,6 +170,9 @@ The `project-export` slice SHALL send these events:
 - `export_failed`, when the zip did not download, with `profile` (as in
   `export_downloaded`: the conversion that made it, or `as-is`). A converted
   zip that did not download SHALL NOT be retried as is.
+
+A Seahorse project, which no framework recognises since Seahorse was
+removed, SHALL fall back to the plain zip like any unrecognised program.
 
 #### Scenario: A TypeScript export is counted (manual)
 
