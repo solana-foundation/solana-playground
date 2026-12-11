@@ -131,7 +131,7 @@ describe("Thread, an unreadable thread", () => {
 });
 
 describe("Thread, a conversation sync replaced (HOO-1921)", () => {
-  it("names it, reports it once, and Dismiss takes it down", () => {
+  it("assistant-thread-replacement: Dismiss", () => {
     PgAssistant.markReplaced();
     render(<Thread turn={stubTurn(false)} project="Counter" />);
 

@@ -1,3 +1,4 @@
+import { PgSession } from "../../features/auth";
 import { PgChatSync } from "../../features/persistence/model/chat-sync";
 import { report } from "../../features/persistence/model/diagnostics";
 import { PgThreadIndex } from "../../features/persistence/model/thread-index";
@@ -71,8 +72,8 @@ export const takeReplaced = (workspaceId: string) =>
   replaced.delete(workspaceId);
 
 /**
- * Drop every pending replacement. On sign-out: the next account's, or no
- * account's, conversations were never replaced.
+ * Drop every pending replacement, when the account changes: the next
+ * account's, or no account's, conversations were never replaced.
  */
 export const forgetReplacements = () => replaced.clear();
 
@@ -86,11 +87,14 @@ export const forgetReplacements = () => replaced.clear();
  * the next one (`PgAssistant.loadThread`).
  *
  * The user is told (`PgAssistant.markReplaced`): at once when the panel
- * shows the thread, else when its project opens next (`takeReplaced`).
+ * shows the thread, or when its project opens next if another project was
+ * open by the time it was forgotten (`takeReplaced`). Not when the panel is
+ * on another thread of the same project: nothing it shows was replaced.
  *
  * @returns whether the thread is forgotten
  */
 const replaceDeleted = async (threadId: string): Promise<boolean> => {
+  const account = PgSession.get()?.id;
   const workspaceId = await PgThreadIndex.workspaceOf(threadId);
   if (!workspaceId) return true;
 
@@ -103,14 +107,24 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   await PgAssistant.whenPersisted();
 
   const forgotten = await PgThreadIndex.forget(workspaceId);
-  if (!showing) {
-    // Found while another project is open: named when this one opens next.
-    // Not when the panel is on another thread of this same project, since
-    // nothing it shows was replaced.
-    if (forgotten && PgExplorer.currentWorkspaceId !== workspaceId) {
-      replaced.add(workspaceId);
-    }
-    return forgotten;
+
+  // Asked again after the waits: `forget` waits on the sync lock, and the
+  // user may have switched meanwhile, away from this project or back to it
+  const here = PgExplorer.currentWorkspaceId === workspaceId;
+  if (forgotten && !here) {
+    // Named when this project opens next. Not for another account's
+    // project: a sign-in or sign-out during the waits dropped the rest
+    if (PgSession.get()?.id === account) replaced.add(workspaceId);
+    return true;
+  }
+  // Came back during the waits, and the open read the index before `forget`
+  const onDead = here && PgAssistant.threadId === threadId;
+  // Nothing on screen was replaced: the panel is on another thread of this
+  // project, or on another project while the thread could not be forgotten
+  if (!(showing || onDead) || !here) return forgotten;
+  if (onDead) {
+    PgAssistant.closeThread();
+    await PgAssistant.whenPersisted();
   }
 
   // Named before the reopen, so the notice is up while the account's copy

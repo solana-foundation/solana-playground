@@ -19,20 +19,22 @@ now shows that conversation." with a button named "Dismiss". The notice SHALL
 show on this device only: it SHALL NOT be a chat item, SHALL NOT be written to
 this device's storage and SHALL NOT be uploaded, so the account's conversation
 never holds it. The device that deleted the conversation SHALL NOT show it.
-`assistant_thread_replaced_shown` (no parameters) SHALL be sent once each time
-the notice appears.
+`assistant_thread_replaced_shown` (no parameters) SHALL be sent each time the
+panel draws the notice: once when it appears, and again if the panel is
+mounted anew while it stands.
 
-#### Scenario: Two browsers (e2e)
+#### Scenario: Two browsers
 
 - **WHEN** browser A restarts a tutorial while browser B has that tutorial's
   conversation open, and B then uploads its conversation
 - **THEN** B shows the notice above the account's conversation, A does not,
   and the account's conversation holds no item with the notice's text
 
-#### Scenario: Dismiss (manual)
+#### Scenario: Dismiss
 
 - **WHEN** the notice shows and the user presses "Dismiss"
-- **THEN** the notice goes and does not come back for that replacement
+- **THEN** the notice goes, and `assistant_thread_replaced_shown` was sent once
+  while it stood
 
 ### Requirement: The notice shows once per replacement
 
@@ -43,13 +45,13 @@ conversation is open SHALL be shown when that project's conversation is next
 opened in the same tab, and then follows the same rule. A reload SHALL NOT
 bring it back.
 
-#### Scenario: Found while away (manual)
+#### Scenario: Found while away
 
 - **WHEN** the replacement is found as the user switches from project X to
   project Y, and the user later opens X again
 - **THEN** Y shows no notice and X shows it once
 
-#### Scenario: Leaving the project (manual)
+#### Scenario: Leaving the project
 
 - **WHEN** the notice shows on X and the user opens Y and then X again
 - **THEN** X shows no notice
