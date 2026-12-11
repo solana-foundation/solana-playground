@@ -243,7 +243,9 @@ it("shows a failed import on its card, reports it and stays", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("Rate limited");
   expect(named("catalog_open_failed")[0].params).toEqual({ page: "programs" });
   expect(named("catalog_item_opened")).toEqual([]);
-  expect(logged.entries.map((e) => e.ns)).toEqual(["catalog:open"]);
+  expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+    ["catalog:open", "error", true],
+  ]);
   expect(catalogPage.current()).toBe("programs");
   // Failed, the Open is offered again
   expect(

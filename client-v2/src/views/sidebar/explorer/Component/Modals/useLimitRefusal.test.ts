@@ -20,8 +20,9 @@ vi.mock("../../../../../utils", () => ({
 
 const LIMIT = "src/processor.rs is 165 KB. A file can be at most 128 KB.";
 
-// The guard of every explorer dialog that can hit a limit: Import from
-// GitHub or a gist, Import files, Import temporary, Create and Rename
+// The guard of the explorer dialogs that can hit a limit: Import from GitHub
+// or a gist (its URL and its examples), Import files, Import temporary,
+// Create project and Rename
 describe("useLimitRefusal", () => {
   it("shows a file over the size limit in words and cancels the submit", async () => {
     const { result } = renderHook(() => useLimitRefusal());

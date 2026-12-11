@@ -182,6 +182,22 @@ it("tells the user an example that failed to import", async () => {
   ]);
 });
 
+it("shows an example over the size limit in the dialog, not as a failure", async () => {
+  const LIMIT = "src/lib.rs is 166 KB. A file can be at most 128 KB.";
+  utils.PgGithub.import.mockRejectedValue(new utils.ExplorerLimitError(LIMIT));
+  draw();
+
+  importExample();
+
+  expect((await screen.findByTestId("explorer-limit-error")).textContent).toBe(
+    LIMIT
+  );
+  // Let the button settle: a failure would be toasted on the next ticks
+  await new Promise((r) => setTimeout(r, 0));
+  expect(toast).not.toHaveBeenCalled();
+  expect(utils.PgView.closeModal).not.toHaveBeenCalled();
+});
+
 /** Type the URL into the dialog's field and press its own Import */
 const submitUrl = (url: string) => {
   const field = screen.getByPlaceholderText(

@@ -1,5 +1,4 @@
 import { createLogger } from "@/shared/lib/logger";
-import { isPlainRefusal } from "@/shared/lib/plain-refusal";
 import { PgView } from "@/utils/view";
 
 const log = createLogger("ui:button");
@@ -86,10 +85,8 @@ export const unavailableHere = (error: unknown): string | null =>
  * The returned handler logs the failure under `ui:button`, not marked for
  * reporting (which failures reach error tracking is decided in HOO-1800),
  * and tells the user "Could not <action>." in a toast, or "Can't <action>
- * here: <way out>." for a failure `markUnavailableHere` marked. A raw error
- * never reaches the screen; a plain refusal (`isPlainRefusal`), whose
- * message is written for the user, follows "Could not <action>.", so a file
- * over the size limit is named with the limit. A failure already shown (`markFailureShown`)
+ * here: <way out>." for a failure `markUnavailableHere` marked. The raw
+ * error never reaches the screen. A failure already shown (`markFailureShown`)
  * is only logged: the user hears of a failure once.
  *
  * @param action what did not happen, completing "Could not …", such as
@@ -102,10 +99,9 @@ export const reportButtonFailure =
     log.error(error);
     if (wasFailureShown(error)) return;
     const wayOut = unavailableHere(error);
-    const why = isPlainRefusal(error) ? ` ${error.message}` : "";
     const text = wayOut
       ? `Can't ${action} here: ${wayOut}.`
-      : `Could not ${action}.${why}`;
+      : `Could not ${action}.`;
     PgView.setToast(() => <span>{text}</span>, {
       options: { name: BUTTON_FAILED_TOAST, id: BUTTON_FAILED_TOAST },
     });

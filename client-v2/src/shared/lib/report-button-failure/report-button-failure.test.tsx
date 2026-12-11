@@ -62,23 +62,6 @@ describe("reportButtonFailure", () => {
     expect(container.textContent).toBe("Could not export the project.");
   });
 
-  // A refusal the user acts on, such as a program over the explorer's size
-  // limit from the import dialog's example or the sidebar's Add: the toast
-  // says why, since "Could not" alone leaves nothing to change (HOO-3117)
-  it("says why for a plain refusal, such as a file over the size limit", () => {
-    const refusal = Object.assign(
-      new Error("src/processor.rs is 165 KB. A file can be at most 128 KB."),
-      { name: "ExplorerLimitError", isPlain: true }
-    );
-
-    reportButtonFailure("import the program")(refusal);
-
-    const { container } = renderToast();
-    expect(container.textContent).toBe(
-      "Could not import the program. src/processor.rs is 165 KB. A file can be at most 128 KB."
-    );
-  });
-
   // Nothing broke: the action cannot run where it was clicked, and the toast
   // names the way out instead of a failure
   it("says an action cannot run here, and how to get there", () => {

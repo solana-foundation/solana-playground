@@ -152,13 +152,16 @@ export const createLogger = (ns: Namespace): Log => {
     context: options?.context,
     // A files database gone under the page fails every request after it;
     // `shared/lib/storage-lost` reports it once, and no copy is reported again.
-    // A plain refusal (`isPlainRefusal`, such as a file over the explorer's
-    // size limit) is the user's to change, never a failure, on any path that
-    // logs it: a caller that reports every rejection, or none (HOO-3117)
+    // A plain refusal (`isPlainRefusal`) is an error whose producer says it is
+    // the user's to act on, shown and never a failure, so a caller's
+    // `report: true` does not reach error tracking: a catch that reports every
+    // rejection, such as a catalog card's Open, cannot send one (HOO-3117).
+    // An unhandled one is still reported: nothing caught it, so nothing
+    // showed the user why
     report:
       isReported(level, options?.report === true) &&
       !isStorageLost(fields.error) &&
-      !isPlainRefusal(fields.error),
+      !(isPlainRefusal(fields.error) && options?.unhandled !== true),
     unhandled: options?.unhandled === true,
   });
 
@@ -246,13 +249,19 @@ if (import.meta.vitest) {
         ["error", () => Logger.error(refusal(), { report: true })],
         ["warn", () => Logger.warn(refusal(), { report: true })],
         ["panic", () => Logger.panic(refusal())],
-        ["unhandled panic", () => Logger.panic(refusal(), { unhandled: true })],
       ])("should log a %s but never report it", (_, call) => {
         call();
 
         expect(logged.entries).toEqual([
           expect.objectContaining({ report: false }),
         ]);
+      });
+
+      // Nothing caught it, so nothing showed the user the refusal
+      it("should still report one nobody handled", () => {
+        Logger.panic(refusal(), { unhandled: true });
+
+        expect(logged.entries[0].report).toBe(true);
       });
 
       it("should still report an error that is not marked plain", () => {

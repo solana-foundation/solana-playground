@@ -6,6 +6,7 @@ import { createLogger } from "@/shared/lib/logger";
 
 import { useRenderOnChange } from "../../../../hooks";
 import {
+  ExplorerLimitError,
   PgCommand,
   PgCommon,
   PgExplorer,
@@ -172,9 +173,18 @@ export const useExplorerContextMenu = () => {
   }, [getPath]);
 
   const addProgram = useCallback(async () => {
-    await PgExplorer.createItem(
-      PgCommon.joinPaths(PgExplorer.PATHS.SRC_DIRNAME, "lib.rs")
-    );
+    try {
+      await PgExplorer.createItem(
+        PgCommon.joinPaths(PgExplorer.PATHS.SRC_DIRNAME, "lib.rs")
+      );
+    } catch (e) {
+      // A project at its file limit: the rule is what the user acts on, so
+      // it is the toast, as a refused drop says it, not "Could not add"
+      if (!(e instanceof ExplorerLimitError)) throw e;
+      PgView.setToast(() => <span>{e.message}</span>, {
+        options: { name: "explorer-limit-refused" },
+      });
+    }
   }, []);
 
   // A run from the menu asks first, as Run does, when a link opened the
