@@ -97,6 +97,8 @@ export const chatThread = (): Disposable => {
     // Its conversation was replaced by sync while another project was open
     // (HOO-1921). Taken only once the thread is open and still current, so
     // an open that bails out or is overtaken leaves it for the next one.
+    // Raised even when the account's copy could not be fetched: the old
+    // conversation is gone either way, and the notice says why.
     if (
       PgExplorer.currentWorkspaceId === workspaceId &&
       takeReplaced(workspaceId)

@@ -820,15 +820,16 @@ describe("pushThread", () => {
         expect(marked).not.toHaveBeenCalled();
       });
 
-      it("marks nothing when the panel is on another thread of the project", async () => {
-        // Nothing the user is looking at was replaced, and a notice raised
-        // on the next visit would name a conversation long gone
+      it("leaves it pending while the panel still holds another thread", async () => {
+        // The explorer sets the workspace before it announces the switch:
+        // the panel holds the last project's thread until that open runs
         vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t9");
 
         await pushThread("t1");
 
         expect(marked).not.toHaveBeenCalled();
-        expect(takeReplaced("p1")).toBe(false);
+        expect(PgAssistant.loadThread).not.toHaveBeenCalled();
+        expect(takeReplaced("p1")).toBe(true);
       });
 
       it("leaves it pending when the user switched away while it was forgotten", async () => {
@@ -890,7 +891,8 @@ describe("pushThread", () => {
         await pushThread("t1");
 
         expect(marked).not.toHaveBeenCalled();
-        expect(PgAssistant.loadThread).not.toHaveBeenCalled();
+        // Reopened all the same: nothing else reopens after an expiry
+        expect(PgAssistant.loadThread).toHaveBeenCalledWith("t2");
         expect(takeReplaced("p1")).toBe(false);
       });
 
