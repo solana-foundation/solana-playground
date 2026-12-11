@@ -105,17 +105,55 @@ typed `yes` before applying them.
   host, applies the migration after `yes`, and the tables it creates are owned
   by the production IAM user
 
-### Requirement: Production is migrated by a person
+### Requirement: Production is migrated by a person's action
 
-`migrate-production-db` SHALL reach `solpg` as the operator's own Google
-identity, an IAM database user on `solpg`, with the session role set to the
-production IAM user, and never with a stored password, a key, or a CI
-identity.
+Every migration of `solpg` SHALL be started by a person, under the
+production IAM user's role, with no stored password, key, or connection
+string: `migrate-production-db` as the operator, or `production-db.yml`
+dispatched from `master` and approved in the GitHub environment
+`production-database`, as `github-migrate-production`. The workflow SHALL
+take only the chosen branch's migrations and apply them with
+`dbmate migrate`.
 
-#### Scenario: CI cannot migrate production (manual)
+#### Scenario: CI's preview identity cannot migrate production (manual)
 
 - **WHEN** the IAM policy bindings of `github-ci` are listed
 - **THEN** none grants a Cloud SQL role on instance `solpg`
+
+#### Scenario: The production migration identity is bound to the environment (manual)
+
+- **WHEN** the IAM policy of `github-migrate-production` and its project
+  bindings are listed
+- **THEN** its only `roles/iam.workloadIdentityUser` member is the subject
+  `repo:<repo>:environment:production-database`, and its Cloud SQL roles are
+  each conditioned on instance `solpg`
+
+#### Scenario: A run waits for approval (manual)
+
+- **WHEN** `production-db.yml` is dispatched from `master` with a branch
+- **THEN** the `plan` job lists the migrations the branch adds over
+  `master` in the run's summary, and the `migrate` job waits for a required
+  reviewer of `production-database` before it starts
+
+#### Scenario: A branch's copy of the workflow is refused (manual)
+
+- **WHEN** `production-db.yml` is dispatched from any branch but `master`
+- **THEN** no job reaches Google Cloud
+
+#### Scenario: A branch behind master is refused (manual)
+
+- **WHEN** the branch input lacks one of `master`'s migrations, or changes
+  one
+- **THEN** the `plan` job fails naming the migration, and `migrate` does not
+  run
+
+#### Scenario: An approved run migrates production (manual)
+
+- **WHEN** a run for a branch with a pending migration is approved, with dry
+  run unticked
+- **THEN** its summary names `solpg` and its instance, lists the migration
+  as pending, then as applied, and the tables it creates are owned by the
+  production IAM user
 
 ### Requirement: Production starts on an empty, migrated database
 

@@ -238,3 +238,25 @@ time.
       accounts, sessions, and rows written on the generated domain stay in it
       (decided 2026-11-10). Verify by 3.2's checks passing on the custom
       domain, recorded on the ticket. Depends on 3.2. Ticket: HOO-2537.
+- [ ] 3.6 Production migrations from GitHub Actions (decided 2026-12-11):
+      `.github/workflows/production-db.yml`, `workflow_dispatch` only, with
+      inputs `branch` and `dry_run`; each job's `if:` requires `master`; a
+      `plan` job that fails when the branch lacks or changes one of `master`'s
+      migrations and lists the ones it adds in the summary; a `migrate` job in
+      the environment `production-database` that checks out the plan's commit
+      for `client-v2/db/migrations` only, signs in as
+      `github-migrate-production` through the GitHub federation pool, and runs
+      `dbmate status` and `dbmate migrate` through `migration-url production`.
+      By hand, written up in `client-v2/docs/cloud-sql.md`: the GitHub pool and
+      provider if task 2.1 has not made them; the service account bound to
+      the subject `repo:<repo>:environment:production-database` alone; Cloud
+      SQL Client and Instance User on `solpg` only; its IAM database user on
+      `solpg`, a member of the production user's role; the environment with
+      deployments from `master` only, required reviewers, and the variables
+      `PRODUCTION_CLOUD_SQL_INSTANCE`, `PRODUCTION_CLOUD_SQL_DATABASE`,
+      `PRODUCTION_CLOUD_SQL_USER`, `GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT`.
+      Verify by the `(manual)` scenarios of "Production is migrated by a
+      person's action" in `client-v2-production-database`: a dry run naming
+      `solpg` and reporting nothing to apply, and a run from a branch other
+      than `master` reaching no Google Cloud step. Depends on 3.1. Ticket to
+      file.
