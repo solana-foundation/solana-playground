@@ -786,7 +786,11 @@ describe("pushThread", () => {
       });
 
       it("marks it between the close and the reopen of the thread on screen", async () => {
-        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        const threadId = vi.spyOn(PgAssistant, "threadId", "get");
+        threadId.mockReturnValue("t1");
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async (id) => {
+          threadId.mockReturnValue(id);
+        });
 
         await pushThread("t1");
 
@@ -863,6 +867,9 @@ describe("pushThread", () => {
         vi.mocked(PgThreadIndex.forget).mockImplementation(async () => {
           threadId.mockReturnValue("t1");
           return true;
+        });
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async (id) => {
+          threadId.mockReturnValue(id);
         });
 
         await pushThread("t1");
@@ -948,6 +955,20 @@ describe("pushThread", () => {
 
         expect(marked).toHaveBeenCalledTimes(1);
         expect(takeReplaced("p1")).toBe(true);
+      });
+
+      it("leaves nothing pending when the notice was dismissed during the reopen", async () => {
+        const open = vi.spyOn(PgAssistant, "threadId", "get");
+        open.mockReturnValue("t1");
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
+          open.mockReturnValue("t2");
+          up = false;
+        });
+
+        await pushThread("t1");
+
+        expect(marked).toHaveBeenCalledTimes(1);
+        expect(takeReplaced("p1")).toBe(false);
       });
 
       it("drops what is pending on forgetReplacements", async () => {
