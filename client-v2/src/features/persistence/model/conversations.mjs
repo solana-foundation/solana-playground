@@ -60,6 +60,28 @@ export class ThreadDeleted extends Error {
 }
 
 /**
+ * A push to a conversation that was cleared since its device last heard.
+ *
+ * Every device keeps its own copy of a thread and pushes it again, and a push
+ * upserts by id, so accepting this one would bring the cleared messages back.
+ * Refused whole, never accepted with its items dropped: the client has to
+ * learn of the clear to drop its own copy, and a 2xx would tell it the
+ * messages are stored. `clearedAt` is the conversation's current value, which
+ * the client adopts and sends with its next push.
+ */
+export class ThreadCleared extends Error {
+  /**
+   * @param {Date | null} clearedAt the conversation's last clear; null when
+   * the push named a clear the conversation never had
+   */
+  constructor(clearedAt) {
+    super("Thread was cleared");
+    this.name = "ThreadCleared";
+    this.clearedAt = clearedAt;
+  }
+}
+
+/**
  * A push whose project id names no project row of the account.
  *
  * A push used to insert that row, so a client could mint any number of
@@ -145,7 +167,8 @@ const refuseOverLimitWith = (limits) => (before, after) => {
 
 /** Columns a thread listing returns. Never the messages. */
 const THREAD_COLUMNS = `id, project_id as "projectId", title,
-  created_at as "createdAt", updated_at as "updatedAt"`;
+  created_at as "createdAt", updated_at as "updatedAt",
+  cleared_at as "clearedAt"`;
 
 /**
  * Ensure the thread row exists, is this user's, and is live, under a live
@@ -163,15 +186,23 @@ const THREAD_COLUMNS = `id, project_id as "projectId", title,
  * be a live thread on a dead project, which the next list by project hands
  * out as the account's conversation.
  *
+ * The push also has to have heard of the thread's last clear: `clearedAt` is
+ * the value the device was last given, null or absent when it was given none.
+ * Compared with the stored one for equality only, never with any message's
+ * time, so no device's clock decides what survives a clear.
+ *
  * @param {import("pg").PoolClient} client
- * @param {{threadId: string, projectId: string, title?: string|null}} thread
+ * @param {{threadId: string, projectId: string, title?: string|null,
+ *   clearedAt?: string|Date|null}} thread
  * @returns {Promise<string>} the thread id
  * @throws {NoProject} when the account has no row for the project
  * @throws {NotYours} when the id is already somebody else's thread
  * @throws {ThreadDeleted} when the project, or the thread, was deleted
+ * @throws {ThreadCleared} when the thread was cleared since the push's device
+ * last heard
  */
 const ensureThread = async (client, userId, thread) => {
-  const { threadId, projectId, title = null } = thread;
+  const { threadId, projectId, title = null, clearedAt } = thread;
 
   // `(user_id, id)`, not `id`: a tutorial's id is derived, so every user who
   // starts the same one produces the same string.
@@ -202,13 +233,23 @@ const ensureThread = async (client, userId, thread) => {
   // guessed. Without this read the next statement would append a stranger's
   // messages to a stranger's thread. Ownership first, then liveness: whether
   // a stranger's thread was deleted is not this caller's to learn.
+  //
+  // `for share` for the same reason as the project's above, against
+  // `clearThread`, which takes this row first: a clear either waits for the
+  // push and then empties what it wrote, or lands first and this re-read sees
+  // its `cleared_at`. An absent `clearedAt` is sent as SQL null: a device
+  // that has heard of no clear.
   const { rows } = await run(
     client,
-    `select id, deleted_at from conversations where id = $1 and user_id = $2`,
-    [threadId, userId]
+    `select id, deleted_at, cleared_at,
+            cleared_at is not distinct from $3::timestamptz as heard
+       from conversations where id = $1 and user_id = $2
+        for share`,
+    [threadId, userId, clearedAt]
   );
   if (!rows.length) throw new NotYours();
   if (rows[0].deleted_at) throw new ThreadDeleted("thread");
+  if (!rows[0].heard) throw new ThreadCleared(rows[0].cleared_at);
 
   return rows[0].id;
 };
@@ -264,6 +305,102 @@ export const listMessages = async (userId, threadId) => {
 };
 
 /**
+ * One thread with its messages, oldest first, read in one statement.
+ *
+ * One statement is one snapshot. Read in two, a clear and a push landing
+ * between them pair the thread's old `clearedAt` with messages written after
+ * the clear -- and the client decides by that mark which of its own messages
+ * the account has dropped.
+ *
+ * @returns {Promise<{thread: object, items: object[]} | undefined>}
+ * undefined when the id names no live thread of this account
+ */
+export const readThread = async (userId, threadId) => {
+  const { rows } = await query(
+    `select ${THREAD_COLUMNS},
+            coalesce(
+              (select jsonb_agg(m.payload order by m.created_at, m.id)
+                 from messages m
+                where m.conversation_id = c.id),
+              '[]'::jsonb) as items
+       from conversations c
+      where c.id = $1 and c.user_id = $2 and c.deleted_at is null`,
+    [threadId, userId]
+  );
+  if (!rows.length) return undefined;
+  const { items, ...thread } = rows[0];
+  return { thread, items };
+};
+
+/**
+ * Empty one of the account's threads, keeping the thread (HOO-1742).
+ *
+ * Its messages are deleted and its row stays, under the same id, so the
+ * project still resolves to it. The row is stamped with a new `cleared_at`,
+ * which every later push has to name (`ensureThread`), so a device still
+ * holding the messages cannot push them back.
+ *
+ * The row is taken `for update` first, so a push in flight on the same thread
+ * either commits before this and is emptied by it, or waits and is refused.
+ * No project lock and no account lock: a clear only lowers the account's
+ * measures, and it holds nothing a push or `deleteProject` takes before the
+ * thread row, so the three cannot deadlock.
+ *
+ * @returns {Promise<object>} the thread as `getThread` reads it
+ * @throws {NotYours} when the id names no thread of this account
+ * @throws {ThreadDeleted} when the thread, or its project, was deleted
+ */
+export const clearThread = async (userId, threadId) => {
+  const client = await (await getPool()).connect();
+  try {
+    await client.query("begin");
+    // Ownership first, then liveness, as in `ensureThread`
+    const { rows } = await run(
+      client,
+      `select project_id, deleted_at from conversations
+        where id = $1 and user_id = $2
+          for update`,
+      [threadId, userId]
+    );
+    if (!rows.length) throw new NotYours();
+    // A statement of its own, after the lock: a `deleteProject` this clear
+    // waited on has committed by now, and only a new statement's snapshot
+    // sees its project row. Not locked: `deleteProject` takes the project
+    // row before the thread's, so locking it here could deadlock.
+    const { rows: project } = await run(
+      client,
+      `select deleted_at from projects where user_id = $1 and id = $2`,
+      [userId, rows[0].project_id]
+    );
+    if (project[0]?.deleted_at) throw new ThreadDeleted("project");
+    if (rows[0].deleted_at) throw new ThreadDeleted("thread");
+
+    await run(client, "delete from messages where conversation_id = $1", [
+      threadId,
+    ]);
+    const { rows: cleared } = await run(
+      client,
+      // Strictly later than the clear before it: two clears in one
+      // millisecond would otherwise store one value, and a device that heard
+      // only of the first would pass as having heard of the second.
+      `update conversations
+          set cleared_at = greatest(now(), cleared_at + interval '1 millisecond'),
+              updated_at = now()
+        where id = $1
+        returning ${THREAD_COLUMNS}`,
+      [threadId]
+    );
+    await client.query("commit");
+    return cleared[0];
+  } catch (e) {
+    await client.query("rollback");
+    throw e;
+  } finally {
+    client.release();
+  }
+};
+
+/**
  * An item's version: when it last changed, or when it was made.
  *
  * The JS twin of `VERSION_OF` below, for choosing between two copies of one id
@@ -304,7 +441,9 @@ const VERSION_OF = (row, cast = "") =>
  * push that takes it past a cap in `CHAT_LIMITS` is rolled back whole
  * (HOO-2882): what the account stored before it stays.
  *
- * @param {{threadId: string, projectId: string, title?: string|null}} thread
+ * @param {{threadId: string, projectId: string, title?: string|null,
+ *   clearedAt?: string|Date|null}} thread the thread, and the last clear its
+ * device heard of
  * `appendMessagesWith(limits)` takes other caps, for tests, which cannot
  * fill 20,000 messages per case; `appendMessages` holds the real ones.
  *
@@ -313,6 +452,7 @@ const VERSION_OF = (row, cast = "") =>
  * @throws {NoProject} when the account has no row for the project
  * @throws {NotYours} when the thread id is somebody else's
  * @throws {ThreadDeleted} when the thread, or its project, was deleted
+ * @throws {ThreadCleared} when the thread was cleared since its device heard
  * @throws {OverChatLimit} when the push takes the account past a cap
  */
 export const appendMessagesWith = (limits) => async (userId, thread, items) => {
