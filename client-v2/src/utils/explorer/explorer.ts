@@ -52,15 +52,15 @@ type OpenOptions = {
   onlyRefreshIfAlreadyOpen?: boolean;
 };
 
+/** The toast name of a limit refusal told with no dialog to show it in */
+export const EXPLORER_LIMIT_TOAST = "explorer-limit-refused";
+
 /**
  * A create, rename or import the explorer refused because the project would
  * be over a limit. Its own class so a dialog can show it beside its input
  * rather than as a failure the team hears about. It carries the limit too,
  * so a caller can say more than the message without parsing it.
  */
-/** The toast name of a limit refusal told with no dialog to show it in */
-export const EXPLORER_LIMIT_TOAST = "explorer-limit-refused";
-
 export class ExplorerLimitError extends Error {
   /**
    * A file or project over a limit is the user's to change: a plain refusal
