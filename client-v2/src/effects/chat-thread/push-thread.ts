@@ -57,16 +57,18 @@ export const pushThread = async (threadId: string): Promise<boolean> => {
 };
 
 /**
- * Workspaces whose conversation was replaced while another project was
- * open, for the chat effect to name when it next opens one (HOO-1921).
+ * Workspaces whose conversation was replaced and not yet named over the
+ * account's copy, for the chat effect to name when it next opens one
+ * (HOO-1921): replaced while another project was open, or the open one
+ * while its reopen runs, since a switch then takes the notice down.
  *
  * In this tab's memory only, like the notice itself: a reload drops it.
  */
 const replaced = new Set<string>();
 
 /**
- * Whether `workspaceId`'s conversation was replaced while it was not open,
- * once: the answer is taken, so the notice shows a single time.
+ * Whether `workspaceId`'s conversation was replaced and not yet named, once:
+ * the answer is taken, so the notice shows a single time.
  */
 export const takeReplaced = (workspaceId: string) =>
   replaced.delete(workspaceId);
@@ -145,8 +147,9 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
 
   // Not forgotten, the same thread opens again, which is still better than
   // a panel with nothing open; it is pushed again on the next turn
+  let next: string | undefined;
   try {
-    const next = await PgThreadIndex.ensure(workspaceId);
+    next = await PgThreadIndex.ensure(workspaceId);
     // Switched during the read: that open's `closeThread` took the notice
     // down, so it waits for this project's next open instead. Reopened
     // whatever the account: the dead thread is closed, and nothing else
@@ -156,8 +159,9 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   } catch (e) {
     report(`reopen ${workspaceId} after its thread was deleted`, e);
   }
-  // Still up, so the stand-in is not needed. Taken down by a switch, it
+  // The reopened thread still open here: the notice was named over it, and
+  // is up or was dismissed, so the stand-in goes. Closed by a switch, it
   // stays for this project's next open.
-  if (here() && PgAssistant.replaced) replaced.delete(workspaceId);
+  if (here() && PgAssistant.threadId === next) replaced.delete(workspaceId);
   return forgotten;
 };

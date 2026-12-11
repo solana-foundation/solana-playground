@@ -52,5 +52,5 @@ bring it back.
 
 #### Scenario: Leaving the project
 
-- **WHEN** the notice shows on X and the user opens Y and then X again
+- **WHEN** the notice shows on X over the account's conversation and the user opens Y and then X again
 - **THEN** X shows no notice
