@@ -1,0 +1,203 @@
+name: "Production: migrate database"
+
+# Applies a branch's pending migrations to the production database, `solpg` on
+# the Cloud SQL instance `solpg`, by hand: "migrate first, then merge to
+# master", since a push to master deploys production
+# (client-v2/docs/deploy-client-vercel.md, "Conversation and project sync").
+# The setup is client-v2/docs/cloud-sql.md, "Production migrations from
+# GitHub Actions".
+#
+# Only master's copy of this workflow runs, and only its scripts: the branch
+# input supplies the migrations directory and nothing else. Three gates keep a
+# branch's copy of this file from reaching production:
+#   1. the `if:` on each job;
+#   2. the `production-database` environment admits deployments from master
+#      only, and its required reviewers approve each run;
+#   3. the service account `github-migrate-production` may be impersonated by
+#      one subject only, `repo:<repo>:environment:production-database`, which
+#      GitHub puts in a job's token only once gate 2 has admitted it.
+# No key or password is stored: the job's OIDC token is exchanged for the
+# service account's through Workload Identity Federation.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch whose migrations to apply (must hold every migration on master)
+        required: true
+        default: master
+        type: string
+      dry_run:
+        description: Only list the pending migrations; apply nothing
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+defaults:
+  run:
+    # Explicit, for pipefail: the implicit default runs `bash -e` without it.
+    shell: bash
+
+# One at a time, and never cancelled: dbmate runs each migration in a
+# transaction, but a cancelled run leaves the rest unapplied.
+concurrency:
+  group: production-db
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: compare the branch's migrations with master's
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.compare.outputs.sha }}
+    steps:
+      - name: Check out master's migrations
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: master
+          persist-credentials: false
+          sparse-checkout: client-v2/db/migrations
+
+      - name: Check out the branch's migrations
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/heads/${{ inputs.branch }}
+          path: branch
+          persist-credentials: false
+          sparse-checkout: client-v2/db/migrations
+
+      # An applied migration is never edited and never skipped: a branch that
+      # lacks one of master's, or changes one, would apply out of order or
+      # leave production's schema different from what master describes.
+      - name: Compare
+        id: compare
+        env:
+          BRANCH: ${{ inputs.branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          sha=$(git -C branch rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          m=master/client-v2/db/migrations b=branch/client-v2/db/migrations
+          failed=0
+          for f in "$m"/*.sql; do
+            name=$(basename "$f")
+            if [ ! -f "$b/$name" ]; then
+              echo "::error::$BRANCH lacks master's migration $name: rebase it onto master"
+              failed=1
+            elif ! cmp -s "$f" "$b/$name"; then
+              echo "::error::$BRANCH changes master's migration $name: add a new migration instead"
+              failed=1
+            fi
+          done
+          [ "$failed" -eq 0 ] || exit 1
+
+          {
+            echo "## Production migration plan"
+            echo
+            echo "Branch \`$BRANCH\` at \`$sha\`; dry run: \`$DRY_RUN\`."
+            echo
+            echo "Migrations on the branch and not on master (production may already hold any of"
+            echo "them; the migrate job lists what is pending there):"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          added=0
+          for f in "$b"/*.sql; do
+            name=$(basename "$f")
+            [ -f "$m/$name" ] && continue
+            added=1
+            { echo "### \`$name\`"; echo; echo '```sql'; cat "$f"; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          [ "$added" -eq 1 ] || echo "None: the branch's migrations are master's." >> "$GITHUB_STEP_SUMMARY"
+
+  migrate:
+    name: migrate the production database
+    needs: plan
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Required reviewers approve here, after reading the plan job's summary.
+    # The environment's variables name the production instance and identity.
+    environment: production-database
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CLOUD_SQL_INSTANCE: ${{ vars.PRODUCTION_CLOUD_SQL_INSTANCE }}
+      CLOUD_SQL_DATABASE: ${{ vars.PRODUCTION_CLOUD_SQL_DATABASE }}
+      CLOUD_SQL_USER: ${{ vars.PRODUCTION_CLOUD_SQL_USER }}
+      CLOUD_SQL_LOGIN_USER: ${{ vars.GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT }}
+      DBMATE_MIGRATIONS_DIR: ${{ github.workspace }}/branch/client-v2/db/migrations
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Check out master's scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            client-v2/scripts/db
+
+      # The commit the plan job read, so a push to the branch after the
+      # approval changes nothing
+      - name: Check out the branch's migrations
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          path: branch
+          persist-credentials: false
+          sparse-checkout: client-v2/db/migrations
+
+      - name: Check configuration
+        env:
+          PROVIDER: ${{ vars.GCP_CI_WORKLOAD_IDENTITY_PROVIDER }}
+        run: |
+          : "${CLOUD_SQL_INSTANCE:?PRODUCTION_CLOUD_SQL_INSTANCE variable is unset}"
+          : "${CLOUD_SQL_DATABASE:?PRODUCTION_CLOUD_SQL_DATABASE variable is unset}"
+          : "${CLOUD_SQL_USER:?PRODUCTION_CLOUD_SQL_USER variable is unset}"
+          : "${CLOUD_SQL_LOGIN_USER:?GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT variable is unset}"
+          : "${PROVIDER:?GCP_CI_WORKLOAD_IDENTITY_PROVIDER variable is unset}"
+          echo "production database: $CLOUD_SQL_DATABASE on Cloud SQL instance $CLOUD_SQL_INSTANCE" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Google Cloud credentials
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_CI_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT }}
+
+      - name: Install the Cloud SQL Auth Proxy
+        run: bash .github/scripts/install-cloud-sql-proxy.sh
+
+      # Same pinned version as preview.yml and preview-shared-db.yml.
+      - name: Install dbmate
+        run: |
+          curl -fsSL -o /usr/local/bin/dbmate \
+            https://github.com/amacneil/dbmate/releases/download/v2.35.1/dbmate-linux-amd64
+          chmod +x /usr/local/bin/dbmate
+
+      # `migrate`, not `up`: `up` creates a missing database, which would
+      # belong to the service account instead of the production user, so a
+      # missing database fails, as in `make migrate-production-db`. The
+      # session role is the production user's (migration-url), so it owns
+      # every table a migration creates.
+      - name: Migrate
+        working-directory: client-v2
+        run: |
+          bash scripts/db/cloud-sql/migration-url production -- bash -c '
+            set -euo pipefail
+            status=$(dbmate --wait --wait-timeout 60s status)
+            printf "%s\n" "$status"
+            { echo "### Before"; echo; echo "\`\`\`"; printf "%s\n" "$status"; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"
+            case "$status" in *"Pending: 0"*) echo "nothing to apply" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0;; esac
+            if [ "$DRY_RUN" = true ]; then
+              echo "dry run: nothing applied" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            dbmate --no-dump-schema migrate
+            after=$(dbmate status)
+            { echo "### After"; echo; echo "\`\`\`"; printf "%s\n" "$after"; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"
+          '

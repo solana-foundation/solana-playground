@@ -50,10 +50,14 @@ the repository the `PREVIEW_REPOSITORY` variable names, once
 GitHub runs scheduled workflows only from the default branch.
 
 `cicd.yml` deploys App Engine from a tagged commit on `master`. A push to
-`master` also deploys `client-v2` to Vercel production, so run
-`migrate-production-db` first when migrations are pending: "migrate first,
-then merge to `master`"
-([deploy-client-vercel.md, "Conversation and project sync"](client-v2/docs/deploy-client-vercel.md#conversation-and-project-sync)).
+`master` also deploys `client-v2` to Vercel production, so migrate
+production first when migrations are pending: "migrate first, then merge to
+`master`"
+([deploy-client-vercel.md, "Conversation and project sync"](client-v2/docs/deploy-client-vercel.md#conversation-and-project-sync)),
+with `migrate-production-db` from a laptop or by dispatching
+`production-db.yml` with the PR's branch, which a reviewer of the
+`production-database` environment approves
+([cloud-sql.md](client-v2/docs/cloud-sql.md#production-migrations-from-github-actions)).
 
 Greptile reviews only PRs into `master` on the foundation repository, as
 `greptile.json` configures. When adding a file of review rules, add it to `customContext.files` in

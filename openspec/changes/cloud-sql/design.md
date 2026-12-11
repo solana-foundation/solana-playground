@@ -55,7 +55,8 @@ database `postgres`, one built-in user `postgres`.
   run.
 - Keeping unlabelled previews' rows apart from one another.
 - Keeping the `solpg` and `solpg-preview` instances identical in size.
-- Migrating production from CI. It stays a person's step, as it is today.
+- Migrating production automatically, on push or on merge. A person starts
+  and approves every production migration.
 
 ## Decisions
 
@@ -191,18 +192,43 @@ database `postgres`, one built-in user `postgres`.
   naming this repository, and `google-github-actions/auth` exchanges the job's
   token for `github-ci`, which holds Cloud SQL Client and Instance User on
   `solpg-preview`, `CREATEDB`, and membership of the preview user's role,
-  which owns `solpg_preview`. It holds nothing on `solpg`:
+  which owns `solpg_preview`. It holds nothing on `solpg` (the production
+  migration workflow has an identity of its own, below):
   `preview.yml` runs on `pull_request`, which reads
   the workflow from the PR's merge commit, so anyone who can push a branch can
   change what the job does with its identity. `cicd.yml`'s stored JSON key is
   not reused and is not touched by this change.
-- **Production migrations run as a person.** `migrate-production-db` stays a
-  make target run from a laptop. On Cloud SQL it runs the proxy with the
-  operator's own Google credentials (`--auto-iam-authn`); each operator is an
-  IAM database user on `solpg`, a member of the production user's role, and
-  sets that role per the ownership decision above. Operators are named in
+- **Production migrations are started by a person, from a laptop or from
+  GitHub Actions.** `migrate-production-db` stays a make target run from a
+  laptop. On Cloud SQL it runs the proxy with the operator's own Google
+  credentials (`--auto-iam-authn`); each operator is an IAM database user on
+  `solpg`, a member of the production user's role, and sets that role per the
+  ownership decision above. Operators are named in
   `client-v2/docs/cloud-sql.md`; adding one is an IAM grant and a database
   user, not a shared secret.
+  `production-db.yml` does the same from a runner, so a migration does not
+  depend on one operator's laptop (decided 2026-12-11, reversing "Migrating
+  production from CI" as a non-goal). It runs only on `workflow_dispatch`,
+  with two inputs: the branch whose `client-v2/db/migrations` to apply, and a
+  dry run. Three gates keep a branch's code away from production's identity:
+  each job's `if:` requires `github.ref` to be `master`, so only `master`'s
+  reviewed copy of the workflow and of the scripts runs; the `migrate` job
+  runs in the GitHub environment `production-database`, which admits
+  deployments from `master` only and waits for a required reviewer; and the
+  service account `github-migrate-production` may be impersonated by the
+  subject `repo:<repo>:environment:production-database` alone, which GitHub
+  puts in a job's token only once the environment has admitted it. That
+  account holds Cloud SQL Client and Instance User on `solpg` only, is an IAM
+  database user there and a member of the production user's role, exactly as
+  an operator is; no key, password or connection string is stored. The branch
+  input supplies the migrations directory and nothing else. A `plan` job,
+  without any Google identity, fails when the branch lacks one of `master`'s
+  migrations or changes one, and lists the migrations the branch adds in the
+  run's summary for the reviewer; the `migrate` job reads the commit the plan
+  read, lists what is pending on `solpg`, and runs `dbmate migrate`, never
+  `up`, under the production user's role. The production instance and
+  database come from the environment's variables, which a maintainer keeps
+  equal to Production's on Vercel.
 - **A production migration has one target: the database production reads.**
   `migrate-production-db` already pulls the Production environment's
   variables. While Production's `DB_PROVIDER` is `url` or unset, it migrates
@@ -319,7 +345,8 @@ database `postgres`, one built-in user `postgres`.
   nearest Vercel region is a project setting read from the dashboard, and the
   latency difference is unmeasured. It changes no spec or task.
 - Who the operators are: the people who hold an IAM database user on `solpg`
-  and may run `migrate-production-db`.
+  and may run `migrate-production-db`, and who the required reviewers of the
+  `production-database` environment are.
 - Whether Vercel lets a project variable named `VERCEL_ENV` shadow the system
   one. The refusal gate assumes not. If it can, that gate is weaker than the
   spec states, and the other three still hold.
