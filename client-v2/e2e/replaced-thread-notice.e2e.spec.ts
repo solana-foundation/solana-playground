@@ -51,6 +51,7 @@ const makeServer = () => {
 
   const attach = async (page: Page) => {
     await page.route("**/api/auth/get-session", (r) =>
+      // eslint-disable-next-line unicorn/no-null -- the session endpoint's JSON has no undefined
       json(r, { user: { id: "u1", name: "Tester", image: null, login: "t" } })
     );
     await page.route("**/api/sync", (r) =>
@@ -63,7 +64,13 @@ const makeServer = () => {
       const id = new URL(r.request().url()).searchParams.get("id");
       if (!id) return json(r, { projects: [TUTORIAL] });
       return json(r, {
-        project: { ...TUTORIAL, snapshot: { files: { "src/lib.rs": "" } } },
+        project: {
+          id: TUTORIAL.id,
+          name: TUTORIAL.name,
+          kind: TUTORIAL.kind,
+          updatedAt: TUTORIAL.updatedAt,
+          snapshot: { files: { "src/lib.rs": "" } },
+        },
       });
     });
     await page.route("**/api/conversations*", (r) => {
@@ -113,7 +120,7 @@ const threadId = (page: Page) =>
   page.evaluate(
     () =>
       (window as unknown as { __pgAssistant?: { threadId?: string | null } })
-        .__pgAssistant?.threadId ?? null
+        .__pgAssistant?.threadId ?? undefined
   );
 
 /** A message in the open thread, without a model behind it */
@@ -141,7 +148,7 @@ const hide = (page: Page) =>
 const opened = async (page: Page) => {
   await page.goto("/");
   await expect(currentProject(page)).toContainText(TUTORIAL.name, LONG);
-  await expect.poll(() => threadId(page), LONG).not.toBeNull();
+  await expect.poll(() => threadId(page), LONG).toBeTruthy();
 };
 
 test("a conversation sync replaced is named on the device that held it, and only there", async ({
