@@ -770,12 +770,18 @@ describe("pushThread", () => {
     });
 
     describe("naming the replacement (HOO-1921)", () => {
+      /** Whether the notice is up, as the mocked flag answers */
+      let up = false;
       let marked: MockInstance;
       beforeEach(() => {
         forgetReplacements();
+        up = false;
         marked = vi
           .spyOn(PgAssistant, "markReplaced")
-          .mockImplementation(() => {});
+          .mockImplementation(() => {
+            up = true;
+          });
+        vi.spyOn(PgAssistant, "replaced", "get").mockImplementation(() => up);
         vi.spyOn(PgChatSync, "push").mockResolvedValue("thread-deleted");
       });
 
@@ -925,6 +931,22 @@ describe("pushThread", () => {
         await pushThread("t1");
 
         expect(PgAssistant.loadThread).not.toHaveBeenCalled();
+        expect(takeReplaced("p1")).toBe(true);
+      });
+
+      it("leaves it pending when a switch during the reopen took it down", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        const current = vi.spyOn(PgExplorer, "currentWorkspaceId", "get");
+        current.mockReturnValue("p1" as never);
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
+          // The switch's open closes the thread, and the notice with it
+          current.mockReturnValue("p2" as never);
+          up = false;
+        });
+
+        await pushThread("t1");
+
+        expect(marked).toHaveBeenCalledTimes(1);
         expect(takeReplaced("p1")).toBe(true);
       });
 
