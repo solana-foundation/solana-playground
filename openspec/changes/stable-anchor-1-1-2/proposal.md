@@ -11,7 +11,7 @@ users a guided way to build the IDL on their own machine and upload it.
 ## What Changes
 
 - **BREAKING** `server/programs` moves to Anchor 1.1.2 (`anchor-lang`, `anchor-spl`) and Solana 3.1.10, the pair the
-  unstable `anchor-1.1.2` template already uses. Every crate is pinned exactly. The crates of the "*" list that have
+  unstable `anchor-1.1.2` template used at `4ded9979`. Every crate is pinned exactly. The crates of the "*" list that have
   a release building on Solana 3 against the one `solana-program` 3.0.0 stay, each at that release:
   `spl-pod` 0.7.4, `spl-token` 9.0.0, `spl-token-2022` 10.0.0, `spl-associated-token-account` 8.0.0,
   `spl-token-metadata-interface` 0.8.0, `spl-transfer-hook-interface` 2.1.0, `spl-tlv-account-resolution` 0.11.4,
@@ -113,6 +113,7 @@ users a guided way to build the IDL on their own machine and upload it.
   Anchor 1.1.2 (task 1.4).
 - Tutorials that fail on 1.1.2 are fixed in upstream's assets repository, and reach `client-v2/public/` through the
   sync-upstream skill's assets step; this change does no work for them.
-- Out of scope: Anchor 1.2.x (a later change moves both templates together; its Solana pairing is disputed in
-  otter-sec/anchor#5031); IDL generation on the server in any form; the unstable route and its templates; editing
+- Out of scope: Anchor 1.2.x on the stable backend (a later change; its Solana pairing is disputed in
+  otter-sec/anchor#5031), while the unstable template already moved to `anchor-1.2.2` in the upstream sync of #85;
+  IDL generation on the server in any form; the unstable route and its templates; editing
   `client/`; the `REACT_APP_SERVER_URL` requirement, which is its own change on this branch.

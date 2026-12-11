@@ -123,8 +123,8 @@ describe("sync-upstream", () => {
     }
   });
 
-  // Catches a merge with rename detection on, which pairs the fork's client/ deletion with its near-copy in client-v2/
-  it("merges upstream without letting its client/ edits into client-v2/", () => {
+  // A fixture repository on branch `fork`, removed after `body` returns
+  const withFixture = (body) => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "sync-upstream-merge-"));
     const fixture = (...args) =>
       execFileSync("git", ["-C", dir, ...args], {
@@ -136,14 +136,100 @@ describe("sync-upstream", () => {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
       writeFileSync(path.join(dir, file), text);
     };
-    const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
-    const text = (edit) => `${lines.map(edit).join("\n")}\n`;
+    const commit = (subject) => {
+      fixture("add", "-A");
+      fixture("commit", "--quiet", "-m", subject);
+      return fixture("rev-parse", "HEAD").trim();
+    };
     try {
       fixture("init", "--quiet", "-b", "fork");
       // In the repository's own config, so the merge mergeUpstream runs has an identity on a runner without one
       fixture("config", "user.name", "test");
       fixture("config", "user.email", "test@example.com");
       fixture("config", "commit.gpgsign", "false");
+      body({ dir, fixture, write, commit });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  // Catches a merge from git's own merge base: the squash sync left no merge parent, so git's base predates it
+  it("merges from the last synced upstream tip and records both parents", () =>
+    withFixture(({ dir, fixture, write, commit }) => {
+      write("server.rs", "fn main() {}\n");
+      write("README", "base\n");
+      commit("base");
+      fixture("checkout", "--quiet", "-b", "upstream");
+      write("server.rs", "fn main() {}\nfn unused() {}\n");
+      const from = commit("upstream adds unused");
+      write("README", "upstream\n");
+      const to = commit("upstream changes README");
+      fixture("checkout", "--quiet", "fork");
+      write("server.rs", "fn main() {}\nfn unused() {}\n");
+      commit("squash sync to from");
+      write("server.rs", "fn main() {}\n");
+      const target = commit("fork removes unused");
+
+      mergeUpstream(dir, from, to, target, "merge to\n");
+
+      assert.equal(fixture("show", ":server.rs"), "fn main() {}\n");
+      assert.equal(fixture("show", ":README"), "upstream\n");
+      fixture("commit", "--quiet", "--no-edit");
+      assert.deepEqual(
+        fixture("rev-parse", "HEAD^1", "HEAD^2").trim().split("\n"),
+        [target, to]
+      );
+    }));
+
+  // Catches `-X theirs`, which settles a conflict for upstream and reports nothing
+  it("leaves a conflict outside client/ unmerged", () =>
+    withFixture(({ dir, fixture, write, commit }) => {
+      write("README", "base\n");
+      const base = commit("base");
+      fixture("checkout", "--quiet", "-b", "upstream");
+      write("README", "upstream\n");
+      const to = commit("upstream");
+      fixture("checkout", "--quiet", "fork");
+      write("README", "fork\n");
+      const target = commit("fork");
+
+      mergeUpstream(dir, base, to, target, "merge\n");
+
+      assert.equal(
+        fixture("diff", "--name-only", "--diff-filter=U"),
+        "README\n"
+      );
+    }));
+
+  it("refuses a pinned commit outside the upstream branch", () =>
+    withFixture(({ dir, fixture, write, commit }) => {
+      write("README", "base\n");
+      const base = commit("base");
+      write("README", "fork\n");
+      const fork = commit("fork");
+      fixture("update-ref", "refs/remotes/solpg/master", base);
+      const script = pathToFileURL(
+        path.join(import.meta.dirname, "sync-upstream.mjs")
+      ).href;
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `const m = await import(${JSON.stringify(script)});
+           m.upstreamCommit(${JSON.stringify(dir)}, ${JSON.stringify(fork)});`,
+        ],
+        { encoding: "utf8", env: repoEnv() }
+      );
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /is not an ancestor of solpg\/master/);
+    }));
+
+  // Catches a merge with rename detection on, which pairs the fork's client/ deletion with its near-copy in client-v2/
+  it("merges upstream without letting its client/ edits into client-v2/", () =>
+    withFixture(({ dir, fixture, write }) => {
+      const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
+      const text = (edit) => `${lines.map(edit).join("\n")}\n`;
       write(
         "client/app.ts",
         text((line) => line)
@@ -151,6 +237,7 @@ describe("sync-upstream", () => {
       write("README", "base\n");
       fixture("add", "-A");
       fixture("commit", "--quiet", "-m", "base");
+      const base = fixture("rev-parse", "HEAD").trim();
       fixture("checkout", "--quiet", "-b", "upstream");
       write(
         "client/app.ts",
@@ -168,7 +255,13 @@ describe("sync-upstream", () => {
       fixture("commit", "--quiet", "-m", "fork");
       const target = fixture("rev-parse", "HEAD").trim();
 
-      mergeUpstream(dir, fixture("rev-parse", "upstream").trim(), target);
+      mergeUpstream(
+        dir,
+        base,
+        fixture("rev-parse", "upstream").trim(),
+        target,
+        "merge\n"
+      );
 
       assert.equal(fixture("show", ":README"), "upstream\n");
       assert.equal(fixture("ls-files", "--", "client"), "");
@@ -177,10 +270,7 @@ describe("sync-upstream", () => {
         fixture("diff", "--no-ext-diff", "HEAD", "--", "client-v2"),
         ""
       );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }));
 
   it("writes the merge subject", { skip: withoutHistory }, () => {
     assert.equal(

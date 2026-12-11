@@ -10,10 +10,11 @@ export const useRenderOnChange = <T, G extends () => T | undefined>(
   const [effect, runEffect] = useReducer((r) => r + 1, 0);
 
   useEffect(() => {
-    // If `onChange` doesn't exist, re-run the effect after a timeout
+    // If `onChange` doesn't exist, re-run the effect after a timeout, which an
+    // unmount cancels
     if (!onChange) {
-      setTimeout(() => runEffect(), 10);
-      return;
+      const timeout = setTimeout(() => runEffect(), 10);
+      return () => clearTimeout(timeout);
     }
 
     const { dispose } = onChange((newValue) => {

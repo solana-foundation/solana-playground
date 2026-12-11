@@ -15,7 +15,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # root has uid 0 in every image
 # hadolint ignore=DL3066
 USER root
-# The sandbox runs `docker exec` with a cleared env, whose default search path has /usr/bin
+# The sandbox drives its containers with the docker CLI, which the server finds on its own PATH
 RUN curl -sSfL -o /tmp/docker.tgz "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz" \
     && echo "${DOCKER_SHA256}  /tmp/docker.tgz" | sha256sum -c - \
     && tar -xzf /tmp/docker.tgz -C /usr/bin --strip-components=1 docker/docker \

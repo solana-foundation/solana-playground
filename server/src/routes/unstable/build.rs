@@ -11,13 +11,16 @@ use axum::{
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use solpg_server::{
-    log::info,
-    program::{get_program_out_path, BINARY_FILE, MAX_FILE_AMOUNT, MAX_PATH_LEN, MAX_STDERR_LEN},
+    host_fs::{replace, write_new, InUse, ScratchDir},
+    program::{
+        check_uuid, get_out_path, get_program_out_path, BINARY_FILE, MAX_BINARY_LEN,
+        MAX_FILE_AMOUNT, MAX_PATH_LEN,
+    },
     templates::get_all_templates,
-    utils::{get_image_name, Files},
+    utils::Files,
     Result, Sandbox,
 };
-use tokio::{fs, io, process::Command};
+use tokio::{fs, process::Command};
 use uuid::Uuid;
 
 use crate::config::BuildConfig;
@@ -34,8 +37,17 @@ const FILES_FILE: &str = "files.json";
 /// IDL file name
 const IDL_FILE: &str = "idl.json";
 
-/// Maximum program build output stdout length
-const MAX_STDOUT_LEN: usize = 1024 * 1024 * 1024; // 1 MiB
+/// Maximum program build output length, for `stdout` and for `stderr` each
+const MAX_STDOUT_LEN: usize = 1024 * 1024; // 1 MiB
+
+/// Maximum IDL length the build reads back from the sandbox
+const MAX_IDL_LEN: usize = 1024 * 1024; // 1 MiB
+
+/// The largest response the route can give, the default of its response limit: JSON escapes a
+/// control byte, such as the escape that starts each colour code of the compiler's output, as the
+/// six bytes `\u001b`, so `stdout`, `stderr` and the IDL may each grow sixfold; 1 KiB covers the
+/// field names and the UUID. A smaller limit answers a build with long coloured output `500`.
+pub const MAX_RESPONSE_LEN: usize = 6 * (2 * MAX_STDOUT_LEN + MAX_IDL_LEN) + 1024;
 
 /// Build request
 #[derive(Deserialize)]
@@ -89,16 +101,17 @@ pub async fn build(
     Json(payload): Json<BuildRequest>,
 ) -> Result<impl IntoResponse> {
     let (uuid, respond_with_uuid) = match payload.uuid {
-        Some(uuid) => Uuid::try_parse(&uuid)
-            .map(|_| (uuid, false))
-            .map_err(|_| anyhow!("Invalid UUID"))?,
+        Some(uuid) => {
+            check_uuid(&uuid)?;
+            (uuid, false)
+        }
         None => (Uuid::new_v4().to_string(), true),
     };
 
     // Check file count
     let files = payload.files;
     if files.len() > MAX_FILE_AMOUNT {
-        return Err(anyhow!(
+        Err(anyhow!(
             "Exceeded maximum file amount: {} > {MAX_FILE_AMOUNT}",
             files.len()
         ))?;
@@ -109,15 +122,17 @@ pub async fn build(
     // `/` prefix is no longer necessary and solely exists for backwards-compatibility
     static SRC_REGEX: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^/?src/[\w/-]+\.rs$").unwrap());
-    static CARGO_REGEX: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^Cargo.(toml|lock)$").unwrap());
+    static CARGO_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Cargo\.toml$").unwrap());
+    static IDLS_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^idls/\w+\.json$").unwrap());
     for (path, _) in &files {
         let is_valid = path.len() <= MAX_PATH_LEN
             && !path.contains("..")
             && !path.contains("//")
-            && (SRC_REGEX.is_match(path) || CARGO_REGEX.is_match(path));
+            && (SRC_REGEX.is_match(path)
+                || CARGO_REGEX.is_match(path)
+                || IDLS_REGEX.is_match(path));
         if !is_valid {
-            return Err(anyhow!("Invalid path: {path}"))?;
+            Err(anyhow!("Invalid path: {path}"))?;
         }
     }
 
@@ -133,44 +148,40 @@ pub async fn build(
         })
         .partition::<Files, _>(|(path, _)| CARGO_REGEX.is_match(path));
 
-    // Create host output directory (if it doesn't exist)
-    let host_path = get_program_out_path(&uuid);
-    fs::create_dir_all(&host_path)
+    // Write the files as a file so that the container can read it, in a folder of this request
+    // alone, never in the program's output folder, which the request's UUID names
+    let input = ScratchDir::new(&get_out_path())
         .await
-        .map_err(|e| anyhow!("Failed to create host dir: {host_path:?}: {e}"))?;
-
-    // Write the files as a file so that the container can read it
-    fs::write(
-        host_path.join(FILES_FILE),
-        serde_json::to_string(&files).map_err(|e| anyhow!("Invalid build files: {e}"))?,
+        .map_err(|e| anyhow!("Failed to create input dir: {e}"))?;
+    write_new(
+        &input.path().join(FILES_FILE),
+        serde_json::to_string(&files)
+            .map_err(|e| anyhow!("Invalid build files: {e}"))?
+            .as_bytes(),
     )
     .await
     .map_err(|e| anyhow!("Failed to write build files: {e}"))?;
 
     // Get which templete to use from the `cargo` files
     let template_name = match cargo_files.len() {
-        2 => 'outer: {
-            let (manifest, lock) = match cargo_files.as_slice() {
-                [(p1, c1), (p2, c2)] if p1 == "Cargo.toml" && p2 == "Cargo.lock" => (c1, c2),
-                [(p1, c1), (p2, c2)] if p1 == "Cargo.lock" && p2 == "Cargo.toml" => (c2, c1),
-                _ => return Err(anyhow!("Unexpected `cargo` files"))?,
-            };
-
+        1 => 'outer: {
+            let manifest = cargo_files
+                .first()
+                .map(|(_, content)| content)
+                .expect("The first element must exist");
             for template in get_all_templates() {
-                if template.matches(manifest, lock)? {
+                if template.matches(manifest)? {
                     break 'outer template;
                 }
             }
 
-            return Err(anyhow!("Failed to find a build template"))?;
+            Err(anyhow!("Failed to find a build template"))?
         }
         0 => Default::default(),
-        1 => return Err(anyhow!("Missing `cargo` file"))?,
         _ => return Err(anyhow!("Too many `cargo` files: {}", cargo_files.len()))?,
     }
     .name();
-    let image = get_image_name(format!("program-{template_name}"));
-    info!("Building using image: {image}");
+    let image = Sandbox::get_image_name(format!("program-{template_name}"));
 
     // Container paths
     let input_path = Path::new(INPUT_DIR);
@@ -183,34 +194,32 @@ pub async fn build(
     let output = Sandbox::new()
         .image(image)
         .user("solpg")
+        // Solana doesn't ship linux/arm64 which makes templates that need the Solana installation
+        // fail during initial build (e.g. on Apple Silicon). This is inconsequential for prod.
+        .platform("linux/amd64")
         .limits(state.config.limits.sandbox)
-        .copy(
-            format!("{}/.", host_path.display()),
-            format!("container:{}", input_path.display()),
-        )
+        .output_limit(MAX_STDOUT_LEN)
+        .copy_in(input.path(), input_path)
         .command(
             Command::new("build-program")
                 .arg(template_name)
                 .arg(input_files_path)
-                .arg(output_binary_path)
-                .arg(output_idl_path)
+                .arg(&output_binary_path)
+                .arg(&output_idl_path)
                 .args(payload.args.unwrap_or_default()),
         )
-        // Make sure the output directory always exists so that the following copy always works
-        .command(Command::new("mkdir").arg("-p").arg(output_path))
-        .copy(format!("container:{}/.", output_path.display()), &host_path)
+        // Read by name inside the container, so a link there resolves there; a missing file,
+        // such as the binary of a failed compilation, is left out
+        .fetch(&output_binary_path, MAX_BINARY_LEN)
+        .fetch(&output_idl_path, MAX_IDL_LEN)
         .run()
         .await?;
-
-    // Check output length
-    if output.stdout.len() > MAX_STDOUT_LEN || output.stderr.len() > MAX_STDERR_LEN {
-        return Err(anyhow!("Exceeded maximum build output length"))?;
-    }
+    drop(input);
 
     // Check unexpected build process errors (not regular compilation errors)
     let success = output.status.success();
     if !success {
-        return Err(anyhow!(
+        Err(anyhow!(
             "Failed to build: {}",
             str::from_utf8(&output.stderr).map_err(|e| anyhow!("Invalid build output: {e}"))?
         ))?;
@@ -221,10 +230,22 @@ pub async fn build(
     let stderr = String::from_utf8(output.stderr)
         .map_err(|e| anyhow!("Failed to convert stderr output to UTF-8: {e}"))?;
 
-    let idl = match fs::read(host_path.join(IDL_FILE)).await {
-        Ok(b) => serde_json::from_slice(&b).map_err(|e| anyhow!("Invalid IDL: {e}"))?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(anyhow!("Failed to read IDL file: {e}"))?,
+    // Keep the binary for the deploy route, in place of what an earlier build kept
+    if let Some(binary) = output.files.get(&output_binary_path) {
+        let host_path = get_program_out_path(&uuid);
+        let _in_use = InUse::hold(&host_path);
+        fs::create_dir_all(&host_path)
+            .await
+            .map_err(|e| anyhow!("Failed to create host dir: {host_path:?}: {e}"))?;
+        replace(&host_path.join(BINARY_FILE), binary)
+            .await
+            .map_err(|e| anyhow!("Failed to save the program binary: {e}"))?;
+    }
+
+    // Only the IDL of this build: none if it made none
+    let idl = match output.files.get(&output_idl_path) {
+        Some(b) => serde_json::from_slice(b).map_err(|e| anyhow!("Invalid IDL: {e}"))?,
+        None => None,
     };
 
     Ok(Json(BuildResponse {
@@ -234,4 +255,25 @@ pub async fn build(
         uuid: respond_with_uuid.then_some(uuid),
         idl,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_longest_coloured_output_fits_the_default_response_limit() {
+        // Every byte the escape that starts a colour code, which JSON writes as `\u001b`
+        let output = "\x1b".repeat(MAX_STDOUT_LEN);
+        let idl = serde_json::Value::String("\x1b".repeat(MAX_IDL_LEN));
+        let response = BuildResponse {
+            success: true,
+            stdout: output.clone(),
+            stderr: output,
+            uuid: Some(Uuid::new_v4().to_string()),
+            idl: Some(idl),
+        };
+        let len = serde_json::to_vec(&response).unwrap().len();
+        assert!(len <= MAX_RESPONSE_LEN, "{len} > {MAX_RESPONSE_LEN}");
+    }
 }

@@ -60,6 +60,25 @@ describe("frameworks/anchor/export", () => {
     expect(exported.get("Cargo.toml")).toMatch(/^resolver = "2"$/m);
   });
 
+  // A project made from a template version holds the template's manifest at
+  // the root; the export writes its own, so it is left out, never doubled
+  it("leaves out a root Cargo.toml and writes one workspace manifest", async () => {
+    const exported = await convertFromPlayground(
+      [
+        ["src/lib.rs", "#[program]\npub mod spl_program {}"],
+        ["Cargo.toml", '[package]\nname = "anchor"\nversion = "0.30.1"\n'],
+      ],
+      undefined
+    );
+
+    const manifests = exported.filter(([path]) => path.endsWith("Cargo.toml"));
+    expect(manifests.map(([path]) => path).sort()).toEqual([
+      "Cargo.toml",
+      "programs/spl-program/Cargo.toml",
+    ]);
+    expect(new Map(manifests).get("Cargo.toml")).toContain("[workspace]");
+  });
+
   // Without it, `anchor idl build` resolves newer transitive crates than the server, which fail to compile
   it("ships the build server's lock beside the workspace manifest", async () => {
     const exported = new Map(

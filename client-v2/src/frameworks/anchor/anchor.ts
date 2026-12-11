@@ -10,6 +10,8 @@ export const anchor = createFramework({
   language: "Rust",
   icon,
   versions: [ANCHOR_VERSION],
+  // `server/templates/anchor-<version>`; `templates.test.ts` holds the list to them
+  unstableVersions: ["0.29.0", "0.30.1", "0.31.1", "0.32.3", "1.2.2"],
   docs: {
     url: "https://www.anchor-lang.com/docs/quickstart/solpg",
   },

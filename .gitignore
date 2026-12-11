@@ -57,6 +57,7 @@ client-v2/src/views/sidebar/assistant/content/assistant-context.md
 client-v2/public/crates/
 client-v2/public/packages/
 client-v2/public/tutorials/*/content.json
+client-v2/public/templates/
 
 # Claude Code worktrees
 .claude/worktrees/

@@ -24,6 +24,7 @@ import {
 import {
   PgExplorer,
   PgFramework,
+  PgSettings,
   WORKSPACE_NAME_RULE,
   WORKSPACE_NAME_TAKEN,
   WorkspaceNameTakenError,
@@ -43,6 +44,7 @@ const frameworkOf = (name: FrameworkName) => ({
   name,
   icon: `/${name}.svg`,
   versions: [] as string[],
+  unstableVersions: [] as string[],
   defaultOpenFile: "src/lib.rs",
   getDefaultFiles: vi.fn(),
   getTemplateFiles: vi.fn(),
@@ -70,6 +72,9 @@ let sent: ReturnType<typeof memoryProvider>;
 let logged: ReturnType<typeof memoryLogs>;
 const on = { created: vi.fn(), tutorials: vi.fn() };
 beforeEach(() => {
+  // `PgSettings` defines its getters in `init`, which no test runs; the
+  // dialog reads only this setting
+  Object.assign(PgSettings, { experimental: { unstable: false } });
   PgFramework.all = [stubs.anchor, stubs.native] as never;
   vi.spyOn(PgExplorer, "createWorkspace").mockImplementation(
     stubs.PgExplorer.createWorkspace
@@ -78,6 +83,8 @@ beforeEach(() => {
     () => stubs.PgExplorer.storedWorkspaceNames
   );
   stubs.anchor.versions = [ANCHOR_VERSION];
+  stubs.anchor.unstableVersions = [];
+  stubs.native.unstableVersions = [];
   stubs.anchor.getTemplateFiles.mockReset().mockResolvedValue(ANCHOR_FILES);
   stubs.native.getDefaultFiles
     .mockReset()
@@ -200,6 +207,83 @@ describe("client-v2-layout: A framework with two versions", () => {
     await press();
 
     expect(stubs.anchor.getTemplateFiles).toHaveBeenCalledWith("1.0.0");
+  });
+});
+
+describe("client-v2-layout: Template versions with the unstable setting on", () => {
+  beforeEach(() => {
+    PgSettings.experimental.unstable = true;
+    stubs.anchor.versions = ["1.1.2"];
+    stubs.anchor.unstableVersions = ["0.29.0", "1.2.2", "0.32.3"];
+    stubs.native.unstableVersions = ["5.1.0"];
+    stubs.native.getTemplateFiles.mockReset().mockResolvedValue(NATIVE_FILES);
+  });
+
+  it("offers them with the stable versions, newest first, the newest chosen", async () => {
+    const user = userEvent.setup();
+    draw("nav");
+
+    const select = screen.getByRole("combobox", { name: "Version" });
+    expect(select.textContent).toBe("1.2.2");
+    await user.click(select);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "1.2.2",
+      "1.1.2",
+      "0.32.3",
+      "0.29.0",
+    ]);
+    await user.click(options[3]);
+    await press();
+
+    expect(stubs.anchor.getTemplateFiles).toHaveBeenCalledWith("0.29.0");
+    expect(named("new_project_started")).toEqual([
+      { framework: "Anchor", version: "0.29.0" },
+    ]);
+  });
+
+  it("chooses the newest on the first open after the setting is turned on", () => {
+    PgSettings.experimental.unstable = false;
+    render(
+      <NewProjectDialog
+        onCreated={on.created}
+        onFollowTutorial={on.tutorials}
+      />
+    );
+
+    PgSettings.experimental.unstable = true;
+    act(() => openNewProject("nav"));
+
+    expect(screen.getByRole("combobox", { name: "Version" }).textContent).toBe(
+      "1.2.2"
+    );
+  });
+
+  it("names Native's template version and makes the project from it", async () => {
+    draw("nav");
+    pick("Native");
+
+    expect(screen.getByText("Native 5.1.0")).toBeTruthy();
+    await press();
+
+    expect(stubs.native.getTemplateFiles).toHaveBeenCalledWith("5.1.0");
+    expect(named("new_project_started")).toEqual([
+      { framework: "Native", version: "5.1.0" },
+    ]);
+  });
+});
+
+describe("client-v2-layout: No template version with the unstable setting off", () => {
+  it("offers only the stable versions, and none for Native", () => {
+    PgSettings.experimental.unstable = false;
+    stubs.anchor.unstableVersions = ["1.2.2"];
+    stubs.native.unstableVersions = ["5.1.0"];
+    draw("nav");
+
+    expect(screen.queryByRole("combobox", { name: "Version" })).toBeNull();
+    expect(screen.getByText(`Anchor ${ANCHOR_VERSION}`)).toBeTruthy();
+    pick("Native");
+    expect(screen.queryByText(/^Native \d/)).toBeNull();
   });
 });
 

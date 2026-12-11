@@ -113,10 +113,10 @@ pub fn build(
     //
     // TODO: Compare with existing files and only remove the unused ones instead of removing all
     let program_path = Path::new(PROGRAMS_DIR).join(program_name);
-    if let Err(e) = fs::remove_dir_all(program_path.join("src")) {
-        if e.kind() != io::ErrorKind::NotFound {
-            return Err(anyhow!("Failed to remove existing files: {e}"));
-        }
+    if let Err(e) = fs::remove_dir_all(program_path.join("src"))
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return Err(anyhow!("Failed to remove existing files: {e}"));
     };
 
     // Write files
@@ -426,13 +426,62 @@ pub fn get_out_path() -> PathBuf {
 }
 
 /// Get the path to the program output directory.
+///
+/// `uuid` becomes a path component: pass it through [`check_uuid`] first.
 pub fn get_program_out_path(uuid: &str) -> PathBuf {
     get_out_path().join(uuid)
+}
+
+/// Whether `name` is a folder the unstable routes keep under [`get_out_path`]: a program's,
+/// named by its UUID, or a request's scratch folder.
+pub fn is_out_dir_name(name: &str) -> bool {
+    check_uuid(name).is_ok() || crate::host_fs::is_scratch_name(name)
+}
+
+/// Largest program binary the unstable routes keep and serve: Solana's
+/// `MAX_PERMITTED_DATA_LENGTH`, the largest account a program can be deployed to.
+pub const MAX_BINARY_LEN: usize = 10 * 1024 * 1024; // 10 MiB
+
+/// Fail with "Invalid UUID" unless `uuid` parses as a UUID, so a value used as a path component
+/// cannot name another folder, such as `..`.
+pub fn check_uuid(uuid: &str) -> anyhow::Result<()> {
+    Uuid::try_parse(uuid)
+        .map(|_| ())
+        .map_err(|_| anyhow!("Invalid UUID"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_uuid_rejects_paths() {
+        for uuid in [
+            "../x",
+            "a/b",
+            "..",
+            "",
+            "../../etc",
+            "0b9f4d3e-6c1a-4f7e-9a2b-3c4d5e6f7a8b/..",
+        ] {
+            let error = check_uuid(uuid).unwrap_err();
+            assert_eq!(error.to_string(), "Invalid UUID", "{uuid}");
+        }
+    }
+
+    #[test]
+    fn out_dir_names_are_program_uuids_and_scratch_folders() {
+        assert!(is_out_dir_name(&Uuid::new_v4().to_string()));
+        assert!(is_out_dir_name(&format!("tmp-{}", Uuid::new_v4())));
+        assert!(!is_out_dir_name("Cargo.toml"));
+        assert!(!is_out_dir_name(".."));
+    }
+
+    #[test]
+    fn check_uuid_accepts_uuids() {
+        check_uuid("0b9f4d3e-6c1a-4f7e-9a2b-3c4d5e6f7a8b").unwrap();
+        check_uuid(&Uuid::new_v4().to_string()).unwrap();
+    }
 
     #[test]
     fn check_build_output_passes_success_and_compile_errors() {

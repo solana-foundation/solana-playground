@@ -63,10 +63,20 @@ export type FrameworkParam<N extends string> = {
   versions?: string[];
 
   /**
+   * Versions of the framework's templates in `server/templates`, which only
+   * the build server's unstable routes build: offered beside `versions` while
+   * `experimental.unstable` is on. In any order; none by default.
+   */
+  unstableVersions?: string[];
+
+  /**
    * Get the files of a new project at `version`, in the playground layout.
+   * A version of `unstableVersions` is its template, with the program crate's
+   * manifest as the root `Cargo.toml`, the file the unstable build server
+   * picks the template by.
    *
-   * @param version one of `versions`
-   * @throws for a version outside `versions`
+   * @param version one of `versions` or `unstableVersions`
+   * @throws for a version outside both
    * @returns the template files
    */
   getTemplateFiles?: (version: string) => Promise<TupleFiles>;
@@ -108,6 +118,7 @@ export type Framework<N extends string = string> = RequiredKey<
   | "getIsCurrent"
   | "getDefaultFiles"
   | "versions"
+  | "unstableVersions"
   | "getTemplateFiles"
   | "import"
   | "export"
