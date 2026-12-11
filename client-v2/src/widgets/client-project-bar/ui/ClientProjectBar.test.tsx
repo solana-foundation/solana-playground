@@ -3,6 +3,11 @@ import type { FC } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { initLogger, memoryProvider, resetLogger } from "@/shared/lib/logger";
+import {
+  initTelemetry,
+  memoryProvider as telemetryMemory,
+  resetTelemetry,
+} from "@/shared/lib/telemetry";
 
 // The `utils` barrel needs a booted app; the bar uses the explorer, the
 // commands and the view's toast
@@ -25,12 +30,16 @@ vi.mock("@/features/docs-link", () => ({ RunButton: () => <span /> }));
 import ClientProjectBar from "./ClientProjectBar";
 
 let logs: ReturnType<typeof memoryProvider>;
+let sent: ReturnType<typeof telemetryMemory>;
 beforeEach(() => {
   logs = memoryProvider();
   initLogger({ providers: [logs] });
+  sent = telemetryMemory();
+  initTelemetry({ providers: [sent] });
 });
 afterEach(() => {
   resetLogger();
+  resetTelemetry();
   vi.clearAllMocks();
 });
 
@@ -51,6 +60,22 @@ describe("ClientProjectBar", () => {
     await waitFor(() => expect(utils.setToast).toHaveBeenCalledTimes(1));
     expect(toastText()).toBe(rule);
     expect(logs.entries).toEqual([]);
+    // Refused, no program was added
+    expect(sent.events.map((e) => e.name)).toEqual([]);
+  });
+
+  it("counts a program it added", async () => {
+    utils.createItem.mockResolvedValue(undefined);
+    render(<ClientProjectBar />);
+
+    fireEvent.click(screen.getByRole("button", { name: /add program/i }));
+
+    await waitFor(() =>
+      expect(sent.events.map((e) => e.name)).toEqual([
+        "client_project_program_added",
+      ])
+    );
+    expect(utils.setToast).not.toHaveBeenCalled();
   });
 
   it("hands any other failure to the button's failure handler", async () => {

@@ -9,7 +9,8 @@ import { ExplorerLimitError } from "../../../../../utils";
  * back its message, which the dialog shows in a `FieldError` with
  * `data-testid="explorer-limit-error"`. Turned into `SubmitCancelled` so
  * `ModalFrame` neither repeats the message nor reports it: the user was told
- * what to change, and nothing went wrong.
+ * what to change, and nothing went wrong. A caller outside `ModalFrame`, such
+ * as the GitHub dialog's example rows, catches `SubmitCancelled` itself.
  */
 export const useLimitRefusal = () => {
   const [limitError, setLimitError] = useState("");

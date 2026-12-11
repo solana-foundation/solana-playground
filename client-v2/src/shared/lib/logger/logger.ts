@@ -1,5 +1,4 @@
 import { isStorageLost } from "@/shared/lib/indexeddb-retry";
-import { isPlainRefusal } from "@/shared/lib/plain-refusal";
 
 import { consoleProvider, reportProviderFailure } from "./providers/console";
 import type { Level } from "./severity";
@@ -151,17 +150,10 @@ export const createLogger = (ns: Namespace): Log => {
     ...fields,
     context: options?.context,
     // A files database gone under the page fails every request after it;
-    // `shared/lib/storage-lost` reports it once, and no copy is reported again.
-    // A plain refusal (`isPlainRefusal`) is an error whose producer says it is
-    // the user's to act on, shown and never a failure, so a caller's
-    // `report: true` does not reach error tracking: a catch that reports every
-    // rejection, such as a catalog card's Open, cannot send one (HOO-3117).
-    // An unhandled one is still reported: nothing caught it, so nothing
-    // showed the user why
+    // `shared/lib/storage-lost` reports it once, and no copy is reported again
     report:
       isReported(level, options?.report === true) &&
-      !isStorageLost(fields.error) &&
-      !(isPlainRefusal(fields.error) && options?.unhandled !== true),
+      !isStorageLost(fields.error),
     unhandled: options?.unhandled === true,
   });
 
@@ -230,44 +222,6 @@ if (import.meta.vitest) {
 
       it("should still report another error", () => {
         Logger.error(new Error("x"), { report: true });
-
-        expect(logged.entries[0].report).toBe(true);
-      });
-    });
-
-    describe("a plain refusal", () => {
-      // The explorer's limit refusal, as `ExplorerLimitError` carries it
-      const refusal = () =>
-        Object.assign(
-          new Error(
-            "src/processor.rs is 165 KB. A file can be at most 128 KB."
-          ),
-          { name: "ExplorerLimitError", isPlain: true }
-        );
-
-      it.each([
-        ["error", () => Logger.error(refusal(), { report: true })],
-        ["warn", () => Logger.warn(refusal(), { report: true })],
-        ["panic", () => Logger.panic(refusal())],
-      ])("should log a %s but never report it", (_, call) => {
-        call();
-
-        expect(logged.entries).toEqual([
-          expect.objectContaining({ report: false }),
-        ]);
-      });
-
-      // Nothing caught it, so nothing showed the user the refusal
-      it("should still report one nobody handled", () => {
-        Logger.panic(refusal(), { unhandled: true });
-
-        expect(logged.entries[0].report).toBe(true);
-      });
-
-      it("should still report an error that is not marked plain", () => {
-        Logger.error(Object.assign(new Error("x"), { isPlain: false }), {
-          report: true,
-        });
 
         expect(logged.entries[0].report).toBe(true);
       });

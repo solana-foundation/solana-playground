@@ -58,4 +58,22 @@ describe("useLimitRefusal", () => {
     expect(thrown).toBe(failure);
     expect(result.current.limitError).toBe("");
   });
+
+  // One guard serves the URL field and every example row: a later run starts
+  // with no limit shown, so a refusal from an earlier one does not linger
+  it("clears a shown limit when the next run starts", async () => {
+    const { result } = renderHook(() => useLimitRefusal());
+    const refused = result.current.guard(async () => {
+      throw new ExplorerLimitError({} as never, LIMIT);
+    });
+    await act(async () => {
+      await refused().catch(() => undefined);
+    });
+
+    await act(async () => {
+      await result.current.guard(async () => "imported")();
+    });
+
+    expect(result.current.limitError).toBe("");
+  });
 });
