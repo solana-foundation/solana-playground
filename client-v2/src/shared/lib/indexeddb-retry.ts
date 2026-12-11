@@ -35,6 +35,48 @@ export const withCause = (error: unknown, cause: unknown) => {
 export const namedError = (name: string, message: string) =>
   Object.assign(new Error(message), { name });
 
+/**
+ * Why the files backend (`utils/explorer/idb-backend`) refuses a database
+ * that is no longer the one the page loaded: it was deleted under the page
+ * (`deleted`), another tab created it afresh (`replaced`), or a reopen has no
+ * marker to tell it from one recreated, because the first open had no room
+ * to write one (`unverified`)
+ */
+export type StorageLostCause = "deleted" | "replaced" | "unverified";
+
+/** The error name of each cause, which error tracking groups by */
+const STORAGE_LOST_NAMES: Readonly<Record<StorageLostCause, string>> = {
+  deleted: "DatabaseDeletedError",
+  replaced: "DatabaseReplacedError",
+  unverified: "DatabaseUnverifiedError",
+};
+
+/** The error the files backend refuses a database with for `cause` */
+export const storageLostErrorFor =
+  (cause: StorageLostCause) => (message: string) =>
+    namedError(STORAGE_LOST_NAMES[cause], message);
+
+/** Which refusal `error` is (`storageLostErrorFor`), or `undefined` for any other error */
+export const storageLostCauseOf = (
+  error: unknown
+): StorageLostCause | undefined => {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { name } = error as { name?: unknown };
+  return (Object.keys(STORAGE_LOST_NAMES) as StorageLostCause[]).find(
+    (cause) => STORAGE_LOST_NAMES[cause] === name
+  );
+};
+
+/**
+ * Whether `error` is the files backend refusing a database that is no longer
+ * the page's, or that it cannot tell from one recreated. Until a reload no
+ * write is saved (`unverified` still reads), so the page reports the first
+ * refusal once and keeps the user told (`shared/lib/storage-lost`), and the
+ * logger reports no other copy
+ */
+export const isStorageLost = (error: unknown) =>
+  storageLostCauseOf(error) !== undefined;
+
 /** The name an IndexedDB open that answered too late for its caller rejects with */
 const OPEN_TIMEOUT = "DatabaseOpenTimeoutError";
 

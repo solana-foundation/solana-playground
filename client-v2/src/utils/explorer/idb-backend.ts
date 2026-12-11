@@ -1,11 +1,14 @@
 import { uuid } from "@/shared/lib/ids";
 import {
   isConnectionLost,
+  isStorageLost,
   limitOpenWith,
   namedError,
+  storageLostErrorFor,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
+import { noticeStorageLost } from "@/shared/lib/storage-lost";
 
 const log = createLogger("explorer:idb-backend");
 
@@ -102,8 +105,7 @@ const createStore =
  * page load starts from what the account holds.
  */
 const refuseDeleted: OnMissing = (request) =>
-  namedError(
-    "DatabaseDeletedError",
+  storageLostErrorFor("deleted")(
     `${request.result.name} was deleted while the page had it open`
   );
 
@@ -322,9 +324,21 @@ class ReopeningIdbBackend implements IdbBackend {
    * lost connection. A request's own failure (quota, a value that cannot be
    * stored) would fail again anywhere, a refused open would be refused
    * again, and an open that timed out is still pending for the next request,
-   * so none is retried.
+   * so none is retried. A refusal of a database that is no longer the page's
+   * tells the page (`noticeStorageLost`, which reports the first and shows
+   * the notice again at most once a minute) before it rejects.
    */
   private async _run<T>(step: Step<T>) {
+    try {
+      return await this._runOnce(step);
+    } catch (error) {
+      if (isStorageLost(error)) noticeStorageLost(error);
+      throw error;
+    }
+  }
+
+  /** `_run` before the notice: the attempt, and its one retry */
+  private async _runOnce<T>(step: Step<T>) {
     try {
       return await this._attempt(step);
     } catch (first) {
@@ -347,8 +361,7 @@ class ReopeningIdbBackend implements IdbBackend {
     const connection = this._connect();
     const { db, canWrite } = await this._waitFor(connection, wait);
     if (mode === "readwrite" && !canWrite) {
-      throw namedError(
-        "DatabaseUnverifiedError",
+      throw storageLostErrorFor("unverified")(
         `${this._dbName} was reopened with no marker to tell it from a recreated one, so it is not written`
       );
     }
@@ -392,8 +405,7 @@ class ReopeningIdbBackend implements IdbBackend {
       );
       if (identity.marker === undefined) return { db, canWrite: false };
       if (found !== identity.marker) {
-        throw namedError(
-          "DatabaseReplacedError",
+        throw storageLostErrorFor("replaced")(
           `${this._dbName} was deleted and recreated while the page had it open`
         );
       }

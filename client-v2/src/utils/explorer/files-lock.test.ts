@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  resetStorageLost,
+  RESHOW_AFTER_MS,
+  setStorageLostNotice,
+} from "@/shared/lib/storage-lost";
+
+import {
   FILES_DB_NAME,
   filesBackend,
   isFilesLockHeldElsewhere,
@@ -73,8 +79,10 @@ const fakeDb = () => {
       if (db.shouldFailLoad) throw new Error("load failed");
       return undefined;
     },
+    /** What a failing save rejects with */
+    saveFailure: new Error("save failed") as Error,
     saveSuperblock: async () => {
-      if (db.shouldFailSave) throw new Error("save failed");
+      if (db.shouldFailSave) throw db.saveFailure;
       db.saves++;
     },
     readFile: async () => undefined,
@@ -113,6 +121,8 @@ describe("utils/explorer/files-lock", () => {
 
   afterEach(() => {
     Reflect.deleteProperty(navigator, "locks");
+    resetStorageLost();
+    vi.useRealTimers();
   });
 
   const activeBackend = async (db: ReturnType<typeof fakeDb>) => {
@@ -154,6 +164,68 @@ describe("utils/explorer/files-lock", () => {
     // without activating it first
     await expect(failing.flush()).rejects.toThrow("files lock");
     expect(db.saves).toBe(0);
+  });
+
+  it("refuses a later save with the database's own error once it was gone under the page", async () => {
+    const db = fakeDb();
+    const failing = await activeBackend(db);
+    db.shouldFailSave = true;
+    db.saveFailure = Object.assign(new Error("solana-playground is gone"), {
+      name: "DatabaseDeletedError",
+    });
+    await failing.deactivate().catch(() => undefined);
+
+    // The user was told once; a refusal of its own would reach the global
+    // handler on every debounced save
+    await expect(failing.flush()).rejects.toBe(db.saveFailure);
+  });
+
+  it("tells the page again on a later save, which reaches no other request", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const db = fakeDb();
+    const failing = await activeBackend(db);
+    db.shouldFailSave = true;
+    db.saveFailure = Object.assign(new Error("solana-playground is gone"), {
+      name: "DatabaseDeletedError",
+    });
+    await failing.deactivate().catch(() => undefined);
+    const show = vi.fn();
+    setStorageLostNotice(show);
+
+    // lightning-fs fails every other call with the kept deactivation and
+    // never reaches the backend: this save is what brings a closed notice back
+    await failing.flush().catch(() => undefined);
+    expect(show).toHaveBeenCalledOnce();
+    expect(show).toHaveBeenCalledWith("deleted", expect.any(Function));
+
+    vi.setSystemTime(Date.now() + RESHOW_AFTER_MS);
+    await failing.flush().catch(() => undefined);
+    expect(show).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the page nothing when the lock was given up for another failure", async () => {
+    const db = fakeDb();
+    const failing = await activeBackend(db);
+    db.shouldFailSave = true;
+    await failing.deactivate().catch(() => undefined);
+    const show = vi.fn();
+    setStorageLostNotice(show);
+
+    await failing.flush().catch(() => undefined);
+
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("names the reason a later save is refused", async () => {
+    const db = fakeDb();
+    const failing = await activeBackend(db);
+    db.shouldFailSave = true;
+    await failing.deactivate().catch(() => undefined);
+
+    await expect(failing.flush()).rejects.toHaveProperty(
+      "cause",
+      db.saveFailure
+    );
   });
 
   it("frees the lock when loading the tree on activation fails", async () => {

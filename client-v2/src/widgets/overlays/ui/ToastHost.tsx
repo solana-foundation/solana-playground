@@ -9,6 +9,7 @@ import { RAIL_WIDTH } from "@/shared/lib/hooks/use-viewport";
 import { uuid } from "@/shared/lib/ids";
 import { createLogger } from "@/shared/lib/logger";
 import { setStaleReleaseNotice } from "@/shared/lib/stale-release";
+import { setStorageLostNotice } from "@/shared/lib/storage-lost";
 import { Toaster, ToastProgress } from "@/shared/ui/sonner";
 import type { Elementable } from "@/utils/types";
 import type { ToastId, ToastOptions, ToastRequest } from "@/utils/view";
@@ -17,6 +18,7 @@ import { DEFAULT_TOAST_DURATION } from "@/utils/view";
 
 import { overlayTelemetry } from "../model/telemetry";
 import StaleReleaseToast from "./StaleReleaseToast";
+import StorageLostToast from "./StorageLostToast";
 
 const log = createLogger("overlays:toast-host");
 
@@ -141,6 +143,24 @@ export const ToastHost = () => {
             options: {
               name: "stale-release",
               id: "stale-release",
+              duration: "persistent",
+            },
+          },
+        })
+      ),
+    [show]
+  );
+  // The files database gone under the page: nothing is saved until a reload
+  useEffect(
+    () =>
+      setStorageLostNotice((cause, reload) =>
+        show({
+          elementable: StorageLostToast,
+          props: {
+            componentProps: { cause, onReload: reload },
+            options: {
+              name: "storage-lost",
+              id: "storage-lost",
               duration: "persistent",
             },
           },

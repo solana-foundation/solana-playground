@@ -1,3 +1,5 @@
+import { isStorageLost } from "@/shared/lib/indexeddb-retry";
+
 import { consoleProvider, reportProviderFailure } from "./providers/console";
 import type { Level } from "./severity";
 import { isReported } from "./severity";
@@ -147,7 +149,11 @@ export const createLogger = (ns: Namespace): Log => {
     level,
     ...fields,
     context: options?.context,
-    report: isReported(level, options?.report === true),
+    // A files database gone under the page fails every request after it;
+    // `shared/lib/storage-lost` reports it once, and no copy is reported again
+    report:
+      isReported(level, options?.report === true) &&
+      !isStorageLost(fields.error),
     unhandled: options?.unhandled === true,
   });
 
@@ -195,6 +201,31 @@ if (import.meta.vitest) {
     });
 
     afterEach(() => resetLogger());
+
+    describe("a files database gone under the page", () => {
+      const gone = () =>
+        Object.assign(new Error("solana-playground is gone"), {
+          name: "DatabaseReplacedError",
+        });
+
+      it.each([
+        ["error", () => Logger.error(gone(), { report: true })],
+        ["warn", () => Logger.warn(gone(), { report: true })],
+        ["panic", () => Logger.panic(gone())],
+      ])("should log a %s but never report it", (_, call) => {
+        call();
+
+        expect(logged.entries).toEqual([
+          expect.objectContaining({ report: false }),
+        ]);
+      });
+
+      it("should still report another error", () => {
+        Logger.error(new Error("x"), { report: true });
+
+        expect(logged.entries[0].report).toBe(true);
+      });
+    });
 
     describe("namespace", () => {
       it.each([
