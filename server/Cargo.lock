@@ -823,6 +823,7 @@ dependencies = [
  "blake3",
  "dotenv",
  "libc",
+ "proc-macro2",
  "regex",
  "serde",
  "serde_json",

@@ -2,7 +2,11 @@ use std::{str::FromStr, time::Duration};
 
 use anyhow::{anyhow, Result};
 use dotenv::dotenv;
-use solpg_server::{log::warn, program::MAX_BINARY_LEN, SandboxLimits};
+use solpg_server::{
+    log::warn,
+    program::{Builder, MAX_BINARY_LEN},
+    SandboxLimits,
+};
 
 use crate::{
     middlewares::{AllowedHosts, ApiKeys, DEFAULT_ALLOWED_HOSTS},
@@ -26,6 +30,10 @@ pub struct Config {
     pub build_concurrency: usize,
     /// How many build requests may wait for a slot, and for how long
     pub build_queue: QueueLimits,
+    /// Who runs the compiler: `PG_BUILD_USER`, a user the server reaches through `sudo`, which
+    /// the image sets. Unset or empty, the server builds as itself, with no second user between
+    /// a build and the server's files: for local runs, and logged as an error at startup
+    pub builder: Builder,
     /// Keys the build, deploy and unstable routes accept in `x-api-key`, if
     /// any: `PG_API_KEYS`, comma-separated, one per client, or, only when it
     /// holds none, `PG_API_KEY`, a single key, which deployments set before
@@ -67,6 +75,9 @@ impl Config {
             verbose: get_env("VERBOSE", false)?,
             // Same as `PG_BUILD_CONCURRENCY` in `app.yaml` and `BUILD_SLOTS` in the Dockerfile
             build_concurrency: get_env("BUILD_CONCURRENCY", 10usize)?,
+            builder: get_env_opt::<String>("BUILD_USER")?
+                .filter(|user| !user.is_empty())
+                .map_or(Builder::Server, Builder::User),
             build_queue: QueueLimits {
                 max_waiting: get_env("BUILD_QUEUE_LIMIT", DEFAULT_MAX_WAITING)?,
                 max_wait: Duration::from_secs(get_env(
