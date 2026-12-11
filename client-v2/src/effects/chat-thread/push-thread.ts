@@ -136,7 +136,12 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   // no longer this account's conversation to explain. Raised even if the
   // reopen or the adoption fails: the account deleted the conversation
   // either way, and the notice says why it is gone from the panel.
-  if (forgotten && sameAccount()) PgAssistant.markReplaced();
+  if (forgotten && sameAccount()) {
+    // Also pending until the reopen ends with the notice up: a switch during
+    // it closes the thread, and with it the notice
+    replaced.add(workspaceId);
+    PgAssistant.markReplaced();
+  }
 
   // Not forgotten, the same thread opens again, which is still better than
   // a panel with nothing open; it is pushed again on the next turn
@@ -151,5 +156,8 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   } catch (e) {
     report(`reopen ${workspaceId} after its thread was deleted`, e);
   }
+  // Still up, so the stand-in is not needed. Taken down by a switch, it
+  // stays for this project's next open.
+  if (here() && PgAssistant.replaced) replaced.delete(workspaceId);
   return forgotten;
 };
