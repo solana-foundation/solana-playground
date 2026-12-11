@@ -318,11 +318,6 @@ export const KEY_NOT_FORGOTTEN =
   "remove it.";
 
 /**
- * Shown on a thread that could not be read. Its file may still be recoverable
- * by hand, so nothing is written over it -- which means nothing typed here is
- * kept either, and the user has to be told.
- */
-/**
  * Above a conversation that sync put in place of the one this device held,
  * which the account had deleted (HOO-1921). Not "tutorial": a delete of any
  * live project's conversation reads the same here.
@@ -331,6 +326,11 @@ export const THREAD_REPLACED =
   "This conversation was started again on another device, so this one now " +
   "shows that conversation.";
 
+/**
+ * Shown on a thread that could not be read. Its file may still be recoverable
+ * by hand, so nothing is written over it -- which means nothing typed here is
+ * kept either, and the user has to be told.
+ */
 export const THREAD_NOT_SAVED =
   "This conversation could not be read from this device's storage, so new " +
   "messages here are not saved.";
@@ -1718,7 +1718,12 @@ export class PgAssistant {
     // messages typed before the first thread finished resolving -- the ones
     // `loadThread` is about to adopt -- and the explorer announces a switch
     // late enough for that to be an ordinary sequence, not a rare one.
-    if (PgAssistant._threadId === null) return;
+    if (PgAssistant._threadId === null) {
+      // Still the notice: it is raised with no thread open, and the open
+      // it was raised for may never come
+      PgAssistant.dismissReplaced();
+      return;
+    }
     PgAssistant._forgetElsewhere();
 
     PgAssistant._cutTurn();
@@ -3928,6 +3933,16 @@ if (import.meta.vitest) {
 
       it("goes when the panel leaves the conversation", async () => {
         await PgAssistant.loadThread("t1");
+        PgAssistant.markReplaced();
+
+        PgAssistant.closeThread();
+
+        expect(PgAssistant.replaced).toBe(false);
+      });
+
+      it("goes on a close with no thread open", () => {
+        // Raised for an open that never came: the next close must not
+        // carry it over to another project
         PgAssistant.markReplaced();
 
         PgAssistant.closeThread();

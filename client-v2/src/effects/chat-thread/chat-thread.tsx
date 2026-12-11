@@ -63,9 +63,6 @@ export const chatThread = (): Disposable => {
     // message sent in the gap is filed under the project the user has just
     // left. With no thread open, `loadThread` adopts it instead.
     PgAssistant.closeThread();
-    // Its conversation was replaced by sync while another project was open
-    // (HOO-1921). After the close, which clears the notice.
-    if (takeReplaced(workspaceId)) PgAssistant.markReplaced();
 
     // Until this tab has settled the signed-in account, `/.config/chats` may
     // still be another account's: a thread opened or minted now would be
@@ -93,10 +90,19 @@ export const chatThread = (): Disposable => {
       // The switch may have happened while the index was being read
       if (PgExplorer.currentWorkspaceId !== workspaceId) return;
       await openThread(workspaceId, read);
-      return;
+    } else {
+      await openThread(workspaceId, id);
     }
 
-    await openThread(workspaceId, id);
+    // Its conversation was replaced by sync while another project was open
+    // (HOO-1921). Taken only once the thread is open and still current, so
+    // an open that bails out or is overtaken leaves it for the next one.
+    if (
+      PgExplorer.currentWorkspaceId === workspaceId &&
+      takeReplaced(workspaceId)
+    ) {
+      PgAssistant.markReplaced();
+    }
   };
 
   // Read the index now, so the switch that follows can open its thread in
@@ -199,8 +205,6 @@ export const chatThread = (): Disposable => {
     // No teardown ran and the account has not changed. Closing the thread would
     // cut a running turn and deny its approvals, over a failed upload
     if (PgSession.expiredUser) return;
-    // The next conversations are no longer the account's that were replaced
-    forgetReplacements();
 
     openedFor = undefined;
     void openOrReport();
@@ -235,6 +239,8 @@ export const chatThread = (): Disposable => {
       if (userId === accountOfState) return;
       accountOfState = userId;
       PgChatSync.forgetAccountState();
+      // Replacements found for the last account are not this one's
+      forgetReplacements();
     }),
   ];
 

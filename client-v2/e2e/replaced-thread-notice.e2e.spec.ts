@@ -151,9 +151,7 @@ const opened = async (page: Page) => {
   await expect.poll(() => threadId(page), LONG).toBeTruthy();
 };
 
-test("a conversation sync replaced is named on the device that held it, and only there", async ({
-  browser,
-}) => {
+test("assistant-thread-replacement: Two browsers", async ({ browser }) => {
   test.setTimeout(240_000);
   const server = makeServer();
 

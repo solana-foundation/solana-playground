@@ -60,7 +60,8 @@ export const Thread = ({
 
   const defaultBackend = useDefaultBackend();
 
-  // Once per showing: a re-render while it stays up is not another
+  // When it appears, or this panel mounts while it stands; a re-render is
+  // not another showing
   const replaced = PgAssistant.replaced;
   useEffect(() => {
     if (replaced)
