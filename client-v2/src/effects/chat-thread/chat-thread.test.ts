@@ -364,6 +364,55 @@ describe("the chat-thread effect", () => {
       expect(PgAssistant.replaced).toBe(true);
     });
 
+    it("is dropped when the panel is cleared while its thread opens", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+      let loaded: () => void = () => {};
+      vi.mocked(PgAssistant.loadThread).mockReturnValueOnce(
+        new Promise<void>((resolve) => (loaded = resolve))
+      );
+
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      PgAssistant.clear();
+      loaded();
+      await settle();
+      expect(PgAssistant.replaced).toBe(false);
+      expect(takeReplaced("p1")).toBe(false);
+    });
+
+    it("is left to the later open when the user left and came back while its thread opened", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+      let loaded: () => void = () => {};
+      vi.mocked(PgAssistant.loadThread).mockReturnValueOnce(
+        new Promise<void>((resolve) => (loaded = resolve))
+      );
+
+      let loadedAgain: () => void = () => {};
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      await switchTo("p3");
+      vi.mocked(PgAssistant.loadThread).mockReturnValueOnce(
+        new Promise<void>((resolve) => (loadedAgain = resolve))
+      );
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      // The first open ends first: the switch away closed the thread, but
+      // the entry is the later open's to take
+      loaded();
+      await settle();
+      expect(PgAssistant.replaced).toBe(false);
+      loadedAgain();
+      await settle();
+      expect(PgAssistant.replaced).toBe(true);
+    });
+
     it("is dropped when the account changes", async () => {
       await PgSession.refreshWith({
         id: "u1",
