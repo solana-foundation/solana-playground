@@ -227,9 +227,10 @@ other database on any instance.
 
 ### Requirement: No preview or CI identity holds a role on the production instance
 
-Neither the service account a Preview deployment's token maps to nor the one a
-GitHub Actions job's token maps to SHALL hold any Cloud SQL role on instance
-`solpg`. This is one of four checks that each, alone, keep a preview off
+Neither `vercel-preview` nor `github-ci` SHALL hold any Cloud SQL role on
+instance `solpg`; only `github-migrate-production` may, and only an approved
+production migration can impersonate it (`client-v2-production-database`).
+This is one of four checks that each, alone, keep a preview off
 database `solpg`; the others are the grants below, the naming below, and the
 `cloud-sql` provider's refusal (`client-v2-database-provider`).
 
