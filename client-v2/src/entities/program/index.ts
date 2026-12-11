@@ -1,2 +1,7 @@
-export { fetchPrograms, PROGRAMS_URL } from "./model/programs";
+export {
+  fetchPrograms,
+  isListingUnreachable,
+  listingRefusal,
+  PROGRAMS_URL,
+} from "./model/programs";
 export type { ProgramListing } from "./model/programs";

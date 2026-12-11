@@ -219,6 +219,56 @@ describe("probeDefaultBackend", () => {
     expectFailure("status");
   });
 
+  it("counts an edge refusal without `x-vercel-mitigated` under its plain name", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: new Headers(),
+      json: async () => {
+        throw new SyntaxError("Unexpected token '<'");
+      },
+    } as unknown as Response);
+    expect(await probeDefaultBackend()).toEqual({ state: "unreachable" });
+    expect(events.events.map((e) => [e.name, e.params])).toEqual([
+      [
+        "assistant_probe_refused_plain",
+        { mitigated: "none", edge_server: "none" },
+      ],
+      ["assistant_default_probe_failed", { reason: "refused" }],
+    ]);
+  });
+
+  it.each([403, 429])(
+    "is unreachable, warned of and counted, not reported, when the edge refuses this client (%i)",
+    async (status) => {
+      // The edge answers with its own HTML page, which is not JSON
+      vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: false,
+        status,
+        headers: new Headers({
+          "x-vercel-mitigated": "deny",
+          server: "Vercel",
+        }),
+        json: async () => {
+          throw new SyntaxError("Unexpected token '<'");
+        },
+      } as unknown as Response);
+      expect(await probeDefaultBackend()).toEqual({ state: "unreachable" });
+      expect(logs.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+        ["assistant:connect", "warn", false],
+      ]);
+      // The edge's marks go with the count, as fixed words
+      expect(events.events.map((e) => [e.name, e.params])).toEqual([
+        [
+          "assistant_probe_refused_mitigated",
+          { mitigated: "deny", edge_server: "vercel" },
+        ],
+        ["assistant_default_probe_failed", { reason: "refused" }],
+      ]);
+      expect(PgAssistant.defaultProbe).toBe("unreachable");
+    }
+  );
+
   it("is absent, warned of and not reported on a deployment without the route", async () => {
     answer({}, 404);
     expect(await probeDefaultBackend()).toEqual({ state: "absent" });

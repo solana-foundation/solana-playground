@@ -185,6 +185,34 @@ open from the banner SHALL send `catalog_open_failed` with `page`
 - **THEN** `catalog_filtered` is sent once with `page` `tutorials` and
   `framework` `Anchor`
 
+### Requirement: A refused programs listing is counted
+
+When the hosting edge refuses the programs listing (`/programs/programs.json`
+answers `403` or `429`, which a static file never sends), the catalog SHALL
+send `catalog_programs_refused_mitigated` when the answer carries an
+`x-vercel-mitigated` header and `catalog_programs_refused_plain` when it does
+not, so GA4 tells them apart by name without a custom dimension. Both carry
+the edge's marks as fixed words:
+`mitigated` from the `x-vercel-mitigated` header (`deny`, `challenge`,
+`other`, or `none` when absent) and `edge_server` from the `server` header
+(`vercel`, `other` or `none`), never the headers' raw text. The refusal SHALL
+be logged as a warning and not reported, and the page SHALL show its failure
+with Retry. A dropped connection SHALL send neither event.
+
+#### Scenario: The Firewall denies the listing
+
+- **WHEN** `/programs/programs.json` answers `403` with `x-vercel-mitigated: deny`
+  and `server: Vercel`
+- **THEN** `catalog_programs_refused_mitigated` is sent once with `mitigated`
+  `deny` and `edge_server` `vercel`, nothing is reported, and the page offers
+  Retry
+
+#### Scenario: The edge refuses the listing unmarked
+
+- **WHEN** `/programs/programs.json` answers `429` with neither header
+- **THEN** `catalog_programs_refused_plain` is sent once with `mitigated`
+  `none` and `edge_server` `none`, and no `catalog_programs_refused_mitigated`
+
 ### Requirement: The About page introduces the tutorial
 
 A tutorial's About page SHALL show "Go back to tutorials", the tutorial's

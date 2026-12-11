@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { isNetworkFailure } from "@/shared/lib/ai";
+import {
+  getEdgeMarks,
+  isEdgeRefusal,
+  isMitigated,
+} from "@/shared/lib/edge-refusal";
 import { createLogger } from "@/shared/lib/logger";
 
 import { PgAssistant } from "../../../views/sidebar/assistant/store";
@@ -25,8 +30,11 @@ export type DefaultBackend =
   | { state: "unreachable" }
   | { state: "present"; model: string | null };
 
-/** Why a probe failed: the request, the status, the body or the session */
-type ProbeFailure = AssistantEvents["assistant_default_probe_failed"]["reason"];
+/** Why a probe failed: the request, the status, the body or the session; an edge refusal is counted on its own */
+type ProbeFailure = Exclude<
+  AssistantEvents["assistant_default_probe_failed"]["reason"],
+  "refused"
+>;
 
 /**
  * What one request answered. A failure is the answer for its own callers
@@ -75,8 +83,10 @@ export const resetDefaultBackendProbe = () => {
 };
 
 /** A failed ask, counted: the default reads as unreachable and the next caller asks again */
-const unreachable = (reason: ProbeFailure): Asked => {
-  assistantTelemetry.track("assistant_default_probe_failed", { reason });
+const unreachable = (
+  failure: AssistantEvents["assistant_default_probe_failed"]
+): Asked => {
+  assistantTelemetry.track("assistant_default_probe_failed", failure);
   return { backend: { state: "unreachable" }, failed: true };
 };
 
@@ -92,10 +102,10 @@ const failed = (reason: ProbeFailure, error: unknown): Asked => {
     log.warn(`could not ask for the AI status: ${String(error)}`, {
       context: { reason },
     });
-    return unreachable(reason);
+    return unreachable({ reason });
   }
   log.error(error, { report: true, context: { reason } });
-  return unreachable(reason);
+  return unreachable({ reason });
 };
 
 const answered = (backend: DefaultBackend): Asked => ({
@@ -124,6 +134,24 @@ const ask = async (): Promise<Asked> => {
       context: { status: res.status },
     });
     return answered({ state: "absent" });
+  }
+  if (isEdgeRefusal(res.status)) {
+    // The edge turned this client away, with a page of its own: the route
+    // never answers 403 or 429. Counted, and the next caller or Try again asks
+    // again, but nothing for error tracking (SOLANA-PLAYGROUND-1W). The
+    // event's name says whether it carried `x-vercel-mitigated`, which
+    // decides if `isEdgeRefusal` can require it
+    const marks = getEdgeMarks(res.headers);
+    log.warn("the edge refused to ask for the AI status", {
+      context: { status: res.status, ...marks },
+    });
+    assistantTelemetry.track(
+      isMitigated(marks)
+        ? "assistant_probe_refused_mitigated"
+        : "assistant_probe_refused_plain",
+      marks
+    );
+    return unreachable({ reason: "refused" });
   }
   if (!res.ok) {
     return failed("status", new Error(`GET ${AI_STATUS_URL}: ${res.status}`));
