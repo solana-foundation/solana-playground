@@ -5,6 +5,7 @@ import { RunButton } from "@/features/docs-link";
 import { useRenderOnChange } from "@/hooks";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import {
+  EXPLORER_LIMIT_TOAST,
   ExplorerLimitError,
   PgCommand,
   PgCommon,
@@ -29,7 +30,7 @@ const handleAddProgram = async () => {
   } catch (e) {
     if (!(e instanceof ExplorerLimitError)) throw e;
     PgView.setToast(() => <span>{e.message}</span>, {
-      options: { name: "explorer-limit-refused" },
+      options: { name: EXPLORER_LIMIT_TOAST },
     });
     return;
   }

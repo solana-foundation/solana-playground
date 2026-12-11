@@ -1977,8 +1977,9 @@ describe("a save into a workspace with no folder yet or any more", () => {
   });
 });
 
-// The marker the logger and every catch read to keep a limit out of error
-// tracking; a test that builds the shape by hand cannot see it drop (HOO-3117)
+// The marker a catch that tests `isPlainRefusal`, such as a catalog card's
+// Open, reads to keep a limit out of error tracking; a test that builds the
+// shape by hand cannot see it drop (HOO-3117)
 describe("ExplorerLimitError", () => {
   it("is a plain refusal, shown and never reported", () => {
     const refusal = new ExplorerLimitError(

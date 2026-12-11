@@ -17,6 +17,7 @@ const utils = vi.hoisted(() => ({
   setToast: vi.fn(),
 }));
 vi.mock("@/utils", () => ({
+  EXPLORER_LIMIT_TOAST: "explorer-limit-refused",
   ExplorerLimitError: utils.ExplorerLimitError,
   PgCommand: { test: { execute: vi.fn() } },
   PgCommon: { joinPaths: (...parts: string[]) => parts.join("/") },

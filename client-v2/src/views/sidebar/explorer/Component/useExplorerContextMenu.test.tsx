@@ -42,6 +42,7 @@ vi.mock("../../../../utils", () => ({
     keys: Object.keys,
     joinPaths: (...parts: string[]) => parts.join("/"),
   },
+  EXPLORER_LIMIT_TOAST: "explorer-limit-refused",
   ExplorerLimitError: limit.ExplorerLimitError,
   PgExplorer: {
     createItem: limit.createItem,

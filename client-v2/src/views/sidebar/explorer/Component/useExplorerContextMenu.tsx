@@ -6,6 +6,7 @@ import { createLogger } from "@/shared/lib/logger";
 
 import { useRenderOnChange } from "../../../../hooks";
 import {
+  EXPLORER_LIMIT_TOAST,
   ExplorerLimitError,
   PgCommand,
   PgCommon,
@@ -182,7 +183,7 @@ export const useExplorerContextMenu = () => {
       // it is the toast, as a refused drop says it, not "Could not add"
       if (!(e instanceof ExplorerLimitError)) throw e;
       PgView.setToast(() => <span>{e.message}</span>, {
-        options: { name: "explorer-limit-refused" },
+        options: { name: EXPLORER_LIMIT_TOAST },
       });
     }
   }, []);

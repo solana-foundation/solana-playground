@@ -127,9 +127,11 @@ const exampleRow = () =>
   );
 
 /** The example's own Import, not the dialog's submit */
+const exampleImportButton = () =>
+  within(exampleRow()).getByRole("button", { name: /^import$/i });
+
 const importExample = () => {
-  const row = exampleRow();
-  fireEvent.click(within(row).getByRole("button", { name: /^import$/i }));
+  fireEvent.click(exampleImportButton());
 };
 
 it("closes the dialog as imported once an example is imported", async () => {
@@ -192,8 +194,10 @@ it("shows an example over the size limit in the dialog, not as a failure", async
   expect((await screen.findByTestId("explorer-limit-error")).textContent).toBe(
     LIMIT
   );
-  // Let the button settle: a failure would be toasted on the next ticks
-  await new Promise((r) => setTimeout(r, 0));
+  // Settled: a rejection reaching the button would have toasted by now
+  await waitFor(() =>
+    expect((exampleImportButton() as HTMLButtonElement).disabled).toBe(false)
+  );
   expect(toast).not.toHaveBeenCalled();
   expect(utils.PgView.closeModal).not.toHaveBeenCalled();
 });
