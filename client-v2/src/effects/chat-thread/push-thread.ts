@@ -99,7 +99,8 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   if (!workspaceId) return true;
 
   // Only when the panel is still showing the dead thread on the workspace
-  // it belongs to. Switched away, the next open mints a fresh one anyway.
+  // it belongs to. Switched away, nothing is closed or reopened here; the
+  // replacement is left pending for the next open (below).
   const showing =
     PgAssistant.threadId === threadId &&
     PgExplorer.currentWorkspaceId === workspaceId;
@@ -108,23 +109,27 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
 
   const forgotten = await PgThreadIndex.forget(workspaceId);
 
-  // Asked again after the waits: `forget` waits on the sync lock, and the
-  // user may have switched meanwhile, away from this project or back to it
-  const here = PgExplorer.currentWorkspaceId === workspaceId;
-  if (forgotten && !here) {
-    // Named when this project opens next. Not for another account's
-    // project: a sign-in or sign-out during the waits dropped the rest
-    if (PgSession.get()?.id === account) replaced.add(workspaceId);
-    return true;
-  }
+  // Asked again after every wait: `forget` waits on the sync lock, and the
+  // user may meanwhile have switched project, away or back, or account
+  const sameAccount = () => PgSession.get()?.id === account;
+  const here = () =>
+    sameAccount() && PgExplorer.currentWorkspaceId === workspaceId;
+  /** Named when this project opens next; never for another account's */
+  const leavePending = () => {
+    if (forgotten && sameAccount()) replaced.add(workspaceId);
+    return forgotten;
+  };
+
+  if (!here()) return leavePending();
   // Came back during the waits, and the open read the index before `forget`
-  const onDead = here && PgAssistant.threadId === threadId;
-  // Nothing on screen was replaced: the panel is on another thread of this
-  // project, or on another project while the thread could not be forgotten
-  if (!(showing || onDead) || !here) return forgotten;
+  const onDead = PgAssistant.threadId === threadId;
+  // The panel is on another thread of this project: nothing it shows was
+  // replaced
+  if (!showing && !onDead) return forgotten;
   if (onDead) {
     PgAssistant.closeThread();
     await PgAssistant.whenPersisted();
+    if (!here()) return leavePending();
   }
 
   // Named before the reopen, so the notice is up while the account's copy
@@ -134,7 +139,11 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   // Not forgotten, the same thread opens again, which is still better than
   // a panel with nothing open; it is pushed again on the next turn
   try {
-    await openThread(workspaceId, await PgThreadIndex.ensure(workspaceId));
+    const next = await PgThreadIndex.ensure(workspaceId);
+    // Switched during the read: that open's `closeThread` took the notice
+    // down, so it waits for this project's next open instead
+    if (!here()) return leavePending();
+    await openThread(workspaceId, next);
   } catch (e) {
     report(`reopen ${workspaceId} after its thread was deleted`, e);
   }

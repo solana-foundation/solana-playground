@@ -1710,11 +1710,11 @@ export class PgAssistant {
    *
    * With a thread open, a turn still running is cut off (`_cutTurn`): its
    * request is aborted and what it adds is dropped until it ends. With none
-   * open this returns early and the turn runs on; sign-out cuts it with
-   * `stopTurn`.
+   * open only the replacement notice goes (`replaced`) and the turn runs on;
+   * sign-out cuts it with `stopTurn`.
    */
   static closeThread() {
-    // Nothing open is nothing to close. Clearing anyway would throw away
+    // Nothing open is nothing to close, the notice aside. Clearing anyway would throw away
     // messages typed before the first thread finished resolving -- the ones
     // `loadThread` is about to adopt -- and the explorer announces a switch
     // late enough for that to be an ordinary sequence, not a rare one.
