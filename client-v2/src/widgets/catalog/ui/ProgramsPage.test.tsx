@@ -243,11 +243,34 @@ it("shows a failed import on its card, reports it and stays", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("Rate limited");
   expect(named("catalog_open_failed")[0].params).toEqual({ page: "programs" });
   expect(named("catalog_item_opened")).toEqual([]);
-  expect(logged.entries.map((e) => e.ns)).toEqual(["catalog:open"]);
+  expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+    ["catalog:open", "error", true],
+  ]);
   expect(catalogPage.current()).toBe("programs");
   // Failed, the Open is offered again
   expect(
     (screen.getByRole("button", { name: "Open drift-v2" }) as HTMLButtonElement)
       .disabled
   ).toBe(false);
+});
+
+it("shows a program over the size limit on its card in words, and never reports it", async () => {
+  // As `PgExplorer` refuses it: an `ExplorerLimitError`, a plain refusal
+  const refusal = Object.assign(
+    new Error("src/processor.rs is 165 KB. A file can be at most 128 KB."),
+    { name: "ExplorerLimitError", isPlain: true }
+  );
+  utils.PgGithub.import.mockRejectedValue(refusal);
+  catalogPage.open("programs", "nav");
+  render(<ProgramsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open drift-v2" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "src/processor.rs is 165 KB. A file can be at most 128 KB."
+  );
+  expect(named("catalog_open_failed")[0].params).toEqual({ page: "programs" });
+  expect(logged.entries.map((e) => [e.ns, e.level, e.report])).toEqual([
+    ["catalog:open", "warn", false],
+  ]);
+  expect(catalogPage.current()).toBe("programs");
 });

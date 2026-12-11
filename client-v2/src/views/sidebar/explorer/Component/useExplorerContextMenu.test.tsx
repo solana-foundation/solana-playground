@@ -1,5 +1,5 @@
-import { renderHook } from "@testing-library/react";
-import type { MouseEvent } from "react";
+import { render, renderHook } from "@testing-library/react";
+import type { FC, MouseEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -20,6 +20,10 @@ const explorer = vi.hoisted(() => ({
   getSelectedEl: vi.fn(),
 }));
 const view = vi.hoisted(() => ({ setModal: vi.fn(), setToast: vi.fn() }));
+const limit = vi.hoisted(() => ({
+  ExplorerLimitError: class extends Error {},
+  createItem: vi.fn(),
+}));
 const run = vi.hoisted(() => {
   const answer: { is: "run" | "no" | "busy" } = { is: "run" };
   return {
@@ -34,15 +38,21 @@ vi.mock("@/features/docs-link", () => ({
 }));
 vi.mock("../../../../utils", () => ({
   PgCommand: { run: { execute: run.execute }, test: { execute: run.test } },
-  PgCommon: { keys: Object.keys },
+  PgCommon: {
+    keys: Object.keys,
+    joinPaths: (...parts: string[]) => parts.join("/"),
+  },
+  EXPLORER_LIMIT_TOAST: "explorer-limit-refused",
+  ExplorerLimitError: limit.ExplorerLimitError,
   PgExplorer: {
+    createItem: limit.createItem,
     getItemTypeFromEl: explorer.getItemTypeFromEl,
     getItemPathFromEl: explorer.getItemPathFromEl,
     getItemNameFromPath: explorer.getItemNameFromPath,
     setCtxSelectedEl: explorer.setCtxSelectedEl,
     getCtxSelectedEl: explorer.getCtxSelectedEl,
     getSelectedEl: explorer.getSelectedEl,
-    PATHS: {},
+    PATHS: { SRC_DIRNAME: "src" },
   },
   PgGlobal: {
     onDidChangeBuildLoading: vi.fn(),
@@ -217,4 +227,28 @@ describe("useExplorerContextMenu Run", () => {
       expect(run.test).toHaveBeenCalledTimes(1);
     }
   );
+});
+
+describe("useExplorerContextMenu addProgram", () => {
+  it("shows a program refused by a limit as its rule, and resolves", async () => {
+    const rule = "A project can hold at most 100 files.";
+    limit.createItem.mockRejectedValue(new limit.ExplorerLimitError(rule));
+    const { result } = renderHook(() => useExplorerContextMenu());
+
+    await expect(result.current.addProgram()).resolves.toBeUndefined();
+
+    expect(limit.createItem).toHaveBeenCalledWith("src/lib.rs");
+    expect(view.setToast).toHaveBeenCalledTimes(1);
+    const [Toast] = view.setToast.mock.calls[0] as [FC];
+    expect(render(<Toast />).container.textContent).toBe(rule);
+  });
+
+  it("passes any other failure on to the button", async () => {
+    const failure = new Error("disk");
+    limit.createItem.mockRejectedValue(failure);
+    const { result } = renderHook(() => useExplorerContextMenu());
+
+    await expect(result.current.addProgram()).rejects.toBe(failure);
+    expect(view.setToast).not.toHaveBeenCalled();
+  });
 });

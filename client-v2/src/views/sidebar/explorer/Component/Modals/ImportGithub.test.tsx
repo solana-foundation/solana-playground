@@ -127,9 +127,11 @@ const exampleRow = () =>
   );
 
 /** The example's own Import, not the dialog's submit */
+const exampleImportButton = () =>
+  within(exampleRow()).getByRole("button", { name: /^import$/i });
+
 const importExample = () => {
-  const row = exampleRow();
-  fireEvent.click(within(row).getByRole("button", { name: /^import$/i }));
+  fireEvent.click(exampleImportButton());
 };
 
 it("closes the dialog as imported once an example is imported", async () => {
@@ -180,6 +182,24 @@ it("tells the user an example that failed to import", async () => {
       params: { via: "github", reason: "other" },
     },
   ]);
+});
+
+it("shows an example over the size limit in the dialog, not as a failure", async () => {
+  const LIMIT = "src/lib.rs is 166 KB. A file can be at most 128 KB.";
+  utils.PgGithub.import.mockRejectedValue(new utils.ExplorerLimitError(LIMIT));
+  draw();
+
+  importExample();
+
+  expect((await screen.findByTestId("explorer-limit-error")).textContent).toBe(
+    LIMIT
+  );
+  // Settled: a rejection reaching the button would have toasted by now
+  await waitFor(() =>
+    expect((exampleImportButton() as HTMLButtonElement).disabled).toBe(false)
+  );
+  expect(toast).not.toHaveBeenCalled();
+  expect(utils.PgView.closeModal).not.toHaveBeenCalled();
 });
 
 /** Type the URL into the dialog's field and press its own Import */
