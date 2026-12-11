@@ -46,6 +46,8 @@ export const chatThread = (): Disposable => {
    * guard has to live here, ahead of the close below.
    */
   let openedFor: string | undefined;
+  /** Bumped by every open that gets past the guards, see the end of `open` */
+  let opens = 0;
 
   const open = async () => {
     const workspaceId = PgExplorer.currentWorkspaceId;
@@ -63,6 +65,8 @@ export const chatThread = (): Disposable => {
     // message sent in the gap is filed under the project the user has just
     // left. With no thread open, `loadThread` adopts it instead.
     PgAssistant.closeThread();
+    const run = ++opens;
+    const closes = PgAssistant.closes;
 
     // Until this tab has settled the signed-in account, `/.config/chats` may
     // still be another account's: a thread opened or minted now would be
@@ -99,12 +103,15 @@ export const chatThread = (): Disposable => {
     // an open that bails out or is overtaken leaves it for the next one.
     // Raised even when the account's copy could not be fetched: the old
     // conversation is gone either way, and the notice says why.
-    if (
-      PgExplorer.currentWorkspaceId === workspaceId &&
-      takeReplaced(workspaceId)
-    ) {
-      PgAssistant.markReplaced();
+    // Overtaken by a later open (away and back), it is left to that one.
+    // Left without a switch -- `clear`, on Delete my key -- it is dropped:
+    // the user cleared the panel while the notice waited for the thread.
+    if (PgExplorer.currentWorkspaceId !== workspaceId || run !== opens) return;
+    if (PgAssistant.closes !== closes) {
+      takeReplaced(workspaceId);
+      return;
     }
+    if (takeReplaced(workspaceId)) PgAssistant.markReplaced();
   };
 
   // Read the index now, so the switch that follows can open its thread in
