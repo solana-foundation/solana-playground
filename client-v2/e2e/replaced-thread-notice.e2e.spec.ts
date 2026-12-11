@@ -190,12 +190,14 @@ test("assistant-thread-replacement: Two browsers", async ({ browser }) => {
   await hide(a);
   await say(b, "a reply on B");
   await hide(b);
-  await expect
-    .poll(
-      () => server.posted.filter((p) => p.threadId === RESTARTED_THREAD).length,
-      LONG
-    )
-    .toBeGreaterThanOrEqual(2);
+  // Both browsers' uploads of the account's conversation arrived
+  const uploaded = (text: string) =>
+    server.posted.some(
+      (p) =>
+        p.threadId === RESTARTED_THREAD && p.items.some((i) => i.text === text)
+    );
+  await expect.poll(() => uploaded("a reply on A"), LONG).toBe(true);
+  await expect.poll(() => uploaded("a reply on B"), LONG).toBe(true);
   for (const { items } of server.posted) {
     expect(items.map((i) => i.text ?? "")).not.toContain(THREAD_REPLACED);
   }

@@ -87,9 +87,8 @@ export const forgetReplacements = () => replaced.clear();
  * the next one (`PgAssistant.loadThread`).
  *
  * The user is told (`PgAssistant.markReplaced`): at once when the panel
- * shows the thread, or when its project opens next if another project was
- * open by the time it was forgotten (`takeReplaced`). Not when the panel is
- * on another thread of the same project: nothing it shows was replaced.
+ * shows the thread, else when its project's thread opens next
+ * (`takeReplaced`).
  *
  * @returns whether the thread is forgotten
  */
@@ -112,20 +111,20 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   // Asked again after every wait: `forget` waits on the sync lock, and the
   // user may meanwhile have switched project, away or back, or account
   const sameAccount = () => PgSession.get()?.id === account;
-  const here = () =>
-    sameAccount() && PgExplorer.currentWorkspaceId === workspaceId;
+  const here = () => PgExplorer.currentWorkspaceId === workspaceId;
   /** Named when this project opens next; never for another account's */
   const leavePending = () => {
     if (forgotten && sameAccount()) replaced.add(workspaceId);
     return forgotten;
   };
 
+  // The explorer sets the workspace before it announces the switch, so the
+  // panel may still hold the last project's thread here: left for the open
+  // that announcement brings
   if (!here()) return leavePending();
   // Came back during the waits, and the open read the index before `forget`
   const onDead = PgAssistant.threadId === threadId;
-  // The panel is on another thread of this project: nothing it shows was
-  // replaced
-  if (!showing && !onDead) return forgotten;
+  if (!showing && !onDead) return leavePending();
   if (onDead) {
     PgAssistant.closeThread();
     await PgAssistant.whenPersisted();
@@ -133,15 +132,20 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   }
 
   // Named before the reopen, so the notice is up while the account's copy
-  // loads. Not forgotten, nothing was replaced.
-  if (forgotten) PgAssistant.markReplaced();
+  // loads. Not forgotten, nothing was replaced; signed out meanwhile, it is
+  // no longer this account's conversation to explain. Raised even if the
+  // reopen or the adoption fails: the account deleted the conversation
+  // either way, and the notice says why it is gone from the panel.
+  if (forgotten && sameAccount()) PgAssistant.markReplaced();
 
   // Not forgotten, the same thread opens again, which is still better than
   // a panel with nothing open; it is pushed again on the next turn
   try {
     const next = await PgThreadIndex.ensure(workspaceId);
     // Switched during the read: that open's `closeThread` took the notice
-    // down, so it waits for this project's next open instead
+    // down, so it waits for this project's next open instead. Reopened
+    // whatever the account: the dead thread is closed, and nothing else
+    // reopens one after a session that merely expired.
     if (!here()) return leavePending();
     await openThread(workspaceId, next);
   } catch (e) {
