@@ -56,6 +56,27 @@ export const pushThread = async (threadId: string): Promise<boolean> => {
 };
 
 /**
+ * Workspaces whose conversation was replaced while another project was
+ * open, for the chat effect to name when it next opens one (HOO-1921).
+ *
+ * In this tab's memory only, like the notice itself: a reload drops it.
+ */
+const replaced = new Set<string>();
+
+/**
+ * Whether `workspaceId`'s conversation was replaced while it was not open,
+ * once: the answer is taken, so the notice shows a single time.
+ */
+export const takeReplaced = (workspaceId: string) =>
+  replaced.delete(workspaceId);
+
+/**
+ * Drop every pending replacement. On sign-out: the next account's, or no
+ * account's, conversations were never replaced.
+ */
+export const forgetReplacements = () => replaced.clear();
+
+/**
  * Forget a thread the server has closed, and open a new one in its place.
  *
  * The panel leaves the dead thread before its file goes, and waits for the
@@ -63,6 +84,9 @@ export const pushThread = async (threadId: string): Promise<boolean> => {
  * was written into the file `forget` then deleted, and vanished with the
  * reply streaming after it. Typed while no thread is open, it is adopted by
  * the next one (`PgAssistant.loadThread`).
+ *
+ * The user is told (`PgAssistant.markReplaced`): at once when the panel
+ * shows the thread, else when its project opens next (`takeReplaced`).
  *
  * @returns whether the thread is forgotten
  */
@@ -79,7 +103,19 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   await PgAssistant.whenPersisted();
 
   const forgotten = await PgThreadIndex.forget(workspaceId);
-  if (!showing) return forgotten;
+  if (!showing) {
+    // Found while another project is open: named when this one opens next.
+    // Not when the panel is on another thread of this same project, since
+    // nothing it shows was replaced.
+    if (forgotten && PgExplorer.currentWorkspaceId !== workspaceId) {
+      replaced.add(workspaceId);
+    }
+    return forgotten;
+  }
+
+  // Named before the reopen, so the notice is up while the account's copy
+  // loads. Not forgotten, nothing was replaced.
+  if (forgotten) PgAssistant.markReplaced();
 
   // Not forgotten, the same thread opens again, which is still better than
   // a panel with nothing open; it is pushed again on the next turn
