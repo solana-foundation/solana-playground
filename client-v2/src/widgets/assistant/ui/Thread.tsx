@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import { PgSession } from "@/features/auth";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
@@ -57,6 +59,14 @@ export const Thread = ({
   useRenderOnChange(PgAssistant.onDidChange);
 
   const defaultBackend = useDefaultBackend();
+
+  // When it appears, or this panel mounts while it stands; a re-render is
+  // not another showing
+  const replaced = PgAssistant.replaced;
+  useEffect(() => {
+    if (replaced)
+      assistantTelemetry.track("assistant_thread_replaced_shown", {});
+  }, [replaced]);
 
   const items = PgAssistant.items;
   const status = PgAssistant.status;
@@ -237,6 +247,11 @@ export const Thread = ({
       originalFor={originalFor}
       isCutOff={(item) => PgAssistant.isCutOff(item)}
       retryFor={retryFor}
+      replaced={
+        replaced
+          ? { onDismiss: () => PgAssistant.dismissReplaced() }
+          : undefined
+      }
     />
   );
 };

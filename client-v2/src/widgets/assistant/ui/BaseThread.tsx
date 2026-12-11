@@ -32,7 +32,10 @@ import {
 import { Spinner } from "@/shared/ui/spinner";
 
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
-import { THREAD_NOT_SAVED } from "../../../views/sidebar/assistant/store";
+import {
+  THREAD_NOT_SAVED,
+  THREAD_REPLACED,
+} from "../../../views/sidebar/assistant/store";
 import type { SignInOffer } from "../model/sign-in-offer";
 import type { ApprovalAnswer } from "./BaseApprovalCard";
 import type { ReplyActions } from "./BaseThreadItem";
@@ -71,6 +74,7 @@ export const BaseThread = ({
   originalFor = () => undefined,
   isCutOff = () => false,
   retryFor = () => undefined,
+  replaced,
 }: {
   items: readonly ChatItem[];
   /** The turn is running and the last item is not a reply with text: before the first token and while tools run */
@@ -96,6 +100,8 @@ export const BaseThread = ({
   isCutOff?: (item: ChatItem) => boolean;
   /** Sends the last message again from the item `id`, or `undefined` where Try again is not offered */
   retryFor?: (id: string) => (() => void) | undefined;
+  /** Sync replaced the conversation this device held, or `undefined` when there is nothing to say; never a stored item */
+  replaced?: { onDismiss: () => void };
 }) => (
   <MessageScrollerProvider autoScroll>
     <FollowOnSend items={items} working={working} />
@@ -108,6 +114,16 @@ export const BaseThread = ({
           {unsaved && (
             <Callout role="status">
               <CalloutDescription>{THREAD_NOT_SAVED}</CalloutDescription>
+            </Callout>
+          )}
+          {replaced && (
+            <Callout role="status">
+              <CalloutDescription>{THREAD_REPLACED}</CalloutDescription>
+              <CalloutActions>
+                <CalloutAction onClick={replaced.onDismiss}>
+                  Dismiss
+                </CalloutAction>
+              </CalloutActions>
             </Callout>
           )}
           {items.length === 0 ? (

@@ -24,6 +24,7 @@ import {
   CONNECTION_LOST,
   PgAssistant,
   THREAD_NOT_SAVED,
+  THREAD_REPLACED,
 } from "../../../views/sidebar/assistant/store";
 import type { DefaultBackend } from "../model/default-backend";
 import type { Turn } from "../model/use-turn";
@@ -113,6 +114,32 @@ describe("Thread, an unreadable thread", () => {
     vi.spyOn(PgAssistant, "unsaved", "get").mockReturnValue(true);
     render(<Thread turn={stubTurn(false)} project="Counter" />);
     expect(screen.getByRole("status").textContent).toBe(THREAD_NOT_SAVED);
+  });
+});
+
+describe("Thread, a conversation sync replaced (HOO-1921)", () => {
+  it("assistant-thread-replacement: Dismiss", () => {
+    PgAssistant.markReplaced();
+    render(<Thread turn={stubTurn(false)} project="Counter" />);
+
+    expect(screen.getByRole("status").textContent).toContain(THREAD_REPLACED);
+    // A re-render is not a second showing
+    act(() => PgAssistant.addNotice("x"));
+    expect(tracked()).toEqual([["assistant_thread_replaced_shown", {}]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(PgAssistant.replaced).toBe(false);
+    expect(screen.queryByText(THREAD_REPLACED)).toBeNull();
+  });
+
+  it("reports a replacement raised while the panel is open", () => {
+    render(<Thread turn={stubTurn(false)} project="Counter" />);
+    expect(tracked()).toEqual([]);
+
+    act(() => PgAssistant.markReplaced());
+
+    expect(tracked()).toEqual([["assistant_thread_replaced_shown", {}]]);
   });
 });
 
