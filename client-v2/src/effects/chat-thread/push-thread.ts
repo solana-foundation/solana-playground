@@ -144,12 +144,12 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
     replaced.add(workspaceId);
     PgAssistant.markReplaced();
   }
+  const closes = PgAssistant.closes;
 
   // Not forgotten, the same thread opens again, which is still better than
   // a panel with nothing open; it is pushed again on the next turn
-  let next: string | undefined;
   try {
-    next = await PgThreadIndex.ensure(workspaceId);
+    const next = await PgThreadIndex.ensure(workspaceId);
     // Switched during the read: that open's `closeThread` took the notice
     // down, so it waits for this project's next open instead. Reopened
     // whatever the account: the dead thread is closed, and nothing else
@@ -159,9 +159,10 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   } catch (e) {
     report(`reopen ${workspaceId} after its thread was deleted`, e);
   }
-  // The reopened thread still open here: the notice was named over it, and
-  // is up or was dismissed, so the stand-in goes. Closed by a switch, it
-  // stays for this project's next open.
-  if (here() && PgAssistant.threadId === next) replaced.delete(workspaceId);
+  // The panel never left the conversation since the mark: the notice was
+  // named over it, and is up or was dismissed, so the stand-in goes. Left by
+  // a switch, even one back here, it stays for this project's next open.
+  // Counted, not compared by thread id: adoption repoints the thread.
+  if (PgAssistant.closes === closes) replaced.delete(workspaceId);
   return forgotten;
 };

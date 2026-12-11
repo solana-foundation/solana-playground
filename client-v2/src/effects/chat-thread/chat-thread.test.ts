@@ -782,6 +782,12 @@ describe("pushThread", () => {
             up = true;
           });
         vi.spyOn(PgAssistant, "replaced", "get").mockImplementation(() => up);
+        let closes = 0;
+        vi.spyOn(PgAssistant, "closes", "get").mockImplementation(() => closes);
+        vi.spyOn(PgAssistant, "closeThread").mockImplementation(() => {
+          closes++;
+          up = false;
+        });
         vi.spyOn(PgChatSync, "push").mockResolvedValue("thread-deleted");
       });
 
@@ -948,7 +954,7 @@ describe("pushThread", () => {
         vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
           // The switch's open closes the thread, and the notice with it
           current.mockReturnValue("p2" as never);
-          up = false;
+          PgAssistant.closeThread();
         });
 
         await pushThread("t1");
@@ -957,11 +963,12 @@ describe("pushThread", () => {
         expect(takeReplaced("p1")).toBe(true);
       });
 
-      it("leaves nothing pending when the notice was dismissed during the reopen", async () => {
+      it("leaves nothing pending when the notice was dismissed over an adopted thread", async () => {
         const open = vi.spyOn(PgAssistant, "threadId", "get");
         open.mockReturnValue("t1");
         vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
-          open.mockReturnValue("t2");
+          // Adopted: repointed off the minted id, then dismissed
+          open.mockReturnValue("t-account");
           up = false;
         });
 
@@ -969,6 +976,19 @@ describe("pushThread", () => {
 
         expect(marked).toHaveBeenCalledTimes(1);
         expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("leaves it pending when the user left and came back during the reopen", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
+          // X -> Y -> X: the switch away closed the thread, the effect's
+          // open back on X takes the entry after this tail
+          PgAssistant.closeThread();
+        });
+
+        await pushThread("t1");
+
+        expect(takeReplaced("p1")).toBe(true);
       });
 
       it("drops what is pending on forgetReplacements", async () => {

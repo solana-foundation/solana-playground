@@ -1644,6 +1644,7 @@ export class PgAssistant {
    * rather than `_emit` is what makes that true.
    */
   static clear() {
+    PgAssistant._closes++;
     PgAssistant._conversation++;
     PgAssistant._forgetElsewhere();
     PgAssistant._denyPending();
@@ -1714,6 +1715,7 @@ export class PgAssistant {
    * sign-out cuts it with `stopTurn`.
    */
   static closeThread() {
+    PgAssistant._closes++;
     // Nothing open is nothing to close, the notice aside. Clearing anyway would throw away
     // messages typed before the first thread finished resolving -- the ones
     // `loadThread` is about to adopt -- and the explorer announces a switch
@@ -2204,6 +2206,19 @@ export class PgAssistant {
 
   /** See `replaced` */
   private static _replaced = false;
+
+  /** Bumped by every `closeThread` and `clear`, see `closes` */
+  private static _closes = 0;
+
+  /**
+   * How many times the panel has left a conversation (`closeThread`,
+   * `clear`). Compared across a wait, it tells whether the panel left the
+   * thread meanwhile, whatever thread it is on now: an adoption repoints the
+   * open thread to another id without leaving it (HOO-1921).
+   */
+  static get closes() {
+    return PgAssistant._closes;
+  }
 
   private static _threadId: string | null = null;
   /**
@@ -3907,6 +3922,13 @@ if (import.meta.vitest) {
         PgAssistant.closeThread();
         PgAssistant.clear();
         PgAssistant.dismissReplaced();
+      });
+
+      it("counts every leave of a conversation in closes", () => {
+        const before = PgAssistant.closes;
+        PgAssistant.closeThread();
+        PgAssistant.clear();
+        expect(PgAssistant.closes).toBe(before + 2);
       });
 
       it("is off until sync marks a replacement", async () => {
