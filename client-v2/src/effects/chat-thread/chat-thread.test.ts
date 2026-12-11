@@ -324,6 +324,7 @@ describe("the chat-thread effect", () => {
       await replacedWhileAway();
       // `p1`'s index read is still out when the user moves on to `p3`
       let readDone: (id: string) => void = () => {};
+      // eslint-disable-next-line unicorn/no-null -- `ensureSync` answers `null` for an index not yet in memory
       vi.spyOn(PgThreadIndex, "ensureSync").mockReturnValue(null);
       vi.spyOn(PgThreadIndex, "ensure").mockReturnValueOnce(
         new Promise((resolve) => (readDone = resolve))
