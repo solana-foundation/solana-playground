@@ -74,6 +74,8 @@ export type AssistantEvents = {
   assistant_reply_failed: { reason: "interrupted" | "connection-lost" };
   /** The user pressed Try again under the last reply; `after` says whether it had been stopped or cut off. */
   assistant_reply_retried: { after: "stopped" | "interrupted" };
+  /** The notice that sync replaced the conversation this device held (the account had deleted it) appeared above the thread, once per showing. */
+  assistant_thread_replaced_shown: NoParams;
   /** The user removed a file's chip, so that file stays out of every message until it is added back. */
   assistant_file_chip_removed: NoParams;
   /** The user added a file to the assistant's context; `via` says from where (only the composer's + › Add a file so far). */

@@ -11,7 +11,7 @@ import { PgExplorer } from "../../utils/explorer/explorer";
 import type { Disposable } from "../../utils/types";
 import { PgAssistant } from "../../views/sidebar/assistant/store";
 import { openThread } from "./open-thread";
-import { pushThread } from "./push-thread";
+import { forgetReplacements, pushThread, takeReplaced } from "./push-thread";
 
 /**
  * Keep the open conversation pointed at the current workspace, and get it to
@@ -63,6 +63,9 @@ export const chatThread = (): Disposable => {
     // message sent in the gap is filed under the project the user has just
     // left. With no thread open, `loadThread` adopts it instead.
     PgAssistant.closeThread();
+    // Its conversation was replaced by sync while another project was open
+    // (HOO-1921). After the close, which clears the notice.
+    if (takeReplaced(workspaceId)) PgAssistant.markReplaced();
 
     // Until this tab has settled the signed-in account, `/.config/chats` may
     // still be another account's: a thread opened or minted now would be
@@ -196,6 +199,8 @@ export const chatThread = (): Disposable => {
     // No teardown ran and the account has not changed. Closing the thread would
     // cut a running turn and deny its approvals, over a failed upload
     if (PgSession.expiredUser) return;
+    // The next conversations are no longer the account's that were replaced
+    forgetReplacements();
 
     openedFor = undefined;
     void openOrReport();
