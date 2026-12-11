@@ -595,7 +595,8 @@ OIDC.
 
    **When `<SERVER_PROJECT_ID>` is `<PROJECT_ID>`**, the account must hold no role that reaches Cloud SQL, because
    item 3 lets every workflow run on `master` act as it: no `roles/editor`, `roles/owner` or `roles/cloudsql.*`
-   (cloud-sql's Gate 1: no CI identity on the production instance). If the list shows any of them, grant what
+   (cloud-sql's Gate 1: the only CI identity on the production instance is `github-migrate-production`,
+   behind the `production-database` environment). If the list shows any of them, grant what
    deploying and moving traffic need instead, before removing anything:
 
    ```sh

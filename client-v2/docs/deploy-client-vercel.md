@@ -834,13 +834,18 @@ and `vercel-link-production` take the production project's ID the same way.
 typed `yes`. It skips the prompt entirely when nothing is pending, so the warning
 never becomes something to click through.
 
-**Nothing migrates production automatically.** The only real databases CI
-migrates are labelled PRs' preview branches. Its `yarn db-migrate` in
+**Nothing migrates production automatically.** CI migrates production only
+when a person dispatches `production-db.yml` and a reviewer approves it;
+otherwise the only real databases it migrates are labelled PRs' preview
+branches. Its `yarn db-migrate` in
 `client-v2.yml` runs against a throwaway service container, which proves the
 history replays from scratch but touches nothing real. The Git integration deploys `master` to production with no
-hook before or after it. Production is therefore migrated by a person running
-`migrate-production-db` from a laptop, and the ordering is theirs to get right:
-migrate first, then merge to `master`. A deployment that ships ahead of its migration runs
+hook before or after it. Production is therefore migrated by a person, either
+running `migrate-production-db` from a laptop or dispatching the
+"Production: migrate database" workflow (`production-db.yml`) with the PR's
+branch and approving its run
+([Cloud SQL, "Production migrations from GitHub Actions"](cloud-sql.md#production-migrations-from-github-actions)),
+and the ordering is theirs to get right: migrate first, then merge to `master`. A deployment that ships ahead of its migration runs
 against a schema missing the columns it expects.
 
 A preview deployment pointed at a database that has not been migrated will
