@@ -237,12 +237,13 @@ export class PgCommon {
    * dotted ones included, with `index.html`.
    *
    * @param url URL
+   * @param init request options, such as a `signal` that gives up on it
    * @throws if the response status is not ok, or is the app shell for a URL
    * that does not name an HTML file
    * @returns the text response
    */
-  static async fetchText(url: string) {
-    const response = await fetch(url);
+  static async fetchText(url: string, init?: RequestInit) {
+    const response = await (init ? fetch(url, init) : fetch(url));
     if (!response.ok) {
       const message = `Request failed (${response.status}): ${url}`;
       throw response.status === 404

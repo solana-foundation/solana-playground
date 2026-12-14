@@ -28,7 +28,6 @@ import { isOpenTimeout } from "@/shared/lib/indexeddb-retry";
 import { isMissing } from "@/shared/lib/is-missing";
 import { createLogger } from "@/shared/lib/logger";
 
-import { LOCKED_REQUEST_MS } from "./sync-lock";
 import type { DroppedOpParam } from "./telemetry";
 import { DROPPED_OPS, persistenceTelemetry } from "./telemetry";
 
@@ -79,11 +78,10 @@ export const report = (what: string, error: unknown) => {
   // named by what timed out, as the session read's is. The bare DOMException
   // says only "signal timed out" and carries no frame of ours, so every sync
   // request that ran out of time shared one issue (SOLANA-PLAYGROUND-3K).
-  // Every sync request runs under `LOCKED_REQUEST_MS`.
+  // No limit in the message: `report` takes a timeout from any caller, and
+  // only the caller knows the limit its signal carried.
   if (nameOf(error) === "TimeoutError") {
-    const named = new Error(`${what} timed out after ${LOCKED_REQUEST_MS} ms`, {
-      cause: error,
-    });
+    const named = new Error(`${what} timed out`, { cause: error });
     log.error(named, { report: true, context });
     return;
   }
@@ -243,9 +241,7 @@ if (import.meta.vitest) {
       ]);
       const [{ error }] = logged.entries;
       expect(error).toBeInstanceOf(Error);
-      expect(error?.message).toBe(
-        `push t1 timed out after ${LOCKED_REQUEST_MS} ms`
-      );
+      expect(error?.message).toBe("push t1 timed out");
       expect((error as Error).cause).toBe(timeout);
       expect(getLastFailure()).toMatchObject({
         what: "push t1",

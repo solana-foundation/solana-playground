@@ -15,7 +15,8 @@
  *
  * - `full`: Crate has been fully loaded.
  * - `empty`: Crate has been loaded with no content to give intellisense for the crate name.
- * Full crate will be loaded when `crate_name::*` is used in the model content.
+ * Full crate will be loaded when `crate_name::*` is used in the model content. A
+ * failed fetch that may pass next time leaves it here too.
  * - `missing`: Crate files did not load; loaded with no content and not asked for again.
  */
 export type CrateStatus = "full" | "empty" | "missing";
@@ -46,14 +47,38 @@ export interface CrateLoadDeps {
 }
 
 /**
- * @returns how to load a crate: `full` with its dependencies, recursively;
- * `transitive`, the same for a crate only another one needs; `empty`, its
- * name alone, until the code uses it
+ * @returns three loaders: `full(name)` loads a crate and its dependencies,
+ * recursively; `transitive(name)` does the same for a crate only another one
+ * needs; `empty(name)` loads its name alone, until the code uses it
  */
 export const createCrateLoader = (deps: CrateLoadDeps) => {
   const { cachedNames } = deps;
   /** Full loads in progress, by crate name */
   const loading = new Map<string, Promise<void>>();
+  /** Name-only loads in progress, by crate name */
+  const naming = new Map<string, Promise<void>>();
+
+  /** Runs a load once per crate: an ask that overlaps it gets the same one */
+  const once = (
+    inProgress: Map<string, Promise<void>>,
+    name: string,
+    run: () => Promise<void>
+  ) => {
+    const running = inProgress.get(name);
+    if (running) return running;
+    const started = run().finally(() => inProgress.delete(name));
+    inProgress.set(name, started);
+    return started;
+  };
+
+  /** Loads a crate's name alone, unless a load of it has already finished */
+  const loadName = (name: string) =>
+    once(naming, name, async () => {
+      if (cachedNames.has(name)) return;
+      await deps.loadIntoAnalyzer({ name });
+      // Never over a full load that finished meanwhile
+      if (!cachedNames.has(name)) cachedNames.set(name, "empty");
+    });
 
   /** Whether a crate needs nothing more: loaded, or known to be missing */
   const isSettled = (name: string) => {
@@ -62,7 +87,6 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
   };
 
   const loadFull = async (name: string, transitive: boolean) => {
-    const status = cachedNames.get(name);
     let code: string, manifest: string;
     try {
       [code, manifest] = await Promise.all([
@@ -81,7 +105,7 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
           : `Rust Analyzer: crate \`${name}\` did not load, retried on its next use`,
         e
       );
-      if (status !== "empty") await deps.loadIntoAnalyzer({ name });
+      await loadName(name);
       cachedNames.set(name, isMissing ? "missing" : "empty");
       return;
     }
@@ -91,10 +115,20 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     // Marked before its dependencies load, so one that needs it back returns
     cachedNames.set(name, "full");
 
+    // A dependency that fails is warned under its own name: this crate has
+    // loaded, and every ask waiting on it would otherwise fail with the
+    // dependency's error
+    const loadDependency = (crate: string, asTransitive: boolean) =>
+      load(crate, asTransitive).catch((e) =>
+        deps.warn(
+          `Rust Analyzer: crate \`${crate}\`, needed by \`${name}\`, did not load`,
+          e
+        )
+      );
     await Promise.all(
       neededCrates.flatMap((crate) => {
-        if (deps.isImportable(crate)) return [load(crate, false)];
-        if (deps.isTransitive(crate)) return [load(crate, true)];
+        if (deps.isImportable(crate)) return [loadDependency(crate, false)];
+        if (deps.isTransitive(crate)) return [loadDependency(crate, true)];
         return [];
       })
     );
@@ -103,14 +137,7 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
   const load = async (name: string, transitive: boolean): Promise<void> => {
     if (isSettled(name)) return;
     // A second ask while the crate loads waits on that load
-    const inProgress = loading.get(name);
-    if (inProgress) return inProgress;
-
-    const loaded = loadFull(name, transitive).finally(() =>
-      loading.delete(name)
-    );
-    loading.set(name, loaded);
-    return loaded;
+    return once(loading, name, () => loadFull(name, transitive));
   };
 
   const empty = async (name: string): Promise<void> => {
@@ -118,9 +145,7 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     // A full load in progress covers it
     const inProgress = loading.get(name);
     if (inProgress) return inProgress;
-
-    await deps.loadIntoAnalyzer({ name });
-    cachedNames.set(name, "empty");
+    return loadName(name);
   };
 
   return {
@@ -133,46 +158,68 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
 if (import.meta.vitest) {
   const { describe, it, expect, vi } = import.meta.vitest;
 
-  /** A fetch that answers only when the test lets it */
-  const deferredFetch = () => {
-    const waiting: Array<() => void> = [];
-    const fetchText = vi.fn(
-      (url: string) =>
-        new Promise<string>((resolve) => waiting.push(() => resolve(url)))
-    );
-    const answerAll = async () => {
-      for (const answer of waiting.splice(0)) answer();
-      // Let the awaits after each answer run before the next round
-      await new Promise((resolve) => setTimeout(resolve, 0));
+  describe("components/Editor/Monaco/languages/rust/rust-analyzer/crate-loads", () => {
+    /** A fetch that answers only when the test lets it */
+    const deferredFetch = () => {
+      const waiting: Array<() => void> = [];
+      const fetchText = vi.fn(
+        (url: string) =>
+          new Promise<string>((resolve) => waiting.push(() => resolve(url)))
+      );
+      const answerAll = async () => {
+        for (const answer of waiting.splice(0)) answer();
+        // Let the awaits after each answer run before the next round
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      return { fetchText, answerAll };
     };
-    return { fetchText, answerAll };
-  };
 
-  const setup = (
-    overrides: Pick<Partial<CrateLoadDeps>, "fetchText" | "isFileMissing"> & {
-      needs?: Record<string, string[]>;
-    }
-  ) => {
-    const cachedNames = new Map<string, CrateStatus>();
-    const loadIntoAnalyzer = vi.fn(async ({ name, code }: CrateFiles) =>
-      code === undefined ? undefined : overrides.needs?.[name] ?? []
-    );
-    const deps: CrateLoadDeps = {
-      cachedNames,
-      fetchText: overrides.fetchText ?? vi.fn(async (url: string) => url),
-      loadIntoAnalyzer,
-      isImportable: () => true,
-      isTransitive: () => false,
-      isFileMissing: overrides.isFileMissing ?? (() => false),
-      warn: vi.fn(),
+    /** A gate the name-only loads wait at until the test opens it */
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return { opened, open };
     };
-    return { deps, cachedNames, loadIntoAnalyzer };
-  };
 
-  const fetchesOf = (fetchText: { mock: { calls: unknown[][] } }) =>
-    fetchText.mock.calls.map(([url]) => url);
+    const setup = (
+      overrides: Pick<Partial<CrateLoadDeps>, "fetchText" | "isFileMissing"> & {
+        needs?: Record<string, string[]>;
+        /** Name-only loads wait for it */
+        names?: Promise<void>;
+        /** Full loads of these crates reject, as a WASM panic would */
+        panics?: string[];
+      }
+    ) => {
+      const cachedNames = new Map<string, CrateStatus>();
+      const loadIntoAnalyzer = vi.fn(async ({ name, code }: CrateFiles) => {
+        if (code === undefined) {
+          await overrides.names;
+          return undefined;
+        }
+        if (overrides.panics?.includes(name)) throw new Error(`panic: ${name}`);
+        return overrides.needs?.[name] ?? [];
+      });
+      const warn = vi.fn();
+      const deps: CrateLoadDeps = {
+        cachedNames,
+        fetchText: overrides.fetchText ?? vi.fn(async (url: string) => url),
+        loadIntoAnalyzer,
+        isImportable: () => true,
+        isTransitive: () => false,
+        isFileMissing: overrides.isFileMissing ?? (() => false),
+        warn,
+      };
+      return { deps, cachedNames, loadIntoAnalyzer, warn };
+    };
 
-  describe("rust-analyzer/crate-loads", () => {
+    const fetchesOf = (fetchText: { mock: { calls: unknown[][] } }) =>
+      fetchText.mock.calls.map(([url]) => url);
+
+    const failingFetch = () =>
+      vi.fn(async (): Promise<string> => {
+        throw new TypeError("Failed to fetch");
+      });
+
     it("fetches a crate once when two asks overlap", async () => {
       const { fetchText, answerAll } = deferredFetch();
       const { deps, cachedNames, loadIntoAnalyzer } = setup({ fetchText });
@@ -199,6 +246,7 @@ if (import.meta.vitest) {
       const { full } = createCrateLoader(deps);
 
       const both = Promise.all([full("anchor"), full("borsh")]);
+      // Once per level of the graph: the crates, then their dependency
       await answerAll();
       await answerAll();
       await both;
@@ -220,6 +268,92 @@ if (import.meta.vitest) {
 
       expect(loadIntoAnalyzer).toHaveBeenCalledTimes(1);
       expect(cachedNames.get("serde")).toBe("full");
+    });
+
+    it("loads a name once when two empty asks overlap", async () => {
+      const { deps, cachedNames, loadIntoAnalyzer } = setup({});
+      const { empty } = createCrateLoader(deps);
+
+      await Promise.all([empty("serde"), empty("serde")]);
+
+      expect(loadIntoAnalyzer).toHaveBeenCalledTimes(1);
+      expect(cachedNames.get("serde")).toBe("empty");
+    });
+
+    it("keeps a full load that finishes before an earlier empty one", async () => {
+      const names = gate();
+      const { deps, cachedNames } = setup({ names: names.opened });
+      const { full, empty } = createCrateLoader(deps);
+
+      const named = empty("serde");
+      await full("serde");
+      names.open();
+      await named;
+
+      expect(cachedNames.get("serde")).toBe("full");
+    });
+
+    it("names a crate once when its full load fails during an empty one", async () => {
+      const names = gate();
+      const { deps, cachedNames, loadIntoAnalyzer, warn } = setup({
+        fetchText: failingFetch(),
+        names: names.opened,
+      });
+      const { full, empty } = createCrateLoader(deps);
+
+      const both = Promise.all([empty("serde"), full("serde")]);
+      names.open();
+      await both;
+
+      expect(loadIntoAnalyzer).toHaveBeenCalledTimes(1);
+      expect(loadIntoAnalyzer).toHaveBeenCalledWith({ name: "serde" });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(cachedNames.get("serde")).toBe("empty");
+    });
+
+    it("settles every overlapping ask on a failed fetch, warning once", async () => {
+      const fetchText = failingFetch();
+      const { deps, cachedNames, warn } = setup({ fetchText });
+      const { full } = createCrateLoader(deps);
+
+      await Promise.all([full("serde"), full("serde")]);
+
+      // One `.rs` and one `.toml`
+      expect(fetchText).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("retried on its next use");
+      expect(cachedNames.get("serde")).toBe("empty");
+    });
+
+    it("hands an analyzer failure to every waiter and asks again next time", async () => {
+      const { deps, cachedNames, loadIntoAnalyzer } = setup({
+        panics: ["serde"],
+      });
+      const { full } = createCrateLoader(deps);
+
+      const results = await Promise.allSettled([full("serde"), full("serde")]);
+      expect(results.map(({ status }) => status)).toEqual([
+        "rejected",
+        "rejected",
+      ]);
+      expect(cachedNames.has("serde")).toBe(false);
+
+      loadIntoAnalyzer.mockResolvedValueOnce([]);
+      await full("serde");
+      expect(cachedNames.get("serde")).toBe("full");
+    });
+
+    it("warns about a failed dependency by its name and loads the crate", async () => {
+      const { deps, cachedNames, warn } = setup({
+        needs: { anchor: ["serde"] },
+        panics: ["serde"],
+      });
+
+      await createCrateLoader(deps).full("anchor");
+
+      expect(cachedNames.get("anchor")).toBe("full");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("`serde`, needed by `anchor`");
     });
 
     it("passes a transitive crate on as transitive", async () => {
@@ -262,17 +396,20 @@ if (import.meta.vitest) {
       const fetchText = vi.fn(async () => {
         throw new Error("Request failed (404): /crates/nope.rs");
       });
-      const { deps, cachedNames } = setup({
+      const { deps, cachedNames, loadIntoAnalyzer } = setup({
         fetchText,
         isFileMissing: () => true,
       });
       const { full } = createCrateLoader(deps);
 
       await full("nope");
+      // The first ask's `.rs` and `.toml`
+      expect(fetchText).toHaveBeenCalledTimes(2);
       await full("nope");
 
       expect(cachedNames.get("nope")).toBe("missing");
       expect(fetchText).toHaveBeenCalledTimes(2);
+      expect(loadIntoAnalyzer).toHaveBeenCalledWith({ name: "nope" });
     });
   });
 }

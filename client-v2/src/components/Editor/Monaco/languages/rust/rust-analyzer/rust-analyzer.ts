@@ -3,6 +3,7 @@ import type { WorldState } from "@solana-playground/rust-analyzer";
 import * as monaco from "monaco-editor";
 
 import { createLogger } from "@/shared/lib/logger";
+import { timeoutSignal } from "@/shared/lib/timeout-signal";
 
 import {
   AsyncMethods,
@@ -279,10 +280,19 @@ const update = async (model: monaco.editor.IModel) => {
   monaco.editor.setModelMarkers(model, LANGUAGE_ID, diagnostics);
 };
 
+/**
+ * How long a crate file may take before its load gives up and is retried on
+ * the next use. Every overlapping ask waits on the one fetch, so a request the
+ * network never answers would otherwise hold up diagnostics for good. A guard
+ * against a hang, not a speed limit.
+ */
+const CRATE_FETCH_MS = 60_000;
+
 /** How a crate is loaded into the analyzer; see `crate-loads` */
 const crates = createCrateLoader({
   cachedNames,
-  fetchText: (url) => PgCommon.fetchText(url),
+  fetchText: (url) =>
+    PgCommon.fetchText(url, { signal: timeoutSignal(CRATE_FETCH_MS) }),
   // `state` is set once the worker is up, before any crate is asked for
   loadIntoAnalyzer: ({ name, code, manifest, transitive }) =>
     code === undefined
