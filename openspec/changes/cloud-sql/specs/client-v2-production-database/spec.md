@@ -111,7 +111,7 @@ Every migration of `solpg` SHALL be started by a person, under the
 production IAM user's role, with no stored password, key, or connection
 string: `migrate-production-db` as the operator, or `production-db.yml`
 dispatched from `master` and approved in the GitHub environment
-`production-database`, as `github-migrate-production`. The workflow SHALL
+`production-db`, as `github-migrate-production`. The workflow SHALL
 take only the chosen branch's migrations and apply them with
 `dbmate migrate`.
 
@@ -125,7 +125,7 @@ take only the chosen branch's migrations and apply them with
 - **WHEN** the IAM policy of `github-migrate-production` and its project
   bindings are listed
 - **THEN** its only `roles/iam.workloadIdentityUser` member is the subject
-  `repo:<repo>:environment:production-database`, and its Cloud SQL roles are
+  `repo:<repo>:environment:production-db`, and its Cloud SQL roles are
   each conditioned on instance `solpg`
 
 #### Scenario: A run waits for approval (manual)
@@ -133,7 +133,7 @@ take only the chosen branch's migrations and apply them with
 - **WHEN** `production-db.yml` is dispatched from `master` with a branch
 - **THEN** the `plan` job lists the migrations the branch adds over
   `master` in the run's summary, and the `migrate` job waits for a required
-  reviewer of `production-database` before it starts
+  reviewer of `production-db` before it starts
 
 #### Scenario: A branch's copy of the workflow is refused (manual)
 

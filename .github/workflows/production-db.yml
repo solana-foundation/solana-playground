@@ -11,10 +11,10 @@ name: "Production: migrate database"
 # input supplies the migrations directory and nothing else. Three gates keep a
 # branch's copy of this file from reaching production:
 #   1. the `if:` on each job;
-#   2. the `production-database` environment admits deployments from master
+#   2. the `production-db` environment admits deployments from master
 #      only, and its required reviewers approve each run;
 #   3. the service account `github-migrate-production` may be impersonated by
-#      one subject only, `repo:<repo>:environment:production-database`, which
+#      one subject only, `repo:<repo>:environment:production-db`, which
 #      GitHub puts in a job's token only once gate 2 has admitted it.
 # No key or password is stored: the job's OIDC token is exchanged for the
 # service account's through Workload Identity Federation.
@@ -73,7 +73,9 @@ jobs:
 
       # An applied migration is never edited and never skipped: a branch that
       # lacks one of master's, or changes one, would apply out of order or
-      # leave production's schema different from what master describes.
+      # leave production's schema different from what master describes. A
+      # migration the branch adds sorts after master's newest, so a database
+      # built from scratch runs the files in the order production did.
       - name: Compare
         id: compare
         env:
@@ -91,6 +93,15 @@ jobs:
               failed=1
             elif ! cmp -s "$f" "$b/$name"; then
               echo "::error::$BRANCH changes master's migration $name: add a new migration instead"
+              failed=1
+            fi
+          done
+          newest=$(cd "$m" && ls -- *.sql | sort | tail -n 1)
+          for f in "$b"/*.sql; do
+            name=$(basename "$f")
+            [ -f "$m/$name" ] && continue
+            if [[ ! "$name" > "$newest" ]]; then
+              echo "::error::$BRANCH adds $name, which sorts before master's newest migration $newest: give it a later version"
               failed=1
             fi
           done
@@ -122,7 +133,7 @@ jobs:
     timeout-minutes: 15
     # Required reviewers approve here, after reading the plan job's summary.
     # The environment's variables name the production instance and identity.
-    environment: production-database
+    environment: production-db
     permissions:
       contents: read
       id-token: write
@@ -172,11 +183,14 @@ jobs:
       - name: Install the Cloud SQL Auth Proxy
         run: bash .github/scripts/install-cloud-sql-proxy.sh
 
-      # Same pinned version as preview.yml and preview-shared-db.yml.
+      # Same pinned version as preview.yml and preview-shared-db.yml, checked
+      # against the SHA-256 GitHub records for the release asset, since this
+      # job runs it with production's identity. A version bump changes both.
       - name: Install dbmate
         run: |
           curl -fsSL -o /usr/local/bin/dbmate \
             https://github.com/amacneil/dbmate/releases/download/v2.35.1/dbmate-linux-amd64
+          echo "5f1371fdf2d2798f089832ca73ac42d02694f8e07ed11523ca25a79a1fa9364c  /usr/local/bin/dbmate" | sha256sum -c --quiet
           chmod +x /usr/local/bin/dbmate
 
       # `migrate`, not `up`: `up` creates a missing database, which would

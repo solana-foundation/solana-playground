@@ -56,7 +56,7 @@ production first when migrations are pending: "migrate first, then merge to
 ([deploy-client-vercel.md, "Conversation and project sync"](client-v2/docs/deploy-client-vercel.md#conversation-and-project-sync)),
 with `migrate-production-db` from a laptop or by dispatching
 `production-db.yml` with the PR's branch, which a reviewer of the
-`production-database` environment approves
+`production-db` environment approves
 ([cloud-sql.md](client-v2/docs/cloud-sql.md#production-migrations-from-github-actions)).
 
 Greptile reviews only PRs into `master` on the foundation repository, as

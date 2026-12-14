@@ -213,10 +213,10 @@ database `postgres`, one built-in user `postgres`.
   dry run. Three gates keep a branch's code away from production's identity:
   each job's `if:` requires `github.ref` to be `master`, so only `master`'s
   reviewed copy of the workflow and of the scripts runs; the `migrate` job
-  runs in the GitHub environment `production-database`, which admits
+  runs in the GitHub environment `production-db`, which admits
   deployments from `master` only and waits for a required reviewer; and the
   service account `github-migrate-production` may be impersonated by the
-  subject `repo:<repo>:environment:production-database` alone, which GitHub
+  subject `repo:<repo>:environment:production-db` alone, which GitHub
   puts in a job's token only once the environment has admitted it. That
   account holds Cloud SQL Client and Instance User on `solpg` only, is an IAM
   database user there and a member of the production user's role, exactly as
@@ -346,7 +346,7 @@ database `postgres`, one built-in user `postgres`.
   latency difference is unmeasured. It changes no spec or task.
 - Who the operators are: the people who hold an IAM database user on `solpg`
   and may run `migrate-production-db`, and who the required reviewers of the
-  `production-database` environment are.
+  `production-db` environment are.
 - Whether Vercel lets a project variable named `VERCEL_ENV` shadow the system
   one. The refusal gate assumes not. If it can, that gate is weaker than the
   spec states, and the other three still hold.
