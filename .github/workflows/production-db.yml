@@ -119,6 +119,7 @@ jobs:
             echo "::error::no open PR into master has the head branch $BRANCH, and $REPO has no such branch"
             exit 1
           fi
+          echo "$what at $sha"
           { echo "sha=$sha"; echo "label=$what"; } >> "$GITHUB_OUTPUT"
 
       - name: Check out the branch's migrations
