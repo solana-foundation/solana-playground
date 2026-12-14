@@ -73,6 +73,10 @@ done
 [ "$failed" -eq 0 ] || exit 1
 
 echo "added=${added[*]+${added[*]}}" >> "$GITHUB_OUTPUT"
+# The log too, not only the summary: what the run read, for whoever debugs it
+# from the log alone. Names only; a file's text could carry workflow commands.
+echo "$LABEL at $SHA; dry run: $DRY_RUN"
+echo "Migrations the branch adds over master: ${added[*]:-none}"
 
 commit_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/commit/$SHA"
 {

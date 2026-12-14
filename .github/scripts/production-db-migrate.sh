@@ -55,6 +55,12 @@ fi
 
 # What production holds after the run, written even when a migration fails:
 # each migration commits on its own, so a failure can leave earlier ones applied.
-after() { block After "$(dbmate status 2>&1 || true)"; }
+after() {
+  local after
+  after=$(dbmate status 2>&1 || true)
+  echo "After:"
+  printf '%s\n' "$after"
+  block After "$after"
+}
 trap after EXIT
 dbmate --strict --no-dump-schema migrate
