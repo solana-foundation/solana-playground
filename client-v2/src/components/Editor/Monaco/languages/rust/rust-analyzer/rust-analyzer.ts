@@ -288,7 +288,11 @@ const crates = createCrateLoader({
     code === undefined
       ? state.loadDependency(name)
       : state.loadDependency(name, code, manifest, !!transitive),
-  isImportable: (name) => CRATES.importable.includes(name),
+  // A statement body: `CRATES` is replaced by an object literal at build
+  // time, which an expression body would parse as a block
+  isImportable: (name) => {
+    return CRATES.importable.includes(name);
+  },
   isTransitive: (name) => transitiveCrates.includes(name),
   isFileMissing: (error) => PgCommon.isFileMissing(error),
   warn: (message, error) => log.warn(message, { context: { error } }),
