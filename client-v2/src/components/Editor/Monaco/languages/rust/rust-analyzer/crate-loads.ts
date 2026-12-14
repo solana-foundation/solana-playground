@@ -21,6 +21,9 @@
  */
 export type CrateStatus = "full" | "empty" | "missing";
 
+/** How a crate is loaded: imported by name, or only as another's dependency */
+type CrateKind = "importable" | "transitive";
+
 /** One crate for the analyzer: with no `code`, only its name resolves */
 export interface CrateFiles {
   name: string;
@@ -59,26 +62,24 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
   const naming = new Map<string, Promise<void>>();
 
   /** Runs a load once per crate: an ask that overlaps it gets the same one */
-  const once = (
-    inProgress: Map<string, Promise<void>>,
-    name: string,
-    run: () => Promise<void>
-  ) => {
-    const running = inProgress.get(name);
-    if (running) return running;
-    const started = run().finally(() => inProgress.delete(name));
-    inProgress.set(name, started);
-    return started;
-  };
+  const onceIn =
+    (inProgress: Map<string, Promise<void>>) =>
+    (run: (name: string) => Promise<void>) =>
+    (name: string) => {
+      const running = inProgress.get(name);
+      if (running) return running;
+      const started = run(name).finally(() => inProgress.delete(name));
+      inProgress.set(name, started);
+      return started;
+    };
 
   /** Loads a crate's name alone, unless a load of it has already finished */
-  const loadName = (name: string) =>
-    once(naming, name, async () => {
-      if (cachedNames.has(name)) return;
-      await deps.loadIntoAnalyzer({ name });
-      // Never over a full load that finished meanwhile
-      if (!cachedNames.has(name)) cachedNames.set(name, "empty");
-    });
+  const loadName = onceIn(naming)(async (name) => {
+    if (cachedNames.has(name)) return;
+    await deps.loadIntoAnalyzer({ name });
+    // Never over a full load that finished meanwhile
+    if (!cachedNames.has(name)) cachedNames.set(name, "empty");
+  });
 
   /** Whether a crate needs nothing more: loaded, or known to be missing */
   const isSettled = (name: string) => {
@@ -86,7 +87,7 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     return status === "full" || status === "missing";
   };
 
-  const loadFull = async (name: string, transitive: boolean) => {
+  const loadFullAs = (kind: CrateKind) => async (name: string) => {
     let code: string, manifest: string;
     try {
       [code, manifest] = await Promise.all([
@@ -111,15 +112,20 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     }
 
     const neededCrates =
-      (await deps.loadIntoAnalyzer({ name, code, manifest, transitive })) ?? [];
+      (await deps.loadIntoAnalyzer({
+        name,
+        code,
+        manifest,
+        transitive: kind === "transitive",
+      })) ?? [];
     // Marked before its dependencies load, so one that needs it back returns
     cachedNames.set(name, "full");
 
     // A dependency that fails is warned under its own name: this crate has
     // loaded, and every ask waiting on it would otherwise fail with the
     // dependency's error
-    const loadDependency = (crate: string, asTransitive: boolean) =>
-      load(crate, asTransitive).catch((e) =>
+    const loadDependencyAs = (dependencyKind: CrateKind) => (crate: string) =>
+      loadAs(dependencyKind)(crate).catch((e) =>
         deps.warn(
           `Rust Analyzer: crate \`${crate}\`, needed by \`${name}\`, did not load`,
           e
@@ -127,18 +133,22 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
       );
     await Promise.all(
       neededCrates.flatMap((crate) => {
-        if (deps.isImportable(crate)) return [loadDependency(crate, false)];
-        if (deps.isTransitive(crate)) return [loadDependency(crate, true)];
+        if (deps.isImportable(crate))
+          return [loadDependencyAs("importable")(crate)];
+        if (deps.isTransitive(crate))
+          return [loadDependencyAs("transitive")(crate)];
         return [];
       })
     );
   };
 
-  const load = async (name: string, transitive: boolean): Promise<void> => {
-    if (isSettled(name)) return;
-    // A second ask while the crate loads waits on that load
-    return once(loading, name, () => loadFull(name, transitive));
-  };
+  const loadAs =
+    (kind: CrateKind) =>
+    async (name: string): Promise<void> => {
+      if (isSettled(name)) return;
+      // A second ask while the crate loads waits on that load
+      return onceIn(loading)(loadFullAs(kind))(name);
+    };
 
   const empty = async (name: string): Promise<void> => {
     if (isSettled(name)) return;
@@ -149,8 +159,8 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
   };
 
   return {
-    full: (name: string) => load(name, false),
-    transitive: (name: string) => load(name, true),
+    full: loadAs("importable"),
+    transitive: loadAs("transitive"),
     empty,
   };
 };
@@ -392,7 +402,7 @@ if (import.meta.vitest) {
       expect(cachedNames.get("serde")).toBe("full");
     });
 
-    it("never asks again for a missing crate", async () => {
+    it("does not ask again for a missing crate", async () => {
       const fetchText = vi.fn(async () => {
         throw new Error("Request failed (404): /crates/nope.rs");
       });

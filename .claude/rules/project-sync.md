@@ -325,6 +325,8 @@ when a session reads a file matching the `paths` in the frontmatter.
   "Failed to fetch"), which is also counted (`sync_request_dropped`) and asked
   again by the next push, pull or reconcile; and an IndexedDB open that did not
   answer in time (`isOpenTimeout`), which the store keeps and its next request
-  takes. In the browser
+  takes. A request that ran out of time (`TimeoutError`) is still reported, but
+  as an error named by what timed out, with the bare DOMException as its
+  `cause`: bare, every sync timeout shared one Sentry issue. In the browser
   console, `__pgSyncDiagnostics.failures()` lists them. A
   missing file is not a failure and is deliberately silent.

@@ -291,8 +291,9 @@ const CRATE_FETCH_MS = 60_000;
 /** How a crate is loaded into the analyzer; see `crate-loads` */
 const crates = createCrateLoader({
   cachedNames,
+  // A fresh signal per request: the time limit starts when the fetch does
   fetchText: (url) =>
-    PgCommon.fetchText(url, { signal: timeoutSignal(CRATE_FETCH_MS) }),
+    PgCommon.fetchTextWith({ signal: timeoutSignal(CRATE_FETCH_MS) })(url),
   // `state` is set once the worker is up, before any crate is asked for
   loadIntoAnalyzer: ({ name, code, manifest, transitive }) =>
     code === undefined
