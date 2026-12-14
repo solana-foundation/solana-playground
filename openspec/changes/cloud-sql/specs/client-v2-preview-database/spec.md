@@ -225,7 +225,7 @@ other database on any instance.
   `solpg_preview_br_*` remain; and it lists
   databases on `solpg-preview` only, never connecting to `solpg`
 
-### Requirement: No preview or CI identity holds a role on the production instance
+### Requirement: No preview identity and no CI identity but the production migration's holds a role on the production instance
 
 Neither `vercel-preview` nor `github-ci` SHALL hold any Cloud SQL role on
 instance `solpg`; only `github-migrate-production` may, and only an approved
@@ -234,7 +234,7 @@ This is one of four checks that each, alone, keep a preview off
 database `solpg`; the others are the grants below, the naming below, and the
 `cloud-sql` provider's refusal (`client-v2-database-provider`).
 
-#### Scenario: No preview or CI identity has a role on the production instance (manual)
+#### Scenario: Neither vercel-preview nor github-ci has a role on the production instance (manual)
 
 - **WHEN** the IAM policy bindings of `vercel-preview` and `github-ci` are
   listed

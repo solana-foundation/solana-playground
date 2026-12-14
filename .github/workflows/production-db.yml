@@ -7,27 +7,32 @@ name: "Production: migrate database"
 # The setup is client-v2/docs/cloud-sql.md, "Production migrations from
 # GitHub Actions".
 #
-# Only master's copy of this workflow runs, and only its scripts: the branch
-# input supplies the migrations directory and nothing else. Three gates keep a
-# branch's copy of this file from reaching production:
-#   1. the `if:` on each job;
-#   2. the `production-db` environment admits deployments from master
-#      only, and its required reviewers approve each run;
-#   3. the service account `github-migrate-production` may be impersonated by
-#      one subject only, `repo:<repo>:environment:production-db`, which
-#      GitHub puts in a job's token only once gate 2 has admitted it.
+# Only master's copy of this workflow migrates, and only its scripts run: the
+# branch input supplies the migrations directory and nothing else. Two gates
+# keep a branch's code, its own copy of this file included, from production's
+# identity:
+#   1. the `production-db` environment admits deployments from master only,
+#      and its required reviewers approve each run;
+#   2. the service account `github-migrate-production` may be impersonated by
+#      one subject only, `repo:<repo>:environment:production-db`, which GitHub
+#      puts in a job's token only once gate 1 has admitted the job.
+# The `if:`s below only make a dispatch of an unchanged copy from another
+# branch fail loudly, instead of ending green with nothing migrated.
 # No key or password is stored: the job's OIDC token is exchanged for the
 # service account's through Workload Identity Federation.
 on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Branch whose migrations to apply (must hold every migration on master)
+        description: >-
+          Branch whose migrations to apply: the head branch of an open PR into
+          master (from any fork), or a branch of this repository. It must hold
+          every migration on master.
         required: true
         default: master
         type: string
       dry_run:
-        description: Only list the pending migrations; apply nothing
+        description: Only list the pending migrations; apply nothing (the run does not migrate production)
         required: false
         default: false
         type: boolean
@@ -39,13 +44,28 @@ defaults:
     # Explicit, for pipefail: the implicit default runs `bash -e` without it.
     shell: bash
 
-# One at a time, and never cancelled: dbmate runs each migration in a
-# transaction, but a cancelled run leaves the rest unapplied.
+# One run at a time, so two runs never migrate at once. GitHub keeps one
+# queued run per group and cancels it when a newer dispatch arrives, and a
+# run waiting for approval holds the group: start one migration at a time.
 concurrency:
   group: production-db
   cancel-in-progress: false
 
 jobs:
+  refuse:
+    name: refuse a dispatch from a branch
+    if: github.ref != 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Refuse
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          echo "::error::run this workflow from master, not $REF: \"Use workflow from\" picks the workflow; the branch input picks the migrations. Nothing was migrated."
+          exit 1
+
   plan:
     name: compare the branch's migrations with master's
     if: github.ref == 'refs/heads/master'
@@ -53,77 +73,71 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
-      sha: ${{ steps.compare.outputs.sha }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      added: ${{ steps.compare.outputs.added }}
     steps:
-      - name: Check out master's migrations
+      - name: Check out master's scripts and migrations
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: master
           persist-credentials: false
-          sparse-checkout: client-v2/db/migrations
+          sparse-checkout: |
+            .github/scripts
+            client-v2/db/migrations
+
+      # A PR into master has its head in a fork as a rule, so the branch is
+      # looked up among the open PRs first, by head branch name, and read at
+      # the PR's head commit, which the base repository serves; then among
+      # this repository's branches.
+      - name: Resolve the branch
+        id: resolve
+        env:
+          BRANCH: ${{ inputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git check-ref-format --branch "$BRANCH" >/dev/null || { echo "::error::not a branch name: $BRANCH"; exit 1; }
+          # `master` is always this repository's, never a fork's branch of that name
+          prs=
+          if [ "$BRANCH" != master ]; then
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=master&per_page=100" \
+              --jq '.[] | select(.head.ref == env.BRANCH) | "\(.number) \(.head.sha) \(.head.label)"')
+          fi
+          count=$(grep -c . <<<"$prs" || true)
+          if [ "$count" -gt 1 ]; then
+            echo "::error::more than one open PR into master has the head branch $BRANCH:"
+            printf '%s\n' "$prs"
+            exit 1
+          elif [ "$count" -eq 1 ]; then
+            read -r number sha label <<<"$prs"
+            what="PR #$number ($label)"
+          elif sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null); then
+            what="Branch \`$BRANCH\`"
+          else
+            echo "::error::no open PR into master has the head branch $BRANCH, and $REPO has no such branch"
+            exit 1
+          fi
+          { echo "sha=$sha"; echo "label=$what"; } >> "$GITHUB_OUTPUT"
 
       - name: Check out the branch's migrations
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: refs/heads/${{ inputs.branch }}
+          ref: ${{ steps.resolve.outputs.sha }}
           path: branch
           persist-credentials: false
           sparse-checkout: client-v2/db/migrations
 
-      # An applied migration is never edited and never skipped: a branch that
-      # lacks one of master's, or changes one, would apply out of order or
-      # leave production's schema different from what master describes. A
-      # migration the branch adds sorts after master's newest, so a database
-      # built from scratch runs the files in the order production did.
       - name: Compare
         id: compare
         env:
-          BRANCH: ${{ inputs.branch }}
+          LABEL: ${{ steps.resolve.outputs.label }}
+          SHA: ${{ steps.resolve.outputs.sha }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          sha=$(git -C branch rev-parse HEAD)
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          m=master/client-v2/db/migrations b=branch/client-v2/db/migrations
-          failed=0
-          for f in "$m"/*.sql; do
-            name=$(basename "$f")
-            if [ ! -f "$b/$name" ]; then
-              echo "::error::$BRANCH lacks master's migration $name: rebase it onto master"
-              failed=1
-            elif ! cmp -s "$f" "$b/$name"; then
-              echo "::error::$BRANCH changes master's migration $name: add a new migration instead"
-              failed=1
-            fi
-          done
-          newest=$(cd "$m" && ls -- *.sql | sort | tail -n 1)
-          for f in "$b"/*.sql; do
-            name=$(basename "$f")
-            [ -f "$m/$name" ] && continue
-            if [[ ! "$name" > "$newest" ]]; then
-              echo "::error::$BRANCH adds $name, which sorts before master's newest migration $newest: give it a later version"
-              failed=1
-            fi
-          done
-          [ "$failed" -eq 0 ] || exit 1
-
-          {
-            echo "## Production migration plan"
-            echo
-            echo "Branch \`$BRANCH\` at \`$sha\`; dry run: \`$DRY_RUN\`."
-            echo
-            echo "Migrations on the branch and not on master (production may already hold any of"
-            echo "them; the migrate job lists what is pending there):"
-            echo
-          } >> "$GITHUB_STEP_SUMMARY"
-          added=0
-          for f in "$b"/*.sql; do
-            name=$(basename "$f")
-            [ -f "$m/$name" ] && continue
-            added=1
-            { echo "### \`$name\`"; echo; echo '```sql'; cat "$f"; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
-          done
-          [ "$added" -eq 1 ] || echo "None: the branch's migrations are master's." >> "$GITHUB_STEP_SUMMARY"
+          [ "$(git -C branch rev-parse HEAD)" = "$SHA" ] || { echo "::error::checked out $(git -C branch rev-parse HEAD), not $SHA"; exit 1; }
+          bash master/.github/scripts/production-db-plan.sh master/client-v2/db/migrations branch/client-v2/db/migrations
 
   migrate:
     name: migrate the production database
@@ -144,6 +158,7 @@ jobs:
       CLOUD_SQL_LOGIN_USER: ${{ vars.GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT }}
       DBMATE_MIGRATIONS_DIR: ${{ github.workspace }}/branch/client-v2/db/migrations
       DRY_RUN: ${{ inputs.dry_run }}
+      ADDED: ${{ needs.plan.outputs.added }}
     steps:
       - name: Check out master's scripts
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -166,7 +181,9 @@ jobs:
       - name: Check configuration
         env:
           PROVIDER: ${{ vars.GCP_CI_WORKLOAD_IDENTITY_PROVIDER }}
+          SHA: ${{ needs.plan.outputs.sha }}
         run: |
+          : "${SHA:?the plan job named no commit}"
           : "${CLOUD_SQL_INSTANCE:?PRODUCTION_CLOUD_SQL_INSTANCE variable is unset}"
           : "${CLOUD_SQL_DATABASE:?PRODUCTION_CLOUD_SQL_DATABASE variable is unset}"
           : "${CLOUD_SQL_USER:?PRODUCTION_CLOUD_SQL_USER variable is unset}"
@@ -183,9 +200,10 @@ jobs:
       - name: Install the Cloud SQL Auth Proxy
         run: bash .github/scripts/install-cloud-sql-proxy.sh
 
-      # Same pinned version as preview.yml and preview-shared-db.yml, checked
-      # against the SHA-256 GitHub records for the release asset, since this
-      # job runs it with production's identity. A version bump changes both.
+      # Same version as preview.yml and preview-shared-db.yml; only this job
+      # checks the SHA-256 GitHub records for the release asset, since it runs
+      # dbmate with production's identity. A bump changes all three files and
+      # the hash here.
       - name: Install dbmate
         run: |
           curl -fsSL -o /usr/local/bin/dbmate \
@@ -193,25 +211,9 @@ jobs:
           echo "5f1371fdf2d2798f089832ca73ac42d02694f8e07ed11523ca25a79a1fa9364c  /usr/local/bin/dbmate" | sha256sum -c --quiet
           chmod +x /usr/local/bin/dbmate
 
-      # `migrate`, not `up`: `up` creates a missing database, which would
-      # belong to the service account instead of the production user, so a
-      # missing database fails, as in `make migrate-production-db`. The
+      # The script's header says why `migrate --strict` and not `up`. The
       # session role is the production user's (migration-url), so it owns
       # every table a migration creates.
       - name: Migrate
         working-directory: client-v2
-        run: |
-          bash scripts/db/cloud-sql/migration-url production -- bash -c '
-            set -euo pipefail
-            status=$(dbmate --wait --wait-timeout 60s status)
-            printf "%s\n" "$status"
-            { echo "### Before"; echo; echo "\`\`\`"; printf "%s\n" "$status"; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"
-            case "$status" in *"Pending: 0"*) echo "nothing to apply" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0;; esac
-            if [ "$DRY_RUN" = true ]; then
-              echo "dry run: nothing applied" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            dbmate --no-dump-schema migrate
-            after=$(dbmate status)
-            { echo "### After"; echo; echo "\`\`\`"; printf "%s\n" "$after"; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"
-          '
+        run: bash scripts/db/cloud-sql/migration-url production -- bash ../.github/scripts/production-db-migrate.sh

@@ -130,8 +130,10 @@ how the functions reach Postgres.
 - Google Cloud, by hand and documented: instance `solpg-preview`, its shared
   database `solpg_preview`; a Workload Identity Federation pool
   and provider trusting Vercel's issuer, with one service account per Vercel
-  environment; a pool and provider trusting GitHub Actions for the preview
-  jobs, with a role on `solpg-preview` only, since `cicd.yml` is the only
+  environment; a pool and provider trusting GitHub Actions, shared by the
+  preview jobs (`github-ci`, a role on `solpg-preview` only) and
+  `production-db.yml` (`github-migrate-production`, a role on `solpg` only),
+  since `cicd.yml` is the only
   workflow that reaches Google Cloud today and it does so with a stored JSON
   key, which this change does not reuse; IAM database users for the
   applications, CI, the production migration workflow
