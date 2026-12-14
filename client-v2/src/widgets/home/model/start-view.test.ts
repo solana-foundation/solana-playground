@@ -309,12 +309,34 @@ describe("when the explorer never answers", () => {
     });
   });
 
-  it("reports a wait on another tab's lock even while the open is pending", async () => {
+  it.each([true, "unknown"] as const)(
+    "reports while the open is pending when the lock query cannot rule out another tab (%s)",
+    async (held) => {
+      isFilesOpenPending.mockReturnValue(true);
+      isFilesLockHeldElsewhere.mockResolvedValue(held);
+      renderHook(() => useStartView());
+      await act(async () => vi.advanceTimersByTime(START_TIMEOUT_MS));
+      expect(logs.entries[0].report).toBe(true);
+      expect(logs.entries[0].context).toEqual({
+        filesLockHeldElsewhere: held,
+        filesOpenPending: true,
+      });
+    }
+  );
+
+  it("keeps the open's state from when the wait ran out, not from when the lock query answers", async () => {
     isFilesOpenPending.mockReturnValue(true);
-    isFilesLockHeldElsewhere.mockResolvedValue(true);
+    const query = Promise.withResolvers<boolean>();
+    isFilesLockHeldElsewhere.mockReturnValue(query.promise);
     renderHook(() => useStartView());
-    await act(async () => vi.advanceTimersByTime(START_TIMEOUT_MS));
-    expect(logs.entries[0].report).toBe(true);
+    act(() => vi.advanceTimersByTime(START_TIMEOUT_MS));
+    isFilesOpenPending.mockReturnValue(false);
+    await act(async () => query.resolve(false));
+    expect(logs.entries[0].level).toBe("warn");
+    expect(logs.entries[0].context).toEqual({
+      filesLockHeldElsewhere: false,
+      filesOpenPending: true,
+    });
   });
 
   it("stops waiting when unmounted", () => {

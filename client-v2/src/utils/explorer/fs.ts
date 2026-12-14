@@ -22,11 +22,12 @@ export interface WriteEvent {
 const filesDb = idbBackend(FILES_DB_NAME, `${FILES_DB_NAME}_files`);
 
 /**
- * Whether the browser has yet to answer an open of the files' database. A
- * start that waits on it waits on the browser, not on this code: the wallet's
- * store and sync warn of the same wait rather than report it.
+ * Whether the browser has yet to answer an open of the files' database
+ * (`IdbBackend.isOpenPending`). A start that waits on it waits on the browser,
+ * not on this code, as an open timeout does, which the wallet store's
+ * `reportFailureWith` and persistence's `report` warn of rather than report.
  */
-export const isFilesOpenPending = () => filesDb.isOpening();
+export const isFilesOpenPending = () => filesDb.isOpenPending();
 
 /**
  * The options `PgFs` opens the files with. `backend` is read by lightning-fs

@@ -210,15 +210,50 @@ describe("utils/explorer/idb-backend", () => {
     const opens = holdingOpens();
     vi.stubGlobal("indexedDB", opens.factory);
     const backend = idbBackend(DB_NAME, STORE_NAME);
-    expect(backend.isOpening()).toBe(false);
+    expect(backend.isOpenPending()).toBe(false);
 
     const read = backend.readFile(1);
     await vi.waitFor(() => expect(opens.opens()).toBe(1));
-    expect(backend.isOpening()).toBe(true);
+    expect(backend.isOpenPending()).toBe(true);
     opens.release();
     await read;
 
-    expect(backend.isOpening()).toBe(false);
+    expect(backend.isOpenPending()).toBe(false);
+  });
+
+  it("stops saying it is opening once the browser refuses the open", async () => {
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const request = {} as IDBOpenDBRequest;
+        queueMicrotask(() => {
+          Object.assign(request, {
+            error: new DOMException("no", "UnknownError"),
+          });
+          request.onerror?.(new Event("error"));
+        });
+        return request;
+      },
+    });
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+
+    expect(await settled(backend.readFile(1))).toMatchObject({
+      name: "UnknownError",
+    });
+    expect(backend.isOpenPending()).toBe(false);
+  });
+
+  it("still says it is opening after giving up on an open the browser never answers", async () => {
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    await backend.writeFile(1, Uint8Array.of(1));
+    await backend.close();
+    vi.useFakeTimers();
+    vi.stubGlobal("indexedDB", { open: () => ({} as IDBOpenDBRequest) });
+
+    void settled(backend.loadSuperblock());
+    await vi.advanceTimersByTimeAsync(31_000);
+    vi.useRealTimers();
+
+    expect(backend.isOpenPending()).toBe(true);
   });
 
   it("fails a file request whose reopen does not answer within 5 seconds", async () => {

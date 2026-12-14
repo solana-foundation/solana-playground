@@ -18,10 +18,10 @@ const log = createLogger("home:start");
 
 /**
  * How long a start path waits for the explorer before it gives up on
- * Home: IndexedDB held by another tab's upgrade never answers, nor does a
- * file call while another tab holds the files lock (`filesBackend`), nor
- * does a browser that has not opened the files' database, and the stage
- * would stay empty for good.
+ * Home: IndexedDB that does not open (another tab's upgrade, a busy disk, a
+ * stalled browser) never answers, nor does a file call while another tab
+ * holds the files lock (`filesBackend`), and the stage would stay empty for
+ * good.
  */
 export const START_TIMEOUT_MS = 10_000;
 
@@ -133,10 +133,11 @@ export const useStartView = (): PageView => {
         };
         // A database the browser has not opened is a busy disk or a stalled
         // browser, warned of as the wallet's store and sync do (Sentry
-        // SOLANA-PLAYGROUND-X, after the lock fix in `filesBackend`).
+        // SOLANA-PLAYGROUND-X).
         // Another tab's lock, or a start slow with the database open, is
-        // this code's to fix.
-        if (filesOpenPending && heldElsewhere !== true) {
+        // this code's to fix; a lock query with no answer ("unknown") cannot
+        // rule the lock out, so it reports too.
+        if (filesOpenPending && heldElsewhere === false) {
           log.warn(error.message, { context });
           return;
         }
