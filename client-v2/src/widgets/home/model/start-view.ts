@@ -2,7 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 
 import { isHomePath, isStartPath } from "@/routes/catalog-paths";
 import { createLogger } from "@/shared/lib/logger";
-import { isFilesLockHeldElsewhere, PgExplorer, PgRouter } from "@/utils";
+import {
+  isFilesLockHeldElsewhere,
+  isFilesOpenPending,
+  PgExplorer,
+  PgRouter,
+} from "@/utils";
 
 import type { HomeLeaveVia, HomeVia } from "./telemetry";
 import { homeTelemetry } from "./telemetry";
@@ -14,8 +19,9 @@ const log = createLogger("home:start");
 /**
  * How long a start path waits for the explorer before it gives up on
  * Home: IndexedDB held by another tab's upgrade never answers, nor does a
- * file call while another tab holds the files lock (`filesBackend`), and
- * the stage would stay empty for good.
+ * file call while another tab holds the files lock (`filesBackend`), nor
+ * does a browser that has not opened the files' database, and the stage
+ * would stay empty for good.
  */
 export const START_TIMEOUT_MS = 10_000;
 
@@ -117,14 +123,25 @@ export const useStartView = (): PageView => {
       const error = new Error(
         `The explorer did not answer within ${START_TIMEOUT_MS} ms`
       );
-      // Says whether another tab held the files lock: that, not a slow
-      // disk, is then what the start waited for
-      void isFilesLockHeldElsewhere().then((heldElsewhere) =>
-        log.error(error, {
-          report: true,
-          context: { filesLockHeldElsewhere: heldElsewhere },
-        })
-      );
+      // Read now, before the open can answer: whether the browser still had
+      // the files' database to open when the wait ran out
+      const filesOpenPending = isFilesOpenPending();
+      void isFilesLockHeldElsewhere().then((heldElsewhere) => {
+        const context = {
+          filesLockHeldElsewhere: heldElsewhere,
+          filesOpenPending,
+        };
+        // A database the browser has not opened is a busy disk or a stalled
+        // browser, warned of as the wallet's store and sync do (Sentry
+        // SOLANA-PLAYGROUND-X, after the lock fix in `filesBackend`).
+        // Another tab's lock, or a start slow with the database open, is
+        // this code's to fix.
+        if (filesOpenPending && heldElsewhere !== true) {
+          log.warn(error.message, { context });
+          return;
+        }
+        log.error(error, { report: true, context });
+      });
       setShown({ view: "work" });
     }, START_TIMEOUT_MS);
     PgExplorer.init()

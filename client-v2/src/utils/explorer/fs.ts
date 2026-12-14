@@ -18,6 +18,16 @@ export interface WriteEvent {
   data: string;
 }
 
+/** The store lightning-fs keeps the files in */
+const filesDb = idbBackend(FILES_DB_NAME, `${FILES_DB_NAME}_files`);
+
+/**
+ * Whether the browser has yet to answer an open of the files' database. A
+ * start that waits on it waits on the browser, not on this code: the wallet's
+ * store and sync warn of the same wait rather than report it.
+ */
+export const isFilesOpenPending = () => filesDb.isOpening();
+
 /**
  * The options `PgFs` opens the files with. `backend` is read by lightning-fs
  * but missing from its `FS.Options`, so it is typed here rather than cast.
@@ -26,10 +36,7 @@ const FILES_OPTIONS: FS.Options & { backend: ReturnType<typeof filesBackend> } =
   {
     // lightning-fs's defaults for this name, so existing files carry over.
     // Its `index.d.ts` types `db` wrongly, see `IdbBackend`.
-    db: idbBackend(
-      FILES_DB_NAME,
-      `${FILES_DB_NAME}_files`
-    ) as unknown as FS.IDB,
+    db: filesDb as unknown as FS.IDB,
     // Frees the cross-tab lock when the files fail to load or save, see
     // `filesBackend`
     backend: filesBackend(),

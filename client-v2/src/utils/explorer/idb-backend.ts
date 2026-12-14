@@ -29,6 +29,11 @@ export interface IdbBackend {
   unlink(inode: number): Promise<void>;
   wipe(): Promise<void>;
   close(): Promise<void>;
+  /**
+   * Whether an open of the database waits for the browser's answer: a busy
+   * disk or a stalled browser, which holds every request on the files
+   */
+  isOpening(): boolean;
 }
 
 /**
@@ -213,6 +218,10 @@ class ReopeningIdbBackend implements IdbBackend {
     private readonly _dbName: string,
     private readonly _storeName: string
   ) {}
+
+  isOpening() {
+    return this._pending !== undefined;
+  }
 
   saveSuperblock(superblock: unknown) {
     return this._write(SUPERBLOCK_KEY, (store) =>

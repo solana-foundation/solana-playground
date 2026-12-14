@@ -206,6 +206,21 @@ describe("utils/explorer/idb-backend", () => {
     expect(await read).toBe("resolved");
   });
 
+  it("says it is opening only while the browser has not answered the open", async () => {
+    const opens = holdingOpens();
+    vi.stubGlobal("indexedDB", opens.factory);
+    const backend = idbBackend(DB_NAME, STORE_NAME);
+    expect(backend.isOpening()).toBe(false);
+
+    const read = backend.readFile(1);
+    await vi.waitFor(() => expect(opens.opens()).toBe(1));
+    expect(backend.isOpening()).toBe(true);
+    opens.release();
+    await read;
+
+    expect(backend.isOpening()).toBe(false);
+  });
+
   it("fails a file request whose reopen does not answer within 5 seconds", async () => {
     const backend = idbBackend(DB_NAME, STORE_NAME);
     await backend.writeFile(1, Uint8Array.of(1));
