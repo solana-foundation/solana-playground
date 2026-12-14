@@ -244,15 +244,15 @@ database `solpg`; the others are the grants below, the naming below, and the
 ### Requirement: Only the production user may connect to the production database
 
 `CONNECT` on database `solpg` SHALL be revoked from `PUBLIC` and granted to
-the production IAM user alone, which the operators reach through membership of
-its role.
+the production IAM user alone, which the operators and
+`github-migrate-production` reach through membership of its role.
 
 #### Scenario: Only the production user may connect (manual)
 
 - **WHEN** `\l solpg` is run on the instance through the proxy
 - **THEN** the access privileges column shows `CONNECT` for the production IAM
   user and no entry for `PUBLIC`, and `\du` shows no member of the production
-  user's role other than the operators
+  user's role other than the operators and `github-migrate-production`
 
 ### Requirement: No input names a preview's database
 

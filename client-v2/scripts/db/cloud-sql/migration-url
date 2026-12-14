@@ -6,7 +6,7 @@
 # A preview's database comes from preview-name.mjs. `production` migrates
 # CLOUD_SQL_DATABASE: `make migrate-production-db` reads it from Vercel's
 # Production environment and runs as an operator; production-db.yml reads it
-# from the `production-database` GitHub environment and runs as
+# from the `production-db` GitHub environment and runs as
 # github-migrate-production, the one CI identity with a role on the
 # production instance, after a reviewer approves. `shared` migrates the preview instance's shared
 # database; by convention only preview-shared-db.yml passes it, on push to

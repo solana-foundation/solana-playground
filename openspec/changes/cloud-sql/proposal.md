@@ -52,7 +52,7 @@ preview Neon project behind it, so previews need a Cloud SQL home as well.
   deployment's token nor `github-ci`'s maps to a service account with a role
   on `solpg`; the one CI identity with a role there,
   `github-migrate-production`, is reachable only from an approved run in the
-  GitHub environment `production-database`), Postgres grants on `solpg` (`CONNECT` revoked from `PUBLIC`), the
+  GitHub environment `production-db`), Postgres grants on `solpg` (`CONNECT` revoked from `PUBLIC`), the
   `cloud-sql` provider's refusal to open database `solpg` outside the
   Production environment, and a preview database name the workflows derive
   from the PR number with no input to override.
@@ -65,7 +65,7 @@ preview Neon project behind it, so previews need a Cloud SQL home as well.
   Google identity. Or `production-db.yml`, dispatched by hand with a branch,
   applies that branch's migrations to `solpg` through the proxy: only
   `master`'s copy of the workflow runs, a required reviewer of the GitHub
-  environment `production-database` approves each run, and the job signs in
+  environment `production-db` approves each run, and the job signs in
   through federation as `github-migrate-production`, with no key, password,
   or connection string stored anywhere. `github-ci` holds no role on
   `solpg`. Nothing migrates from a serverless function, as before.
@@ -138,7 +138,7 @@ how the functions reach Postgres.
   (`github-migrate-production`), and the operators who migrate production; the `solpg`
   instance flags.
 - GitHub: the repository variable `PREVIEW_DB_PROVIDER`, and the federation
-  variables the preview workflows read; the environment `production-database`
+  variables the preview workflows read; the environment `production-db`
   (deployments from `master` only, required reviewers) and the variables
   `production-db.yml` reads from it.
 - Vercel: `DB_PROVIDER`, `CLOUD_SQL_INSTANCE`, `CLOUD_SQL_DATABASE`,
