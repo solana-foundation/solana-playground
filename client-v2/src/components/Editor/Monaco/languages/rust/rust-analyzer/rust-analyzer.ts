@@ -12,7 +12,7 @@ import {
   PgExplorer,
 } from "../../../../../../utils";
 import { importTypes } from "../../common";
-import { type CrateStatus, createCrateLoader } from "./crate-loads";
+import { crateLoadersWith, type CrateStatus } from "./crate-loads";
 import { trackStartWith } from "./status";
 
 const log = createLogger("editor:rust-analyzer");
@@ -289,7 +289,7 @@ const update = async (model: monaco.editor.IModel) => {
 const CRATE_FETCH_MS = 60_000;
 
 /** How a crate is loaded into the analyzer; see `crate-loads` */
-const crates = createCrateLoader({
+const crates = crateLoadersWith({
   cachedNames,
   // A fresh signal per request: the time limit starts when the fetch does
   fetchText: (url) =>

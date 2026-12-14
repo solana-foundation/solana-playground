@@ -54,7 +54,7 @@ export interface CrateLoadDeps {
  * recursively; `transitive(name)` does the same for a crate only another one
  * needs; `empty(name)` loads its name alone, until the code uses it
  */
-export const createCrateLoader = (deps: CrateLoadDeps) => {
+export const crateLoadersWith = (deps: CrateLoadDeps) => {
   const { cachedNames } = deps;
   /** Full loads in progress, by crate name */
   const loading = new Map<string, Promise<void>>();
@@ -62,7 +62,7 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
   const naming = new Map<string, Promise<void>>();
 
   /** Runs a load once per crate: an ask that overlaps it gets the same one */
-  const onceIn =
+  const runOnceWith =
     (inProgress: Map<string, Promise<void>>) =>
     (run: (name: string) => Promise<void>) =>
     (name: string) => {
@@ -74,7 +74,7 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     };
 
   /** Loads a crate's name alone, unless a load of it has already finished */
-  const loadName = onceIn(naming)(async (name) => {
+  const loadName = runOnceWith(naming)(async (name) => {
     if (cachedNames.has(name)) return;
     await deps.loadIntoAnalyzer({ name });
     // Never over a full load that finished meanwhile
@@ -87,13 +87,18 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     return status === "full" || status === "missing";
   };
 
-  const loadFullAs = (kind: CrateKind) => async (name: string) => {
+  const loadFullFor = (kind: CrateKind) => async (name: string) => {
     let code: string, manifest: string;
     try {
-      [code, manifest] = await Promise.all([
+      // Both requests settle before the load ends: one that failed while the
+      // other still downloads would otherwise let the next ask send it again
+      const [rs, toml] = await Promise.allSettled([
         deps.fetchText(`/crates/${name}.rs`),
         deps.fetchText(`/crates/${name}.toml`),
       ]);
+      if (rs.status === "rejected") throw rs.reason;
+      if (toml.status === "rejected") throw toml.reason;
+      [code, manifest] = [rs.value, toml.value];
     } catch (e) {
       // Only its name resolves then, as before its first use; a missing file
       // must not reach the WASM, which panics on a manifest it cannot parse.
@@ -124,8 +129,8 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     // A dependency that fails is warned under its own name: this crate has
     // loaded, and every ask waiting on it would otherwise fail with the
     // dependency's error
-    const loadDependencyAs = (dependencyKind: CrateKind) => (crate: string) =>
-      loadAs(dependencyKind)(crate).catch((e) =>
+    const loadDependencyFor = (dependencyKind: CrateKind) => (crate: string) =>
+      loadFor(dependencyKind)(crate).catch((e) =>
         deps.warn(
           `Rust Analyzer: crate \`${crate}\`, needed by \`${name}\`, did not load`,
           e
@@ -134,20 +139,20 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
     await Promise.all(
       neededCrates.flatMap((crate) => {
         if (deps.isImportable(crate))
-          return [loadDependencyAs("importable")(crate)];
+          return [loadDependencyFor("importable")(crate)];
         if (deps.isTransitive(crate))
-          return [loadDependencyAs("transitive")(crate)];
+          return [loadDependencyFor("transitive")(crate)];
         return [];
       })
     );
   };
 
-  const loadAs =
+  const loadFor =
     (kind: CrateKind) =>
     async (name: string): Promise<void> => {
       if (isSettled(name)) return;
       // A second ask while the crate loads waits on that load
-      return onceIn(loading)(loadFullAs(kind))(name);
+      return runOnceWith(loading)(loadFullFor(kind))(name);
     };
 
   const empty = async (name: string): Promise<void> => {
@@ -159,8 +164,8 @@ export const createCrateLoader = (deps: CrateLoadDeps) => {
   };
 
   return {
-    full: loadAs("importable"),
-    transitive: loadAs("transitive"),
+    full: loadFor("importable"),
+    transitive: loadFor("transitive"),
     empty,
   };
 };
@@ -186,8 +191,7 @@ if (import.meta.vitest) {
 
     /** A gate the name-only loads wait at until the test opens it */
     const gate = () => {
-      let open!: () => void;
-      const opened = new Promise<void>((resolve) => (open = resolve));
+      const { promise: opened, resolve: open } = Promise.withResolvers<void>();
       return { opened, open };
     };
 
@@ -233,7 +237,7 @@ if (import.meta.vitest) {
     it("fetches a crate once when two asks overlap", async () => {
       const { fetchText, answerAll } = deferredFetch();
       const { deps, cachedNames, loadIntoAnalyzer } = setup({ fetchText });
-      const { full } = createCrateLoader(deps);
+      const { full } = crateLoadersWith(deps);
 
       const both = Promise.all([full("serde"), full("serde")]);
       await answerAll();
@@ -253,7 +257,7 @@ if (import.meta.vitest) {
         fetchText,
         needs: { anchor: ["serde"], borsh: ["serde"] },
       });
-      const { full } = createCrateLoader(deps);
+      const { full } = crateLoadersWith(deps);
 
       const both = Promise.all([full("anchor"), full("borsh")]);
       // Once per level of the graph: the crates, then their dependency
@@ -270,7 +274,7 @@ if (import.meta.vitest) {
     it("lets an empty ask wait on a full load in progress", async () => {
       const { fetchText, answerAll } = deferredFetch();
       const { deps, cachedNames, loadIntoAnalyzer } = setup({ fetchText });
-      const { full, empty } = createCrateLoader(deps);
+      const { full, empty } = crateLoadersWith(deps);
 
       const loads = Promise.all([full("serde"), empty("serde")]);
       await answerAll();
@@ -282,7 +286,7 @@ if (import.meta.vitest) {
 
     it("loads a name once when two empty asks overlap", async () => {
       const { deps, cachedNames, loadIntoAnalyzer } = setup({});
-      const { empty } = createCrateLoader(deps);
+      const { empty } = crateLoadersWith(deps);
 
       await Promise.all([empty("serde"), empty("serde")]);
 
@@ -293,7 +297,7 @@ if (import.meta.vitest) {
     it("keeps a full load that finishes before an earlier empty one", async () => {
       const names = gate();
       const { deps, cachedNames } = setup({ names: names.opened });
-      const { full, empty } = createCrateLoader(deps);
+      const { full, empty } = crateLoadersWith(deps);
 
       const named = empty("serde");
       await full("serde");
@@ -309,7 +313,7 @@ if (import.meta.vitest) {
         fetchText: failingFetch(),
         names: names.opened,
       });
-      const { full, empty } = createCrateLoader(deps);
+      const { full, empty } = crateLoadersWith(deps);
 
       const both = Promise.all([empty("serde"), full("serde")]);
       names.open();
@@ -321,10 +325,31 @@ if (import.meta.vitest) {
       expect(cachedNames.get("serde")).toBe("empty");
     });
 
+    it("keeps a failed load in progress until its other file settles", async () => {
+      let answerRs = () => {};
+      const fetchText = vi.fn((url: string) =>
+        url.endsWith(".toml")
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : new Promise<string>((resolve) => (answerRs = () => resolve(url)))
+      );
+      const { deps, cachedNames } = setup({ fetchText });
+      const { full } = crateLoadersWith(deps);
+
+      const first = full("serde");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const second = full("serde");
+      answerRs();
+      await Promise.all([first, second]);
+
+      // One `.rs` and one `.toml`: the second ask waited on the first
+      expect(fetchText).toHaveBeenCalledTimes(2);
+      expect(cachedNames.get("serde")).toBe("empty");
+    });
+
     it("settles every overlapping ask on a failed fetch, warning once", async () => {
       const fetchText = failingFetch();
       const { deps, cachedNames, warn } = setup({ fetchText });
-      const { full } = createCrateLoader(deps);
+      const { full } = crateLoadersWith(deps);
 
       await Promise.all([full("serde"), full("serde")]);
 
@@ -339,7 +364,7 @@ if (import.meta.vitest) {
       const { deps, cachedNames, loadIntoAnalyzer } = setup({
         panics: ["serde"],
       });
-      const { full } = createCrateLoader(deps);
+      const { full } = crateLoadersWith(deps);
 
       const results = await Promise.allSettled([full("serde"), full("serde")]);
       expect(results.map(({ status }) => status)).toEqual([
@@ -359,7 +384,7 @@ if (import.meta.vitest) {
         panics: ["serde"],
       });
 
-      await createCrateLoader(deps).full("anchor");
+      await crateLoadersWith(deps).full("anchor");
 
       expect(cachedNames.get("anchor")).toBe("full");
       expect(warn).toHaveBeenCalledTimes(1);
@@ -369,7 +394,7 @@ if (import.meta.vitest) {
     it("passes a transitive crate on as transitive", async () => {
       const { deps, loadIntoAnalyzer } = setup({});
 
-      await createCrateLoader(deps).transitive("serde_derive");
+      await crateLoadersWith(deps).transitive("serde_derive");
 
       expect(loadIntoAnalyzer).toHaveBeenCalledWith(
         expect.objectContaining({ name: "serde_derive", transitive: true })
@@ -381,7 +406,7 @@ if (import.meta.vitest) {
         needs: { a: ["b"], b: ["a"] },
       });
 
-      await createCrateLoader(deps).full("a");
+      await crateLoadersWith(deps).full("a");
 
       expect(cachedNames.get("a")).toBe("full");
       expect(cachedNames.get("b")).toBe("full");
@@ -393,7 +418,7 @@ if (import.meta.vitest) {
         .mockRejectedValueOnce(new TypeError("Failed to fetch"))
         .mockImplementation(async (url) => url);
       const { deps, cachedNames } = setup({ fetchText });
-      const { full } = createCrateLoader(deps);
+      const { full } = crateLoadersWith(deps);
 
       await full("serde");
       expect(cachedNames.get("serde")).toBe("empty");
@@ -410,7 +435,7 @@ if (import.meta.vitest) {
         fetchText,
         isFileMissing: () => true,
       });
-      const { full } = createCrateLoader(deps);
+      const { full } = crateLoadersWith(deps);
 
       await full("nope");
       // The first ask's `.rs` and `.toml`
