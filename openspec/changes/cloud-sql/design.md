@@ -187,7 +187,7 @@ database `postgres`, one built-in user `postgres`.
   for dbmate (the proxy carries the TLS). `preview.yml`, `preview-sweep.yml`, and
   `Makefile.vercel` call the generic names, chosen by `PREVIEW_DB_PROVIDER` in
   the workflows and `DB_PROVIDER` in the make targets.
-- **GitHub Actions reaches `solpg-preview` only.** A second Workload Identity
+- **`github-ci` reaches `solpg-preview` only.** A second Workload Identity
   pool provider trusts GitHub's OIDC issuer, with an attribute condition
   naming this repository, and `google-github-actions/auth` exchanges the job's
   token for `github-ci`, which holds Cloud SQL Client and Instance User on
@@ -210,23 +210,31 @@ database `postgres`, one built-in user `postgres`.
   depend on one operator's laptop (decided 2026-12-11, reversing "Migrating
   production from CI" as a non-goal). It runs only on `workflow_dispatch`,
   with two inputs: the branch whose `client-v2/db/migrations` to apply, and a
-  dry run. Three gates keep a branch's code away from production's identity:
-  each job's `if:` requires `github.ref` to be `master`, so only `master`'s
-  reviewed copy of the workflow and of the scripts runs; the `migrate` job
-  runs in the GitHub environment `production-db`, which admits
-  deployments from `master` only and waits for a required reviewer; and the
-  service account `github-migrate-production` may be impersonated by the
-  subject `repo:<repo>:environment:production-db` alone, which GitHub
-  puts in a job's token only once the environment has admitted it. That
+  dry run. The branch is the head branch of an open PR into `master`, read at
+  the PR's head commit, since PRs come from forks, or else a branch of this
+  repository. Two gates keep a branch's code, its own copy of the workflow
+  included, away from production's identity: the `migrate` job runs in the
+  GitHub environment `production-db`, which admits deployments from `master`
+  only and waits for a required reviewer; and the service account
+  `github-migrate-production` may be impersonated by the subject
+  `repo:<repo>:environment:production-db` alone, which GitHub puts in a job's
+  token only once the environment has admitted it. The jobs' `if:`s are no
+  gate, since a branch's copy carries its own; they make a dispatch of an
+  unchanged copy from another branch fail rather than end green. That
   account holds Cloud SQL Client and Instance User on `solpg` only, is an IAM
   database user there and a member of the production user's role, exactly as
   an operator is; no key, password or connection string is stored. The branch
-  input supplies the migrations directory and nothing else. A `plan` job,
-  without any Google identity, fails when the branch lacks one of `master`'s
-  migrations or changes one, and lists the migrations the branch adds in the
-  run's summary for the reviewer; the `migrate` job reads the commit the plan
-  read, lists what is pending on `solpg`, and runs `dbmate migrate`, never
-  `up`, under the production user's role. The production instance and
+  input supplies the migrations directory and nothing else, and `master`'s
+  scripts in `.github/scripts/` do the work. A `plan` job, without any Google
+  identity, compares versions, as dbmate does, not file names: it fails when
+  the branch lacks or changes one of `master`'s migrations, or adds one dbmate
+  would skip or whose version is not after `master`'s newest, and lists the
+  added migrations in the run's summary for the reviewer. The `migrate` job
+  reads the commit the plan read, lists what is pending on `solpg`, names an
+  added migration production already holds, refuses a pending version not
+  after every applied one, and runs `dbmate --strict migrate`, never `up`,
+  under the production user's role; a dry run warns that it migrated
+  nothing. The production instance and
   database come from the environment's variables, which a maintainer keeps
   equal to Production's on Vercel.
 - **A production migration has one target: the database production reads.**

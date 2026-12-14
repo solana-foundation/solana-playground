@@ -138,12 +138,14 @@ take only the chosen branch's migrations and apply them with
 #### Scenario: A branch's copy of the workflow is refused (manual)
 
 - **WHEN** `production-db.yml` is dispatched from any branch but `master`
-- **THEN** no job reaches Google Cloud
+- **THEN** the run fails at its first job, and no job obtains
+  `github-migrate-production` or reaches instance `solpg`
 
 #### Scenario: A branch behind master is refused (manual)
 
-- **WHEN** the branch input lacks one of `master`'s migrations, or changes
-  one
+- **WHEN** the branch input lacks one of `master`'s migrations, changes one,
+  or adds one whose name has no version or whose version is not after
+  `master`'s newest
 - **THEN** the `plan` job fails naming the migration, and `migrate` does not
   run
 

@@ -250,13 +250,14 @@ From the repository root, `make -f client-v2/Makefile.vercel migrate-production-
 migration as pending, and applies them after a typed `yes`. Run it again: it reports nothing to apply. Through the
 proxy, `\dt` on `solpg` shows every table owned by the production user.
 
-From then on, `migrate-production-db` migrates `solpg`, and so does `production-db.yml` once
-[Production migrations from GitHub Actions](#production-migrations-from-github-actions) is set up: it reads `DB_PROVIDER` and the `CLOUD_SQL_*` variables from
+From then on, `migrate-production-db` migrates `solpg`: it reads `DB_PROVIDER` and the `CLOUD_SQL_*` variables from
 the Production environment it pulls, prints the database and instance, starts the proxy as `gcloud`'s active
 account, lists the pending migrations, and applies them after a typed `yes`, under the production user's role, with
 `dbmate migrate`: unlike `up`, it fails on a missing database instead of creating one the operator owns. It needs
 `cloud-sql-proxy` and `psql` installed and `gcloud` logged in as an operator. While Production's `DB_PROVIDER` is
-`url` or unset, it migrates a Neon database instead.
+`url` or unset, it migrates a Neon database instead. Once [Production migrations from GitHub
+Actions](#production-migrations-from-github-actions) is set up, `production-db.yml` migrates `solpg` too, from the
+`production-db` environment's variables and never Neon.
 
 The first production deployment needs the rest of the Production environment (sign-in, the model key, Sentry); the
 [production runbook](production-runbook.md) sets it and deploys. Its `GET /api/sync` answers
@@ -451,21 +452,32 @@ Both statements need what step 12's do. Removing an operator reverses each line:
 
 `.github/workflows/production-db.yml` ("Production: migrate database") applies a branch's migrations to `solpg`
 without an operator's laptop: "migrate first, then merge to `master`", from the Actions tab. It is started by hand
-only, from `master`, with two inputs: the branch whose `client-v2/db/migrations` to apply, and a dry run. Its
-`plan` job fails when the branch lacks or changes one of `master`'s migrations, and lists the migrations the branch
-adds in the run's summary. Its `migrate` job waits for a reviewer of the `production-db` environment, then
-signs in as `github-migrate-production` through Workload Identity Federation, starts the Cloud SQL Auth Proxy, lists
-what is pending on `solpg` and applies it with `dbmate migrate`, under the production user's role, as
-`migrate-production-db` does. Nothing secret is stored in GitHub: every value below is an identifier.
+only, from `master`, with two inputs: the branch whose `client-v2/db/migrations` to apply, and a dry run. The branch
+is the head branch of an open PR into `master`, from any fork, read at the PR's head commit, or else a branch of
+this repository. A dispatch from any branch but `master` fails at once and migrates nothing.
 
-Three gates keep a branch's code away from this identity, each enforced by a different party:
+The `plan` job, without any Google identity, fails when the branch lacks or changes one of `master`'s migrations, or
+adds one whose name dbmate would skip or whose version is not after `master`'s newest; it lists the migrations the
+branch adds, with a link to the commit, in the run's summary. The `migrate` job waits for a reviewer of the
+`production-db` environment, then signs in as `github-migrate-production` through Workload Identity Federation,
+starts the Cloud SQL Auth Proxy and lists what is pending on `solpg`. It names any migration the branch adds that
+production already holds, since an edit made after it ran is never applied, and fails when a pending migration is
+not after every applied one. Then it applies them with `dbmate --strict migrate` under the production user's role,
+as `migrate-production-db` does, and writes production's status after the run, a failed one included. A dry run
+stops before applying and warns that production is not migrated. Nothing secret is stored in GitHub: every value
+below is an identifier. The scripts are `.github/scripts/production-db-plan.sh` and
+`.github/scripts/production-db-migrate.sh`, always run from `master`'s checkout.
 
-1. **The workflow.** Each job's `if:` requires `github.ref` to be `master`, so a branch's copy of the file does
-   nothing; the branch input supplies the migrations directory and no script.
-2. **GitHub.** The environment admits deployments from `master` only, and waits for a required reviewer.
-3. **Google Cloud.** `github-migrate-production` may be impersonated by the subject
+Two gates keep a branch's code, its own copy of the workflow included, away from this identity, each enforced by a
+different party:
+
+1. **GitHub.** The environment admits deployments from `master` only, and waits for a required reviewer.
+2. **Google Cloud.** `github-migrate-production` may be impersonated by the subject
    `repo:<REPO>:environment:production-db` alone, which GitHub writes into a job's token only once the
    environment has admitted the job.
+
+The jobs' `if:`s are no gate: a branch's copy of the workflow carries its own. They make a dispatch of an unchanged
+copy from another branch fail instead of ending green with nothing migrated.
 
 Steps 1 to 7 come first. Set these besides [Values used below](#values-used-below), with `REPO` the repository that
 runs the workflow, `solana-foundation/solana-playground`:
@@ -524,17 +536,23 @@ here too. None is a secret.
 
 **e. Check.** Actions → "Production: migrate database" → Run workflow, from `master`, branch `master`, dry run
 ticked. The `plan` job passes, `migrate` waits for approval; approved, its summary names `solpg` on the instance and
-reports nothing to apply. A dispatch from any other branch skips both jobs. The IAM side is in [Checks](#checks).
+reports nothing to apply. A dispatch from any other branch fails at its `refuse` job, and no job waits for approval.
+The IAM side is in [Checks](#checks).
 
 **Using it.** For a PR that adds a migration, once it is approved and rebased onto `master`: dispatch the workflow
-from `master` with the PR's branch, read the plan's summary, approve, and merge the PR once the run is green. A
-branch whose migration has been applied must not change that migration afterwards; a fix is a new migration.
+from `master` with the PR's head branch and dry run unticked, read the plan's summary, approve, and merge the PR once
+that run is green. A dry run, green or not, migrates nothing. Start one migration at a time: GitHub keeps one queued
+run per workflow and cancels it when a newer dispatch arrives. A branch whose migration has been applied must not
+change that migration afterwards; a fix is a new migration, and the run names an applied migration the branch adds
+so the reviewer can check it did not change.
 Removing the path reverses the steps: delete the environment, `gcloud iam service-accounts delete "$MIGRATE_SA"`,
 `gcloud sql users delete "$MIGRATE_DB_USER" --instance=solpg`, and remove its two conditioned project bindings.
 
 ## Checks
 
-Gate 1, no preview or CI identity on the production instance: every Cloud SQL binding of `vercel-preview` and
+Gate 1, no preview identity and no CI identity but `github-migrate-production` on the production instance (it
+needs `MIGRATE_SA` from [Production migrations from GitHub Actions](#production-migrations-from-github-actions)):
+every Cloud SQL binding of `vercel-preview` and
 `github-ci` names `solpg-preview`, and every one of `github-migrate-production` names `solpg`, which only the
 `production-db` environment's subject may impersonate.
 
