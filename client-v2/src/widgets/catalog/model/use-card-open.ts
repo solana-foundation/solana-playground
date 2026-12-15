@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
+import { isPlainRefusal } from "@/shared/lib/plain-refusal";
 
 import type { CardOpen } from "../ui/BaseCatalogGrid";
 import { catalogPage } from "./catalog-page";
@@ -31,8 +32,8 @@ export interface CardOpenOptions {
  * counted and closes the page (`onOpened`; New project's own page when the
  * cards sit there): the item it opened takes its place (and the lesson
  * already open changes no route that would). A failed one is logged,
- * counted and shown on its card; a cancelled one (`isCancel`) is none of
- * these.
+ * counted and shown on its card, and reported unless it is a plain refusal
+ * (`isPlainRefusal`); a cancelled one (`isCancel`) is none of these.
  */
 export const useCardOpen = (
   page: CatalogPage,
@@ -63,7 +64,14 @@ export const useCardOpen = (
     // Counted and closed outside the try: a throw from a listener there is
     // not this Open failing
     if (failure) {
-      log.error(failure.error, { report: true, context: { page, id } });
+      // A refusal the user can act on, such as a program with a file over
+      // the explorer's size limit, is shown on the card and is no fault of
+      // ours: a warning, never a report (HOO-3117)
+      if (isPlainRefusal(failure.error)) {
+        log.warn(failure.error, { context: { page, id } });
+      } else {
+        log.error(failure.error, { report: true, context: { page, id } });
+      }
       catalogTelemetry.track("catalog_open_failed", { page });
       const message =
         failure.error instanceof Error

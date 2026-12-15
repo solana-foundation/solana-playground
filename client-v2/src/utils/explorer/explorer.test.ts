@@ -5,13 +5,14 @@ import {
   clearFailures,
   getFailures,
 } from "../../features/persistence/model/diagnostics";
+import { isPlainRefusal } from "../../shared/lib/plain-refusal";
 import {
   initTelemetry,
   memoryProvider,
   resetTelemetry,
 } from "../../shared/lib/telemetry";
 import { requireFor } from "../../test-utils/require-for";
-import { PgExplorer } from "./explorer";
+import { ExplorerLimitError, PgExplorer } from "./explorer";
 import { PgWorkspace } from "./workspace";
 import { writeWorkspaceFile } from "./workspace-file";
 import { isFolderlessWrite } from "./workspace-folderless";
@@ -1973,5 +1974,25 @@ describe("a save into a workspace with no folder yet or any more", () => {
     await PgExplorer.deleteWorkspace("beta");
 
     expect(isFolderlessWrite(during)).toBe(true);
+  });
+});
+
+// The marker a catch that tests `isPlainRefusal`, such as a catalog card's
+// Open, reads to keep a limit out of error tracking; a test that builds the
+// shape by hand cannot see it drop (HOO-3117)
+describe("ExplorerLimitError", () => {
+  it("is a plain refusal, shown and never reported", () => {
+    const refusal = new ExplorerLimitError(
+      {
+        reason: "file-too-large",
+        path: "src/lib.rs",
+        size: 1,
+        max: 1,
+      } as never,
+      "src/lib.rs is 166 KB. A file can be at most 128 KB."
+    );
+
+    expect(isPlainRefusal(refusal)).toBe(true);
+    expect(refusal.name).toBe("ExplorerLimitError");
   });
 });

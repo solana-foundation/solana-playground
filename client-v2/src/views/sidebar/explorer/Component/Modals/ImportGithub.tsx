@@ -89,6 +89,7 @@ export const ImportGithub = () => {
                 framework.githubExample && (
                   <Example
                     key={framework.name}
+                    guard={guard}
                     name={framework.name}
                     icon={framework.icon}
                     circleImage={framework.circleImage}
@@ -145,9 +146,17 @@ interface ExampleProps {
   circleImage: Framework["circleImage"];
   /** The framework's example, so the row never reads an absent one */
   example: NonNullable<Framework["githubExample"]>;
+  /** The dialog's limit guard: a file over a limit shows in its `FieldError` */
+  guard: ReturnType<typeof useLimitRefusal>["guard"];
 }
 
-const Example: FC<ExampleProps> = ({ name, icon, circleImage, example }) => {
+const Example: FC<ExampleProps> = ({
+  name,
+  icon,
+  circleImage,
+  example,
+  guard,
+}) => {
   const id = useModalId();
   const title = `${name} – ${example.name}`;
   return (
@@ -174,10 +183,14 @@ const Example: FC<ExampleProps> = ({ name, icon, circleImage, example }) => {
           variant="outline"
           onClick={async () => {
             try {
-              await trackImport(() => PgGithub.import(example.url), "github");
+              await guard(() =>
+                trackImport(() => PgGithub.import(example.url), "github")
+              )();
             } catch (e) {
-              // Closing the program selection is a choice, not a failure
+              // Closing the program selection is a choice, not a failure; a
+              // file over a limit is shown in the dialog, as for a URL
               if (e instanceof ImportCancelledError) return;
+              if (e instanceof SubmitCancelled) return;
               throw e;
             }
             PgView.closeModal(IMPORTED, id);
