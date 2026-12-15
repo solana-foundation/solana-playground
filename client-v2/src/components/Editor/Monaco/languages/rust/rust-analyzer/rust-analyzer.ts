@@ -13,7 +13,8 @@ import {
 } from "../../../../../../utils";
 import { importTypes } from "../../common";
 import { crateLoadersWith, type CrateStatus } from "./crate-loads";
-import { trackStartWith } from "./status";
+import { PgAnalyzerStatus, trackStartWith } from "./status";
+import { callsWith, quietWhenDown } from "./worker-calls";
 
 const log = createLogger("editor:rust-analyzer");
 
@@ -97,7 +98,20 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   // unknown reasons. Retry until success in order to mitigate this problem.
   // The try interval should take into account the initial download time of the
   // Rust Analyzer WASM files(~9MB) on slower connections.
-  state = await PgCommon.tryUntilSuccess(createWorker, 10000);
+  const worker = await PgCommon.tryUntilSuccess(createWorker, 10000);
+  state = worker.state;
+
+  // A Rust panic leaves the analyzer unusable (`answerWith`). Until the start
+  // finishes, its own awaits reject and `trackStartWith` reports the failure;
+  // after it, the analyzer is stopped here and reported once
+  let stop: (() => void) | undefined;
+  worker.onDown((e) => {
+    worker.terminate();
+    if (!stop) return;
+    stop();
+    log.error(e, { report: true, context: { what: "Rust Analyzer panicked" } });
+    PgAnalyzerStatus.set({ kind: "failed" });
+  });
 
   transitiveCrates = await fetchTransitiveCrates();
 
@@ -156,50 +170,44 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   // a possible mismatch between the LSP and the client files before initialization
   const { dispose: disposeProviders } = registerProviders();
 
-  return {
-    dispose: () => {
-      disposeUpdateCurrentCrate();
-      disposeLoadLocalFiles();
-      disposeImportTypes();
-      disposeProviders();
-    },
+  stop = () => {
+    disposeUpdateCurrentCrate();
+    disposeLoadLocalFiles();
+    disposeImportTypes();
+    disposeProviders();
   };
+  return { dispose: stop };
 };
 
-/** Create Rust Analyzer web worker. */
+/**
+ * Create Rust Analyzer web worker.
+ *
+ * @returns once the worker is ready: the world state's methods as calls to
+ * the worker, `onDown` for a panic (`callsWith`), and `terminate`
+ */
 const createWorker = () => {
   const worker = new Worker(new URL("./worker.ts", import.meta.url));
-
-  const pendingResolve = {};
-  let id = 1;
-
-  const callWorker = async (method, ...args) => {
-    return new Promise((res) => {
-      pendingResolve[id] = res;
-      worker.postMessage({ method, args, id });
-      id += 1;
-    });
-  };
+  const calls = callsWith((call) => worker.postMessage(call));
 
   const proxyHandler = {
     get: (target, prop, receiver) => {
       if (prop === "then") return Reflect.get(target, prop, receiver);
-      return async (...args) => callWorker(prop, ...args);
+      return (...args) => calls.call(prop, args);
     },
   };
 
   let resolve;
   worker.onmessage = (ev) => {
     if (ev.data.id === "ra-worker-ready") {
-      resolve(new Proxy({}, proxyHandler));
+      resolve({
+        state: new Proxy({}, proxyHandler),
+        onDown: calls.onDown,
+        terminate: () => worker.terminate(),
+      });
       return;
     }
 
-    const pending = pendingResolve[ev.data.id];
-    if (pending) {
-      pending(ev.data.result);
-      delete pendingResolve[ev.data.id];
-    }
+    calls.receive(ev.data);
   };
 
   return new Promise((res) => {
@@ -310,19 +318,30 @@ const crates = crateLoadersWith({
 });
 
 /**
+ * Registers a Rust provider whose calls answer nothing once the analyzer is
+ * down (`quietWhenDown`)
+ *
+ * @param register a `monaco.languages.register*Provider` function
+ * @param provider the provider
+ * @returns the registration's disposable
+ */
+const registerQuietly = (register, provider) =>
+  register(LANGUAGE_ID, quietWhenDown(provider));
+
+/**
  * Register editor providers.
  *
  * @returns a disposable to remove all registered providers
  */
 const registerProviders = (): Disposable => {
   const disposables = [
-    monaco.languages.registerHoverProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerHoverProvider, {
       provideHover: async (_, pos) => {
         return await state.hover(pos.lineNumber, pos.column);
       },
     }),
 
-    monaco.languages.registerCodeLensProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerCodeLensProvider, {
       provideCodeLenses: async (model) => {
         const codeLenses = await state.codeLenses();
         return {
@@ -350,7 +369,7 @@ const registerProviders = (): Disposable => {
       },
     }),
 
-    monaco.languages.registerReferenceProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerReferenceProvider, {
       provideReferences: async (model, pos, { includeDeclaration }) => {
         const references = await state.references(
           pos.lineNumber,
@@ -363,7 +382,7 @@ const registerProviders = (): Disposable => {
       },
     }),
 
-    monaco.languages.registerInlayHintsProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerInlayHintsProvider, {
       provideInlayHints: async () => {
         const hints = await state.inlayHints();
         return {
@@ -399,13 +418,13 @@ const registerProviders = (): Disposable => {
       },
     }),
 
-    monaco.languages.registerDocumentHighlightProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerDocumentHighlightProvider, {
       provideDocumentHighlights: async (_, pos) => {
         return await state.references(pos.lineNumber, pos.column, true);
       },
     }),
 
-    monaco.languages.registerRenameProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerRenameProvider, {
       provideRenameEdits: async (model, pos, newName) => {
         const edits = await state.rename(pos.lineNumber, pos.column, newName);
         if (edits) {
@@ -422,7 +441,7 @@ const registerProviders = (): Disposable => {
       },
     }),
 
-    monaco.languages.registerCompletionItemProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerCompletionItemProvider, {
       triggerCharacters: [".", ":", "="],
       provideCompletionItems: async (_, pos) => {
         const suggestions = await state.completions(pos.lineNumber, pos.column);
@@ -430,7 +449,7 @@ const registerProviders = (): Disposable => {
       },
     }),
 
-    monaco.languages.registerSignatureHelpProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: ["(", ","],
       provideSignatureHelp: async (_, pos) => {
         const value = await state.signatureHelp(pos.lineNumber, pos.column);
@@ -438,41 +457,41 @@ const registerProviders = (): Disposable => {
       },
     }),
 
-    monaco.languages.registerDefinitionProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerDefinitionProvider, {
       provideDefinition: async (model, pos) => {
         const list = await state.definition(pos.lineNumber, pos.column);
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
       },
     }),
 
-    monaco.languages.registerTypeDefinitionProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerTypeDefinitionProvider, {
       provideTypeDefinition: async (model, pos) => {
         const list = await state.typeDefinition(pos.lineNumber, pos.column);
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
       },
     }),
 
-    monaco.languages.registerImplementationProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerImplementationProvider, {
       provideImplementation: async (model, pos) => {
         const list = await state.goToImplementation(pos.lineNumber, pos.column);
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
       },
     }),
 
-    monaco.languages.registerDocumentSymbolProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerDocumentSymbolProvider, {
       provideDocumentSymbols: async () => {
         return await state.documentSymbols();
       },
     }),
 
-    monaco.languages.registerOnTypeFormattingEditProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerOnTypeFormattingEditProvider, {
       autoFormatTriggerCharacters: [".", "="],
       provideOnTypeFormattingEdits: async (_, pos, ch) => {
         return await state.typeFormatting(pos.lineNumber, pos.column, ch);
       },
     }),
 
-    monaco.languages.registerFoldingRangeProvider(LANGUAGE_ID, {
+    registerQuietly(monaco.languages.registerFoldingRangeProvider, {
       provideFoldingRanges: async () => {
         return await state.foldingRanges();
       },

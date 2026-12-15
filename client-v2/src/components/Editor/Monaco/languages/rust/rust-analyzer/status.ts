@@ -43,7 +43,7 @@ const log = createLogger("rust-analyzer:start");
 /**
  * Runs the analyzer's start under the state the indicator reads: `off` where
  * the page cannot run it, `starting` while `start` runs, then `ready`, or
- * `failed` with the error logged and rethrown
+ * `failed` with the error reported once, resolving with nothing to dispose
  *
  * @param start what starts the analyzer
  * @returns a function taking `window.crossOriginIsolated`, which the worker needs
@@ -60,14 +60,15 @@ export const trackStartWith =
     try {
       started = await start();
     } catch (e) {
-      // Reported here: `Monaco`'s language init rethrows it from a listener
-      // nobody awaits, which reaches no error tracking
+      // Reported here and not rethrown: `Monaco`'s language init would wrap
+      // it in a new error from a listener nobody awaits, which the global
+      // handler reports a second time, as a fatal (SOLANA-PLAYGROUND-32)
       log.error(e instanceof Error ? e : new Error(String(e)), {
         report: true,
         context: { what: "start the Rust analyzer" },
       });
       PgAnalyzerStatus.set({ kind: "failed" });
-      throw e;
+      return { dispose: () => {} };
     }
     // Outside the `try`: a subscriber that throws is not a failed start
     PgAnalyzerStatus.set({ kind: "ready" });
@@ -115,11 +116,10 @@ if (import.meta.vitest) {
       expect(seen).toEqual(["idle", "starting", "ready"]);
     });
 
-    it("is failed when the start throws, and rethrows", async () => {
+    it("is failed when the start throws, and resolves instead of rethrowing", async () => {
       const boom = new Error("worker");
-      await expect(
-        trackStartWith(() => Promise.reject(boom))(true)
-      ).rejects.toBe(boom);
+      const started = await trackStartWith(() => Promise.reject(boom))(true);
+      expect(() => started.dispose()).not.toThrow();
       expect(PgAnalyzerStatus.get()).toEqual({ kind: "failed" });
     });
 
