@@ -1,4 +1,5 @@
 import { PgSession } from "@/features/auth";
+import { PgStageDeploy } from "@/features/deploy";
 import { createLogger } from "@/shared/lib/logger";
 import { setStaleReleaseBusy } from "@/shared/lib/stale-release";
 
@@ -563,7 +564,10 @@ export class PgFlow {
         // old answer.
         const run = PgFlow._running;
         if (run && out.at >= run.at) {
-          if (!out.failed) PgFlow._built = run.source;
+          if (!out.failed) {
+            PgFlow._built = run.source;
+            PgStageDeploy.forgetRebuild(out.workspace);
+          }
           PgFlow._running = undefined;
         }
         PgFlow._recheckSource();

@@ -810,6 +810,45 @@ describe("PgFlow.init wiring", () => {
     sub.dispose();
   });
 
+  it("answers a deploy's request for a new build only with a successful build", async () => {
+    const { PgStageDeploy } = await import("@/features/deploy");
+    const forget = vi.spyOn(PgStageDeploy, "forgetRebuild");
+    const { PgCommand, PgExplorer } = await import("../../../utils");
+    const buildOutputModule = await mockedBuildOutput();
+    const buildStart: { cb?: (input: unknown) => void } = {};
+    vi.mocked(PgCommand.build.onDidStart).mockImplementationOnce((cb) => {
+      buildStart.cb = cb as (input: unknown) => void;
+      return { dispose: vi.fn() };
+    });
+    const output: { cb?: (out: Partial<BuildOutput>) => void } = {};
+    vi.mocked(
+      buildOutputModule.PgBuildOutput.onDidChange
+    ).mockImplementationOnce((cb: (out: Partial<BuildOutput>) => void) => {
+      output.cb = cb;
+      return { dispose: vi.fn() };
+    });
+    vi.mocked(PgExplorer.onDidSwitchWorkspace).mockReturnValueOnce({
+      dispose: vi.fn(),
+    });
+
+    const sub = PgFlow.init();
+    const build = (failed: boolean) => {
+      requireFor("the build start listener PgFlow.init subscribed")(
+        buildStart.cb
+      )(undefined);
+      requireFor("the build output listener PgFlow.init subscribed")(output.cb)(
+        { stderr: "", failed, at: Date.now() + 1, workspace: "counter" }
+      );
+    };
+    build(true);
+    expect(forget).not.toHaveBeenCalled();
+    build(false);
+    expect(forget).toHaveBeenCalledWith("counter");
+
+    sub.dispose();
+    forget.mockRestore();
+  });
+
   it("leaves Deploy as it was when the deploy asks for a new build", async () => {
     const { PgCommand, PgExplorer, PgGlobal } = await import("../../../utils");
     PgGlobal.deployState = "ready";

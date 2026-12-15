@@ -35,11 +35,10 @@ export type StageStop =
       cluster: string | undefined;
       workspace: string | undefined;
     }
-  /** The program has to be built again; `at` is when the run stopped */
+  /** The program has to be built again; a successful build of it clears it */
   | {
       kind: "rebuild";
       message: string;
-      at: number;
       cluster: string | undefined;
       workspace: string | undefined;
     }
@@ -270,6 +269,21 @@ export class PgStageDeploy {
       }
     };
 
+  /**
+   * A build of `workspace` succeeded: a stop that asked for that build is
+   * answered
+   */
+  static forgetRebuild(workspace: string | null) {
+    const state = PgStageDeploy._state;
+    if (
+      state.phase === "stopped" &&
+      state.stop.kind === "rebuild" &&
+      state.stop.workspace === (workspace ?? undefined)
+    ) {
+      PgStageDeploy._set({ phase: "idle" });
+    }
+  }
+
   /** The user answered "The last build failed" */
   static answerStaleBuild(deploy: boolean) {
     const resolve = PgStageDeploy._staleResolve;
@@ -349,13 +363,7 @@ export class PgStageDeploy {
     if (error instanceof RebuildNeededError) {
       PgStageDeploy._set({
         phase: "stopped",
-        stop: {
-          kind: "rebuild",
-          message: error.message,
-          at: Date.now(),
-          cluster,
-          workspace,
-        },
+        stop: { kind: "rebuild", message: error.message, cluster, workspace },
       });
       return;
     }

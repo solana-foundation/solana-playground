@@ -21,11 +21,7 @@ const mocks = vi.hoisted(() => ({
   report: vi.fn(),
   markShown: vi.fn(),
   markUnavailable: vi.fn(),
-  flow: { build: "done", deploy: "active" } as {
-    build: string;
-    deploy: string;
-    buildStartedAt?: number;
-  },
+  flow: { build: "done", deploy: "active" },
   // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for a failed chain read, no keypair and no build
   programInfo: { onChain: null, pk: null, uuid: null as string | null },
   deployState: "ready",
@@ -400,7 +396,7 @@ describe("Deploy stage", () => {
     const message =
       "The build server no longer holds this program's build. Build it again, then deploy.";
     mocks.execute.mockRejectedValue(new RebuildNeededError(message));
-    let { unmount } = render(<Deploy onChangeNetwork={() => {}} />);
+    render(<Deploy onChangeNetwork={() => {}} />);
 
     await pressDeploy();
 
@@ -409,20 +405,11 @@ describe("Deploy stage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go to Build" }));
     expect(mocks.setStage).toHaveBeenCalledWith("build");
 
-    // The stage router mounts the stage again on the way back from Build
-    const remountAfterBuild = (build: string) => {
-      mocks.flow = { build, deploy: "active", buildStartedAt: Date.now() + 1 };
-      unmount();
-      return render(<Deploy onChangeNetwork={() => {}} />).unmount;
-    };
-    unmount = remountAfterBuild("failed");
+    // A successful build of another project answers nothing here
+    act(() => PgStageDeploy.forgetRebuild("another"));
     expect(screen.queryByText(message)).toBeTruthy();
-    unmount = remountAfterBuild("done");
+    act(() => PgStageDeploy.forgetRebuild("counter"));
     expect(screen.queryByText(message)).toBeNull();
-
-    // A press that only pauses a run leaves the stage idle for the next test
-    mocks.execute.mockResolvedValue(undefined);
-    await pressDeploy();
   });
 
   it("opens the console from Show full log after a failed deploy", () => {
