@@ -43,6 +43,10 @@ import { revealAtThird } from "./reveal-line";
 
 const log = createLogger("editor:monaco");
 
+// Before any TypeScript model exists: Monaco's own outline throws on nested
+// symbols (HOO-3168)
+initOutline();
+
 /**
  * Monaco paints its own canvas and cannot read CSS variables, so the theme's
  * values are resolved to hex against the current `<html>`. Monaco has no
@@ -104,9 +108,6 @@ const Monaco = () => {
     monaco.languages.typescript.javascriptDefaults.setCompilerOptions(
       compilerOptions
     );
-
-    // Monaco's own outline throws on nested symbols (HOO-3168)
-    initOutline();
 
     // Diagnostic options
     monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({

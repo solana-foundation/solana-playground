@@ -15,28 +15,29 @@ interface TextSpan {
 
 /**
  * TypeScript's navigation kinds as Monaco's own adapter maps them
- * (`outlineTypeTable` in `monaco-editor/esm/vs/language/typescript/tsMode.js`);
- * any other kind is shown as a variable, as there.
+ * (`outlineTypeTable` in `monaco-editor/esm/vs/language/typescript/tsMode.js`).
+ * A `Map`, not an object literal: TypeScript names a class constructor
+ * `"constructor"`, which an object would answer with `Object`.
  */
-const kindOf = (kind: string): monaco.languages.SymbolKind => {
-  const { SymbolKind } = monaco.languages;
-  const table: Record<string, monaco.languages.SymbolKind> = {
-    module: SymbolKind.Module,
-    class: SymbolKind.Class,
-    enum: SymbolKind.Enum,
-    interface: SymbolKind.Interface,
-    method: SymbolKind.Method,
-    property: SymbolKind.Property,
-    getter: SymbolKind.Property,
-    setter: SymbolKind.Property,
-    var: SymbolKind.Variable,
-    const: SymbolKind.Variable,
-    "local var": SymbolKind.Variable,
-    function: SymbolKind.Function,
-    "local function": SymbolKind.Function,
-  };
-  return table[kind] ?? SymbolKind.Variable;
-};
+const SYMBOL_KINDS = new Map<string, monaco.languages.SymbolKind>([
+  ["module", monaco.languages.SymbolKind.Module],
+  ["class", monaco.languages.SymbolKind.Class],
+  ["enum", monaco.languages.SymbolKind.Enum],
+  ["interface", monaco.languages.SymbolKind.Interface],
+  ["method", monaco.languages.SymbolKind.Method],
+  ["property", monaco.languages.SymbolKind.Property],
+  ["getter", monaco.languages.SymbolKind.Property],
+  ["setter", monaco.languages.SymbolKind.Property],
+  ["var", monaco.languages.SymbolKind.Variable],
+  ["const", monaco.languages.SymbolKind.Variable],
+  ["local var", monaco.languages.SymbolKind.Variable],
+  ["function", monaco.languages.SymbolKind.Function],
+  ["local function", monaco.languages.SymbolKind.Function],
+]);
+
+/** Any kind the table does not name is shown as a variable, as in Monaco */
+const kindOf = (kind: string) =>
+  SYMBOL_KINDS.get(kind) ?? monaco.languages.SymbolKind.Variable;
 
 /**
  * Convert a navigation tree into document symbols, each child naming its
@@ -47,11 +48,11 @@ const kindOf = (kind: string): monaco.languages.SymbolKind => {
  * "Cannot access 'p' before initialization" (minified) in production
  * (SOLANA-PLAYGROUND-4S, HOO-3168). Here the parent's name is passed down.
  */
-export const convertNavigationTree = (
+const convertNavigationTree = (
   toRange: (span: TextSpan) => monaco.IRange,
   root: NavigationTree
 ): monaco.languages.DocumentSymbol[] => {
-  const convert =
+  const convertWithin =
     (containerName: string | undefined) =>
     (item: NavigationTree): monaco.languages.DocumentSymbol => {
       const range = toRange(item.spans[0]);
@@ -62,11 +63,11 @@ export const convertNavigationTree = (
         range,
         selectionRange: range,
         tags: [],
-        children: item.childItems?.map(convert(item.text)),
+        children: item.childItems?.map(convertWithin(item.text)),
         containerName,
       };
     };
-  return root.childItems?.map(convert(undefined)) ?? [];
+  return root.childItems?.map(convertWithin(undefined)) ?? [];
 };
 
 type WorkerGetter = () => Promise<
@@ -75,6 +76,7 @@ type WorkerGetter = () => Promise<
   ) => Promise<monaco.languages.typescript.TypeScriptWorker>
 >;
 
+/** Monaco's `OutlineAdapter.provideDocumentSymbols`, with the converter above */
 const providerFor = (
   getWorker: WorkerGetter
 ): monaco.languages.DocumentSymbolProvider => ({
@@ -103,12 +105,16 @@ let isInitialized = false;
  * `convertNavigationTree` for why. Only `documentSymbols` is switched off in
  * the mode configuration, so every other language feature stays Monaco's.
  *
+ * Call it at module scope of every module that creates TypeScript or
+ * JavaScript models, before the first one exists: Monaco registers its
+ * providers once, when the language is first used (`setupMode` in
+ * `tsMode.js`), and a later `setModeConfiguration` no longer removes them.
+ *
  * Drop this when Monaco is upgraded to a version whose `OutlineAdapter` no
  * longer reads `result2` in its own initializer.
  */
 export const initOutline = () => {
   if (isInitialized) return;
-  isInitialized = true;
 
   const { typescript } = monaco.languages;
   const languages = [
@@ -133,4 +139,5 @@ export const initOutline = () => {
       providerFor(getWorker)
     );
   }
+  isInitialized = true;
 };
