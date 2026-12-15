@@ -133,7 +133,7 @@ const capture = (entry: LogEntry) =>
     if (entry.error) {
       const { error } = entry;
       const isFrameless = !hasOwnFrames(error);
-      // With no frames to group by, the namespace is what tells causes apart
+      // Its frames, if any, are the log call's and not the throw's, so the namespace is what tells causes apart
       if (isFrameless)
         scope.setFingerprint([entry.ns, error.name, error.message]);
       Sentry.captureException(
@@ -151,10 +151,10 @@ const capture = (entry: LogEntry) =>
       );
     } else {
       const message = entry.message ?? "";
-      // Its text groups it, so a reported message keeps variable parts in `context`
+      // The text groups a message, so a reported one keeps variable parts in `context`
       scope.setFingerprint([entry.ns, "message", message]);
-      // Not `captureMessage`: its frames are taken in here, and Sentry titles
-      // them by the reporter's `withScope` (SOLANA-PLAYGROUND-4M, -4N, -40)
+      // Not `captureMessage`: Sentry takes that event's frames inside this
+      // reporter and titles the event `withScope` (SOLANA-PLAYGROUND-4M, -4N, -40)
       Sentry.captureException(
         plainError({ name: entry.ns, message, callSite: entry.callSite })
       );

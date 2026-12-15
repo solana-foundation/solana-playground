@@ -149,6 +149,13 @@ if (import.meta.vitest) {
       const body =
         '[{\n  "error": {\n    "code": 400,\n    "message": "Please pass a valid API key",\n    "status": "INVALID_ARGUMENT"\n  }\n}\n]';
       expect(failureKindOf(400, body)).toBe("key-refused");
+      expect(isReportedFailure(failureKindOf(400, body), 400)).toBe(false);
+    });
+
+    it("a 400 that only mentions an API key elsewhere stays invalid", () => {
+      const body =
+        '{"error":{"code":400,"message":"Invalid value at tools[0]: api key field is unsupported","status":"INVALID_ARGUMENT"}}';
+      expect(failureKindOf(400, body)).toBe("invalid");
     });
 
     it("a key without access to the model says so (Spec 08)", () => {

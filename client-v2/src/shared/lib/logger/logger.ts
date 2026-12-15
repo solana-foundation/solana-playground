@@ -25,8 +25,9 @@ export const toError = (value: unknown): Error =>
  * The `Error` a logged value becomes. `null` and `undefined` carry no message
  * and no stack, and `toError` turned them into "Error: null" with nothing to
  * say who logged them (Sentry SOLANA-PLAYGROUND-19, -1F, -1G); this message
- * names the namespace that logged one, or says that nothing caught it, and
- * the stack is taken here, at the log call.
+ * names the namespace that logged one, or says that nothing caught it. The
+ * logger method then restarts the stack of an `Error` made here at its caller
+ * (`stackBelow`).
  *
  * @param from the namespace that logged the value, or `unhandled` when the
  * global handler did
@@ -44,24 +45,26 @@ const toErrorFor =
   };
 
 /**
- * The stack at a log call, starting at the logger's caller. Sentry would
- * otherwise attach frames taken inside the reporter (`withScope`, `capture`,
- * `log`, `deliver`, `send`), the same for every caller, and Chrome's 10-frame
- * limit cut the caller off (SOLANA-PLAYGROUND-4M, -4N, -40). Where the engine
- * has no `captureStackTrace` the logger's own frames stay on top, and the
- * caller's follow them.
+ * Retakes `target`'s stack at the log call, starting at the logger's caller.
+ * Sentry would otherwise attach frames taken inside the reporter, the same
+ * for every caller, and Chrome's 10-frame limit cut the caller off
+ * (SOLANA-PLAYGROUND-4M, -4N, -40). Where the engine has no
+ * `captureStackTrace` the stack is left as it was: the logger's own frames on
+ * top, the caller's below them.
  *
  * @param below the logger method called; it and every frame above it are left out
- * @returns an `Error` carrying only that stack
+ * @returns `target`
  */
-const callSiteBelow = (below: (...args: never[]) => void): Error => {
-  const site = new Error();
+const stackBelow = <T extends object>(
+  below: (...args: never[]) => void,
+  target: T
+): T => {
   (
     Error as {
       captureStackTrace?: (target: object, below?: unknown) => void;
     }
-  ).captureStackTrace?.(site, below);
-  return site;
+  ).captureStackTrace?.(target, below);
+  return target;
 };
 
 const deliver = (entry: LogEntry, to: LogProvider[]) => {
@@ -190,19 +193,26 @@ export const createLogger = (ns: Namespace): Log => {
       report,
       unhandled,
       // A global handler's caller is the handler itself, which says nothing
-      ...(report && !unhandled && { callSite: callSiteBelow(below) }),
+      ...(report && !unhandled && { callSite: stackBelow(below, new Error()) }),
     };
   };
 
-  // Each method names itself as `below`, so the call site starts at its caller
+  // Each method names itself as `below`, so a stack taken here starts at its caller
   const log: Log = {
     panic: (error, options) => {
       const from = options?.unhandled ? "unhandled" : options?.ns ?? ns;
-      const fields = { error: toErrorFor(from)(error) };
+      const made = toErrorFor(from)(error);
+      // An `Error` made of a logged non-Error starts at the caller too
+      const fields = {
+        error: made === error ? made : stackBelow(log.panic, made),
+      };
       send(entry({ level: "panic", options, fields, below: log.panic }));
     },
     error: (error, options) => {
-      const fields = { error: toErrorFor(options?.ns ?? ns)(error) };
+      const made = toErrorFor(options?.ns ?? ns)(error);
+      const fields = {
+        error: made === error ? made : stackBelow(log.error, made),
+      };
       send(entry({ level: "error", options, fields, below: log.error }));
     },
     warn: (message, options) => {
@@ -283,22 +293,74 @@ if (import.meta.vitest) {
       function errsFromHere() {
         Logger.error(new Error("x"), { report: true });
       }
-      const firstFrameOf = (entry: LogEntry) =>
-        entry.callSite?.stack
-          ?.split("\n")
-          .find((line) => line.trim().startsWith("at "));
+      function panicsFromHere() {
+        Logger.panic(new Error("x"));
+      }
+      function logsAStringFromHere() {
+        Logger.error("push rejected", { report: true });
+      }
+      function logsUndefinedFromHere() {
+        Logger.error(undefined, { report: true });
+      }
+      const firstFrameOf = (stack: string | undefined) =>
+        stack?.split("\n").find((line) => line.trim().startsWith("at "));
 
       it.each([
         { level: "warn", call: warnsFromHere },
         { level: "error", call: errsFromHere },
+        { level: "panic", call: panicsFromHere },
       ])(
         "should start a $level's stack at the caller, not in the logger",
         ({ call }) => {
           call();
 
-          expect(firstFrameOf(logged.entries[0])).toContain(call.name);
+          expect(firstFrameOf(logged.entries[0].callSite?.stack)).toContain(
+            call.name
+          );
         }
       );
+
+      it.each([
+        { value: "a string", call: logsAStringFromHere },
+        { value: "undefined", call: logsUndefinedFromHere },
+      ])(
+        "should start the stack of the Error it makes of $value at the caller",
+        ({ call }) => {
+          call();
+
+          expect(firstFrameOf(logged.entries[0].error?.stack)).toContain(
+            call.name
+          );
+        }
+      );
+
+      it("should leave a logged Error's own stack alone", () => {
+        const thrown = new Error("x");
+        const { stack } = thrown;
+        Logger.error(thrown, { report: true });
+
+        expect(logged.entries[0].error?.stack).toBe(stack);
+      });
+
+      it("should still take one, with the caller below the logger's frames, where the engine has no captureStackTrace", () => {
+        const original = Error.captureStackTrace;
+        Object.defineProperty(Error, "captureStackTrace", {
+          value: undefined,
+          configurable: true,
+          writable: true,
+        });
+        try {
+          warnsFromHere();
+        } finally {
+          Object.defineProperty(Error, "captureStackTrace", {
+            value: original,
+            configurable: true,
+            writable: true,
+          });
+        }
+
+        expect(logged.entries[0].callSite?.stack).toContain("warnsFromHere");
+      });
 
       it("should take none for an entry that is not reported", () => {
         Logger.warn("clipboard unavailable");

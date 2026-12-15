@@ -818,6 +818,23 @@ describe("reporter scrub", () => {
       ]);
     });
 
+    it("should keep an error's own frames over the log call's", async () => {
+      const thrown = siteIn("throwsHere");
+      thrown.message = "bad";
+      reporter.capture({
+        ns: "wallet:connect",
+        level: "error",
+        error: thrown,
+        callSite: siteIn("catchesHere"),
+        report: true,
+        unhandled: false,
+      });
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(topFunctionOf(exception)).toContain("throwsHere");
+    });
+
     it("should leave an error with frames of its own to Sentry's default grouping", async () => {
       captureAs("wallet:connect", new Error("bad"));
       await Sentry.flush();

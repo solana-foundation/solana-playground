@@ -16,9 +16,11 @@ export interface LogEntry {
   /** Came from a global handler, not from a `catch` */
   unhandled: boolean;
   /**
-   * The stack at the log call, its newest frame the caller's; taken only for a
-   * reported entry from a `catch`. The reporter sends it as the source of a
-   * message, and of an error that has no frames of its own
+   * The stack at the log call, taken for a reported entry that did not come
+   * from a global handler. Its newest frame is the logger's caller, or, on an
+   * engine without `Error.captureStackTrace`, the logger's own frames sit
+   * above the caller's. The reporter sends it as the source of a message, and
+   * of an error that has no frames of its own
    */
   callSite?: Error;
 }
