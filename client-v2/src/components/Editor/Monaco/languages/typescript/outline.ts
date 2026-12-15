@@ -52,7 +52,7 @@ const convertNavigationTree = (
   toRange: (span: TextSpan) => monaco.IRange,
   root: NavigationTree
 ): monaco.languages.DocumentSymbol[] => {
-  const convertWithin =
+  const convertFor =
     (containerName: string | undefined) =>
     (item: NavigationTree): monaco.languages.DocumentSymbol => {
       const range = toRange(item.spans[0]);
@@ -63,11 +63,11 @@ const convertNavigationTree = (
         range,
         selectionRange: range,
         tags: [],
-        children: item.childItems?.map(convertWithin(item.text)),
+        children: item.childItems?.map(convertFor(item.text)),
         containerName,
       };
     };
-  return root.childItems?.map(convertWithin(undefined)) ?? [];
+  return root.childItems?.map(convertFor(undefined)) ?? [];
 };
 
 type WorkerGetter = () => Promise<
