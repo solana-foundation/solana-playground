@@ -4,17 +4,18 @@ import {
   isProgramElf,
   sbpfVersionOf,
 } from "@/entities/program-binary";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, toError } from "@/shared/lib/logger";
 
 import {
-  PgCommand,
   PgConnection,
   PgExplorer,
+  PgGlobal,
   PgProgramInfo,
   PgServer,
   PgTerminal,
 } from "../../utils";
 import { isNotBuiltError } from "../../utils/server-error";
+import { isStopped } from "../../utils/stopped";
 
 const log = createLogger("deploy:check-binary");
 
@@ -33,20 +34,12 @@ type Verdict =
   | { kind: "deployable" }
   | { kind: "refused"; version: number; isAssumed: boolean };
 
-/** Why a Playground build has to be built again before it can deploy */
+/** Why a Playground build cannot deploy as it is */
 type StaleBuild =
   | { kind: "not-built" }
   | { kind: "refused"; version: number; isAssumed: boolean };
 
 const DEPLOYABLE: Verdict = { kind: "deployable" };
-
-/** The warning line before the rebuild a stale build starts */
-const staleBuildLine = (stale: StaleBuild) =>
-  stale.kind === "not-built"
-    ? "Warning: The build server holds no binary for this program's build. Building it again."
-    : `Warning: This build is sBPF v${stale.version}, which the cluster ${
-        stale.isAssumed ? "may refuse" : "refuses"
-      }. Building it again.`;
 
 /** How a refusal reads in an error: as fact, or as what could not be checked */
 const refusalOf = ({
@@ -60,6 +53,21 @@ const refusalOf = ({
     ? `sBPF v${version}, which this cluster may not deploy (SIMD-0500; its feature could not be read)`
     : `sBPF v${version}, which this cluster no longer deploys (SIMD-0500)`;
 
+/**
+ * Why a Playground build stops the deploy. The user builds again from the
+ * Build step, then deploys: the deploy never builds on its own. A server
+ * that still builds an old version makes the same build again, so a refusal
+ * also names a server that builds v3.
+ */
+const staleBuildError = (stale: StaleBuild) =>
+  stale.kind === "not-built"
+    ? "The build server no longer holds this program's build. Build it again, then deploy."
+    : `This build is ${refusalOf(
+        stale
+      )}. Build it again, then deploy; if the new build is still sBPF v${
+        stale.version
+      }, choose a build server that builds sBPF v3, such as the Solana Foundation's.`;
+
 const fetchServerBuild = async (uuid: string): Promise<ServerBuild> => {
   try {
     return { kind: "bytes", bytes: await PgServer.deploy(uuid) };
@@ -70,9 +78,9 @@ const fetchServerBuild = async (uuid: string): Promise<ServerBuild> => {
 };
 
 /**
- * Whether the selected cluster deploys the binary. The feature is read only
- * for sBPF v0 to v2, so a v3 deploy makes no extra call; a binary whose
- * version cannot be read goes on, and the cluster judges it. When the
+ * Whether the selected cluster deploys the binary, a program ELF. The feature
+ * is read only for sBPF v0 to v2, so a v3 deploy makes no extra call; flags
+ * no loader version knows go on, and the cluster judges them. When the
  * feature cannot be read, an old version counts as refused, as every public
  * cluster refuses it, and the terminal says the refusal was not checked.
  */
@@ -84,8 +92,11 @@ const fetchVerdict = async (bytes: Uint8Array): Promise<Verdict> => {
       ? { kind: "refused", version, isAssumed: false }
       : DEPLOYABLE;
   } catch (e) {
-    log.warn("could not read whether the cluster refuses old sBPF", {
-      context: { error: e, version },
+    log.warn(toError(e), {
+      context: {
+        during: "reading whether the cluster refuses old sBPF",
+        version,
+      },
     });
     PgTerminal.println(
       PgTerminal.warning(
@@ -112,19 +123,27 @@ const fetchServerVerdict = async (
       context: { uuid, length: bytes.length },
     });
     throw new Error(
-      "The build server answered with something that is not a program binary. Build again, then deploy."
+      "The build server answered with something that is not a program binary. Build again, then deploy; if it repeats, check the build server in Settings."
     );
   }
   return fetchVerdict(bytes);
 };
 
-const fetchStaleBuild = async (
-  uuid: string
-): Promise<StaleBuild | undefined> => {
-  const build = await fetchServerBuild(uuid);
-  if (build.kind === "not-built") return { kind: "not-built" };
-  const verdict = await fetchServerVerdict(uuid, build.bytes);
-  return verdict.kind === "refused" ? verdict : undefined;
+/**
+ * The Playground build the last check passed, which the handler uploads
+ * instead of downloading it again. Nothing builds between the check and the
+ * handler, so the build under the same `uuid` is still this one.
+ */
+let checked: { uuid: string; bytes: Uint8Array } | undefined;
+
+/**
+ * The bytes the last check passed for this build, once: a later deploy
+ * checks again before it uploads anything
+ */
+export const takeCheckedBinary = (uuid: string) => {
+  const taken = checked;
+  checked = undefined;
+  return taken?.uuid === uuid ? taken.bytes : undefined;
 };
 
 /** The project and network a check starts on */
@@ -134,47 +153,67 @@ const startOf = () => ({
 });
 
 /**
- * Stops a deploy whose project or network changed during its check: the
- * verdict, or a rebuild, would then belong to another program or cluster
- * than the one the deploy goes on with
+ * Why a deploy whose project or network changed during its check stops: the
+ * verdict would then belong to another program or cluster than the one the
+ * deploy goes on with. `undefined` when neither moved.
  */
-const throwIfMoved = (start: ReturnType<typeof startOf>) => {
+const movedSince = (start: ReturnType<typeof startOf>) => {
   if (PgExplorer.currentWorkspaceId !== start.workspace) {
-    throw new Error(
-      "The project changed while the deploy checked its binary. Open the project to deploy, then deploy again."
-    );
+    return "The project changed while the deploy checked its binary. Open the project to deploy, then deploy again.";
   }
   // A commitment change makes a new connection to the same endpoint
   if (PgConnection.current.rpcEndpoint !== start.endpoint) {
-    throw new Error(
-      "The network changed while the deploy checked its binary. Deploy again."
-    );
+    return "The network changed while the deploy checked its binary. Deploy again.";
   }
+  return undefined;
 };
 
 /**
  * Checks the binary a deploy would upload, before any SOL moves. Since
  * SIMD-0500 a cluster refuses sBPF v0 to v2 programs at the deploy
  * instruction, after the buffer is paid for and written. A Playground build
- * the server does not hold, or one the cluster refuses, is built again; an
- * imported binary, or a build server that still builds an old version, stops
- * the deploy with what to do. The project and the network stay as they were
- * when the check began, or the deploy stops.
+ * the server does not hold, or one the cluster refuses, and an imported
+ * binary the cluster refuses stop the deploy with what to do; the check
+ * never builds, so the user builds again before deploying. The project and
+ * the network stay as they were when the check began, or the deploy stops.
+ * A deploy call that pauses or resumes a run under way checks nothing.
  */
 export async function checkBinary() {
+  if (PgGlobal.deployState !== "ready") return;
+  checked = undefined;
   const start = startOf();
+  let passed: { uuid: string; bytes: Uint8Array } | undefined;
   try {
-    await checkCurrentBinary();
-  } finally {
-    // A move explains whatever the check ended with, so it is thrown instead
-    throwIfMoved(start);
+    passed = await checkCurrentBinary();
+  } catch (e) {
+    // A stop explains itself, whatever moved meanwhile
+    if (isStopped(e)) throw e;
+    const moved = movedSince(start);
+    if (moved === undefined) throw e;
+    // A move explains whatever the check ended with; what it hides is logged
+    log.warn("a project or network change replaced the check's failure", {
+      context: { replaced: toError(e).message },
+    });
+    throw new Error(moved, { cause: e });
   }
+  const moved = movedSince(start);
+  if (moved !== undefined) throw new Error(moved);
+  checked = passed;
 }
 
-async function checkCurrentBinary() {
+/** Checks the binary; returns a Playground build it passed, for the upload */
+async function checkCurrentBinary(): Promise<
+  { uuid: string; bytes: Uint8Array } | undefined
+> {
   // The same source `processDeploy` uploads: imported bytes, even empty ones
   const imported = PgProgramInfo.importedProgram?.bytes;
   if (imported !== undefined) {
+    // A program is always an ELF; anything else pays for a buffer the loader refuses
+    if (!isProgramElf(imported)) {
+      throw new Error(
+        "The imported file is not a program binary. Import the `.so` that `cargo build-sbf` writes, then deploy."
+      );
+    }
     const verdict = await fetchVerdict(imported);
     if (verdict.kind === "refused") {
       throw new Error(
@@ -183,37 +222,17 @@ async function checkCurrentBinary() {
         )}. Build it with \`cargo build-sbf --arch v3\` and import it again.`
       );
     }
-    return;
+    return undefined;
   }
 
   // `checkProgram` builds first when there is no build
-  if (!PgProgramInfo.uuid) return;
-  const stale = await fetchStaleBuild(PgProgramInfo.uuid);
-  if (stale === undefined) return;
-
-  PgTerminal.println(PgTerminal.warning(staleBuildLine(stale)), {
-    noColor: true,
-  });
-  await PgCommand.build.execute();
-
   const { uuid } = PgProgramInfo;
-  if (PgProgramInfo.lastBuildFailed || !uuid) {
-    throw new Error(
-      "The program did not build. Fix the build errors, then deploy again."
-    );
+  if (!uuid) return undefined;
+  const build = await fetchServerBuild(uuid);
+  if (build.kind === "not-built") {
+    throw new Error(staleBuildError({ kind: "not-built" }));
   }
-  const rebuilt = await fetchServerBuild(uuid);
-  if (rebuilt.kind === "not-built") {
-    throw new Error(
-      "The build server holds no binary for the build it just made. Build again, then deploy."
-    );
-  }
-  const verdict = await fetchServerVerdict(uuid, rebuilt.bytes);
-  if (verdict.kind === "refused") {
-    throw new Error(
-      `The build server built the program as ${refusalOf(
-        verdict
-      )}. Choose a build server that builds sBPF v3, such as the Solana Foundation's, then deploy again.`
-    );
-  }
+  const verdict = await fetchServerVerdict(uuid, build.bytes);
+  if (verdict.kind === "refused") throw new Error(staleBuildError(verdict));
+  return { uuid, bytes: build.bytes };
 }

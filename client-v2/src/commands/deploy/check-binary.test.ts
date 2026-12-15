@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PgServerError } from "../../utils/server-error";
+import { StoppedError } from "../../utils/stopped";
 
 /** What each test sets: the program, the server's builds, the cluster */
 const env = vi.hoisted(() => ({
@@ -11,15 +12,19 @@ const env = vi.hoisted(() => ({
   lastBuildFailed: false,
   /** What `PgServer.deploy` answers, one entry per call */
   serverBuilds: [] as Array<Uint8Array | Error>,
+  /** The `uuid` of each download, in order */
+  downloads: [] as string[],
   /** Whether the cluster's SIMD-0500 feature is active; an `Error` fails the read */
   refused: true as boolean | Error,
   workspace: "project-a" as string | undefined,
+  deployState: "ready" as string,
+  /** What a download does first, such as opening another project */
+  onDownload: () => undefined as void,
   endpoint: "https://selected.test",
-  /** What a build does to the program info */
-  onBuild: () => undefined as void,
 }));
 
-const build = vi.hoisted(() => vi.fn(async () => env.onBuild()));
+/** A build the check must never start: the user builds from the Build step */
+const build = vi.hoisted(() => vi.fn());
 /** The selected connection, which the feature read must be given */
 const connection = vi.hoisted(() => ({
   cluster: "selected",
@@ -34,10 +39,21 @@ const fetchIsOldSbpfRefused = vi.hoisted(() =>
   })
 );
 const println = vi.hoisted(() => vi.fn());
+const log = vi.hoisted(() => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
 
 vi.mock("../../utils", () => ({
   PgCommand: { build: { execute: build } },
   PgConnection: { current: connection },
+  PgGlobal: {
+    get deployState() {
+      return env.deployState;
+    },
+  },
   PgExplorer: {
     get currentWorkspaceId() {
       return env.workspace;
@@ -55,7 +71,9 @@ vi.mock("../../utils", () => ({
     },
   },
   PgServer: {
-    deploy: vi.fn(async () => {
+    deploy: vi.fn(async (uuid: string) => {
+      env.downloads.push(uuid);
+      env.onDownload();
       const next = env.serverBuilds.shift();
       if (next === undefined) throw new Error("no build stubbed");
       if (next instanceof Error) throw next;
@@ -70,6 +88,13 @@ vi.mock("@/entities/program-binary", async (importOriginal) => {
     typeof import("@/entities/program-binary")
   >();
   return { isOldSbpf, isProgramElf, sbpfVersionOf, fetchIsOldSbpfRefused };
+});
+
+vi.mock("@/shared/lib/logger", async (importOriginal) => {
+  const { toError } = await importOriginal<
+    typeof import("@/shared/lib/logger")
+  >();
+  return { toError, createLogger: () => log };
 });
 
 /** A 64-bit ELF header that declares sBPF `version` */
@@ -96,18 +121,29 @@ const runCheck = async () => {
   );
 };
 
-beforeEach(() => {
+/** The bytes the handler would take for the build `uuid` */
+const takeChecked = async (uuid: string) => {
+  const { takeCheckedBinary } = await import("./check-binary");
+  return takeCheckedBinary(uuid);
+};
+
+beforeEach(async () => {
   env.importedBytes = undefined;
   env.uuid = "uuid-a";
   env.lastBuildFailed = false;
   env.serverBuilds = [];
+  env.downloads = [];
   env.refused = true;
   env.workspace = "project-a";
+  env.deployState = "ready";
+  env.onDownload = () => undefined;
   env.endpoint = "https://selected.test";
-  env.onBuild = () => undefined;
   build.mockClear();
   println.mockClear();
   fetchIsOldSbpfRefused.mockClear();
+  Object.values(log).forEach((spy) => spy.mockClear());
+  // No bytes a test left behind reach the next one
+  await takeChecked("");
 });
 
 /** The warning lines the check printed */
@@ -120,41 +156,72 @@ describe("client-v2-deploy: A v3 build", () => {
     expect(await runCheck()).toBeUndefined();
     expect(build).not.toHaveBeenCalled();
     expect(fetchIsOldSbpfRefused).not.toHaveBeenCalled();
+    expect(env.downloads).toEqual(["uuid-a"]);
+  });
+
+  it("hands the checked bytes to the upload once, so they are not downloaded twice", async () => {
+    const bytes = elfOf(3);
+    env.serverBuilds = [bytes];
+
+    await runCheck();
+
+    expect(await takeChecked("uuid-a")).toBe(bytes);
+    expect(await takeChecked("uuid-a")).toBeUndefined();
+  });
+
+  it("hands nothing over for another build", async () => {
+    env.serverBuilds = [elfOf(3)];
+
+    await runCheck();
+
+    expect(await takeChecked("uuid-b")).toBeUndefined();
+  });
+
+  it("goes on after the last build failed when the last good build is v3", async () => {
+    env.lastBuildFailed = true;
+    env.serverBuilds = [elfOf(3)];
+
+    expect(await runCheck()).toBeUndefined();
+    expect(build).not.toHaveBeenCalled();
+    expect(env.serverBuilds).toEqual([]);
   });
 });
 
 describe("client-v2-deploy: A build the server no longer holds", () => {
-  it("warns, builds again and checks the new build", async () => {
-    env.serverBuilds = [notBuilt(), elfOf(3)];
+  it("stops without building, asking for a build first", async () => {
+    env.serverBuilds = [notBuilt()];
 
-    expect(await runCheck()).toBeUndefined();
-    expect(build).toHaveBeenCalledTimes(1);
-    expect(env.serverBuilds).toEqual([]);
-    expect(warnings()).toEqual([
-      "warning: Warning: The build server holds no binary for this program's build. Building it again.",
-    ]);
+    expect(await runCheck()).toMatchObject({
+      message:
+        "The build server no longer holds this program's build. Build it again, then deploy.",
+    });
+    expect(build).not.toHaveBeenCalled();
+    expect(await takeChecked("uuid-a")).toBeUndefined();
   });
 });
 
 describe("client-v2-deploy: A build the cluster refuses", () => {
-  it("warns with its version, builds again and checks the new build", async () => {
-    env.serverBuilds = [elfOf(0), elfOf(3)];
+  it("stops without building, naming the version and a server that builds v3", async () => {
+    env.serverBuilds = [elfOf(0)];
 
-    expect(await runCheck()).toBeUndefined();
-    expect(build).toHaveBeenCalledTimes(1);
-    expect(env.serverBuilds).toEqual([]);
-    expect(warnings()).toEqual([
-      "warning: Warning: This build is sBPF v0, which the cluster refuses. Building it again.",
-    ]);
+    expect(await runCheck()).toMatchObject({
+      message:
+        "This build is sBPF v0, which this cluster no longer deploys (SIMD-0500). Build it again, then deploy; if the new build is still sBPF v0, choose a build server that builds sBPF v3, such as the Solana Foundation's.",
+    });
+    expect(build).not.toHaveBeenCalled();
     expect(fetchIsOldSbpfRefused).toHaveBeenCalledWith(connection);
+    expect(await takeChecked("uuid-a")).toBeUndefined();
   });
 
-  it("builds again after the last build failed and the new one succeeds", async () => {
+  it("stops after the last build failed too, rather than deploying the refused build", async () => {
     env.lastBuildFailed = true;
-    env.serverBuilds = [elfOf(0), elfOf(3)];
-    env.onBuild = () => void (env.lastBuildFailed = false);
+    env.serverBuilds = [elfOf(0)];
 
-    expect(await runCheck()).toBeUndefined();
+    expect(await runCheck()).toMatchObject({
+      message: expect.stringMatching(/^This build is sBPF v0/),
+    });
+    expect(build).not.toHaveBeenCalled();
+    expect(env.serverBuilds).toEqual([]);
   });
 });
 
@@ -165,70 +232,42 @@ describe("client-v2-deploy: A cluster without SIMD-0500", () => {
 
     expect(await runCheck()).toBeUndefined();
     expect(build).not.toHaveBeenCalled();
+    expect(fetchIsOldSbpfRefused).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("client-v2-deploy: The cluster's feature cannot be read", () => {
-  it("says so and builds again, as on a cluster that refuses", async () => {
-    env.serverBuilds = [elfOf(0), elfOf(3)];
-    env.refused = new Error("fetch failed");
+  it("says so and stops, as on a cluster that refuses", async () => {
+    const failure = new Error("fetch failed");
+    env.serverBuilds = [elfOf(0)];
+    env.refused = failure;
 
-    expect(await runCheck()).toBeUndefined();
-    expect(build).toHaveBeenCalledTimes(1);
+    expect(await runCheck()).toMatchObject({
+      message: expect.stringMatching(
+        /^This build is sBPF v0, which this cluster may not deploy \(SIMD-0500; its feature could not be read\)/
+      ),
+    });
+    expect(build).not.toHaveBeenCalled();
     expect(warnings()).toEqual([
       "warning: Warning: Could not read whether this cluster deploys sBPF v0; treating it as refused.",
-      "warning: Warning: This build is sBPF v0, which the cluster may refuse. Building it again.",
     ]);
-  });
-});
-
-describe("client-v2-deploy: The build server still builds old sBPF", () => {
-  it("stops, naming the version and a server that builds v3", async () => {
-    env.serverBuilds = [elfOf(0), elfOf(0)];
-
-    const error = await runCheck();
-
-    expect((error as Error).message).toBe(
-      "The build server built the program as sBPF v0, which this cluster no longer deploys (SIMD-0500). Choose a build server that builds sBPF v3, such as the Solana Foundation's, then deploy again."
-    );
-  });
-});
-
-describe("client-v2-deploy: The build fails again", () => {
-  it("stops with the build to fix", async () => {
-    env.serverBuilds = [notBuilt()];
-    env.onBuild = () => void (env.lastBuildFailed = true);
-
-    const error = await runCheck();
-
-    expect((error as Error).message).toBe(
-      "The program did not build. Fix the build errors, then deploy again."
-    );
-  });
-});
-
-describe("client-v2-deploy: The new build holds no binary", () => {
-  it("stops and asks for another build", async () => {
-    env.serverBuilds = [notBuilt(), notBuilt()];
-
-    const error = await runCheck();
-
-    expect((error as Error).message).toBe(
-      "The build server holds no binary for the build it just made. Build again, then deploy."
-    );
+    expect(log.warn).toHaveBeenCalledWith(failure, expect.anything());
   });
 });
 
 describe("client-v2-deploy: The build server answers with no program binary", () => {
-  it("stops before building or deploying", async () => {
+  it("stops before deploying and reports the answer", async () => {
     env.serverBuilds = [new TextEncoder().encode("<html>busy</html>")];
 
-    const error = await runCheck();
-
-    expect((error as Error).message).toMatch(
-      /^The build server answered with something that is not a program binary/
-    );
+    expect(await runCheck()).toMatchObject({
+      message:
+        "The build server answered with something that is not a program binary. Build again, then deploy; if it repeats, check the build server in Settings.",
+    });
     expect(build).not.toHaveBeenCalled();
+    expect(log.error).toHaveBeenCalledWith(
+      "the build server answered with no program binary",
+      expect.objectContaining({ report: true })
+    );
   });
 });
 
@@ -236,47 +275,58 @@ describe("client-v2-deploy: An imported sBPF v0 program", () => {
   it("stops without building, naming --arch v3", async () => {
     env.importedBytes = elfOf(0);
 
-    const error = await runCheck();
-
-    expect((error as Error).message).toBe(
-      "The imported program is sBPF v0, which this cluster no longer deploys (SIMD-0500). Build it with `cargo build-sbf --arch v3` and import it again."
-    );
+    expect(await runCheck()).toMatchObject({
+      message:
+        "The imported program is sBPF v0, which this cluster no longer deploys (SIMD-0500). Build it with `cargo build-sbf --arch v3` and import it again.",
+    });
     expect(build).not.toHaveBeenCalled();
+    expect(env.downloads).toEqual([]);
   });
 
   it("says the refusal was not checked when the feature cannot be read", async () => {
     env.importedBytes = elfOf(1);
     env.refused = new Error("fetch failed");
 
-    const error = await runCheck();
-
-    expect((error as Error).message).toMatch(
-      /^The imported program is sBPF v1, which this cluster may not deploy \(SIMD-0500; its feature could not be read\)/
-    );
+    expect(await runCheck()).toMatchObject({
+      message: expect.stringMatching(
+        /^The imported program is sBPF v1, which this cluster may not deploy \(SIMD-0500; its feature could not be read\)/
+      ),
+    });
   });
 });
 
-describe("client-v2-deploy: A binary that is not an ELF", () => {
-  it("lets an imported binary the check cannot read go on", async () => {
+describe("client-v2-deploy: An imported file that is not a program", () => {
+  it("stops before deploying, naming the file to import", async () => {
     env.importedBytes = new Uint8Array(10);
 
-    expect(await runCheck()).toBeUndefined();
+    expect(await runCheck()).toMatchObject({
+      message:
+        "The imported file is not a program binary. Import the `.so` that `cargo build-sbf` writes, then deploy.",
+    });
     expect(fetchIsOldSbpfRefused).not.toHaveBeenCalled();
+  });
+
+  it("judges empty imported bytes, the upload's source, rather than the build", async () => {
+    env.importedBytes = new Uint8Array(0);
+    env.serverBuilds = [elfOf(3)];
+
+    expect(await runCheck()).toMatchObject({
+      message: expect.stringMatching(/^The imported file is not a program/),
+    });
+    expect(env.downloads).toEqual([]);
   });
 });
 
 describe("client-v2-deploy: The project or network changes during the check", () => {
-  it("stops when another project opens while the build runs", async () => {
-    env.serverBuilds = [notBuilt(), elfOf(3)];
-    env.onBuild = () => {
-      env.workspace = "project-b";
-      env.uuid = "uuid-b";
-    };
+  it("stops when another project opens while the build downloads", async () => {
+    env.serverBuilds = [elfOf(3)];
+    env.onDownload = () => void (env.workspace = "project-b");
 
     expect(await runCheck()).toMatchObject({
       message:
         "The project changed while the deploy checked its binary. Open the project to deploy, then deploy again.",
     });
+    expect(await takeChecked("uuid-a")).toBeUndefined();
   });
 
   it("stops when the network changes while the cluster is read", async () => {
@@ -292,17 +342,34 @@ describe("client-v2-deploy: The project or network changes during the check", ()
     });
   });
 
-  it("stops on the move rather than on what the check found", async () => {
+  it("stops on the move, keeping what the check found as its cause", async () => {
     env.importedBytes = elfOf(0);
     fetchIsOldSbpfRefused.mockImplementationOnce(async () => {
       env.endpoint = "https://other.test";
       return true;
     });
 
-    expect(await runCheck()).toMatchObject({
+    const error = await runCheck();
+
+    expect(error).toMatchObject({
       message:
         "The network changed while the deploy checked its binary. Deploy again.",
+      cause: expect.objectContaining({
+        message: expect.stringMatching(/^The imported program is sBPF v0/),
+      }),
     });
+    expect(log.warn).toHaveBeenCalledWith(
+      "a project or network change replaced the check's failure",
+      expect.anything()
+    );
+  });
+
+  it("keeps a stop as it is, whatever moved", async () => {
+    const stop = new StoppedError("Stopped.");
+    env.serverBuilds = [stop];
+    env.onDownload = () => void (env.workspace = "project-b");
+
+    expect(await runCheck()).toBe(stop);
   });
 });
 
@@ -313,12 +380,20 @@ describe("commands/deploy/check-binary", () => {
     [0x20, "refused"],
     [3, "deployable"],
     [4, "deployable"],
+    [5, "deployable"],
   ])("judges an imported sBPF flag %i as %s", async (flags, verdict) => {
     env.importedBytes = elfOf(flags);
 
     const error = await runCheck();
 
     expect(error === undefined ? "deployable" : "refused").toBe(verdict);
+  });
+
+  it("leaves flags no loader version knows to the cluster, without reading it", async () => {
+    env.serverBuilds = [elfOf(5)];
+
+    expect(await runCheck()).toBeUndefined();
+    expect(fetchIsOldSbpfRefused).not.toHaveBeenCalled();
   });
 
   it("lets other server failures through", async () => {
@@ -333,11 +408,11 @@ describe("commands/deploy/check-binary", () => {
     expect(build).not.toHaveBeenCalled();
   });
 
-  it("stops with the build's own refusal when building again throws", async () => {
-    const refusal = new Error("Sign in to build");
+  it("checks nothing for a deploy call that pauses or resumes a run", async () => {
+    env.deployState = "loading";
     env.serverBuilds = [notBuilt()];
-    build.mockRejectedValueOnce(refusal);
 
-    expect(await runCheck()).toBe(refusal);
+    expect(await runCheck()).toBeUndefined();
+    expect(env.downloads).toEqual([]);
   });
 });

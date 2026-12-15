@@ -32,7 +32,7 @@ import { createCmd } from "../create";
 import { additionalProgramLen } from "./additional-len";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
-import { checkBinary } from "./check-binary";
+import { checkBinary, takeCheckedBinary } from "./check-binary";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
@@ -271,6 +271,20 @@ Your address: ${address}`);
 }
 
 /**
+ * The Playground build to upload: the bytes `checkBinary` passed, so they are
+ * not downloaded twice, or a download when the check kept none
+ */
+const fetchBuildToUpload = async () => {
+  const { uuid } = PgProgramInfo;
+  if (!uuid) {
+    throw new Error(
+      "The program has no build to deploy. Build it, then deploy."
+    );
+  }
+  return takeCheckedBinary(uuid) ?? PgServer.deploy(uuid);
+};
+
+/**
  * Deploy the current program.
  *
  * @param lockStop called once the final deploy or upgrade begins, which
@@ -282,13 +296,8 @@ const processDeploy = async (
   lockStop: () => void,
   signal: AbortSignal
 ): Promise<DeployResult> => {
-  // TODO(HOO-3097 follow-up): upload the bytes `checkBinary` checked rather
-  // than downloading them again. A pre-check returns nothing to the handler,
-  // so this needs a channel between the two; until then a build the server
-  // drops between the check and this fetch fails here with the raw answer.
   const programBytes =
-    PgProgramInfo.importedProgram?.bytes ??
-    (await PgServer.deploy(PgProgramInfo.uuid!));
+    PgProgramInfo.importedProgram?.bytes ?? (await fetchBuildToUpload());
   const programLen = programBytes.length;
 
   // The signer the run starts with, kept to its end: a wallet that connects

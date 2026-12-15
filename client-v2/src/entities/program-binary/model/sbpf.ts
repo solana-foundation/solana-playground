@@ -18,7 +18,7 @@ const FEATURE_PROGRAM = new PublicKey(
 /** The oldest sBPF version a cluster with the feature active deploys */
 const FIRST_DEPLOYABLE_SBPF_VERSION = 3;
 
-/** The newest sBPF version the loader knows; a larger `e_flags` is no version */
+/** The newest sBPF version the loader knows; a larger `e_flags`, the legacy `0x20` aside, is no version */
 const NEWEST_SBPF_VERSION = 4;
 
 /** The `e_flags` toolchains before `--arch v3` wrote for sBPF v2 (`EF_SBPF_V2`) */
@@ -89,12 +89,23 @@ if (import.meta.vitest) {
       return bytes;
     };
 
+    // Written out, not taken from the module: a typo in its constants must fail here
+    /** SIMD-0500's feature id, as agave's feature set and devnet name it */
+    const FEATURE_ID = "B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g";
+    /** The feature program, the owner of every feature account */
+    const FEATURE_OWNER = "Feature111111111111111111111111111111111111";
+
+    /** Accounts read through `connectionWith`, as base58 */
+    let readKeys: string[] = [];
+
     /** A connection whose feature account read answers `account` */
     const connectionWith = (
       account: { owner: PublicKey; data: Buffer } | null
     ) => ({
-      getAccountInfo: async () =>
-        account as Awaited<ReturnType<Connection["getAccountInfo"]>>,
+      getAccountInfo: async (key: PublicKey) => {
+        readKeys.push(key.toBase58());
+        return account as Awaited<ReturnType<Connection["getAccountInfo"]>>;
+      },
     });
 
     it("reads the version from e_flags", () => {
@@ -137,12 +148,20 @@ if (import.meta.vitest) {
 
     // Devnet's feature account, read 2026-12-15: activated at slot 528,768,000
     it("refuses old sBPF where the feature is active", async () => {
+      readKeys = [];
       const data = Buffer.from("AQBchB8AAAAA", "base64");
       expect(
         await fetchIsOldSbpfRefused(
-          connectionWith({ owner: FEATURE_PROGRAM, data })
+          connectionWith({ owner: new PublicKey(FEATURE_OWNER), data })
         )
       ).toBe(true);
+      expect(readKeys).toEqual([FEATURE_ID]);
+    });
+
+    it("takes a program ELF only once its header reaches e_flags", () => {
+      const header = elfOf(3);
+      expect(isProgramElf(header.subarray(0, E_FLAGS_OFFSET + 3))).toBe(false);
+      expect(isProgramElf(header.subarray(0, E_FLAGS_OFFSET + 4))).toBe(true);
     });
 
     it("accepts old sBPF where the feature is missing or still pending", async () => {
@@ -150,7 +169,10 @@ if (import.meta.vitest) {
       expect(await fetchIsOldSbpfRefused(connectionWith(null))).toBe(false);
       expect(
         await fetchIsOldSbpfRefused(
-          connectionWith({ owner: FEATURE_PROGRAM, data: Buffer.from([0]) })
+          connectionWith({
+            owner: new PublicKey(FEATURE_OWNER),
+            data: Buffer.from([0]),
+          })
         )
       ).toBe(false);
     });
@@ -159,7 +181,7 @@ if (import.meta.vitest) {
       expect(
         await fetchIsOldSbpfRefused(
           connectionWith({
-            owner: DISABLE_OLD_SBPF_DEPLOYMENT,
+            owner: new PublicKey(FEATURE_ID),
             data: Buffer.from([1]),
           })
         )

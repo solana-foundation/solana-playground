@@ -25,6 +25,13 @@ const balance = vi.fn(async () => 10_000_000_000);
 const waitForInput = vi.fn(async () => true);
 
 /** The deploy's hold on the current account: taken, and released */
+/** A program binary the binary check passes: a 64-bit ELF declaring sBPF v3 */
+const programElf = vi.hoisted(() => () => {
+  const bytes = new Uint8Array(100);
+  bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+  bytes[48] = 3;
+  return bytes;
+});
 const accountHold = vi.hoisted(() => ({ taken: 0, held: 0 }));
 const chain = vi.hoisted(() => ({
   /** What `getReadBufferConnection` answers; the selected connection when unset */
@@ -92,7 +99,7 @@ vi.mock("../../utils", () => {
     },
     PgProgramInfo: {
       uuid: "u",
-      importedProgram: { bytes: new Uint8Array(100) },
+      importedProgram: { bytes: programElf() },
       lastBuildFailed: false,
       pk,
       kp: { publicKey: pk },
@@ -100,14 +107,7 @@ vi.mock("../../utils", () => {
     },
     PgExplorer: { currentWorkspaceId: "id-a" },
     // The binary check reads the build: a program ELF that declares sBPF v3
-    PgServer: {
-      deploy: async () => {
-        const bytes = new Uint8Array(100);
-        bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
-        bytes[48] = 3;
-        return bytes;
-      },
-    },
+    PgServer: { deploy: async () => programElf() },
     PgTerminal: {
       println: vi.fn(),
       info: (t: string) => t,
@@ -192,7 +192,7 @@ beforeEach(() => {
   balance.mockResolvedValue(10_000_000_000);
   Object.assign(PgProgramInfo, {
     lastBuildFailed: false,
-    importedProgram: { bytes: new Uint8Array(100) },
+    importedProgram: { bytes: programElf() },
     onChain: { deployed: false, upgradable: true, programDataLen: 0 },
   });
 });

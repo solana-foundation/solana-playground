@@ -16,7 +16,7 @@ All tasks belong to HOO-3097 and land in one PR. They run in order.
 ## 2. The deploy's binary check
 
 - [x] 2.1 Add `checkBinary` in `client-v2/src/commands/deploy/check-binary.ts` and make it the last of the deploy
-      command's `preChecks` (HOO-3097; depends on 1.1 and 1.2). Verify: `check-binary.test.ts` has an outer
+      command's `preChecks`, and make the handler upload the bytes it passed (HOO-3097; depends on 1.1 and 1.2). Verify: `check-binary.test.ts` has an outer
       `describe` per scenario of the `client-v2-deploy` delta not marked `(manual)`, titled `client-v2-deploy: <scenario>`, and each passes;
       `deploy.test.ts` and `deploy-run.test.ts` pass with the check in place.
 
@@ -25,8 +25,9 @@ All tasks belong to HOO-3097 and land in one PR. They run in order.
 - [x] 3.1 Run `yarn lint`, `yarn check-format`, `yarn test-types`, the unit tests and `yarn gates:check` in
       `client-v2` (HOO-3097; depends on 2.1). Verify: each passes, and `gates:check` names no scenario of this change.
 - [ ] 3.2 Deploy from the Deploy stage against a local build server (HOO-3097; depends on 2.1). Verify: a build from
-      a v1.52 image built as v0 is built again with the "which the cluster refuses" warning, and the
-      deploy to devnet succeeds; an imported v0 `.so` stops before any transaction with the `--arch v3` message.
+      a build the server no longer holds stops with "Build it again, then deploy" and nothing is built; after
+      Build, then Deploy, the deploy to devnet succeeds; an imported v0 `.so` stops before any transaction with the
+      `--arch v3` message.
 
 ## Workflow follow-up
 

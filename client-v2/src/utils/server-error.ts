@@ -96,7 +96,11 @@ export class PgServerError extends Error {
   }
 }
 
-/** What the build server's `/deploy` answers when it holds no `solpg.so` for the build */
+/**
+ * What the build server's `/deploy` answers when it holds no `solpg.so` for
+ * the build: the text of `server/src/routes/deploy.rs` (and its unstable
+ * twin), which an upstream sync must keep in step with this one
+ */
 const NOT_BUILT = "Program is not built";
 
 /**

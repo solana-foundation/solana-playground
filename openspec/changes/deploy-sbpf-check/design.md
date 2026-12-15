@@ -13,7 +13,8 @@ keeps only the build's `uuid`; the binary lives on the build server, and a rebui
 **Goals:**
 
 - Decide before any send, on the selected cluster, whether the binary can deploy.
-- Recover a Playground build without the user's help, since building again is all it needs.
+- Say what to do when a build cannot deploy, and leave building to the user: a deploy never starts a build the user
+  did not ask for.
 
 **Non-Goals:**
 
@@ -23,10 +24,17 @@ keeps only the build's `uuid`; the binary lives on the build server, and a rebui
 ## Decisions
 
 **A pre-check, last in `preChecks`.** Pre-checks run before the handler marks the deploy as loading and before
-`PgDeployRun` starts, and `checkProgram` already builds from there, so building again here behaves like a build the
-user started. Last, because it needs the build `checkProgram` may have just made, and nothing after it builds.
-Alternative: check in `processDeploy`, where the binary is fetched. Rejected: building inside the handler would run
-a build during a deploy that already shows its progress, and the handler would have to restart its run.
+`PgDeployRun` starts, so a stop there sends nothing and leaves no run to unwind. Last, because it needs the build
+`checkProgram` may have just made, and nothing after it builds. Like `checkNotMainnet` and `checkNetwork`, it checks
+only a fresh deploy: the same command pauses and resumes a run under way, and that call checks nothing.
+Alternative: check in `processDeploy`, where the binary was fetched. Rejected: the handler has already started its
+run and shows its progress when it gets there.
+
+**Stop, never build.** A build the server no longer holds, or one the cluster refuses, stops the deploy with what to
+do, and the user builds again from the Build step. Alternative: build again inside the check and deploy the new
+build, which the first version of this change did. Rejected after a manual test on 2026-12-15: the Flow switched to
+the Build stage and deployed on its own, which nobody asked for, and a deploy that builds is hard to tell from a
+deploy that hangs.
 
 **The cluster's feature account, not a list of clusters.** One `getAccountInfo` of
 `B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g` on the selected connection says whether this cluster refuses
@@ -38,16 +46,22 @@ public cluster refuses it, and a needless rebuild costs less than a deploy that 
 
 **The version from `e_flags`.** `cargo-build-sbf --arch` writes the sBPF version into the 64-bit ELF header at
 offset 48: 0 to 4, or `0x20`, which toolchains before `--arch v3` wrote for v2. Flags no loader version knows give
-no version, and neither do bytes that are not a 64-bit little-endian ELF: the check lets the cluster judge an imported
-one. A build-server answer that is not an ELF stops the deploy instead, since the server only ever serves a program,
-and uploading anything else pays for a buffer the loader refuses.
+no version, and the check lets the cluster judge them. Bytes that are not a 64-bit little-endian ELF stop the deploy,
+from either source: a program is always an ELF, and uploading anything else pays for a buffer the loader refuses.
+An imported file says which file to import; a build-server answer is reported to error tracking, since the server
+only ever serves a program.
 
-**Fetch the binary twice.** The check fetches the Playground build to read its version, and the handler fetches it
-again to upload. The two cannot share a cache keyed by `uuid`, because a rebuild keeps the `uuid` and changes the
-binary, and passing bytes from a pre-check to the handler would need state between them that nothing else has.
-A binary is a few hundred kB, fetched from the same server a moment apart. The handler's second download keeps
-no not-built handling, so a build the server drops between the two fails with the raw answer; a `TODO` in
-`processDeploy` records the follow-up.
+**Upload the bytes the check passed.** The check keeps the Playground build it passed, with its `uuid`, and the
+handler takes it once (`takeCheckedBinary`), so what is uploaded is what was checked and the binary is downloaded
+once. Nothing builds between the check and the handler now that the check never builds, so the bytes under that
+`uuid` are still the build's. Each check clears what the last one kept, and a check that stops keeps nothing. The
+handler downloads only when the check kept no bytes.
+
+**A move during the check stops the deploy.** The check notes the open project and the endpoint of the selected
+connection when it starts, and compares them when it ends. The endpoint, not the connection: a commitment change
+makes a new connection to the same network. A move replaces whatever the check ended with, since that result
+belongs to another program or cluster, and keeps it as the error's `cause` and in the log. A Stop the user pressed
+is rethrown as it is, so it stays a quiet stop.
 
 **`isNotBuiltError` in `utils/server-error.ts`.** The deploy check and the CLI guide's download both need the
 server's "Program is not built" answer, so the test lives beside `PgServerError` and both import it. The CLI
@@ -61,15 +75,11 @@ that is never moved.
 
 ## Risks / Trade-offs
 
-- [During the rollout an old server instance still builds v0, and the rebuild returns v0 again] → The deploy stops
-  before any SOL moves. Its message sends the user to a build server that builds sBPF v3, though a retry minutes
-  later, once the new version serves, also passes; the rollout of `v1.1.3` finished on 2026-12-15, so the message
-  now fits only a custom server that still builds v0.
-- [A rebuild in a pre-check takes as long as a build, with only the terminal saying why] → The warning line names
-  the reason before the build starts, and the Build stage shows the build as it runs.
-- [A deploy confirmed with "Deploy last build" builds the current sources when the last good build cannot deploy,
-  and that build fails] → The deploy stops with "The program did not build", the same outcome as deploying a build
-  the cluster refuses, but before any SOL moves.
+- [A server that still builds v0 makes the same build again after the user rebuilds] → The refusal's message says
+  so in advance and names a build server that builds sBPF v3. The rollout of `v1.1.3` finished on 2026-12-15, so it
+  fits a custom server that still builds v0.
+- [A user who deploys a stale build must press Build, then Deploy] → One more press, in exchange for a deploy that
+  never builds on its own; the message names both steps.
 
 ## Migration Plan
 
