@@ -9,6 +9,7 @@ import { createLogger } from "@/shared/lib/logger";
 import {
   PgCommand,
   PgConnection,
+  PgExplorer,
   PgProgramInfo,
   PgServer,
   PgTerminal,
@@ -126,15 +127,51 @@ const fetchStaleBuild = async (
   return verdict.kind === "refused" ? verdict : undefined;
 };
 
+/** The project and network a check starts on */
+const startOf = () => ({
+  workspace: PgExplorer.currentWorkspaceId,
+  endpoint: PgConnection.current.rpcEndpoint,
+});
+
+/**
+ * Stops a deploy whose project or network changed during its check: the
+ * verdict, or a rebuild, would then belong to another program or cluster
+ * than the one the deploy goes on with
+ */
+const throwIfMoved = (start: ReturnType<typeof startOf>) => {
+  if (PgExplorer.currentWorkspaceId !== start.workspace) {
+    throw new Error(
+      "The project changed while the deploy checked its binary. Open the project to deploy, then deploy again."
+    );
+  }
+  // A commitment change makes a new connection to the same endpoint
+  if (PgConnection.current.rpcEndpoint !== start.endpoint) {
+    throw new Error(
+      "The network changed while the deploy checked its binary. Deploy again."
+    );
+  }
+};
+
 /**
  * Checks the binary a deploy would upload, before any SOL moves. Since
  * SIMD-0500 a cluster refuses sBPF v0 to v2 programs at the deploy
  * instruction, after the buffer is paid for and written. A Playground build
  * the server does not hold, or one the cluster refuses, is built again; an
  * imported binary, or a build server that still builds an old version, stops
- * the deploy with what to do.
+ * the deploy with what to do. The project and the network stay as they were
+ * when the check began, or the deploy stops.
  */
 export async function checkBinary() {
+  const start = startOf();
+  try {
+    await checkCurrentBinary();
+  } finally {
+    // A move explains whatever the check ended with, so it is thrown instead
+    throwIfMoved(start);
+  }
+}
+
+async function checkCurrentBinary() {
   // The same source `processDeploy` uploads: imported bytes, even empty ones
   const imported = PgProgramInfo.importedProgram?.bytes;
   if (imported !== undefined) {

@@ -13,13 +13,20 @@ const env = vi.hoisted(() => ({
   serverBuilds: [] as Array<Uint8Array | Error>,
   /** Whether the cluster's SIMD-0500 feature is active; an `Error` fails the read */
   refused: true as boolean | Error,
+  workspace: "project-a" as string | undefined,
+  endpoint: "https://selected.test",
   /** What a build does to the program info */
   onBuild: () => undefined as void,
 }));
 
 const build = vi.hoisted(() => vi.fn(async () => env.onBuild()));
 /** The selected connection, which the feature read must be given */
-const connection = vi.hoisted(() => ({ cluster: "selected" }));
+const connection = vi.hoisted(() => ({
+  cluster: "selected",
+  get rpcEndpoint() {
+    return env.endpoint;
+  },
+}));
 const fetchIsOldSbpfRefused = vi.hoisted(() =>
   vi.fn<(connection: unknown) => Promise<boolean>>(async () => {
     if (env.refused instanceof Error) throw env.refused;
@@ -31,6 +38,11 @@ const println = vi.hoisted(() => vi.fn());
 vi.mock("../../utils", () => ({
   PgCommand: { build: { execute: build } },
   PgConnection: { current: connection },
+  PgExplorer: {
+    get currentWorkspaceId() {
+      return env.workspace;
+    },
+  },
   PgProgramInfo: {
     get importedProgram() {
       return env.importedBytes && { bytes: env.importedBytes };
@@ -90,6 +102,8 @@ beforeEach(() => {
   env.lastBuildFailed = false;
   env.serverBuilds = [];
   env.refused = true;
+  env.workspace = "project-a";
+  env.endpoint = "https://selected.test";
   env.onBuild = () => undefined;
   build.mockClear();
   println.mockClear();
@@ -248,6 +262,47 @@ describe("client-v2-deploy: A binary that is not an ELF", () => {
 
     expect(await runCheck()).toBeUndefined();
     expect(fetchIsOldSbpfRefused).not.toHaveBeenCalled();
+  });
+});
+
+describe("client-v2-deploy: The project or network changes during the check", () => {
+  it("stops when another project opens while the build runs", async () => {
+    env.serverBuilds = [notBuilt(), elfOf(3)];
+    env.onBuild = () => {
+      env.workspace = "project-b";
+      env.uuid = "uuid-b";
+    };
+
+    expect(await runCheck()).toMatchObject({
+      message:
+        "The project changed while the deploy checked its binary. Open the project to deploy, then deploy again.",
+    });
+  });
+
+  it("stops when the network changes while the cluster is read", async () => {
+    env.serverBuilds = [elfOf(0)];
+    fetchIsOldSbpfRefused.mockImplementationOnce(async () => {
+      env.endpoint = "https://other.test";
+      return false;
+    });
+
+    expect(await runCheck()).toMatchObject({
+      message:
+        "The network changed while the deploy checked its binary. Deploy again.",
+    });
+  });
+
+  it("stops on the move rather than on what the check found", async () => {
+    env.importedBytes = elfOf(0);
+    fetchIsOldSbpfRefused.mockImplementationOnce(async () => {
+      env.endpoint = "https://other.test";
+      return true;
+    });
+
+    expect(await runCheck()).toMatchObject({
+      message:
+        "The network changed while the deploy checked its binary. Deploy again.",
+    });
   });
 });
 

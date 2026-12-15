@@ -100,6 +100,19 @@ refused, the terminal SHALL say the refusal was not checked, and an error SHALL 
 - **WHEN** the user deploys an imported binary whose bytes are not a 64-bit ELF
 - **THEN** the check lets the deploy go on without reading the cluster's feature
 
+### Requirement: The check stops when the project or network changes
+
+The deploy SHALL stop, before any SOL moves, when the open project or the selected network changed between the
+start of the binary check and its end, since its verdict and any rebuild then belong to another program or cluster.
+That stop SHALL replace whatever else the check ended with.
+
+#### Scenario: The project or network changes during the check
+
+- **WHEN** the user opens another project while the check builds again, or selects another network while it reads
+  the cluster's feature
+- **THEN** the deploy stops with "The project changed while the deploy checked its binary. Open the project to
+  deploy, then deploy again." or "The network changed while the deploy checked its binary. Deploy again."
+
 ## MODIFIED Requirements
 
 ### Requirement: A failed last build asks in the panel
