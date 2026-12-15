@@ -20,9 +20,10 @@ const { languages, Range, monacoLog } = vi.hoisted(() => {
     },
   };
   const defaultsFor = (language: "typescript" | "javascript") => {
+    type ModeConfiguration = { documentSymbols: boolean; hovers: boolean };
     const d = {
       modeConfiguration: { documentSymbols: true, hovers: true },
-      setModeConfiguration: (c: typeof d.modeConfiguration) => {
+      setModeConfiguration: (c: ModeConfiguration) => {
         log.modeConfigurationSets[language]++;
         d.modeConfiguration = c;
       },
