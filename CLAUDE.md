@@ -184,11 +184,14 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `Permit::acquire` bounds the wait for a slot with `QueueLimits`, answering
   `Error::Busy` (`503` with `Retry-After`) past it (HOO-2908, #182), set by
   `PG_BUILD_QUEUE_LIMIT` and `PG_BUILD_QUEUE_WAIT_SECS` in `config.rs` and
-  `server/app.yaml`; and the stable build emits sBPF v3, since every cluster
-  refuses to deploy v0 to v2 programs (SIMD-0500, HOO-3097): `--arch v3` in
-  `program.rs` and in both `cargo-build-sbf` lines of `server/Dockerfile`,
-  with `PLATFORM_TOOLS_VERSION` there pinned past the SDK's default, which has
-  no v3 target. `REQUEST_TIME_LIMIT` fits inside the `maxDuration` of
+  `server/app.yaml`. The stable build also emits sBPF v3, since devnet,
+  testnet and mainnet-beta refuse to deploy v0 to v2 programs (SIMD-0500,
+  HOO-3097): `--arch v3` in `program.rs` and in both `cargo-build-sbf` lines
+  of `server/Dockerfile`, `PLATFORM_TOOLS_VERSION` there pinned past the SDK's
+  default, which ships no v3 sysroot, and the `RUN` that marks that default
+  installed so `strip.sh` does not fetch it. The server runs only in its
+  image, never on a host, so a host-only failure is not a finding.
+  `REQUEST_TIME_LIMIT` fits inside the `maxDuration` of
   `api/build-server.mjs` in `client-v2/vercel.json`: change the two together.
   The unstable server's images carry fork-owned pins too: `images/Dockerfile.program`
   installs Solana, `cargo-build-sbf` (`--locked`), the platform tools and

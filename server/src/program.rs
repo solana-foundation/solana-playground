@@ -49,8 +49,8 @@ const BUILD_DIR_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 const SBPF_ARCH: &str = "v3";
 
 /// Platform tools version, which the Dockerfile pins and sets in the environment: the Solana SDK's
-/// default has no sBPF v3 target. Unset outside the image, the SDK's default is used, and every
-/// build fails on the missing target unless its default has one.
+/// default ships no sBPF v3 sysroot. The server runs only in its image, which always sets this, so
+/// an unset value is not handled.
 static PLATFORM_TOOLS_VERSION: LazyLock<Option<String>> =
     LazyLock::new(|| std::env::var("PLATFORM_TOOLS_VERSION").ok());
 
