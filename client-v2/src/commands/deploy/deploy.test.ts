@@ -427,7 +427,10 @@ describe("commands/deploy", () => {
   });
 
   describe("the program check", () => {
-    /** Deploy's last pre-check, with the program in the state a test gives */
+    /**
+     * Deploy's program pre-check, the one before the binary check, with the
+     * program in the state a test gives
+     */
     const checkProgram = async (state: Record<string, unknown>) => {
       const { PgProgramInfo } = await import("../../utils");
       const { deploy } = await import("./deploy");
@@ -440,7 +443,7 @@ describe("commands/deploy", () => {
         // The stub has no keypair, so the check goes on to refuse after the
         // notice these tests are about
         await preChecks
-          .at(-1)?.()
+          .at(-2)?.()
           .catch(() => undefined);
       } finally {
         Object.assign(PgProgramInfo, {

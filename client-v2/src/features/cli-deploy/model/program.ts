@@ -1,4 +1,4 @@
-import { PgServerError } from "@/utils/server-error";
+import { isNotBuiltError } from "@/utils/server-error";
 
 /**
  * Why a binary download failed: `no-build` when this browser holds no build
@@ -11,21 +11,12 @@ export type DownloadFailure = "no-build" | "not-built" | "server" | "save";
 /** A server failure, as `downloadFailure` classifies it */
 type ServerFailure = Extract<DownloadFailure, "not-built" | "server">;
 
-/** What the build server says when the build's directory is gone */
-const NOT_BUILT = "Program is not built";
-
 /**
  * Classifies a failed `PgServer.deploy`. Only the server's own "not built"
- * answer (500, `Program is not built`) asks for a rebuild. A 404 is not the
- * server's own answer: api.solpg.io returns nginx's 404 for a route it does
- * not serve (`/unstable/deploy`, probed 2026-10-29), which no build fixes.
+ * answer (`isNotBuiltError`) asks for a rebuild.
  */
 export const downloadFailure = (error: unknown): ServerFailure =>
-  error instanceof PgServerError &&
-  error.status === 500 &&
-  error.body.trim() === NOT_BUILT
-    ? "not-built"
-    : "server";
+  isNotBuiltError(error) ? "not-built" : "server";
 
 /**
  * A name in the snake_case Anchor gives its program files. A camelCase word
@@ -52,9 +43,14 @@ export const programName = (p: {
 }) => snake(p.idlName ?? "") || snake(p.workspace ?? "") || "program";
 
 if (import.meta.vitest) {
-  const { describe, it, expect } = import.meta.vitest;
+  const { beforeAll, describe, it, expect } = import.meta.vitest;
 
   describe("features/cli-deploy/model/program", () => {
+    let PgServerError: typeof import("@/utils/server-error").PgServerError;
+    beforeAll(async () => {
+      ({ PgServerError } = await import("@/utils/server-error"));
+    });
+
     it("asks for a rebuild only on the server's 'not built' answer", () => {
       const url = "https://server.test/deploy/u";
       expect(

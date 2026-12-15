@@ -99,7 +99,8 @@ vi.mock("../../utils", () => {
       onChain: { deployed: false, upgradable: true, programDataLen: 0 },
     },
     PgExplorer: { currentWorkspaceId: "id-a" },
-    PgServer: {},
+    // The binary check reads the build; bytes with no ELF header pass it
+    PgServer: { deploy: async () => new Uint8Array(100) },
     PgTerminal: {
       println: vi.fn(),
       info: (t: string) => t,

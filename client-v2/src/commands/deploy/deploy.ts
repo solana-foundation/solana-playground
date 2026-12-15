@@ -32,6 +32,7 @@ import { createCmd } from "../create";
 import { additionalProgramLen } from "./additional-len";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
+import { checkBinary } from "./check-binary";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
@@ -83,7 +84,15 @@ export const deploy = createCmd({
   description: "Deploy your program",
   needsConnection: true,
   // Mainnet first: refused before the wallet question and before any send
-  preChecks: [checkNotMainnet, checkNetwork, checkWallet, checkProgram],
+  // The binary last: it needs the build `checkProgram` makes, and nothing
+  // after it may build again
+  preChecks: [
+    checkNotMainnet,
+    checkNetwork,
+    checkWallet,
+    checkProgram,
+    checkBinary,
+  ],
   stoppable: true,
   handle: async ({ signal, lockStop }): Promise<DeployResult | undefined> => {
     switch (PgGlobal.deployState) {

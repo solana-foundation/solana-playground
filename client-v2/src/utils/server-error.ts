@@ -95,3 +95,49 @@ export class PgServerError extends Error {
     return this.status !== undefined;
   }
 }
+
+/** What the build server's `/deploy` answers when the build's directory is gone */
+const NOT_BUILT = "Program is not built";
+
+/**
+ * Whether a failed `PgServer.deploy` is the server saying it no longer holds
+ * the build: a new server version, or a sweep of old builds, drops it, and
+ * building again makes a new one. Only the server's own answer (500,
+ * `Program is not built`) counts. A 404 is not it: api.solpg.io returns
+ * nginx's 404 for a route it does not serve (`/unstable/deploy`, probed
+ * 2026-10-29), which no build fixes.
+ */
+export const isNotBuiltError = (error: unknown): boolean =>
+  error instanceof PgServerError &&
+  error.status === 500 &&
+  error.body.trim() === NOT_BUILT;
+
+if (import.meta.vitest) {
+  const { describe, it, expect } = import.meta.vitest;
+
+  describe("utils/server-error", () => {
+    const url = "https://example.com/deploy/x";
+
+    it("tells the server's own not-built answer", () => {
+      expect(
+        isNotBuiltError(
+          new PgServerError({ url, status: 500, body: "Program is not built" })
+        )
+      ).toBe(true);
+    });
+
+    it("tells no other refusal as not built", () => {
+      expect(
+        isNotBuiltError(
+          new PgServerError({ url, status: 404, body: "Program is not built" })
+        )
+      ).toBe(false);
+      expect(
+        isNotBuiltError(
+          new PgServerError({ url, status: 500, body: "Internal error" })
+        )
+      ).toBe(false);
+      expect(isNotBuiltError(new Error("Program is not built"))).toBe(false);
+    });
+  });
+}

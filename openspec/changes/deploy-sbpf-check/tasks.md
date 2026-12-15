@@ -1,0 +1,32 @@
+# Tasks
+
+All tasks belong to HOO-3097 and land in one PR. They run in order.
+
+## 1. Reading a binary's version and the cluster's feature
+
+- [x] 1.1 Add `sbpfVersionOf` and `fetchIsOldSbpfRefused` in `client-v2/src/entities/program-binary/model/sbpf.ts`, exported
+      from the entity's `index.ts` (HOO-3097). Verify: its in-source tests read `e_flags` of a v0 and a v3 header, of
+      bytes inside a larger buffer, give no version for bytes that are not a 64-bit ELF, and read devnet's feature
+      account as refused and a missing, pending or foreign account as not.
+- [x] 1.2 Move the "Program is not built" test to `isNotBuiltError` in `client-v2/src/utils/server-error.ts` and use
+      it in `features/cli-deploy/model/program.ts` (HOO-3097). Verify: the in-source tests of both modules pass, and
+      `DownloadProgram.test.tsx` passes unchanged.
+
+## 2. The deploy's binary check
+
+- [x] 2.1 Add `checkBinary` in `client-v2/src/commands/deploy/check-binary.ts` and make it the last of the deploy
+      command's `preChecks` (HOO-3097; depends on 1.1 and 1.2). Verify: `check-binary.test.ts` has one test
+      per scenario of the `client-v2-deploy` delta, titled `client-v2-deploy: <scenario>`, and each passes;
+      `deploy.test.ts` and `deploy-run.test.ts` pass with the check in place.
+
+## 3. Before the PR
+
+- [ ] 3.1 Run `yarn lint`, `yarn check-format`, `yarn test-types`, the unit tests and `yarn gates:check` in
+      `client-v2` (HOO-3097; depends on 2.1). Verify: each passes, and `gates:check` names no scenario of this change.
+- [ ] 3.2 Deploy from the Deploy stage against a local build server (HOO-3097; depends on 2.1). Verify: a build from
+      a v1.52 image built as v0 is built again with the "before the build server moved to sBPF v3" warning, and the
+      deploy to devnet succeeds; an imported v0 `.so` stops before any transaction with the `--arch v3` message.
+
+## Workflow follow-up
+
+- Archive the change in the PR that ticks its last task, on a human's yes.
