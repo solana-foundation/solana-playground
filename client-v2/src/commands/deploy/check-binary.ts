@@ -33,16 +33,15 @@ export const sbpfVersionOf = (bytes: Uint8Array): number | undefined => {
  * `undefined`. The cluster is read only for v0 to v2: a local validator may
  * not have the feature active.
  */
-export const refusedSbpfVersion = async (
-  bytes: Uint8Array,
-  connection: Pick<Connection, "getAccountInfo">
-): Promise<number | undefined> => {
-  const version = sbpfVersionOf(bytes);
-  if (version === undefined || version >= 3) return undefined;
-  const feature = await connection.getAccountInfo(DISABLE_OLD_SBPF);
-  // A feature account's data is a bincode `Option<u64>`: 1, then the slot
-  return feature?.data[0] === 1 ? version : undefined;
-};
+export const refusedSbpfVersionFor =
+  (connection: Pick<Connection, "getAccountInfo">) =>
+  async (bytes: Uint8Array): Promise<number | undefined> => {
+    const version = sbpfVersionOf(bytes);
+    if (version === undefined || version >= 3) return undefined;
+    const feature = await connection.getAccountInfo(DISABLE_OLD_SBPF);
+    // A feature account's data is a bincode `Option<u64>`: 1, then the slot
+    return feature?.data[0] === 1 ? version : undefined;
+  };
 
 /** The build server's answer when it holds no binary for the build */
 export const isNotBuiltError = (error: unknown) =>
@@ -86,8 +85,8 @@ if (import.meta.vitest) {
 
     it("refuses v0 to v2 where the feature is active", async () => {
       const active = cluster([1, 0, 92, 132, 31, 0, 0, 0, 0]);
-      expect(await refusedSbpfVersion(elf(0), active)).toBe(0);
-      expect(await refusedSbpfVersion(elf(LEGACY_V2_FLAGS), active)).toBe(2);
+      expect(await refusedSbpfVersionFor(active)(elf(0))).toBe(0);
+      expect(await refusedSbpfVersionFor(active)(elf(LEGACY_V2_FLAGS))).toBe(2);
       expect(active.reads).toEqual([
         "B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g",
         "B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g",
@@ -96,16 +95,16 @@ if (import.meta.vitest) {
 
     it("passes v0 where the feature is missing or pending", async () => {
       expect(
-        await refusedSbpfVersion(elf(0), cluster(undefined))
+        await refusedSbpfVersionFor(cluster(undefined))(elf(0))
       ).toBeUndefined();
-      expect(await refusedSbpfVersion(elf(0), cluster([0]))).toBeUndefined();
+      expect(await refusedSbpfVersionFor(cluster([0]))(elf(0))).toBeUndefined();
     });
 
     it("passes v3 and bytes that are no ELF without reading the cluster", async () => {
       const active = cluster([1]);
-      expect(await refusedSbpfVersion(elf(3), active)).toBeUndefined();
+      expect(await refusedSbpfVersionFor(active)(elf(3))).toBeUndefined();
       expect(
-        await refusedSbpfVersion(new Uint8Array(100), active)
+        await refusedSbpfVersionFor(active)(new Uint8Array(100))
       ).toBeUndefined();
       expect(active.reads).toEqual([]);
     });

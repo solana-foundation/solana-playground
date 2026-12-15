@@ -212,6 +212,7 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
     cluster: PgConnection.cluster ?? undefined,
     workspace: PgExplorer.currentWorkspaceName ?? undefined,
     wallet: wallet?.publicKey.toBase58(),
+    buildStartedAt: flow.buildStartedAt,
   })({ stage, deployState, flowDeploy: flow.deploy });
 
   return (

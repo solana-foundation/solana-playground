@@ -32,7 +32,7 @@ import { createCmd } from "../create";
 import { additionalProgramLen } from "./additional-len";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
-import { isNotBuiltError, refusedSbpfVersion } from "./check-binary";
+import { isNotBuiltError, refusedSbpfVersionFor } from "./check-binary";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
@@ -278,7 +278,7 @@ const fetchDeployableBytes = async () => {
         "The build server no longer holds this program's build. Build it again, then deploy."
       );
     }));
-  const version = await refusedSbpfVersion(bytes, PgConnection.current);
+  const version = await refusedSbpfVersionFor(PgConnection.current)(bytes);
   if (version === undefined) return bytes;
   const refused = `sBPF v${version}, which this network no longer deploys`;
   if (imported) {

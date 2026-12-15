@@ -18,12 +18,14 @@ import {
 
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
-  /** What the build command's finish listeners hear */
-  buildFinished: new Set<(result: object) => void>(),
   report: vi.fn(),
   markShown: vi.fn(),
   markUnavailable: vi.fn(),
-  flow: { build: "done", deploy: "active" },
+  flow: { build: "done", deploy: "active" } as {
+    build: string;
+    deploy: string;
+    buildStartedAt?: number;
+  },
   // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for a failed chain read, no keypair and no build
   programInfo: { onChain: null, pk: null, uuid: null as string | null },
   deployState: "ready",
@@ -69,15 +71,7 @@ const mocks = vi.hoisted(() => ({
 
 // The real barrels pull in the whole playground; the stage reads only these
 vi.mock("../../../utils", async () => ({
-  PgCommand: {
-    deploy: { execute: mocks.execute },
-    build: {
-      onDidFinish: (cb: (result: object) => void) => {
-        mocks.buildFinished.add(cb);
-        return { dispose: () => mocks.buildFinished.delete(cb) };
-      },
-    },
-  },
+  PgCommand: { deploy: { execute: mocks.execute } },
   PgConnection: { cluster: "devnet", onDidChangeCluster: "cluster" },
   PgExplorer: {
     currentWorkspaceName: "counter",
@@ -402,11 +396,11 @@ describe("Deploy stage", () => {
     expect(mocks.setStage).toHaveBeenCalledWith("build");
   });
 
-  it("asks for a new build in place until a build succeeds", async () => {
+  it("asks for a new build in place until a build starts", async () => {
     const message =
       "The build server no longer holds this program's build. Build it again, then deploy.";
     mocks.execute.mockRejectedValue(new RebuildNeededError(message));
-    render(<Deploy onChangeNetwork={() => {}} />);
+    const { unmount } = render(<Deploy onChangeNetwork={() => {}} />);
 
     await pressDeploy();
 
@@ -415,15 +409,19 @@ describe("Deploy stage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go to Build" }));
     expect(mocks.setStage).toHaveBeenCalledWith("build");
 
-    const finishBuild = (result: object) =>
-      act(() => {
-        for (const cb of [...mocks.buildFinished]) cb(result);
-      });
-    finishBuild({ err: new Error("compile error") });
-    expect(screen.queryByText(message)).toBeTruthy();
-    finishBuild({});
+    mocks.flow = {
+      build: "done",
+      deploy: "active",
+      buildStartedAt: Date.now() + 1,
+    };
+    // The stage router mounts the stage again on the way back from Build
+    unmount();
+    render(<Deploy onChangeNetwork={() => {}} />);
     expect(screen.queryByText(message)).toBeNull();
-    expect(mocks.buildFinished.size).toBe(0);
+
+    // A press that only pauses a run leaves the stage idle for the next test
+    mocks.execute.mockResolvedValue(undefined);
+    await pressDeploy();
   });
 
   it("opens the console from Show full log after a failed deploy", () => {

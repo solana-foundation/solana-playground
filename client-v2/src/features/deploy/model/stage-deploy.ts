@@ -35,10 +35,11 @@ export type StageStop =
       cluster: string | undefined;
       workspace: string | undefined;
     }
-  /** The program has to be built again; lasts until a build succeeds */
+  /** The program has to be built again; `at` is when the run stopped */
   | {
       kind: "rebuild";
       message: string;
+      at: number;
       cluster: string | undefined;
       workspace: string | undefined;
     }
@@ -227,16 +228,6 @@ export class PgStageDeploy {
           reachedRun,
           onFailed,
         });
-        if (error instanceof RebuildNeededError) {
-          const sub = PgCommand.build.onDidFinish((build) => {
-            if ("err" in build) return;
-            sub.dispose();
-            const state = PgStageDeploy._state;
-            if (state.phase === "stopped" && state.stop.kind === "rebuild") {
-              PgStageDeploy._set({ phase: "idle" });
-            }
-          });
-        }
         return;
       } finally {
         // A question still open when the run ended can no longer be answered
@@ -358,7 +349,13 @@ export class PgStageDeploy {
     if (error instanceof RebuildNeededError) {
       PgStageDeploy._set({
         phase: "stopped",
-        stop: { kind: "rebuild", message: error.message, cluster, workspace },
+        stop: {
+          kind: "rebuild",
+          message: error.message,
+          at: Date.now(),
+          cluster,
+          workspace,
+        },
       });
       return;
     }
