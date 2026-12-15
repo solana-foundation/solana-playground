@@ -103,9 +103,13 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   state = worker.state;
 
   // A Rust panic leaves the analyzer unusable (`answerWith`). During the
-  // start the error is kept, and the start throws it at its end, so
-  // `trackStartWith` reports it once even when no awaited call saw it;
-  // after the start, the analyzer is stopped here and reported once
+  // start, an awaited call that panics rejects at once, and the start throws
+  // there (the listeners made so far stay: TODO(HOO-2483) above); a panic no
+  // awaited call saw is kept, and the start throws it at its end. Either way
+  // `trackStartWith` reports it once. After the start, the analyzer is
+  // stopped here and reported once.
+  // TODO(HOO-2483): both branches sit inline in this untested start; moving
+  // the start into steps lets a test pin them
   let stop: (() => void) | undefined;
   let downDuringStart: Error | undefined;
   worker.onDown((e) => {
