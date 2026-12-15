@@ -224,7 +224,13 @@ const toTurnError = (error: unknown, apiKey: string | undefined) => {
       : redactKey(error.responseBody, apiKey);
   const status = error.statusCode;
   const detail = redactKey(apiCallDetail(error, body), apiKey);
-  const kind = failureKindOf(status, body);
+  const said = failureKindOf(status, body);
+  // A 400 refusing a key is the user's only when the user sent one: the hosted
+  // backend sends none, so it is our server's key upstream, a fault the team
+  // must hear of, and the user has no key to check. The hosted backend's own
+  // 401 is its sign-in gate, which the panel answers by itself
+  const kind =
+    said === "key-refused" && !apiKey && status === 400 ? "provider" : said;
   // Spec 08: the status and the server's words stay in the log. Not when the
   // provider refused the user's key or its access: its words may echo part of
   // the key, which `redactKey` cannot match, and every `warn` rides along as a
