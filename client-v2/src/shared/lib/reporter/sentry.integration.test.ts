@@ -13,6 +13,8 @@ import {
 } from "vitest";
 
 import { requireFor } from "../../../test-utils/require-for";
+import { createLogger, initLogger, resetLogger } from "../logger/logger";
+import { memoryProvider } from "../logger/providers/memory";
 import { scrubBreadcrumb, scrubEvent, scrubSpan } from "./scrub";
 import { reporter, sentryOptions } from "./sentry";
 
@@ -256,6 +258,7 @@ describe("reporter scrub", () => {
 
   interface ScrubbedEvent {
     message?: string;
+    level?: string;
     release?: string;
     environment?: string;
     fingerprint?: string[];
@@ -266,7 +269,7 @@ describe("reporter scrub", () => {
         type?: string;
         value?: string;
         mechanism?: { synthetic?: boolean; handled?: boolean; type?: string };
-        stacktrace?: unknown;
+        stacktrace?: { frames?: { function?: string }[] };
       }[];
     };
     extra?: Record<string, unknown>;
@@ -284,6 +287,18 @@ describe("reporter scrub", () => {
         ([header]) => header.type === "event" || header.type === "feedback"
       )
       .map(([, event]) => event as ScrubbedEvent);
+
+  type SentException = NonNullable<
+    NonNullable<ScrubbedEvent["exception"]>["values"]
+  >[number];
+  // Sentry lists frames oldest first, so the caller is the last one
+  const functionsOf = (exception: SentException | undefined) =>
+    (exception?.stacktrace?.frames ?? []).map((frame) => frame.function ?? "");
+  const topFunctionOf = (exception: SentException | undefined) =>
+    functionsOf(exception).at(-1);
+  /** A call site whose newest frame is a function named `name`, as the logger takes one at a log call */
+  const siteIn = (name: string) =>
+    (({ [name]: () => new Error() } as Record<string, () => Error>)[name]());
 
   const recording: Transport = () => ({
     send: async (envelope) => {
@@ -779,11 +794,105 @@ describe("reporter scrub", () => {
       expect(JSON.stringify(envelopes)).not.toContain(KEY);
     });
 
+    it("should carry the frames of the log call that reported it", async () => {
+      reporter.capture({
+        ns: "home:start",
+        level: "error",
+        error: timeout(),
+        callSite: siteIn("startHome"),
+        report: true,
+        unhandled: false,
+      });
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(exception).toMatchObject({
+        type: "TimeoutError",
+        value: "signal timed out",
+      });
+      expect(topFunctionOf(exception)).toContain("startHome");
+      expect(eventsOf()[0].fingerprint).toEqual([
+        "home:start",
+        "TimeoutError",
+        "signal timed out",
+      ]);
+    });
+
     it("should leave an error with frames of its own to Sentry's default grouping", async () => {
       captureAs("wallet:connect", new Error("bad"));
       await Sentry.flush();
 
       expect(eventsOf()[0].fingerprint).toBeUndefined();
+    });
+  });
+
+  describe("a reported message", () => {
+    // SOLANA-PLAYGROUND-4M, 4N, 40: titled "withScope", with the reporter's frames and none of the caller's
+    const report = (callSite: Error | undefined) =>
+      reporter.capture({
+        ns: "ai:run-turn",
+        level: "warn",
+        message: "model request failed",
+        callSite,
+        report: true,
+        unhandled: false,
+      });
+
+    it("should send the namespace and text as the type and value, not Sentry's synthetic exception", async () => {
+      report(siteIn("toTurnError"));
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(exception).toMatchObject({
+        type: "ai:run-turn",
+        value: "model request failed",
+        mechanism: { handled: true },
+      });
+      expect(exception?.mechanism?.synthetic).toBeUndefined();
+    });
+
+    it("should carry the caller's frames, none of the reporter's", async () => {
+      report(siteIn("toTurnError"));
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(topFunctionOf(exception)).toContain("toTurnError");
+      expect(functionsOf(exception)).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/withScope|capture/)])
+      );
+    });
+
+    it("should send no frames rather than the reporter's when it has no call site", async () => {
+      report(undefined);
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(exception?.value).toBe("model request failed");
+      expect(exception?.stacktrace).toBeUndefined();
+    });
+
+    it("should name the function that called the logger, end to end", async () => {
+      const kept = memoryProvider();
+      initLogger({ providers: [kept] });
+      function toTurnErrorForReal() {
+        createLogger("ai:run-turn").warn("model request failed", {
+          report: true,
+        });
+      }
+      toTurnErrorForReal();
+      resetLogger();
+      reporter.capture(kept.entries[0]);
+      await Sentry.flush();
+
+      const [exception] = eventsOf()[0].exception?.values ?? [];
+      expect(topFunctionOf(exception)).toContain("toTurnErrorForReal");
+    });
+
+    it("should keep its level", async () => {
+      report(siteIn("toTurnError"));
+      await Sentry.flush();
+
+      expect(eventsOf()[0].level).toBe("warning");
     });
   });
 

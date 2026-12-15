@@ -43,6 +43,27 @@ const toErrorFor =
     return new Error(message, { cause: value });
   };
 
+/**
+ * The stack at a log call, starting at the logger's caller. Sentry would
+ * otherwise attach frames taken inside the reporter (`withScope`, `capture`,
+ * `log`, `deliver`, `send`), the same for every caller, and Chrome's 10-frame
+ * limit cut the caller off (SOLANA-PLAYGROUND-4M, -4N, -40). Where the engine
+ * has no `captureStackTrace` the logger's own frames stay on top, and the
+ * caller's follow them.
+ *
+ * @param below the logger method called; it and every frame above it are left out
+ * @returns an `Error` carrying only that stack
+ */
+const callSiteBelow = (below: (...args: never[]) => void): Error => {
+  const site = new Error();
+  (
+    Error as {
+      captureStackTrace?: (target: object, below?: unknown) => void;
+    }
+  ).captureStackTrace?.(site, below);
+  return site;
+};
+
 const deliver = (entry: LogEntry, to: LogProvider[]) => {
   for (const provider of to) {
     try {
@@ -140,43 +161,70 @@ export interface Log {
  * ```
  */
 export const createLogger = (ns: Namespace): Log => {
-  const entry = (
-    level: Level,
-    options: ErrorOptions | undefined,
-    fields: Pick<LogEntry, "message" | "error">
-  ): LogEntry => ({
-    ns: options?.ns ?? ns,
+  /**
+   * @param below the logger method called, left out of the call site with
+   * every frame above it, so the stack starts at its caller
+   */
+  const entry = ({
     level,
-    ...fields,
-    context: options?.context,
+    options,
+    fields,
+    below,
+  }: {
+    level: Level;
+    options: ErrorOptions | undefined;
+    fields: Pick<LogEntry, "message" | "error">;
+    below: (...args: never[]) => void;
+  }): LogEntry => {
     // A files database gone under the page fails every request after it;
     // `shared/lib/storage-lost` reports it once, and no copy is reported again
-    report:
+    const report =
       isReported(level, options?.report === true) &&
-      !isStorageLost(fields.error),
-    unhandled: options?.unhandled === true,
-  });
+      !isStorageLost(fields.error);
+    const unhandled = options?.unhandled === true;
+    return {
+      ns: options?.ns ?? ns,
+      level,
+      ...fields,
+      context: options?.context,
+      report,
+      unhandled,
+      // A global handler's caller is the handler itself, which says nothing
+      ...(report && !unhandled && { callSite: callSiteBelow(below) }),
+    };
+  };
 
-  return {
+  // Each method names itself as `below`, so the call site starts at its caller
+  const log: Log = {
     panic: (error, options) => {
       const from = options?.unhandled ? "unhandled" : options?.ns ?? ns;
-      send(entry("panic", options, { error: toErrorFor(from)(error) }));
+      const fields = { error: toErrorFor(from)(error) };
+      send(entry({ level: "panic", options, fields, below: log.panic }));
     },
     error: (error, options) => {
-      const from = options?.ns ?? ns;
-      send(entry("error", options, { error: toErrorFor(from)(error) }));
+      const fields = { error: toErrorFor(options?.ns ?? ns)(error) };
+      send(entry({ level: "error", options, fields, below: log.error }));
     },
-    warn: (message, options) =>
+    warn: (message, options) => {
+      const fields =
+        message instanceof Error ? { error: message } : { message };
+      send(entry({ level: "warn", options, fields, below: log.warn }));
+    },
+    info: (message, options) =>
       send(
-        entry(
-          "warn",
-          options,
-          message instanceof Error ? { error: message } : { message }
-        )
+        entry({ level: "info", options, fields: { message }, below: log.info })
       ),
-    info: (message, options) => send(entry("info", options, { message })),
-    debug: (message, options) => send(entry("debug", options, { message })),
+    debug: (message, options) =>
+      send(
+        entry({
+          level: "debug",
+          options,
+          fields: { message },
+          below: log.debug,
+        })
+      ),
   };
+  return log;
 };
 
 /** For one-off and legacy calls; a slice that logs often binds its own with `createLogger` */
@@ -224,6 +272,44 @@ if (import.meta.vitest) {
         Logger.error(new Error("x"), { report: true });
 
         expect(logged.entries[0].report).toBe(true);
+      });
+    });
+
+    describe("the call site of a reported entry", () => {
+      // Named, so the frame can be found in the stack
+      function warnsFromHere() {
+        Logger.warn("model request failed", { report: true });
+      }
+      function errsFromHere() {
+        Logger.error(new Error("x"), { report: true });
+      }
+      const firstFrameOf = (entry: LogEntry) =>
+        entry.callSite?.stack
+          ?.split("\n")
+          .find((line) => line.trim().startsWith("at "));
+
+      it.each([
+        { level: "warn", call: warnsFromHere },
+        { level: "error", call: errsFromHere },
+      ])(
+        "should start a $level's stack at the caller, not in the logger",
+        ({ call }) => {
+          call();
+
+          expect(firstFrameOf(logged.entries[0])).toContain(call.name);
+        }
+      );
+
+      it("should take none for an entry that is not reported", () => {
+        Logger.warn("clipboard unavailable");
+
+        expect(logged.entries[0].callSite).toBeUndefined();
+      });
+
+      it("should take none for an unhandled one: its caller is the global handler", () => {
+        Logger.panic(new Error("x"), { unhandled: true });
+
+        expect(logged.entries[0].callSite).toBeUndefined();
       });
     });
 

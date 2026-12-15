@@ -100,15 +100,26 @@ const hasOwnFrames = (error: Error) =>
   Sentry.defaultStackParser(error.stack ?? "").length > 0;
 
 /**
- * The same name, message and cause as a plain `Error` with an empty stack:
+ * A plain `Error` with the given name and message and the log call's stack:
  * Sentry sends a plain error's name and message as the exception's type and
- * value, and attaches no capture-site frames to it, which would name the
- * reporter as the source
+ * value, and its stack as the frames. With no call site the stack is empty,
+ * and Sentry attaches none of its own, which would name the reporter as the
+ * source
  */
-const asFramelessError = (error: Error) => {
-  const plain = new Error(error.message, { cause: error.cause });
-  plain.name = error.name;
-  plain.stack = "";
+const plainError = ({
+  name,
+  message,
+  callSite,
+  cause,
+}: {
+  name: string;
+  message: string;
+  callSite: Error | undefined;
+  cause?: unknown;
+}) => {
+  const plain = new Error(message, { cause });
+  plain.name = name;
+  plain.stack = callSite?.stack ?? "";
   return plain;
 };
 
@@ -126,16 +137,27 @@ const capture = (entry: LogEntry) =>
       if (isFrameless)
         scope.setFingerprint([entry.ns, error.name, error.message]);
       Sentry.captureException(
-        isFrameless ? asFramelessError(error) : error,
+        isFrameless
+          ? plainError({
+              name: error.name,
+              message: error.message,
+              callSite: entry.callSite,
+              cause: error.cause,
+            })
+          : error,
         entry.unhandled
           ? { mechanism: { handled: false, type: "auto.logger.global" } }
           : undefined
       );
     } else {
       const message = entry.message ?? "";
-      // A message's frames are the capture's too; its text groups it, so a reported message keeps variable parts in `context`
+      // Its text groups it, so a reported message keeps variable parts in `context`
       scope.setFingerprint([entry.ns, "message", message]);
-      Sentry.captureMessage(`[${entry.ns}] ${message}`);
+      // Not `captureMessage`: its frames are taken in here, and Sentry titles
+      // them by the reporter's `withScope` (SOLANA-PLAYGROUND-4M, -4N, -40)
+      Sentry.captureException(
+        plainError({ name: entry.ns, message, callSite: entry.callSite })
+      );
     }
   });
 
