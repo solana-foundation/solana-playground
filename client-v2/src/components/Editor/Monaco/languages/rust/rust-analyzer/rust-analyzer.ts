@@ -51,8 +51,9 @@ export const initRustAnalyzer = (): Promise<Disposable> => {
     log.warn("Rust Analyzer disabled: the page is not crossOriginIsolated");
   }
   // TODO(HOO-2483): a start that throws after the worker came up leaves the
-  // worker and the listeners made so far running; the indicator's Reload is
-  // the recovery until the start can be torn down step by step
+  // listeners made so far running, and the worker too unless a panic stopped
+  // it (`onDown`); the indicator's Reload is the recovery until the start can
+  // be torn down step by step
   return trackStartWith(startRustAnalyzer)(window.crossOriginIsolated);
 };
 
@@ -101,13 +102,18 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   const worker = await PgCommon.tryUntilSuccess(createWorker, 10000);
   state = worker.state;
 
-  // A Rust panic leaves the analyzer unusable (`answerWith`). Until the start
-  // finishes, its own awaits reject and `trackStartWith` reports the failure;
-  // after it, the analyzer is stopped here and reported once
+  // A Rust panic leaves the analyzer unusable (`answerWith`). During the
+  // start the error is kept, and the start throws it at its end, so
+  // `trackStartWith` reports it once even when no awaited call saw it;
+  // after the start, the analyzer is stopped here and reported once
   let stop: (() => void) | undefined;
+  let downDuringStart: Error | undefined;
   worker.onDown((e) => {
     worker.terminate();
-    if (!stop) return;
+    if (!stop) {
+      downDuringStart = e;
+      return;
+    }
     stop();
     log.error(e, { report: true, context: { what: "Rust Analyzer panicked" } });
     PgAnalyzerStatus.set({ kind: "failed" });
@@ -176,6 +182,10 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
     disposeImportTypes();
     disposeProviders();
   };
+  if (downDuringStart) {
+    stop();
+    throw downDuringStart;
+  }
   return { dispose: stop };
 };
 

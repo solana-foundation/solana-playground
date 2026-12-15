@@ -13,17 +13,19 @@ export type WorkerReply =
  * Answers the page's calls on one `WorldState`.
  *
  * A Rust panic traps the WASM in the middle of a method, so wasm-bindgen never
- * releases its borrow of the object: every later call on it throws "recursive
- * use of an object detected which would lead to unsafe aliasing in rust"
- * (SOLANA-PLAYGROUND-32). So the first call that throws puts the analyzer
- * down for good: it is answered `down`, and so is every call after it,
- * without touching the object again.
+ * releases its borrow of the object, and the WASM state is no longer
+ * trustworthy: after a `&mut self` method such as `update`, every later call
+ * throws "recursive use of an object detected which would lead to unsafe
+ * aliasing in rust" (SOLANA-PLAYGROUND-32). So the first call that throws puts
+ * the analyzer down for good: it is answered `down`, and so is every call
+ * after it, without touching the object again.
  *
- * @param readPanic the message Rust's panic hook printed during the call, if any
+ * @param takePanic the message Rust's panic hook printed during the call, if
+ * any, cleared once taken
  * @returns a function from the world state to its call answerer
  */
 export const answerWith =
-  (readPanic: () => string | undefined) => (state: object) => {
+  (takePanic: () => string | undefined) => (state: object) => {
     let down: string | undefined;
     return ({ id, method, args }: WorkerCall): WorkerReply => {
       if (down !== undefined) return { id, kind: "down", message: down };
@@ -38,7 +40,7 @@ export const answerWith =
       try {
         return { id, kind: "result", result: fn.apply(state, args) };
       } catch (e) {
-        down = `${method}: ${readPanic() ?? String(e)}`;
+        down = `${method}: ${takePanic() ?? String(e)}`;
         return { id, kind: "down", message: down };
       }
     };

@@ -116,11 +116,29 @@ if (import.meta.vitest) {
       expect(seen).toEqual(["idle", "starting", "ready"]);
     });
 
-    it("is failed when the start throws, and resolves instead of rethrowing", async () => {
+    it("is failed when the start throws, reports it once, and resolves instead of rethrowing", async () => {
+      const { initLogger, memoryProvider, resetLogger } = await import(
+        "@/shared/lib/logger"
+      );
+      const logged = memoryProvider();
+      initLogger({ providers: [logged] });
       const boom = new Error("worker");
-      const started = await trackStartWith(() => Promise.reject(boom))(true);
-      expect(() => started.dispose()).not.toThrow();
-      expect(PgAnalyzerStatus.get()).toEqual({ kind: "failed" });
+      try {
+        const started = await trackStartWith(() => Promise.reject(boom))(true);
+        expect(() => started.dispose()).not.toThrow();
+        expect(PgAnalyzerStatus.get()).toEqual({ kind: "failed" });
+        expect(
+          logged.entries.filter((entry) => entry.level === "error")
+        ).toEqual([
+          expect.objectContaining({
+            ns: "rust-analyzer:start",
+            error: boom,
+            report: true,
+          }),
+        ]);
+      } finally {
+        resetLogger();
+      }
     });
 
     it("stops telling a disposed subscriber", () => {

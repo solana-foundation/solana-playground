@@ -15,19 +15,24 @@ const isAnalyzerDown = (e: unknown): e is AnalyzerDownError =>
 /**
  * Wraps an editor provider's methods so that a call in flight when the
  * analyzer goes down answers nothing: the panic is reported once, by the
- * `onDown` listener, which also unregisters the providers
+ * `onDown` listener, which also unregisters the providers.
  *
- * @param provider a Monaco language provider
- * @returns the provider with every method wrapped
+ * Only a provider's own `provide*` and `resolve*` methods are wrapped, each
+ * called on the provider and made async (Monaco takes a promise from every
+ * one of them); any other member, such as `triggerCharacters` or an event,
+ * is passed through as it is.
+ *
+ * @param provider a Monaco language provider, as a plain object
+ * @returns the provider with its `provide*` and `resolve*` methods wrapped
  */
 export const quietWhenDown = <T extends object>(provider: T): T =>
   Object.fromEntries(
     Object.entries(provider).map(([key, value]) => [
       key,
-      typeof value === "function"
+      typeof value === "function" && /^(provide|resolve)/.test(key)
         ? async (...args: unknown[]) => {
             try {
-              return await value(...args);
+              return await value.apply(provider, args);
             } catch (e) {
               // Down: answered by the one report `onDown` makes, not per call
               if (isAnalyzerDown(e)) return undefined;
@@ -93,9 +98,17 @@ export const callsWith = (post: (call: WorkerCall) => void) => {
 };
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi } = import.meta.vitest;
+  const { describe, it, expect, vi, beforeAll, afterEach } = import.meta.vitest;
 
   describe("components/Editor/Monaco/languages/rust/rust-analyzer/worker-calls", () => {
+    let logger: typeof import("@/shared/lib/logger");
+    let memoryProvider: typeof import("@/shared/lib/logger").memoryProvider;
+    beforeAll(async () => {
+      logger = await import("@/shared/lib/logger");
+      ({ memoryProvider } = logger);
+    });
+    afterEach(() => logger.resetLogger());
+
     /**
      * A worker that answers the way `answerWith` does: an `update` of
      * "panics" puts it down, any method but `update` is an error
@@ -183,6 +196,38 @@ if (import.meta.vitest) {
         provideHover: () => Promise.reject(boom),
       });
       await expect(provider.provideHover()).rejects.toBe(boom);
+    });
+
+    it("calls a provider method on its provider and passes other members through", async () => {
+      const onDidChange = () => ({ dispose: () => {} });
+      const provider = quietWhenDown({
+        label: "rust",
+        onDidChange,
+        provideHover(this: { label: string }) {
+          return Promise.resolve(this.label);
+        },
+      });
+      expect(provider.onDidChange).toBe(onDidChange);
+      await expect(provider.provideHover()).resolves.toBe("rust");
+    });
+
+    it("rejects calls left after a panic with an error the global handler only warns about", async () => {
+      const logged = memoryProvider();
+      logger.initLogger({ providers: [logged] });
+      const calls = wiredTo(fakeWorker());
+      const down = await calls
+        .call("update", ["/src/lib.rs", "panics"])
+        .catch((e: unknown) => e);
+
+      logger.reportUnhandled(down);
+
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          message: "Expected failure: Error",
+          report: false,
+        }),
+      ]);
     });
 
     it("does not count a plain error as the analyzer being down", () => {
