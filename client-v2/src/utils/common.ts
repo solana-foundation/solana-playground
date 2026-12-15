@@ -242,7 +242,24 @@ export class PgCommon {
    * @returns the text response
    */
   static async fetchText(url: string) {
-    const response = await fetch(url);
+    return PgCommon._textOf(url, await fetch(url));
+  }
+
+  /**
+   * `fetchText` with request options, such as a `signal` that gives up on it.
+   *
+   * @param init request options
+   * @returns `fetchText` sending them
+   */
+  static fetchTextWith(init: RequestInit) {
+    return async (url: string) => PgCommon._textOf(url, await fetch(url, init));
+  }
+
+  /**
+   * @returns the text of a response to `url`
+   * @throws as `fetchText` says
+   */
+  private static async _textOf(url: string, response: Response) {
     if (!response.ok) {
       const message = `Request failed (${response.status}): ${url}`;
       throw response.status === 404
@@ -1545,6 +1562,26 @@ if (import.meta.vitest) {
         await expect(PgCommon.fetchText("/a.md")).rejects.toThrow(
           "Request failed (500): /a.md"
         );
+      });
+    });
+
+    describe("fetchTextWith", () => {
+      it("sends the request options it was given", async () => {
+        respond({ body: "pub fn main() {}" });
+        const { signal } = new AbortController();
+
+        await expect(
+          PgCommon.fetchTextWith({ signal })("/crates/core.rs")
+        ).resolves.toBe("pub fn main() {}");
+        expect(mockFetch).toHaveBeenCalledWith("/crates/core.rs", { signal });
+      });
+
+      it("throws on a missing file as fetchText does", async () => {
+        respond({ ok: false, status: 404 });
+
+        await expect(
+          PgCommon.fetchTextWith({})("/crates/core.rs")
+        ).rejects.toThrow(FileMissingError);
       });
     });
 

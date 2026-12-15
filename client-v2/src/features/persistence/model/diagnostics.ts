@@ -39,6 +39,15 @@ const opOf = (what: string): DroppedOpParam => {
 
 const log = createLogger("persistence:diagnostics");
 
+/**
+ * The name of a thrown value, read by name rather than by class: a
+ * `DOMException` is not an `Error` everywhere (jsdom's is not)
+ */
+const nameOf = (error: unknown) =>
+  typeof error === "object" && error !== null && "name" in error
+    ? String(error.name)
+    : undefined;
+
 export interface Failure {
   what: string;
   error: unknown;
@@ -63,6 +72,17 @@ export const report = (what: string, error: unknown) => {
     log.warn(`${what} failed: the browser's storage did not open in time`, {
       context,
     });
+    return;
+  }
+  // Still reported, as a route of ours that hangs times out for everyone; but
+  // named by what timed out, as the session read's is. The bare DOMException
+  // says only "signal timed out" and carries no frame of ours, so every sync
+  // request that ran out of time shared one issue (SOLANA-PLAYGROUND-3K).
+  // No limit in the message: `report` takes a timeout from any caller, and
+  // only the caller knows the limit its signal carried.
+  if (nameOf(error) === "TimeoutError") {
+    const named = new Error(`${what} timed out`, { cause: error });
+    log.error(named, { report: true, context });
     return;
   }
   // A failure with no error object, such as an HTTP answer, is named by what
@@ -192,8 +212,6 @@ if (import.meta.vitest) {
     it.each([
       // A bug that is also a TypeError
       new TypeError("x.fetch is not a function"),
-      // A request of ours that ran out of its time limit
-      new DOMException("signal timed out", "TimeoutError"),
       // An aborted IndexedDB write, or a timeout where fetch drops the reason
       new DOMException("aborted", "AbortError"),
     ])("still reports %s", (error) => {
@@ -202,6 +220,33 @@ if (import.meta.vitest) {
       expect(logged.entries).toEqual([
         expect.objectContaining({ level: "error", report: true }),
       ]);
+      expect(events.events).toEqual([]);
+    });
+
+    // The bare DOMException says only "signal timed out" and carries no frame
+    // of ours: every sync request that ran out of time shared one Sentry
+    // issue, named by nothing (SOLANA-PLAYGROUND-3K)
+    it("reports a request that ran out of time as one named by what timed out", () => {
+      const timeout = new DOMException("signal timed out", "TimeoutError");
+
+      report("push t1", timeout);
+
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          ns: "persistence:diagnostics",
+          level: "error",
+          report: true,
+          context: { what: "push t1 failed" },
+        }),
+      ]);
+      const [{ error }] = logged.entries;
+      expect(error).toBeInstanceOf(Error);
+      expect(error?.message).toBe("push t1 timed out");
+      expect((error as Error).cause).toBe(timeout);
+      expect(getLastFailure()).toMatchObject({
+        what: "push t1",
+        error: timeout,
+      });
       expect(events.events).toEqual([]);
     });
 

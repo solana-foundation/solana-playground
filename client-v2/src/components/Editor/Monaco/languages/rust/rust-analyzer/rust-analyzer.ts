@@ -3,6 +3,7 @@ import type { WorldState } from "@solana-playground/rust-analyzer";
 import * as monaco from "monaco-editor";
 
 import { createLogger } from "@/shared/lib/logger";
+import { timeoutSignal } from "@/shared/lib/timeout-signal";
 
 import {
   AsyncMethods,
@@ -11,6 +12,7 @@ import {
   PgExplorer,
 } from "../../../../../../utils";
 import { importTypes } from "../../common";
+import { crateLoadersWith, type CrateStatus } from "./crate-loads";
 import { trackStartWith } from "./status";
 
 const log = createLogger("editor:rust-analyzer");
@@ -18,16 +20,9 @@ const log = createLogger("editor:rust-analyzer");
 /** Monaco language id for Rust */
 const LANGUAGE_ID = "rust";
 
-/**
- * Cached crate names for Rust Analyzer.
- *
- * - `full`: Crate has been fully loaded.
- * - `empty`: Crate has been loaded with no content to give intellisense for the crate name.
- * Full crate will be loaded when `crate_name::*` is used in the model content.
- * - `missing`: Crate files did not load; loaded with no content and not asked for again.
- */
+/** What each crate has been loaded as; see `CrateStatus` */
 // TODO(HOO-2754): key crates by name and version so renamed and multi-version dependencies resolve generally
-const cachedNames: Map<string, "full" | "empty" | "missing"> = new Map();
+const cachedNames: Map<string, CrateStatus> = new Map();
 
 /** Rust Analyzer world state */
 let state: AsyncMethods<WorldState>;
@@ -267,9 +262,9 @@ const update = async (model: monaco.editor.IModel) => {
 
       // eslint-disable-next-line security/detect-non-literal-regexp -- a crate name from CRATES, `\w` characters only
       if (new RegExp(`${crate}::`, "gm").test(model.getValue())) {
-        return loadDependency(crate);
+        return crates.full(crate);
       } else if (status !== "empty") {
-        return loadDependency(crate, { empty: true });
+        return crates.empty(crate);
       } else {
         return null;
       }
@@ -286,75 +281,33 @@ const update = async (model: monaco.editor.IModel) => {
 };
 
 /**
- * Load crate and its dependencies(if any) recursively.
- *
- * @param name crate name(snake_case)
- * @param opts load options
- * - `empty`: Load the dependency with no content
- * - `transitive`: Load the dependency as transitive
+ * How long a crate file may take before its load gives up and is retried on
+ * the next use. Every overlapping ask waits on the one fetch, so a request the
+ * network never answers would otherwise hold up diagnostics for good. A guard
+ * against a hang, not a speed limit.
  */
-const loadDependency = async (
-  name: string,
-  opts?: { empty?: boolean; transitive?: boolean }
-) => {
-  // Check if the crate is already loaded, or known to be missing
-  const status = cachedNames.get(name);
-  if (status === "full" || status === "missing") return;
+const CRATE_FETCH_MS = 60_000;
 
-  // Load empty crate
-  if (opts?.empty) {
-    await state.loadDependency(name);
-    cachedNames.set(name, "empty");
-    return;
-  }
-
-  // Load full crate
-  let code: string, manifest: string;
-  try {
-    [code, manifest] = await Promise.all([
-      PgCommon.fetchText(`/crates/${name}.rs`),
-      PgCommon.fetchText(`/crates/${name}.toml`),
-    ]);
-  } catch (e) {
-    // Only its name resolves then, as before its first use; a missing file
-    // must not reach the WASM, which panics on a manifest it cannot parse.
-    // A network failure or a 5xx is asked for again on its next use; a missing
-    // file is not.
-    const isMissing = PgCommon.isFileMissing(e);
-    log.warn(
-      isMissing
-        ? `Rust Analyzer: crate \`${name}\` is missing (\`yarn generate-crates\`)`
-        : `Rust Analyzer: crate \`${name}\` did not load, retried on its next use`,
-      { context: { error: e } }
-    );
-    if (status !== "empty") await state.loadDependency(name);
-    cachedNames.set(name, isMissing ? "missing" : "empty");
-    return;
-  }
-
-  const neededCrates: string[] = await state.loadDependency(
-    name,
-    code,
-    manifest,
-    !!opts?.transitive
-  );
-  cachedNames.set(name, "full");
-
-  const crateImportPromises = neededCrates
-    .map((crate) => {
-      if (CRATES.importable.includes(crate)) {
-        return loadDependency(crate);
-      } else if (transitiveCrates.includes(crate)) {
-        return loadDependency(crate, { transitive: true });
-      } else {
-        return null;
-      }
-    })
-    .filter(PgCommon.isNonNullish);
-  if (crateImportPromises.length) {
-    await Promise.all(crateImportPromises);
-  }
-};
+/** How a crate is loaded into the analyzer; see `crate-loads` */
+const crates = crateLoadersWith({
+  cachedNames,
+  // A fresh signal per request: the time limit starts when the fetch does
+  fetchText: (url) =>
+    PgCommon.fetchTextWith({ signal: timeoutSignal(CRATE_FETCH_MS) })(url),
+  // `state` is set once the worker is up, before any crate is asked for
+  loadIntoAnalyzer: ({ name, code, manifest, transitive }) =>
+    code === undefined
+      ? state.loadDependency(name)
+      : state.loadDependency(name, code, manifest, !!transitive),
+  // A statement body: `CRATES` is replaced by an object literal at build
+  // time, which an expression body would parse as a block
+  isImportable: (name) => {
+    return CRATES.importable.includes(name);
+  },
+  isTransitive: (name) => transitiveCrates.includes(name),
+  isFileMissing: (error) => PgCommon.isFileMissing(error),
+  warn: (message, error) => log.warn(message, { context: { error } }),
+});
 
 /**
  * Register editor providers.
