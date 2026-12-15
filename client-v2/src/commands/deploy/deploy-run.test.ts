@@ -4,7 +4,8 @@ import { initLogger, memoryProvider, resetLogger } from "@/shared/lib/logger";
 import { TEST_ENDPOINT } from "@/test-utils/endpoints.mjs";
 
 import { PgSession } from "../../features/auth";
-import { PgCommand, PgProgramInfo, PgTerminal } from "../../utils";
+import { PgCommand, PgProgramInfo, PgServer, PgTerminal } from "../../utils";
+import { PgServerError } from "../../utils/server-error";
 import { TerminalLineError } from "../../utils/terminal/line-error";
 import {
   forgetFaucetClosed,
@@ -13,6 +14,7 @@ import {
 import { getAirdropVia } from "../airdrop/via";
 import { deploy } from "./deploy";
 import { DEPLOY_NETWORK_UNREAD } from "./mainnet-block";
+import { RebuildNeededError } from "./rebuild-needed";
 import type { DeployRunState } from "./run";
 import { DeployCancelledError, DeployFundingError, PgDeployRun } from "./run";
 
@@ -39,6 +41,7 @@ const chain = vi.hoisted(() => ({
 
 vi.mock("../../features/auth", () => ({
   PgSession: { get: vi.fn(() => ({ id: "u1" })) },
+  SIGNED_OUT_REASON: "signed-out",
 }));
 
 // The chain answers every transaction at once; the tests read the steps the
@@ -633,6 +636,77 @@ describe("deploy run", () => {
       expect(chain.selectedReads).toBe(0);
     }
   );
+
+  describe("before anything is sent", () => {
+    /** An sBPF program header: an ELF whose `e_flags` is the version */
+    const sbpf = (version: number) => {
+      const bytes = new Uint8Array(100);
+      bytes.set([0x7f, 0x45, 0x4c, 0x46]);
+      new DataView(bytes.buffer).setUint32(48, version, true);
+      return bytes;
+    };
+    let refusal: { mockRestore: () => void } | undefined;
+    /** The cluster refuses sBPF v0 to v2: SIMD-0500's feature is active */
+    const refusingOldSbpf = async () => {
+      const { PgConnection } = await import("../../utils");
+      refusal = vi
+        .spyOn(PgConnection.current, "getAccountInfo")
+        .mockImplementation(async () => ({ data: Buffer.from([1]) } as never));
+    };
+    afterEach(() => refusal?.mockRestore());
+
+    const expectNothingSent = async () => {
+      const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
+      expect(BpfLoaderUpgradeable.createBuffer).not.toHaveBeenCalled();
+      expect(PgCommand.airdrop.execute).not.toHaveBeenCalled();
+    };
+
+    it("asks for a new build when the build server no longer holds it", async () => {
+      Object.assign(PgProgramInfo, { importedProgram: undefined });
+      Object.assign(PgServer, {
+        deploy: vi.fn(async () => {
+          throw new PgServerError({
+            url: "https://server.test/deploy/u",
+            status: 500,
+            body: "Program is not built",
+          });
+        }),
+      });
+
+      await expect(handleDeploy()).rejects.toThrow(RebuildNeededError);
+      await expectNothingSent();
+    });
+
+    it("asks for a new build the cluster would refuse for its sBPF version", async () => {
+      await refusingOldSbpf();
+      Object.assign(PgProgramInfo, { importedProgram: undefined });
+      Object.assign(PgServer, { deploy: vi.fn(async () => sbpf(0)) });
+
+      await expect(handleDeploy()).rejects.toThrow(
+        new RebuildNeededError(
+          "This build is sBPF v0, which this network no longer deploys. Build it again, then deploy."
+        )
+      );
+      await expectNothingSent();
+    });
+
+    it("stops an imported program the cluster would refuse, naming the import", async () => {
+      await refusingOldSbpf();
+      Object.assign(PgProgramInfo, { importedProgram: { bytes: sbpf(2) } });
+
+      const error = await handleDeploy().catch((e: unknown) => e);
+      expect(error).not.toBeInstanceOf(RebuildNeededError);
+      expect(String(error)).toContain("import it again");
+      await expectNothingSent();
+    });
+
+    it("deploys sBPF v3 where the cluster refuses older versions", async () => {
+      await refusingOldSbpf();
+      Object.assign(PgProgramInfo, { importedProgram: { bytes: sbpf(3) } });
+
+      await expect(handleDeploy()).resolves.toBeTruthy();
+    });
+  });
 
   it("goes back to no run after a failure", async () => {
     const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");

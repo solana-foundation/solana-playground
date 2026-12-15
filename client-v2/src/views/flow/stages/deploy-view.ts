@@ -15,6 +15,7 @@ export type DeployView =
   | { kind: "idle"; backup: boolean }
   | { kind: "running"; askingStaleBuild: boolean }
   | { kind: "funding"; stop: FundingStop }
+  | { kind: "rebuild"; message: string }
   | { kind: "failed" };
 
 /** The idle stage without a backup line, which a cancelled run also leaves */
@@ -55,14 +56,21 @@ export const deployViewFor =
     if (stage.phase === "stopped") {
       const { stop } = stage;
       if (stop.kind === "cancelled") return IDLE_VIEW;
+      const isHere =
+        stop.cluster === here.cluster && stop.workspace === here.workspace;
+      if (isHere && stop.kind === "rebuild") {
+        return { kind: "rebuild", message: stop.message };
+      }
       // The card names the wallet the run stopped for, and "Send from your
       // wallet" funds the current one: after a switch it would name an
       // account nobody is deploying from
-      const isOnThisProject =
-        stop.cluster === here.cluster &&
-        stop.workspace === here.workspace &&
-        stop.detail.address === here.wallet;
-      if (isOnThisProject) return { kind: "funding", stop: stop.detail };
+      if (
+        isHere &&
+        stop.kind === "funding" &&
+        stop.detail.address === here.wallet
+      ) {
+        return { kind: "funding", stop: stop.detail };
+      }
     }
     if (flowDeploy === "failed") return { kind: "failed" };
     return {

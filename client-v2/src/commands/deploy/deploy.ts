@@ -32,9 +32,11 @@ import { createCmd } from "../create";
 import { additionalProgramLen } from "./additional-len";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
+import { isNotBuiltError, refusedSbpfVersion } from "./check-binary";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
+import { RebuildNeededError } from "./rebuild-needed";
 import { refusedWriteLine } from "./refused-write";
 import type { DeployResult, FundingFailure } from "./run";
 import { DeployCancelledError, DeployFundingError, PgDeployRun } from "./run";
@@ -262,6 +264,34 @@ Your address: ${address}`);
 }
 
 /**
+ * The binary to deploy, stopped before anything is sent when the build
+ * server no longer holds the build or the cluster refuses its sBPF version
+ * (SIMD-0500)
+ */
+const fetchDeployableBytes = async () => {
+  const imported = PgProgramInfo.importedProgram?.bytes;
+  const bytes =
+    imported ??
+    (await PgServer.deploy(PgProgramInfo.uuid!).catch((e: unknown) => {
+      if (!isNotBuiltError(e)) throw e;
+      throw new RebuildNeededError(
+        "The build server no longer holds this program's build. Build it again, then deploy."
+      );
+    }));
+  const version = await refusedSbpfVersion(bytes, PgConnection.current);
+  if (version === undefined) return bytes;
+  const refused = `sBPF v${version}, which this network no longer deploys`;
+  if (imported) {
+    throw new TerminalLineError(
+      `The imported program is ${refused}. Build it with \`cargo build-sbf --arch v3\` and import it again.`
+    );
+  }
+  throw new RebuildNeededError(
+    `This build is ${refused}. Build it again, then deploy.`
+  );
+};
+
+/**
  * Deploy the current program.
  *
  * @param lockStop called once the final deploy or upgrade begins, which
@@ -273,9 +303,7 @@ const processDeploy = async (
   lockStop: () => void,
   signal: AbortSignal
 ): Promise<DeployResult> => {
-  const programBytes =
-    PgProgramInfo.importedProgram?.bytes ??
-    (await PgServer.deploy(PgProgramInfo.uuid!));
+  const programBytes = await fetchDeployableBytes();
   const programLen = programBytes.length;
 
   // The signer the run starts with, kept to its end: a wallet that connects

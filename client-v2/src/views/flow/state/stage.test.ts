@@ -61,6 +61,7 @@ vi.mock("../../../utils", () => ({
   },
 }));
 
+import { RebuildNeededError } from "../../../commands/deploy/rebuild-needed";
 import { requireFor } from "../../../test-utils/require-for";
 import { StoppedError } from "../../../utils/stopped";
 import type { BuildOutput } from "../../sidebar/assistant/bridge/build-output";
@@ -805,6 +806,42 @@ describe("PgFlow.init wiring", () => {
       message: "Too many builds.",
       retryAfterSeconds: 30,
     });
+
+    sub.dispose();
+  });
+
+  it("leaves Deploy as it was when the deploy asks for a new build", async () => {
+    const { PgCommand, PgExplorer, PgGlobal } = await import("../../../utils");
+    PgGlobal.deployState = "ready";
+    const buildOutputModule = await mockedBuildOutput();
+    vi.mocked(buildOutputModule.PgBuildOutput.onDidChange).mockReturnValueOnce({
+      dispose: vi.fn(),
+    });
+    const deployStart: { cb?: (input: unknown) => void } = {};
+    vi.mocked(PgCommand.deploy.onDidStart).mockImplementationOnce((cb) => {
+      deployStart.cb = cb as (input: unknown) => void;
+      return { dispose: vi.fn() };
+    });
+    const deployFinish: { cb?: (r: { err: unknown }) => void } = {};
+    vi.mocked(PgCommand.deploy.onDidFinish).mockImplementationOnce((cb) => {
+      deployFinish.cb = cb as (r: { err: unknown }) => void;
+      return { dispose: vi.fn() };
+    });
+    vi.mocked(PgExplorer.onDidSwitchWorkspace).mockReturnValueOnce({
+      dispose: vi.fn(),
+    });
+
+    const sub = PgFlow.init();
+    const deployBeforeRun = PgFlow.state.deploy;
+    requireFor("the deploy start listener PgFlow.init subscribed")(
+      deployStart.cb
+    )(undefined);
+    requireFor("the deploy finish listener PgFlow.init subscribed")(
+      deployFinish.cb
+    )({ err: new RebuildNeededError("Build it again, then deploy.") });
+
+    expect(PgFlow.state.deploy).toBe(deployBeforeRun);
+    expect(PgFlow.state.deploy).not.toBe("failed");
 
     sub.dispose();
   });

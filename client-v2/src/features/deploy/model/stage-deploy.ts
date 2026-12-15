@@ -4,6 +4,7 @@ import {
   MAINNET_DEPLOY_WAY_OUT,
   MainnetDeployRefusedError,
 } from "@/commands/deploy/mainnet-block";
+import { RebuildNeededError } from "@/commands/deploy/rebuild-needed";
 import {
   DeployCancelledError,
   DeployFundingError,
@@ -31,6 +32,13 @@ export type StageStop =
   | {
       kind: "funding";
       detail: DeployFundingError["detail"];
+      cluster: string | undefined;
+      workspace: string | undefined;
+    }
+  /** The program has to be built again; lasts until a build succeeds */
+  | {
+      kind: "rebuild";
+      message: string;
       cluster: string | undefined;
       workspace: string | undefined;
     }
@@ -219,6 +227,16 @@ export class PgStageDeploy {
           reachedRun,
           onFailed,
         });
+        if (error instanceof RebuildNeededError) {
+          const sub = PgCommand.build.onDidFinish((build) => {
+            if ("err" in build) return;
+            sub.dispose();
+            const state = PgStageDeploy._state;
+            if (state.phase === "stopped" && state.stop.kind === "rebuild") {
+              PgStageDeploy._set({ phase: "idle" });
+            }
+          });
+        }
         return;
       } finally {
         // A question still open when the run ended can no longer be answered
@@ -335,6 +353,14 @@ export class PgStageDeploy {
         cluster,
         step: (run.reachedRun && PgDeployRun.lastStep) || "checks",
       });
+    }
+    // The stage asks for the build in place, so no toast
+    if (error instanceof RebuildNeededError) {
+      PgStageDeploy._set({
+        phase: "stopped",
+        stop: { kind: "rebuild", message: error.message, cluster, workspace },
+      });
+      return;
     }
     PgStageDeploy._set({ phase: "idle" });
     run.onFailed?.(error);

@@ -4,6 +4,7 @@ import { setStaleReleaseBusy } from "@/shared/lib/stale-release";
 
 import { emptyFileOf } from "../../../commands/build/empty-source";
 import { NetworkRefusedError } from "../../../commands/deploy/network-refused";
+import { RebuildNeededError } from "../../../commands/deploy/rebuild-needed";
 import type { Disposable } from "../../../utils";
 import {
   PgCommand,
@@ -610,7 +611,12 @@ export class PgFlow {
           PgFlow._dispatch({ type: "deploy-stop" });
           return;
         }
-        if ("err" in result && result.err instanceof NetworkRefusedError) {
+        // Nothing was sent: the deploy did not start, so it did not fail
+        if (
+          "err" in result &&
+          (result.err instanceof NetworkRefusedError ||
+            result.err instanceof RebuildNeededError)
+        ) {
           PgFlow._dispatch({ type: "deploy-refused" });
           return;
         }

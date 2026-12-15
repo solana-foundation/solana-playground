@@ -18,6 +18,8 @@ import {
 
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
+  /** What the build command's finish listeners hear */
+  buildFinished: new Set<(result: object) => void>(),
   report: vi.fn(),
   markShown: vi.fn(),
   markUnavailable: vi.fn(),
@@ -67,7 +69,15 @@ const mocks = vi.hoisted(() => ({
 
 // The real barrels pull in the whole playground; the stage reads only these
 vi.mock("../../../utils", async () => ({
-  PgCommand: { deploy: { execute: mocks.execute } },
+  PgCommand: {
+    deploy: { execute: mocks.execute },
+    build: {
+      onDidFinish: (cb: (result: object) => void) => {
+        mocks.buildFinished.add(cb);
+        return { dispose: () => mocks.buildFinished.delete(cb) };
+      },
+    },
+  },
   PgConnection: { cluster: "devnet", onDidChangeCluster: "cluster" },
   PgExplorer: {
     currentWorkspaceName: "counter",
@@ -181,6 +191,7 @@ import {
   MAINNET_DEPLOY_BLOCKED,
   MAINNET_DEPLOY_WAY_OUT,
 } from "../../../commands/deploy/mainnet-block";
+import { RebuildNeededError } from "../../../commands/deploy/rebuild-needed";
 import {
   DeployCancelledError,
   DeployFundingError,
@@ -389,6 +400,30 @@ describe("Deploy stage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Go to Build" }));
     expect(mocks.setStage).toHaveBeenCalledWith("build");
+  });
+
+  it("asks for a new build in place until a build succeeds", async () => {
+    const message =
+      "The build server no longer holds this program's build. Build it again, then deploy.";
+    mocks.execute.mockRejectedValue(new RebuildNeededError(message));
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+
+    expect(screen.getByRole("alert").textContent).toContain(message);
+    expect(mocks.report).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Go to Build" }));
+    expect(mocks.setStage).toHaveBeenCalledWith("build");
+
+    const finishBuild = (result: object) =>
+      act(() => {
+        for (const cb of [...mocks.buildFinished]) cb(result);
+      });
+    finishBuild({ err: new Error("compile error") });
+    expect(screen.queryByText(message)).toBeTruthy();
+    finishBuild({});
+    expect(screen.queryByText(message)).toBeNull();
+    expect(mocks.buildFinished.size).toBe(0);
   });
 
   it("opens the console from Show full log after a failed deploy", () => {
