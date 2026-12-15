@@ -24,7 +24,7 @@ mpl-token-metadata = "=5.1.2-alpha.2"
 num-derive = "=0.5.1"
 num-traits = "=0.2.19"
 pyth-sdk = "=0.8.0"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 solana-program = "=3.0.0"
 spl-associated-token-account = { version = "=8.0.0", features = ["no-entrypoint"] }
 spl-associated-token-account-interface = "=2.0.0"
