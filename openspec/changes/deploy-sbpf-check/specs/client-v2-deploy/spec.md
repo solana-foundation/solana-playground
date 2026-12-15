@@ -37,11 +37,12 @@ again and deploy the new build.
 
 When the check built the program again and that build failed, the server holds no binary for it, or the binary is
 still a version the cluster refuses, the deploy SHALL stop before any transaction. The message SHALL say what to do:
-fix the build errors, build again, or choose a build server that builds sBPF v3.
+fix the build errors, build again, or choose a build server that builds sBPF v3. A rebuild that is refused or throws
+(signed out, a busy server) SHALL stop the deploy with its own error.
 
 #### Scenario: The build fails again
 
-- **WHEN** the check builds the program again and the build fails
+- **WHEN** the check builds the program again and the build fails to compile
 - **THEN** the deploy stops before any transaction with "The program did not build. Fix the build errors, then
   deploy again."
 
@@ -91,7 +92,8 @@ refused, the terminal SHALL say the refusal was not checked, and an error SHALL 
 
 - **WHEN** the user deploys a Playground build that declares sBPF v0 and reading SIMD-0500's account fails
 - **THEN** the terminal prints "Warning: Could not read whether this cluster deploys sBPF v0; treating it as
-  refused.", and the program is built again, as on a cluster that refuses v0
+  refused.", the rebuild warning says the cluster "may refuse" the build, and the program is built again, as on a
+  cluster that refuses v0
 
 #### Scenario: A binary that is not an ELF
 

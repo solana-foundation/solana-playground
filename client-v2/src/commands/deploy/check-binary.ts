@@ -33,7 +33,9 @@ type Verdict =
   | { kind: "refused"; version: number; isAssumed: boolean };
 
 /** Why a Playground build has to be built again before it can deploy */
-type StaleBuild = { kind: "not-built" } | { kind: "refused"; version: number };
+type StaleBuild =
+  | { kind: "not-built" }
+  | { kind: "refused"; version: number; isAssumed: boolean };
 
 const DEPLOYABLE: Verdict = { kind: "deployable" };
 
@@ -41,7 +43,9 @@ const DEPLOYABLE: Verdict = { kind: "deployable" };
 const staleBuildLine = (stale: StaleBuild) =>
   stale.kind === "not-built"
     ? "Warning: The build server holds no binary for this program's build. Building it again."
-    : `Warning: This build is sBPF v${stale.version}, which the cluster refuses. Building it again.`;
+    : `Warning: This build is sBPF v${stale.version}, which the cluster ${
+        stale.isAssumed ? "may refuse" : "refuses"
+      }. Building it again.`;
 
 /** How a refusal reads in an error: as fact, or as what could not be checked */
 const refusalOf = ({
@@ -119,9 +123,7 @@ const fetchStaleBuild = async (
   const build = await fetchServerBuild(uuid);
   if (build.kind === "not-built") return { kind: "not-built" };
   const verdict = await fetchServerVerdict(uuid, build.bytes);
-  return verdict.kind === "refused"
-    ? { kind: "refused", version: verdict.version }
-    : undefined;
+  return verdict.kind === "refused" ? verdict : undefined;
 };
 
 /**
@@ -133,8 +135,9 @@ const fetchStaleBuild = async (
  * the deploy with what to do.
  */
 export async function checkBinary() {
+  // The same source `processDeploy` uploads: imported bytes, even empty ones
   const imported = PgProgramInfo.importedProgram?.bytes;
-  if (imported?.length) {
+  if (imported !== undefined) {
     const verdict = await fetchVerdict(imported);
     if (verdict.kind === "refused") {
       throw new Error(

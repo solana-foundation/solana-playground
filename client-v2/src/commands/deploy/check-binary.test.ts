@@ -161,9 +161,10 @@ describe("client-v2-deploy: The cluster's feature cannot be read", () => {
 
     expect(await runCheck()).toBeUndefined();
     expect(build).toHaveBeenCalledTimes(1);
-    expect(warnings()[0]).toBe(
-      "warning: Warning: Could not read whether this cluster deploys sBPF v0; treating it as refused."
-    );
+    expect(warnings()).toEqual([
+      "warning: Warning: Could not read whether this cluster deploys sBPF v0; treating it as refused.",
+      "warning: Warning: This build is sBPF v0, which the cluster may refuse. Building it again.",
+    ]);
   });
 });
 
