@@ -77,11 +77,14 @@ ARG SOLANA_SHA256="a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd974988298
 # each from ~/.cache/solana/<version>/<name> when present, so they are placed
 # there. Criterion's version must be the one that Solana version's SDK names
 # (platform-tools-sdk/sbf/scripts/install.sh). The platform tools are newer
-# than the SDK's default (v1.52, which has no sBPF v3 target; v1.55 fixes v3
-# relocations), so every `cargo-build-sbf` passes `--tools-version`: the ones
-# below, and `program::build`, which reads the `PLATFORM_TOOLS_VERSION` this
-# stage sets in the environment. The final
-# stage fails the build if the SDK fetched anything else.
+# than the SDK's default, v1.52, which ships no `sbpfv3-solana-solana` sysroot
+# (prebuilt core/std; v1.53 is the first release with one, and v1.55 fixes v3
+# relocations: https://github.com/anza-xyz/platform-tools/releases/tag/v1.55).
+# So every `cargo-build-sbf` passes `--tools-version`: the ones below, and
+# `program::build`, which reads the `PLATFORM_TOOLS_VERSION` this stage sets in
+# the environment (a test there checks the two agree). Drop the pin once the
+# SDK's default ships a v3 sysroot. The final stage fails the build if the SDK
+# fetched anything else.
 ARG PLATFORM_TOOLS_VERSION="v1.56"
 ARG PLATFORM_TOOLS_SHA256="afdad6e0672942b00d69fc51ebde0d182c9b9ed21e078357fcedb50f921dae2d"
 ARG CRITERION_VERSION="v2.3.3"
@@ -138,15 +141,11 @@ WORKDIR /home/${USER}
 COPY --chown=${USER}:${USER} programs programs
 # Cloud Build's legacy builder strips the owner write bit from context files; the server rewrites programs/<id>/Cargo.toml at runtime
 RUN chmod -R u+w programs
-# Every cluster refuses to deploy sBPF v0-v2 programs (SIMD-0500). The same
-# `--arch` and `--tools-version` as `program::build`: each slot copies this target.
+# Devnet, testnet and mainnet-beta refuse to deploy sBPF v0-v2 programs
+# (SIMD-0500). The same `--arch` and `--tools-version` as `program::build`:
+# each slot copies this target.
 RUN cargo-build-sbf --arch v3 --tools-version "${PLATFORM_TOOLS_VERSION}" \
       --manifest-path programs/Cargo.toml -- --locked
-# The ELF header's e_flags (offset 48) holds the sBPF version
-RUN test "$(od -An -tu4 -j48 -N4 programs/target/deploy/solpg.so | tr -d ' ')" = 3 \
-    || { echo "the default program is not sBPF v3" >&2; exit 1; }
-RUN test "$(ls "${HOME}/.cache/solana")" = "$(printf '%s\n' "${PLATFORM_TOOLS_VERSION}" "${CRITERION_VERSION}" | sort)" \
-    || { echo "the Solana SDK fetched tools other than the pinned ones:" >&2; ls "${HOME}/.cache/solana" >&2; exit 1; }
 
 # Warm every build slot, so a fresh instance's first builds do not compile all dependencies.
 # A slot `programs/<id>` builds into its own `target`; `program::build` skips setting up a slot
@@ -163,6 +162,16 @@ RUN for id in $(seq 0 $((BUILD_SLOTS - 1))); do \
       && touch programs/$id/ready \
       || exit 1; \
     done
+
+# Check what every build above left: the ELF header's e_flags (offset 48) holds
+# the sBPF version, and only the pinned tools are in the SDK's cache
+RUN for so in programs/target/deploy/solpg.so programs/*/target/deploy/solpg.so; do \
+      test -f "$so" || { echo "no program binary at $so" >&2; exit 1; }; \
+      test "$(od -An -tu4 -j48 -N4 "$so" | tr -d ' ')" = 3 \
+        || { echo "$so is not sBPF v3" >&2; exit 1; }; \
+    done
+RUN test "$(ls "${HOME}/.cache/solana")" = "$(printf '%s\n' "${PLATFORM_TOOLS_VERSION}" "${CRITERION_VERSION}" | sort)" \
+    || { echo "the Solana SDK fetched tools other than the pinned ones:" >&2; ls "${HOME}/.cache/solana" >&2; exit 1; }
 
 # Start server
 COPY --from=build /build/target/release/solpg-server .

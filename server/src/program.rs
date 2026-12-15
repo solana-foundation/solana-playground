@@ -43,9 +43,11 @@ const LOGGED_STDERR_LEN: usize = 4096;
 /// How long a program's build directory is kept after its last build
 const BUILD_DIR_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// sBPF version to build for: every cluster refuses to deploy v0 to v2 programs (SIMD-0500).
+/// sBPF version to build for: devnet, testnet and mainnet-beta refuse to deploy v0 to v2 programs
+/// (SIMD-0500).
 ///
-/// Same as the `--arch` of the Dockerfile's builds, whose `target` each build slot reuses.
+/// Same as the `--arch` of the Dockerfile's builds, whose `target` each build slot reuses; a test
+/// checks the two agree.
 const SBPF_ARCH: &str = "v3";
 
 /// Platform tools version, which the Dockerfile pins and sets in the environment: the Solana SDK's
@@ -53,6 +55,14 @@ const SBPF_ARCH: &str = "v3";
 /// an unset value is not handled.
 static PLATFORM_TOOLS_VERSION: LazyLock<Option<String>> =
     LazyLock::new(|| std::env::var("PLATFORM_TOOLS_VERSION").ok());
+
+/// The `cargo-build-sbf` arguments that choose what to build for: `--arch` and, when given, the
+/// platform tools.
+fn target_args(tools_version: Option<&str>) -> Vec<&str> {
+    let mut args = vec!["--arch", SBPF_ARCH];
+    args.extend(tools_version.iter().flat_map(|v| ["--tools-version", v]));
+    args
+}
 
 /// Build the program from the given program name and files.
 ///
@@ -166,12 +176,7 @@ pub fn build(
                 .ok()
                 .map(|value| (key, value))
         }))
-        .args(["--arch", SBPF_ARCH])
-        .args(
-            PLATFORM_TOOLS_VERSION
-                .iter()
-                .flat_map(|version| ["--tools-version", version.as_str()]),
-        )
+        .args(target_args(PLATFORM_TOOLS_VERSION.as_deref()))
         .arg("--manifest-path")
         .arg(manifest_path)
         .arg("--sbf-out-dir")
@@ -414,7 +419,27 @@ fn check_build_output(success: bool, stderr: String) -> anyhow::Result<String> {
         return Err(anyhow!("Build failed on the server"));
     }
 
+    // A crash of the toolchain also reads as a compile error, so the client shows it as the user's
+    if !success && is_toolchain_failure(&stderr) {
+        warn!(
+            "Build failed in the toolchain: {}",
+            tail(&stderr, LOGGED_STDERR_LEN)
+        );
+    }
+
     Ok(stderr)
+}
+
+/// Whether build output shows the compiler or the linker failing, rather than the program's code
+fn is_toolchain_failure(stderr: &str) -> bool {
+    [
+        "LLVM ERROR",
+        "internal compiler error",
+        "rust-lld: error",
+        "error: linking with",
+    ]
+    .iter()
+    .any(|marker| stderr.contains(marker))
 }
 
 /// The last `max_chars` characters of `text`, where cargo prints the cause
@@ -508,6 +533,53 @@ mod tests {
             check_build_output(false, compile_error.clone()).unwrap(),
             compile_error
         );
+    }
+
+    #[test]
+    fn target_args_build_sbpf_v3_on_the_given_tools() {
+        assert_eq!(
+            target_args(Some("v1.56")),
+            ["--arch", "v3", "--tools-version", "v1.56"]
+        );
+        assert_eq!(target_args(None), ["--arch", "v3"]);
+    }
+
+    /// Each build slot reuses the `target` the image's builds warmed, which only holds while the
+    /// image builds with the arguments `build` passes, from the variable it reads.
+    #[test]
+    fn the_image_builds_with_the_same_target_args() {
+        let dockerfile = include_str!("../Dockerfile").replace("\\\n", " ");
+        let builds: Vec<_> = dockerfile
+            .lines()
+            .filter(|line| line.starts_with("RUN ") && line.contains("cargo-build-sbf "))
+            .collect();
+        assert_eq!(builds.len(), 2, "the default program and the slot loop");
+        let expected = format!(
+            "cargo-build-sbf {}",
+            target_args(Some("\"${PLATFORM_TOOLS_VERSION}\"")).join(" ")
+        );
+        for build in builds {
+            let build = build.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(build.contains(&expected), "{build}");
+        }
+        assert!(dockerfile
+            .lines()
+            .any(|line| line.starts_with("ENV PLATFORM_TOOLS_VERSION=")));
+    }
+
+    #[test]
+    fn toolchain_failures_are_told_from_compile_errors() {
+        for stderr in [
+            "LLVM ERROR: unsupported relocation",
+            "error: internal compiler error: unexpected panic",
+            "rust-lld: error: relocation out of range",
+            "error: linking with `rust-lld` failed: exit status: 1",
+        ] {
+            assert!(is_toolchain_failure(stderr), "{stderr}");
+        }
+        assert!(!is_toolchain_failure(
+            "error[E0425]: cannot find value `x` in this scope"
+        ));
     }
 
     #[test]

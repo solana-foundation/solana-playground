@@ -37,8 +37,8 @@ devnet, testnet and mainnet-beta.
 
 ### Requirement: Every build uses the image's pinned platform tools
 
-The server image SHALL pin platform tools that ship the `sbpfv3-solana-solana` target, which the Solana 3.1.10 SDK's
-default (v1.52) lacks. Every `cargo-build-sbf` in the image and in `program::build` SHALL pass the same `--arch` and
+The server image SHALL pin platform tools that ship an `sbpfv3-solana-solana` sysroot (prebuilt `core` and `std`),
+which the Solana 3.1.10 SDK's default (v1.52) lacks. Every `cargo-build-sbf` in the image and in `program::build` SHALL pass the same `--arch` and
 `--tools-version`, so each build slot reuses the `target` the image warmed.
 
 #### Scenario: A build slot is warm (manual)
@@ -48,18 +48,18 @@ default (v1.52) lacks. Every `cargo-build-sbf` in the image and in `program::bui
 
 ### Requirement: The image refuses a toolchain it did not pin
 
-The server image SHALL fail to build when its default program is not sBPF v3, and when the Solana SDK fetches
-platform tools other than the pinned ones.
+The server image SHALL fail to build when a program it builds, the default program or a warmed slot's, is not
+sBPF v3, and when the Solana SDK fetched platform tools other than the pinned ones during any of those builds.
 
 #### Scenario: The SDK fetches its default platform tools (manual)
 
-- **WHEN** a build step leaves platform tools other than the pinned version in `~/.cache/solana`
-- **THEN** the image build fails with "the Solana SDK fetched tools other than the pinned ones"
+- **WHEN** any of the image's builds leaves platform tools other than the pinned version in `~/.cache/solana`
+- **THEN** the image build fails with a message that begins "the Solana SDK fetched tools other than the pinned ones"
 
 #### Scenario: The image builds a program for another sBPF version (manual)
 
-- **WHEN** the image's default program build emits a binary whose `e_flags` is not 3
-- **THEN** the image build fails with "the default program is not sBPF v3"
+- **WHEN** one of the image's builds emits a binary whose `e_flags` is not 3
+- **THEN** the image build fails with "<binary path> is not sBPF v3"
 
 ### Requirement: A program may depend only on the pinned crate set
 
