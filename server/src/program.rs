@@ -43,6 +43,17 @@ const LOGGED_STDERR_LEN: usize = 4096;
 /// How long a program's build directory is kept after its last build
 const BUILD_DIR_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// sBPF version to build for: every cluster refuses to deploy v0 to v2 programs (SIMD-0500).
+///
+/// Same as the `--arch` of the Dockerfile's builds, whose `target` each build slot reuses.
+const SBPF_ARCH: &str = "v3";
+
+/// Platform tools version, which the Dockerfile pins and sets in the environment: the Solana SDK's
+/// default has no sBPF v3 target. Unset outside the image, the SDK's default is used, and every
+/// build fails on the missing target unless its default has one.
+static PLATFORM_TOOLS_VERSION: LazyLock<Option<String>> =
+    LazyLock::new(|| std::env::var("PLATFORM_TOOLS_VERSION").ok());
+
 /// Build the program from the given program name and files.
 ///
 /// `program_name` is only being used as the directory name of the program and it doesn't have an
@@ -155,6 +166,12 @@ pub fn build(
                 .ok()
                 .map(|value| (key, value))
         }))
+        .args(["--arch", SBPF_ARCH])
+        .args(
+            PLATFORM_TOOLS_VERSION
+                .iter()
+                .flat_map(|version| ["--tools-version", version.as_str()]),
+        )
         .arg("--manifest-path")
         .arg(manifest_path)
         .arg("--sbf-out-dir")
