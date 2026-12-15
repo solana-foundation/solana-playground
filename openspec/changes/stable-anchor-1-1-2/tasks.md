@@ -24,6 +24,12 @@ time. Every task: ticket to file.
   regenerate the lock. Verify: the default Native starter and Hello Solana build through `/build` with their
   original `use solana_program::…` imports, and `cargo-build-sbf --offline` in the image passes. Depends on 1.1.
 
+- [x] 1.6 Build sBPF v3 (HOO-3097): pin `PLATFORM_TOOLS_VERSION` to v1.56 in `server/Dockerfile`, pass
+  `--arch v3 --tools-version` to both `cargo-build-sbf` steps there and in `program::build`, and mark the SDK's
+  default platform tools installed so `strip.sh` does not fetch them. Verify: the image builds with its v3 and
+  pinned-tools checks passing, the default starter's `/deploy/<uuid>` binary has `e_flags` 3, and it deploys to
+  devnet. Depends on 1.2.
+
 ## 2. client-v2 IDL build guide
 
 - [x] 2.1 Add the `idl-build` feature to the program `Cargo.toml` in `client-v2/src/frameworks/anchor/export.ts`,

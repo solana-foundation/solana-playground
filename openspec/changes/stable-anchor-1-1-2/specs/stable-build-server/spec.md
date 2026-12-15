@@ -9,8 +9,9 @@ depend on, and what its response carries.
 
 ### Requirement: The stable route compiles against Anchor 1.1.2
 
-The stable `/build` route SHALL compile a submitted program with the Solana 3.1.10 toolchain against `anchor-lang`
-and `anchor-spl` 1.1.2, resolved from a committed lockfile with no network access during the build.
+The stable `/build` route SHALL compile a submitted program with the Solana 3.1.10 toolchain and platform tools v1.56
+against `anchor-lang` and `anchor-spl` 1.1.2, resolved from a committed lockfile with no network access during the
+build.
 
 #### Scenario: An Anchor 1.1.2 program (manual)
 
@@ -22,6 +23,43 @@ and `anchor-spl` 1.1.2, resolved from a committed lockfile with no network acces
 
 - **WHEN** a program that calls an API Anchor removed after 0.29 is sent to `/build`
 - **THEN** the response's `stderr` holds the compiler error that names the missing item
+
+### Requirement: The stable route emits sBPF v3
+
+The stable `/build` route SHALL compile every program for sBPF v3, since every cluster refuses to deploy or upgrade
+an sBPF v0, v1 or v2 program once `disable_sbpf_v0_v1_v2_deployment` (SIMD-0500) is active, and it is active on
+devnet, testnet and mainnet-beta.
+
+#### Scenario: The default program is built (manual)
+
+- **WHEN** the Playground's default Anchor starter is sent to `/build`, and its binary fetched from `/deploy/<uuid>`
+- **THEN** the binary's ELF header has `e_flags` 3, and `solana program deploy` of it to devnet succeeds
+
+### Requirement: Every build uses the image's pinned platform tools
+
+The server image SHALL pin platform tools that ship the `sbpfv3-solana-solana` target, which the Solana 3.1.10 SDK's
+default (v1.52) lacks. Every `cargo-build-sbf` in the image and in `program::build` SHALL pass the same `--arch` and
+`--tools-version`, so each build slot reuses the `target` the image warmed.
+
+#### Scenario: A build slot is warm (manual)
+
+- **WHEN** a fresh server's first build of the default starter runs
+- **THEN** its `stderr` shows only the program crate compiled, no dependency
+
+### Requirement: The image refuses a toolchain it did not pin
+
+The server image SHALL fail to build when its default program is not sBPF v3, and when the Solana SDK fetches
+platform tools other than the pinned ones.
+
+#### Scenario: The SDK fetches its default platform tools (manual)
+
+- **WHEN** a build step leaves platform tools other than the pinned version in `~/.cache/solana`
+- **THEN** the image build fails with "the Solana SDK fetched tools other than the pinned ones"
+
+#### Scenario: The image builds a program for another sBPF version (manual)
+
+- **WHEN** the image's default program build emits a binary whose `e_flags` is not 3
+- **THEN** the image build fails with "the default program is not sBPF v3"
 
 ### Requirement: A program may depend only on the pinned crate set
 
@@ -40,7 +78,8 @@ since a second version makes `thiserror::` ambiguous in a program that imports t
 
 Four crates SHALL stay below their newest release, since each newer release breaks interop with `anchor-spl` or
 `anchor-lang` 1.1.2. Each newer release was relocked from the committed lock, which kept one `solana-program` 3.0.0 and
-`anchor-lang` and `anchor-spl` at 1.1.2, and built with the Solana 3.1.10 toolchain:
+`anchor-lang` and `anchor-spl` at 1.1.2, and built with the Solana 3.1.10 toolchain on its default platform tools,
+v1.52. The pinned set itself also builds on v1.56 for sBPF v3; the newer releases were not rebuilt there:
 
 | Crate | Pinned | Newer releases and the error each hits |
 | ----- | ------ | -------------------------------------- |

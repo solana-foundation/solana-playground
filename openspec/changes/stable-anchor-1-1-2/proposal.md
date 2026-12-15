@@ -43,6 +43,9 @@ users a guided way to build the IDL on their own machine and upload it.
   until the build backend that returns an IDL replaces this route, the backend tasks 2.7 and 2.8 of
   [tasks.md](tasks.md) wait for.
 - The server image installs Solana 3.1.10 in place of 1.17.34; the toolchain files follow it.
+- The stable route builds sBPF v3, with platform tools v1.56 in place of the SDK's default v1.52, which has no v3
+  target (HOO-3097). Every cluster refuses to deploy v0 to v2 programs since SIMD-0500, and the v0 builds of the
+  first release could not be deployed anywhere.
 - `client-v2` keeps the IDL it already holds when a build returns `null`, so an uploaded IDL survives a rebuild.
   Today `build` overwrites it with the build's `idl`.
 - `client-v2`'s Anchor project export writes an `idl-build` feature into the program's `Cargo.toml`, so
