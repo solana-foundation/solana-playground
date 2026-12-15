@@ -28,8 +28,11 @@ export interface DeployHere {
   workspace: string | undefined;
   /** The current wallet's address; absent while none is current */
   wallet: string | undefined;
-  /** When the project's last build started (`FlowState.buildStartedAt`) */
-  buildStartedAt: number | null;
+  /**
+   * When the project's last build started, if it succeeded
+   * (`FlowState.buildStartedAt`); `null` after a failed build or none
+   */
+  builtAt: number | null;
 }
 
 /** What the view is read from */
@@ -60,11 +63,11 @@ export const deployViewFor =
       if (stop.kind === "cancelled") return IDLE_VIEW;
       const isHere =
         stop.cluster === here.cluster && stop.workspace === here.workspace;
-      // A build started since the stop is the one the stop asked for
+      // A successful build started since the stop is the one it asked for
       const isRebuilt =
-        here.buildStartedAt !== null &&
+        here.builtAt !== null &&
         stop.kind === "rebuild" &&
-        here.buildStartedAt > stop.at;
+        here.builtAt > stop.at;
       if (isHere && stop.kind === "rebuild" && !isRebuilt) {
         return { kind: "rebuild", message: stop.message };
       }
@@ -106,8 +109,8 @@ if (import.meta.vitest) {
         cluster: "devnet",
         workspace: "counter",
         wallet: WALLET,
-        // eslint-disable-next-line unicorn/no-null -- no build has started
-        buildStartedAt: null,
+        // eslint-disable-next-line unicorn/no-null -- no build has succeeded
+        builtAt: null,
       })(run);
 
     const detail = () =>
@@ -189,8 +192,8 @@ if (import.meta.vitest) {
           cluster: "devnet",
           workspace: "counter",
           wallet: FRESH_WALLET,
-          // eslint-disable-next-line unicorn/no-null -- no build has started
-          buildStartedAt: null,
+          // eslint-disable-next-line unicorn/no-null -- no build has succeeded
+          builtAt: null,
         })({
           stage: fundingHere(),
           deployState: "ready",
@@ -245,8 +248,8 @@ if (import.meta.vitest) {
           cluster: "devnet",
           workspace: undefined,
           wallet: WALLET,
-          // eslint-disable-next-line unicorn/no-null -- no build has started
-          buildStartedAt: null,
+          // eslint-disable-next-line unicorn/no-null -- no build has succeeded
+          builtAt: null,
         })({
           stage: {
             phase: "stopped",
@@ -263,13 +266,13 @@ if (import.meta.vitest) {
       ).toEqual({ kind: "funding", stop: detail() });
     });
 
-    it("asks for a new build until a build starts after the stop", () => {
-      const viewWithBuildAt = (buildStartedAt: number) =>
+    it("asks for a new build until a build after the stop succeeds", () => {
+      const viewWithBuildAt = (builtAt: number | null) =>
         deployViewFor({
           cluster: "devnet",
           workspace: "counter",
           wallet: WALLET,
-          buildStartedAt,
+          builtAt,
         })({
           stage: {
             phase: "stopped",
@@ -284,10 +287,14 @@ if (import.meta.vitest) {
           deployState: "ready",
           flowDeploy: "active",
         });
-      expect(viewWithBuildAt(50)).toEqual({
+      const rebuild = {
         kind: "rebuild",
         message: "Build it again, then deploy.",
-      });
+      };
+      expect(viewWithBuildAt(50)).toEqual(rebuild);
+      // The build after the stop failed
+      // eslint-disable-next-line unicorn/no-null -- no successful build
+      expect(viewWithBuildAt(null)).toEqual(rebuild);
       expect(viewWithBuildAt(150)).toEqual(IDLE_VIEW);
     });
 
@@ -307,8 +314,8 @@ if (import.meta.vitest) {
           cluster: "devnet",
           workspace: "counter",
           wallet: undefined,
-          // eslint-disable-next-line unicorn/no-null -- no build has started
-          buildStartedAt: null,
+          // eslint-disable-next-line unicorn/no-null -- no build has succeeded
+          builtAt: null,
         })({
           stage: { phase: "done" },
           deployState: "ready",
@@ -329,8 +336,8 @@ if (import.meta.vitest) {
           cluster: "devnet",
           workspace: "counter",
           wallet: "another wallet",
-          // eslint-disable-next-line unicorn/no-null -- no build has started
-          buildStartedAt: null,
+          // eslint-disable-next-line unicorn/no-null -- no build has succeeded
+          builtAt: null,
         })(run)
       ).toEqual(IDLE_VIEW);
     });

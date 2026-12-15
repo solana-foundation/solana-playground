@@ -396,11 +396,11 @@ describe("Deploy stage", () => {
     expect(mocks.setStage).toHaveBeenCalledWith("build");
   });
 
-  it("asks for a new build in place until a build starts", async () => {
+  it("asks for a new build in place until a build succeeds", async () => {
     const message =
       "The build server no longer holds this program's build. Build it again, then deploy.";
     mocks.execute.mockRejectedValue(new RebuildNeededError(message));
-    const { unmount } = render(<Deploy onChangeNetwork={() => {}} />);
+    let { unmount } = render(<Deploy onChangeNetwork={() => {}} />);
 
     await pressDeploy();
 
@@ -409,14 +409,15 @@ describe("Deploy stage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go to Build" }));
     expect(mocks.setStage).toHaveBeenCalledWith("build");
 
-    mocks.flow = {
-      build: "done",
-      deploy: "active",
-      buildStartedAt: Date.now() + 1,
-    };
     // The stage router mounts the stage again on the way back from Build
-    unmount();
-    render(<Deploy onChangeNetwork={() => {}} />);
+    const remountAfterBuild = (build: string) => {
+      mocks.flow = { build, deploy: "active", buildStartedAt: Date.now() + 1 };
+      unmount();
+      return render(<Deploy onChangeNetwork={() => {}} />).unmount;
+    };
+    unmount = remountAfterBuild("failed");
+    expect(screen.queryByText(message)).toBeTruthy();
+    unmount = remountAfterBuild("done");
     expect(screen.queryByText(message)).toBeNull();
 
     // A press that only pauses a run leaves the stage idle for the next test

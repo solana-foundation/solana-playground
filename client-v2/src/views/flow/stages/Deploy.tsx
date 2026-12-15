@@ -212,7 +212,8 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
     cluster: PgConnection.cluster ?? undefined,
     workspace: PgExplorer.currentWorkspaceName ?? undefined,
     wallet: wallet?.publicKey.toBase58(),
-    buildStartedAt: flow.buildStartedAt,
+    // eslint-disable-next-line unicorn/no-null -- `builtAt` is `null` after a failed build
+    builtAt: flow.build === "done" ? flow.buildStartedAt : null,
   })({ stage, deployState, flowDeploy: flow.deploy });
 
   return (
