@@ -11,7 +11,7 @@
   "num-derive": "0.5.1",
   "num-traits": "0.2.19",
   "pyth-sdk": "0.8.0",
-  "serde": "1.0.229",
+  "serde": "1.0.230",
   "solana-program": "3.0.0",
   "spl-associated-token-account": "8.0.0",
   "spl-associated-token-account-interface": "2.0.0",

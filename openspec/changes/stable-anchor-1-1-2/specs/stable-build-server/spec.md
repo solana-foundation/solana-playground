@@ -89,8 +89,8 @@ the other `spl-*` pins loosened to caret, since an exact `spl-token-group-interf
 | `spl-token-metadata-interface` | 0.8.0 | 1.0.0 and 1.0.1 compile, but `spl-token-2022` 10.0.0 implements `Extension` only for 0.8's `TokenMetadata`, so reading the metadata extension fails: `` E0277 the trait bound `TokenMetadata: Extension` is not satisfied `` |
 | `thiserror` | 1.0.69 | `anchor-lang` 1.1.2 depends on `thiserror` ^1 and its prelude re-exports it. 2.0.18 to 2.0.21 fail with `` E0659 `thiserror` is ambiguous ``; 2.0.0 to 2.0.17 do not resolve, since `spl-list-view` 0.1.1 requires ^2.0.18 |
 
-`serde` 1.0.229, the pinned release, was yanked after the lock was generated. The committed lock still builds under
-`--locked`, but a lock generated afresh from the manifest fails to resolve until the pin moves to another release.
+`serde` is pinned to 1.0.230: crates.io yanked 1.0.229, the release first pinned, so a lock generated afresh from
+the manifest no longer resolved with it.
 
 The Anchor 0.29 crate list's remaining crates stay out, because no release of any of them supports Solana 3:
 
