@@ -35,6 +35,7 @@ import { createAutosave } from "./autosave";
 import { editorBuffersOf } from "./editor-buffers";
 import { positionOrReattach } from "./editor-position";
 import { initLanguages } from "./languages";
+import { initOutline } from "./languages/typescript/outline";
 import { createMountOpen } from "./mount-open";
 import { leavesFocusElsewhere } from "./open-focus";
 import { rewriteRustProgramId } from "./program-id";
@@ -103,6 +104,9 @@ const Monaco = () => {
     monaco.languages.typescript.javascriptDefaults.setCompilerOptions(
       compilerOptions
     );
+
+    // Monaco's own outline throws on nested symbols (HOO-3168)
+    initOutline();
 
     // Diagnostic options
     monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
