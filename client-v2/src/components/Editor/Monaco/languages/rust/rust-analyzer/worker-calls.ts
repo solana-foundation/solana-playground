@@ -181,7 +181,9 @@ if (import.meta.vitest) {
 
     it("answers nothing from a provider whose call finds the analyzer down", async () => {
       const calls = wiredTo(fakeWorker());
-      await calls.call("update", ["/src/lib.rs", "panics"]).catch(() => {});
+      await expect(
+        calls.call("update", ["/src/lib.rs", "panics"])
+      ).rejects.toSatisfy(isAnalyzerDown);
       const provider = quietWhenDown({
         triggerCharacters: ["."],
         provideHover: () => calls.call("update", ["/src/lib.rs", "x"]),
