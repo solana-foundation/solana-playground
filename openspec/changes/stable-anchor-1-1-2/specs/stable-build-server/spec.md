@@ -78,8 +78,9 @@ since a second version makes `thiserror::` ambiguous in a program that imports t
 
 Four crates SHALL stay below their newest release, since each newer release breaks interop with `anchor-spl` or
 `anchor-lang` 1.1.2. Each newer release was relocked from the committed lock, which kept one `solana-program` 3.0.0 and
-`anchor-lang` and `anchor-spl` at 1.1.2, and built with the Solana 3.1.10 toolchain on its default platform tools,
-v1.52. The pinned set itself also builds on v1.56 for sBPF v3; the newer releases were not rebuilt there:
+`anchor-lang` and `anchor-spl` at 1.1.2, and built with the Solana 3.1.10 toolchain, first on its default platform
+tools, v1.52, then for sBPF v3 on v1.56, where each hit the same error. A newer `spl-token-2022` was relocked with
+the other `spl-*` pins loosened to caret, since an exact `spl-token-group-interface` pin does not resolve beside it:
 
 | Crate | Pinned | Newer releases and the error each hits |
 | ----- | ------ | -------------------------------------- |
@@ -87,6 +88,9 @@ v1.52. The pinned set itself also builds on v1.56 for sBPF v3; the newer release
 | `spl-token-group-interface` | 0.7.1 | 0.7.2 changes `TokenGroup::update_authority` to `MaybeNull<Pubkey>`, and `spl-token-2022` 10.0.0 fails: `` E0308 expected `&OptionalNonZeroPubkey`, found `&MaybeNull<Pubkey>` `` |
 | `spl-token-metadata-interface` | 0.8.0 | 1.0.0 and 1.0.1 compile, but `spl-token-2022` 10.0.0 implements `Extension` only for 0.8's `TokenMetadata`, so reading the metadata extension fails: `` E0277 the trait bound `TokenMetadata: Extension` is not satisfied `` |
 | `thiserror` | 1.0.69 | `anchor-lang` 1.1.2 depends on `thiserror` ^1 and its prelude re-exports it. 2.0.18 to 2.0.21 fail with `` E0659 `thiserror` is ambiguous ``; 2.0.0 to 2.0.17 do not resolve, since `spl-list-view` 0.1.1 requires ^2.0.18 |
+
+`serde` 1.0.229, the pinned release, was yanked after the lock was generated. The committed lock still builds under
+`--locked`, but a lock generated afresh from the manifest fails to resolve until the pin moves to another release.
 
 The Anchor 0.29 crate list's remaining crates stay out, because no release of any of them supports Solana 3:
 
