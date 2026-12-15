@@ -4,6 +4,7 @@ import { setStaleReleaseBusy } from "@/shared/lib/stale-release";
 
 import { emptyFileOf } from "../../../commands/build/empty-source";
 import { NetworkRefusedError } from "../../../commands/deploy/network-refused";
+import { StaleBuildError } from "../../../commands/deploy/stale-build";
 import type { Disposable } from "../../../utils";
 import {
   PgCommand,
@@ -85,6 +86,9 @@ export interface FlowState {
  * the user is past a build limit, or the build server's queue is full, and
  * `retryAfterSeconds` is the wait the server asked for, counted from
  * `refusedAt` (epoch ms), so a surface mounted later shows what is left of it.
+ * `stale` is a build a deploy could not use (HOO-3097): the build server no
+ * longer holds it, or the cluster refuses its sBPF version, so Build asks for
+ * a new one.
  * `message` is the command's own error, for the details.
  */
 export type BuildFailure =
@@ -96,7 +100,8 @@ export type BuildFailure =
       retryAfterSeconds: number;
       refusedAt: number;
     }
-  | { kind: "empty-source"; message: string; file: string };
+  | { kind: "empty-source"; message: string; file: string }
+  | { kind: "stale"; reason: "not-built" | "refused"; message: string };
 
 export type FlowEvent =
   | { type: "build-start"; at: number }
@@ -124,6 +129,8 @@ export type FlowEvent =
        * is busy (HOO-2919): the build it ran first, or the download of a
        * program built before */
       refusal?: Extract<BuildFailure, { kind: "signed-out" | "busy" }>;
+      /** The deploy stopped because the build must be made again (HOO-3097) */
+      stale?: Extract<BuildFailure, { kind: "stale" }>;
     }
   /** Someone signed in: a refusal for sign-in no longer holds */
   | { type: "signed-in" }
@@ -463,6 +470,19 @@ export class PgFlow {
         if (state.deploy !== "running") return state;
         return { ...state, deploy: state.deployBeforeRun ?? "active" };
       case "deploy-finish": {
+        // The build cannot deploy: Build is where the person makes a new
+        // one, so the stage goes there and is no longer done. Both statuses
+        // leave "done", so a stopped rebuild comes back to this, not to green.
+        if (ev.stale) {
+          return {
+            ...state,
+            stage: "build",
+            build: "active",
+            buildSettled: "active",
+            deploy: state.deployBeforeRun ?? "active",
+            buildFailure: ev.stale,
+          };
+        }
         // The route asked for sign-in or said it is busy: the deploy never
         // started, and Build, where the sign-in or the wait is, is where the
         // person goes. The refusal is kept here too: a download refused for a
@@ -612,6 +632,19 @@ export class PgFlow {
         }
         if ("err" in result && result.err instanceof NetworkRefusedError) {
           PgFlow._dispatch({ type: "deploy-refused" });
+          return;
+        }
+        if ("err" in result && result.err instanceof StaleBuildError) {
+          PgFlow._dispatch({
+            type: "deploy-finish",
+            ok: false,
+            from: "command",
+            stale: {
+              kind: "stale",
+              reason: result.err.reason,
+              message: result.err.message,
+            },
+          });
           return;
         }
         const failure =

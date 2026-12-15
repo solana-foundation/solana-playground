@@ -29,6 +29,18 @@ export const isBusyRefusal = (
   failure?.kind === "busy";
 
 /**
+ * Whether a deploy found the build unusable (HOO-3097): the build server no
+ * longer holds it, or the cluster refuses its sBPF version. Build asks for a
+ * new build until one succeeds.
+ *
+ * @param failure the last build's failure
+ */
+export const isStaleBuild = (
+  failure: BuildFailure | null | undefined
+): failure is Extract<BuildFailure, { kind: "stale" }> =>
+  failure?.kind === "stale";
+
+/**
  * Whether a build was refused before it ran, for sign-in or because the
  * service is busy: the stage goes back to where it was and the surface says
  * what to do. The one check for what is not a failed build.

@@ -9,6 +9,7 @@ import {
   busySecondsLeft,
   isBusyRefusal,
   isSignInRefusal,
+  isStaleBuild,
 } from "../state/sign-in-refusal";
 import type { FlowState, RunKind } from "../state/stage";
 
@@ -105,6 +106,9 @@ export const describeConsoleStatus = (
           : "Build busy \u00b7 try again now",
       tone: "idle",
     };
+  }
+  if (isStaleBuild(flow.buildFailure)) {
+    return { text: "Build again to deploy", tone: "idle" };
   }
   if (flow.deploy === "failed") {
     return { text: "Deploy failed", tone: "error" };

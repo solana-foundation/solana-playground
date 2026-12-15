@@ -36,6 +36,13 @@ build, which the first version of this change did. Rejected after a manual test 
 the Build stage and deployed on its own, which nobody asked for, and a deploy that builds is hard to tell from a
 deploy that hangs.
 
+**Build carries the request for a new build.** The check throws a `StaleBuildError`, which the Flow tells from a
+failed deploy, as it tells a `NetworkRefusedError`. It opens Build and records a `stale` build failure there, as a
+deploy refused for sign-in or a busy service already does (HOO-2919), and both build statuses leave "done", so the
+step is not green and a stopped rebuild comes back to the request. The failure clears only when a build finishes.
+Alternative: leave Build as it was and rely on the terminal's error. Rejected after the manual test: Build stayed
+green, and nothing there said to build again.
+
 **The cluster's feature account, not a list of clusters.** One `getAccountInfo` of
 `B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g` on the selected connection says whether this cluster refuses
 v0 to v2: an account owned by `Feature111…` whose data starts with `1` (bincode `Option<u64>`, then the activation

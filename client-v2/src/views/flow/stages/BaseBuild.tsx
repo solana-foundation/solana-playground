@@ -486,6 +486,25 @@ const Details = ({
   );
 };
 
+/**
+ * HOO-3097: a deploy found this build unusable, because the build server no
+ * longer holds it or the cluster refuses its sBPF version. The deploy never
+ * builds on its own, so Build says why and asks for a new build. Not a red
+ * error: the code is fine, only its build is out of date.
+ */
+const Stale = (
+  p: BaseBuildProps & { failure: Extract<BuildFailure, { kind: "stale" }> }
+) => (
+  <Surface
+    icon={<History className="text-warning" />}
+    title="Build again to deploy"
+    description={p.failure.message}
+    announce="status"
+    actions={<BrandBuildButton p={p} label="Build again" />}
+    progress={p}
+  />
+);
+
 const Restored = (p: BaseBuildProps & { failed: boolean }) => (
   <Surface
     icon={<History />}
@@ -766,6 +785,8 @@ const BaseBuildSurface = (p: BaseBuildProps) => {
       return <Unreached {...p} failure={s.failure} />;
     case "restored":
       return <Restored {...p} failed={s.failed} />;
+    case "stale":
+      return <Stale {...p} failure={s.failure} />;
     case "succeeded":
       return <Succeeded {...p} />;
     case "failed":

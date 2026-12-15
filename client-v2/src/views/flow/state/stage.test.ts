@@ -61,6 +61,7 @@ vi.mock("../../../utils", () => ({
   },
 }));
 
+import { StaleBuildError } from "../../../commands/deploy/stale-build";
 import { requireFor } from "../../../test-utils/require-for";
 import { StoppedError } from "../../../utils/stopped";
 import type { BuildOutput } from "../../sidebar/assistant/bridge/build-output";
@@ -1702,6 +1703,27 @@ describe("what a rejected command tells the flow (HOO-2422)", () => {
     sub.dispose();
   });
 
+  it("carries a deploy stopped for its build to Build, as a stale build", async () => {
+    const { sub, deploy } = await listen();
+
+    deploy({
+      err: new StaleBuildError(
+        "not-built",
+        "The build server no longer holds this program's build. Build it again, then deploy."
+      ),
+    });
+
+    expect(PgFlow.state.stage).toBe("build");
+    expect(PgFlow.state.build).toBe("active");
+    expect(PgFlow.state.buildFailure).toEqual({
+      kind: "stale",
+      reason: "not-built",
+      message:
+        "The build server no longer holds this program's build. Build it again, then deploy.",
+    });
+    sub.dispose();
+  });
+
   it("carries a refused deploy's sign-in to Build", async () => {
     const { sub, deploy } = await listen();
 
@@ -1710,6 +1732,73 @@ describe("what a rejected command tells the flow (HOO-2422)", () => {
     expect(PgFlow.state.stage).toBe("build");
     expect(isSignInRefusal(PgFlow.state.buildFailure)).toBe(true);
     sub.dispose();
+  });
+});
+
+describe("client-v2-deploy: The Build step asks for a new build", () => {
+  const STALE = {
+    kind: "stale",
+    reason: "refused",
+    message:
+      "This build is sBPF v0, which this cluster no longer deploys (SIMD-0500).",
+  } as const;
+
+  /** A built program whose deploy stopped because the build cannot deploy */
+  const stoppedForItsBuild = () => {
+    const built = PgFlow.reduce(INITIAL_FLOW_STATE, {
+      type: "build-finish",
+      failed: false,
+      errorCount: 0,
+      ms: 100,
+    });
+    const deploying = PgFlow.reduce(built, {
+      type: "deploy-start",
+      from: "command",
+    });
+    return PgFlow.reduce(deploying, {
+      type: "deploy-finish",
+      ok: false,
+      from: "command",
+      stale: STALE,
+    });
+  };
+
+  it("moves to Build, no longer done, and keeps why", () => {
+    const s = stoppedForItsBuild();
+
+    expect(s.stage).toBe("build");
+    expect(s.build).toBe("active");
+    expect(s.buildSettled).toBe("active");
+    expect(s.deploy).toBe("active");
+    expect(s.buildFailure).toEqual(STALE);
+  });
+
+  it("keeps asking while the new build runs, and after it is stopped", () => {
+    const building = PgFlow.reduce(stoppedForItsBuild(), {
+      type: "build-start",
+      at: 2000,
+    });
+    expect(building.buildFailure).toEqual(STALE);
+
+    const stopped = PgFlow.reduce(building, { type: "build-stop" });
+    expect(stopped.build).toBe("active");
+    expect(stopped.buildFailure).toEqual(STALE);
+  });
+
+  it("is answered by a successful build", () => {
+    const building = PgFlow.reduce(stoppedForItsBuild(), {
+      type: "build-start",
+      at: 2000,
+    });
+    const s = PgFlow.reduce(building, {
+      type: "build-finish",
+      failed: false,
+      errorCount: 0,
+      ms: 100,
+    });
+
+    expect(s.build).toBe("done");
+    expect(s.buildFailure).toBeNull();
   });
 });
 

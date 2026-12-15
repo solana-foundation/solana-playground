@@ -37,6 +37,20 @@ same build again.
   which this cluster no longer deploys (SIMD-0500). Build it again, then deploy; if the new build is still sBPF v0,
   choose a build server that builds sBPF v3, such as the Solana Foundation's."
 
+### Requirement: The Build step asks for the build a deploy could not use
+
+When a deploy stops because the Playground build cannot deploy as it is, the Flow SHALL open the Build step, SHALL
+no longer show the build as done, and Build SHALL say why with "Build again" as its one action, until a build
+succeeds. A build the person stops SHALL leave that request in place, and the console status SHALL read "Build
+again to deploy".
+
+#### Scenario: The Build step asks for a new build
+
+- **WHEN** the user deploys from the Deploy stage and the deploy stops because the build server no longer holds the
+  build
+- **THEN** the Flow opens Build, the Build step is no longer marked done, Build shows "Build again to deploy" with
+  the deploy's reason and a "Build again" button, and a successful build clears it
+
 ### Requirement: A build-server answer that is not a program stops the deploy
 
 When the build server answers a Playground build's download with bytes that are not a 64-bit little-endian ELF, the

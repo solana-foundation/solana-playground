@@ -16,9 +16,11 @@ All tasks belong to HOO-3097 and land in one PR. They run in order.
 ## 2. The deploy's binary check
 
 - [x] 2.1 Add `checkBinary` in `client-v2/src/commands/deploy/check-binary.ts` and make it the last of the deploy
-      command's `preChecks`, and make the handler upload the bytes it passed (HOO-3097; depends on 1.1 and 1.2). Verify: `check-binary.test.ts` has an outer
-      `describe` per scenario of the `client-v2-deploy` delta not marked `(manual)`, titled `client-v2-deploy: <scenario>`, and each passes;
-      `deploy.test.ts` and `deploy-run.test.ts` pass with the check in place.
+      command's `preChecks`, make the handler upload the bytes it passed, and have the Flow open Build with a request for
+      a new build when the check stops for the build (HOO-3097; depends on 1.1 and 1.2). Verify: `check-binary.test.ts`, and
+      `views/flow/state/stage.test.ts` for the Build step, have an outer `describe` per scenario of the
+      `client-v2-deploy` delta not marked `(manual)`, titled `client-v2-deploy: <scenario>`, and each passes;
+      `deploy.test.ts`, `deploy-run.test.ts`, `BaseBuild.test.tsx` and `status.test.ts` pass with the check in place.
 
 ## 3. Before the PR
 

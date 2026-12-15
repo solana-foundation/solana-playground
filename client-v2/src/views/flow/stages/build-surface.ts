@@ -1,5 +1,5 @@
 import type { BuildOutput } from "../../sidebar/assistant/bridge/build-output";
-import { isBuildRefusal } from "../state/sign-in-refusal";
+import { isBuildRefusal, isStaleBuild } from "../state/sign-in-refusal";
 import type { BuildFailure, FlowState, StageStatus } from "../state/stage";
 
 /**
@@ -49,6 +49,8 @@ export type BuildSurface =
   | { kind: "restored"; failed: boolean }
   /** `failure` is why the run never reached the compiler, when known */
   | { kind: "unreached"; failure: BuildFailure | null }
+  /** A deploy found the build unusable, so a new one is asked for (HOO-3097) */
+  | { kind: "stale"; failure: Extract<BuildFailure, { kind: "stale" }> }
   | { kind: "empty" }
   | { kind: "succeeded" }
   | { kind: "failed"; stderr: string };
@@ -79,6 +81,12 @@ export const buildSurface = ({
   // HOO-2907)
   if (isBuildRefusal(flow.buildFailure)) {
     return { kind: "unreached", failure: flow.buildFailure };
+  }
+
+  // Read from the failure too: the report on screen is the build the deploy
+  // could not use, so it must not read as ready to deploy
+  if (isStaleBuild(flow.buildFailure)) {
+    return { kind: "stale", failure: flow.buildFailure };
   }
 
   // `own` only fills in once a build reaches the compiler and returns; a
@@ -226,6 +234,29 @@ if (import.meta.vitest) {
     });
 
     describe("buildSurface", () => {
+      // HOO-3097: the report on screen is the build a deploy could not use
+      it("asks for a new build over the successful report a deploy could not use", () => {
+        const stale = {
+          kind: "stale",
+          reason: "not-built",
+          message: "The build server no longer holds this program's build.",
+        } as const;
+        for (const build of ["active", "running"] as const) {
+          expect(
+            buildSurface({
+              flow: {
+                build,
+                buildSettled: "active",
+                buildStartedAt: 5,
+                buildMs: 100,
+                buildFailure: stale,
+              },
+              own: report(false, 10),
+            })
+          ).toEqual({ kind: "stale", failure: stale });
+        }
+      });
+
       it("is empty before any build", () => {
         expect(
           buildSurface({ flow: flowOf("active", "active", null), own: null })

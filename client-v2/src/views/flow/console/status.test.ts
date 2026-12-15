@@ -65,6 +65,19 @@ describe("describeConsoleStatus", () => {
     ).toEqual({ text: "Sign in to build", tone: "idle" });
   });
 
+  // HOO-3097: a build a deploy could not use asks for a new one, not a failure
+  it("asks for a new build after a deploy stopped for its build", () => {
+    expect(
+      describeConsoleStatus(
+        state({
+          build: "active",
+          deploy: "active",
+          buildFailure: { kind: "stale", reason: "refused", message: "v0" },
+        })
+      )
+    ).toEqual({ text: "Build again to deploy", tone: "idle" });
+  });
+
   // HOO-2907: a busy refusal is told in the normal colour, with its wait
   const busy = () =>
     state({

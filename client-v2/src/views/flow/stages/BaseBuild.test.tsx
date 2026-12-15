@@ -857,6 +857,35 @@ describe("BaseBuild", () => {
     expect(brandButtons(container)).toHaveLength(1);
   });
 
+  // HOO-3097: a deploy found the build unusable, so Build asks for a new one
+  it("asks for a new build with the deploy's reason, as the one action", async () => {
+    const p = props({
+      kind: "stale",
+      failure: {
+        kind: "stale",
+        reason: "not-built",
+        message:
+          "The build server no longer holds this program's build. Build it again, then deploy.",
+      },
+    });
+    const { container } = render(<BaseBuild {...p} />);
+
+    expect(
+      screen.getByRole("heading", { name: "Build again to deploy" })
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The build server no longer holds this program's build. Build it again, then deploy."
+      )
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Continue to Deploy" })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Build again" }));
+    await vi.waitFor(() => expect(p.onBuild).toHaveBeenCalled());
+    expect(brandButtons(container)).toHaveLength(1);
+  });
+
   // HOO-2907: a user past a build limit is told to wait, not that the build failed
   it("says builds are busy and for how long, with Try again as the one action", async () => {
     const p = props({

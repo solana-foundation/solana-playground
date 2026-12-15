@@ -16,6 +16,7 @@ import {
 } from "../../utils";
 import { isNotBuiltError } from "../../utils/server-error";
 import { isStopped } from "../../utils/stopped";
+import { StaleBuildError } from "./stale-build";
 
 const log = createLogger("deploy:check-binary");
 
@@ -59,7 +60,7 @@ const refusalOf = ({
  * that still builds an old version makes the same build again, so a refusal
  * also names a server that builds v3.
  */
-const staleBuildError = (stale: StaleBuild) =>
+const staleBuildMessage = (stale: StaleBuild) =>
   stale.kind === "not-built"
     ? "The build server no longer holds this program's build. Build it again, then deploy."
     : `This build is ${refusalOf(
@@ -230,9 +231,14 @@ async function checkCurrentBinary(): Promise<
   if (!uuid) return undefined;
   const build = await fetchServerBuild(uuid);
   if (build.kind === "not-built") {
-    throw new Error(staleBuildError({ kind: "not-built" }));
+    throw new StaleBuildError(
+      "not-built",
+      staleBuildMessage({ kind: "not-built" })
+    );
   }
   const verdict = await fetchServerVerdict(uuid, build.bytes);
-  if (verdict.kind === "refused") throw new Error(staleBuildError(verdict));
+  if (verdict.kind === "refused") {
+    throw new StaleBuildError("refused", staleBuildMessage(verdict));
+  }
   return { uuid, bytes: build.bytes };
 }

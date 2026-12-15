@@ -23,6 +23,8 @@ binaries still reach a deploy:
 - A Playground build the server no longer holds, or one the cluster refuses, stops the deploy before any send. The
   deploy never builds on its own: the message says to build again from the Build step, then deploy, and for a
   refused build names a build server that builds sBPF v3, for a server that still builds the old version.
+- The Flow opens Build when a deploy stops for its build: the Build step is no longer marked done, and Build says
+  why with "Build again" as its one action, until a build succeeds.
 - An imported file that is not a program binary (not a 64-bit ELF, empty bytes included) stops the deploy before
   any send.
 - An imported binary the cluster refuses stops the deploy before any send, and the message names
