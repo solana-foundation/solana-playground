@@ -96,13 +96,14 @@ export class PgServerError extends Error {
   }
 }
 
-/** What the build server's `/deploy` answers when the build's directory is gone */
+/** What the build server's `/deploy` answers when it holds no `solpg.so` for the build */
 const NOT_BUILT = "Program is not built";
 
 /**
- * Whether a failed `PgServer.deploy` is the server saying it no longer holds
- * the build: a new server version, or a sweep of old builds, drops it, and
- * building again makes a new one. Only the server's own answer (500,
+ * Whether a failed `PgServer.deploy` is the server saying it holds no binary
+ * for the build: its folder is gone (a new server version, the sweep of old
+ * builds) or no build of it has compiled. Building again fixes the first, and
+ * shows the compile errors of the second. Only the server's own answer (500,
  * `Program is not built`) counts. A 404 is not it: api.solpg.io returns
  * nginx's 404 for a route it does not serve (`/unstable/deploy`, probed
  * 2026-10-29), which no build fixes.
@@ -122,6 +123,15 @@ if (import.meta.vitest) {
       expect(
         isNotBuiltError(
           new PgServerError({ url, status: 500, body: "Program is not built" })
+        )
+      ).toBe(true);
+      expect(
+        isNotBuiltError(
+          new PgServerError({
+            url,
+            status: 500,
+            body: "Program is not built\n",
+          })
         )
       ).toBe(true);
     });

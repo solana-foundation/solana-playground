@@ -37,19 +37,24 @@ list would refuse a cluster that still deploys v0. When the read fails, an old b
 public cluster refuses it, and a needless rebuild costs less than a deploy that pays for a buffer and fails.
 
 **The version from `e_flags`.** `cargo-build-sbf --arch` writes the sBPF version into the 64-bit ELF header at
-offset 48. Bytes that are not a 64-bit little-endian ELF give no version, and the check lets the cluster judge them.
+offset 48: 0 to 4, or `0x20`, which toolchains before `--arch v3` wrote for v2. Flags no loader version knows give
+no version, and neither do bytes that are not a 64-bit little-endian ELF: the check lets the cluster judge an imported
+one. A build-server answer that is not an ELF stops the deploy instead, since the server only ever serves a program,
+and uploading anything else pays for a buffer the loader refuses.
 
 **Fetch the binary twice.** The check fetches the Playground build to read its version, and the handler fetches it
 again to upload. The two cannot share a cache keyed by `uuid`, because a rebuild keeps the `uuid` and changes the
 binary, and passing bytes from a pre-check to the handler would need state between them that nothing else has.
-A binary is around 100 kB, fetched from the same server a moment apart.
+A binary is a few hundred kB, fetched from the same server a moment apart. The handler's second download keeps
+no not-built handling, so a build the server drops between the two fails with the raw answer; a `TODO` in
+`processDeploy` records the follow-up.
 
 **`isNotBuiltError` in `utils/server-error.ts`.** The deploy check and the CLI guide's download both need the
 server's "Program is not built" answer, so the test lives beside `PgServerError` and both import it. The CLI
 guide's `downloadFailure` keeps its result type.
 
-**The sBPF reads in their own entity, `entities/program-binary`.** `sbpfVersionOf` and `fetchIsOldSbpfRefused`
-know about Solana programs and nothing about the UI or the deploy, which is what an entity holds; `shared` holds no
+**The sBPF reads in their own entity, `entities/program-binary`.** `sbpfVersionOf`, `isProgramElf`, `isOldSbpf` and
+`fetchIsOldSbpfRefused` know about Solana programs and nothing about the UI or the deploy, which is what an entity holds; `shared` holds no
 domain knowledge. `entities/program` holds the program gallery's listing, which shares nothing with a binary, so
 the import-graph check would split them anyway. The check itself stays in `commands/deploy`, beside the other pre-checks, since `src/commands/` is a runtime module
 that is never moved.
@@ -57,8 +62,9 @@ that is never moved.
 ## Risks / Trade-offs
 
 - [During the rollout an old server instance still builds v0, and the rebuild returns v0 again] → The deploy stops
-  with the message to choose a build server that builds sBPF v3; a deploy a few minutes later, on the new version,
-  passes.
+  before any SOL moves. Its message sends the user to a build server that builds sBPF v3, though a retry minutes
+  later, once the new version serves, also passes; the rollout of `v1.1.3` finished on 2026-12-15, so the message
+  now fits only a custom server that still builds v0.
 - [A rebuild in a pre-check takes as long as a build, with only the terminal saying why] → The warning line names
   the reason before the build starts, and the Build stage shows the build as it runs.
 - [A deploy confirmed with "Deploy last build" builds the current sources when the last good build cannot deploy,

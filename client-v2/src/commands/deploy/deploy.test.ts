@@ -427,10 +427,7 @@ describe("commands/deploy", () => {
   });
 
   describe("the program check", () => {
-    /**
-     * Deploy's program pre-check, the one before the binary check, with the
-     * program in the state a test gives
-     */
+    /** Deploy's program pre-check, with the program in the state a test gives */
     const checkProgram = async (state: Record<string, unknown>) => {
       const { PgProgramInfo } = await import("../../utils");
       const { deploy } = await import("./deploy");
@@ -442,9 +439,9 @@ describe("commands/deploy", () => {
         };
         // The stub has no keypair, so the check goes on to refuse after the
         // notice these tests are about
-        await preChecks
-          .at(-2)?.()
-          .catch(() => undefined);
+        const check = preChecks.find(({ name }) => name === "checkProgram");
+        if (!check) throw new Error("deploy has no checkProgram pre-check");
+        await check().catch(() => undefined);
       } finally {
         Object.assign(PgProgramInfo, {
           importedProgram,
@@ -453,6 +450,18 @@ describe("commands/deploy", () => {
         });
       }
     };
+
+    it("runs the binary check last, after the program check builds", async () => {
+      const { deploy } = await import("./deploy");
+      const { preChecks } = deploy as unknown as {
+        preChecks: Array<() => Promise<unknown>>;
+      };
+
+      expect(preChecks.slice(-2).map(({ name }) => name)).toEqual([
+        "checkProgram",
+        "checkBinary",
+      ]);
+    });
 
     it("prints a program that is not built as a warning", async () => {
       await checkProgram({ importedProgram: undefined, uuid: undefined });

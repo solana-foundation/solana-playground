@@ -99,8 +99,15 @@ vi.mock("../../utils", () => {
       onChain: { deployed: false, upgradable: true, programDataLen: 0 },
     },
     PgExplorer: { currentWorkspaceId: "id-a" },
-    // The binary check reads the build; bytes with no ELF header pass it
-    PgServer: { deploy: async () => new Uint8Array(100) },
+    // The binary check reads the build: a program ELF that declares sBPF v3
+    PgServer: {
+      deploy: async () => {
+        const bytes = new Uint8Array(100);
+        bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+        bytes[48] = 3;
+        return bytes;
+      },
+    },
     PgTerminal: {
       println: vi.fn(),
       info: (t: string) => t,

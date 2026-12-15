@@ -1,6 +1,7 @@
 import {
   fetchIsOldSbpfRefused,
-  FIRST_DEPLOYABLE_SBPF_VERSION,
+  isOldSbpf,
+  isProgramElf,
   sbpfVersionOf,
 } from "@/entities/program-binary";
 import { createLogger } from "@/shared/lib/logger";
@@ -17,21 +18,42 @@ import { isNotBuiltError } from "../../utils/server-error";
 const log = createLogger("deploy:check-binary");
 
 /**
- * What the build server holds for a build: its binary, or nothing, once a new
- * server version or the sweep of old builds dropped it
+ * What the build server holds for a build: its binary, or nothing, when the
+ * build's folder is gone (a new server version, the sweep of old builds) or
+ * no build of it has compiled
  */
 type ServerBuild = { kind: "bytes"; bytes: Uint8Array } | { kind: "not-built" };
 
-/** Why a Playground build has to be built again before it can deploy */
-type StaleBuild = "not-built" | "old-sbpf";
+/**
+ * Whether the selected cluster deploys a binary. A refusal is read from the
+ * cluster's feature account, or assumed when that read failed.
+ */
+type Verdict =
+  | { kind: "deployable" }
+  | { kind: "refused"; version: number; isAssumed: boolean };
 
-/** The warning line for each `StaleBuild`, before the rebuild it starts */
-const STALE_BUILD_LINES: Record<StaleBuild, string> = {
-  "not-built":
-    "Warning: The build server no longer holds this program's build. Building it again.",
-  "old-sbpf":
-    "Warning: This build is from before the build server moved to sBPF v3, which the cluster requires. Building it again.",
-};
+/** Why a Playground build has to be built again before it can deploy */
+type StaleBuild = { kind: "not-built" } | { kind: "refused"; version: number };
+
+const DEPLOYABLE: Verdict = { kind: "deployable" };
+
+/** The warning line before the rebuild a stale build starts */
+const staleBuildLine = (stale: StaleBuild) =>
+  stale.kind === "not-built"
+    ? "Warning: The build server holds no binary for this program's build. Building it again."
+    : `Warning: This build is sBPF v${stale.version}, which the cluster refuses. Building it again.`;
+
+/** How a refusal reads in an error: as fact, or as what could not be checked */
+const refusalOf = ({
+  version,
+  isAssumed,
+}: {
+  version: number;
+  isAssumed: boolean;
+}) =>
+  isAssumed
+    ? `sBPF v${version}, which this cluster may not deploy (SIMD-0500; its feature could not be read)`
+    : `sBPF v${version}, which this cluster no longer deploys (SIMD-0500)`;
 
 const fetchServerBuild = async (uuid: string): Promise<ServerBuild> => {
   try {
@@ -43,53 +65,82 @@ const fetchServerBuild = async (uuid: string): Promise<ServerBuild> => {
 };
 
 /**
- * The binary's sBPF version when the selected cluster refuses to deploy it,
- * else `undefined`. A binary whose version cannot be read goes on: the
- * cluster judges it. When the cluster's feature cannot be read, an old
- * version counts as refused, as every public cluster refuses it.
+ * Whether the selected cluster deploys the binary. The feature is read only
+ * for sBPF v0 to v2, so a v3 deploy makes no extra call; a binary whose
+ * version cannot be read goes on, and the cluster judges it. When the
+ * feature cannot be read, an old version counts as refused, as every public
+ * cluster refuses it, and the terminal says the refusal was not checked.
  */
-const refusedVersionOf = async (
-  bytes: Uint8Array
-): Promise<number | undefined> => {
+const fetchVerdict = async (bytes: Uint8Array): Promise<Verdict> => {
   const version = sbpfVersionOf(bytes);
-  if (version === undefined || version >= FIRST_DEPLOYABLE_SBPF_VERSION) {
-    return undefined;
-  }
+  if (version === undefined || !isOldSbpf(version)) return DEPLOYABLE;
   try {
     return (await fetchIsOldSbpfRefused(PgConnection.current))
-      ? version
-      : undefined;
+      ? { kind: "refused", version, isAssumed: false }
+      : DEPLOYABLE;
   } catch (e) {
     log.warn("could not read whether the cluster refuses old sBPF", {
-      context: { error: e instanceof Error ? e.message : String(e), version },
+      context: { error: e, version },
     });
-    return version;
+    PgTerminal.println(
+      PgTerminal.warning(
+        `Warning: Could not read whether this cluster deploys sBPF v${version}; treating it as refused.`
+      ),
+      { noColor: true }
+    );
+    return { kind: "refused", version, isAssumed: true };
   }
 };
 
-const staleBuildOf = async (uuid: string): Promise<StaleBuild | undefined> => {
+/**
+ * The binary the build server holds, checked: an answer that is not a
+ * program ELF stops the deploy, since uploading it would pay for a buffer the
+ * loader refuses
+ */
+const fetchServerVerdict = async (
+  uuid: string,
+  bytes: Uint8Array
+): Promise<Verdict> => {
+  if (!isProgramElf(bytes)) {
+    log.error("the build server answered with no program binary", {
+      report: true,
+      context: { uuid, length: bytes.length },
+    });
+    throw new Error(
+      "The build server answered with something that is not a program binary. Build again, then deploy."
+    );
+  }
+  return fetchVerdict(bytes);
+};
+
+const fetchStaleBuild = async (
+  uuid: string
+): Promise<StaleBuild | undefined> => {
   const build = await fetchServerBuild(uuid);
-  if (build.kind === "not-built") return "not-built";
-  return (await refusedVersionOf(build.bytes)) === undefined
-    ? undefined
-    : "old-sbpf";
+  if (build.kind === "not-built") return { kind: "not-built" };
+  const verdict = await fetchServerVerdict(uuid, build.bytes);
+  return verdict.kind === "refused"
+    ? { kind: "refused", version: verdict.version }
+    : undefined;
 };
 
 /**
  * Checks the binary a deploy would upload, before any SOL moves. Since
  * SIMD-0500 a cluster refuses sBPF v0 to v2 programs at the deploy
  * instruction, after the buffer is paid for and written. A Playground build
- * the server no longer holds, or one made before it built sBPF v3, is built
- * again; an imported binary, or a build server that still builds an old
- * version, stops the deploy with what to do.
+ * the server does not hold, or one the cluster refuses, is built again; an
+ * imported binary, or a build server that still builds an old version, stops
+ * the deploy with what to do.
  */
 export async function checkBinary() {
   const imported = PgProgramInfo.importedProgram?.bytes;
   if (imported?.length) {
-    const version = await refusedVersionOf(imported);
-    if (version !== undefined) {
+    const verdict = await fetchVerdict(imported);
+    if (verdict.kind === "refused") {
       throw new Error(
-        `The imported program is sBPF v${version}, which this cluster no longer deploys (SIMD-0500). Build it with \`cargo build-sbf --arch v3\` and import it again.`
+        `The imported program is ${refusalOf(
+          verdict
+        )}. Build it with \`cargo build-sbf --arch v3\` and import it again.`
       );
     }
     return;
@@ -97,29 +148,32 @@ export async function checkBinary() {
 
   // `checkProgram` builds first when there is no build
   if (!PgProgramInfo.uuid) return;
-  const stale = await staleBuildOf(PgProgramInfo.uuid);
+  const stale = await fetchStaleBuild(PgProgramInfo.uuid);
   if (stale === undefined) return;
 
-  PgTerminal.println(PgTerminal.warning(STALE_BUILD_LINES[stale]), {
+  PgTerminal.println(PgTerminal.warning(staleBuildLine(stale)), {
     noColor: true,
   });
   await PgCommand.build.execute();
 
-  if (PgProgramInfo.lastBuildFailed || !PgProgramInfo.uuid) {
+  const { uuid } = PgProgramInfo;
+  if (PgProgramInfo.lastBuildFailed || !uuid) {
     throw new Error(
       "The program did not build. Fix the build errors, then deploy again."
     );
   }
-  const rebuilt = await fetchServerBuild(PgProgramInfo.uuid);
+  const rebuilt = await fetchServerBuild(uuid);
   if (rebuilt.kind === "not-built") {
     throw new Error(
       "The build server holds no binary for the build it just made. Build again, then deploy."
     );
   }
-  const version = await refusedVersionOf(rebuilt.bytes);
-  if (version !== undefined) {
+  const verdict = await fetchServerVerdict(uuid, rebuilt.bytes);
+  if (verdict.kind === "refused") {
     throw new Error(
-      `The build server built the program as sBPF v${version}, which this cluster no longer deploys (SIMD-0500). Choose a build server that builds sBPF v3, such as the Solana Foundation's, then deploy again.`
+      `The build server built the program as ${refusalOf(
+        verdict
+      )}. Choose a build server that builds sBPF v3, such as the Solana Foundation's, then deploy again.`
     );
   }
 }

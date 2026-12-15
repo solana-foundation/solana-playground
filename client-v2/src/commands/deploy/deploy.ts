@@ -282,6 +282,10 @@ const processDeploy = async (
   lockStop: () => void,
   signal: AbortSignal
 ): Promise<DeployResult> => {
+  // TODO(HOO-3097 follow-up): upload the bytes `checkBinary` checked rather
+  // than downloading them again. A pre-check returns nothing to the handler,
+  // so this needs a channel between the two; until then a build the server
+  // drops between the check and this fetch fails here with the raw answer.
   const programBytes =
     PgProgramInfo.importedProgram?.bytes ??
     (await PgServer.deploy(PgProgramInfo.uuid!));

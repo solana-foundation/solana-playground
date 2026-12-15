@@ -1,5 +1,6 @@
 export {
   fetchIsOldSbpfRefused,
-  FIRST_DEPLOYABLE_SBPF_VERSION,
+  isOldSbpf,
+  isProgramElf,
   sbpfVersionOf,
 } from "./model/sbpf";

@@ -4,10 +4,10 @@
 
 ### Requirement: An imported program the cluster refuses stops the deploy
 
-Before any transaction, a deploy SHALL read the sBPF version in the binary's ELF header (`e_flags`) and whether the
-selected cluster has activated SIMD-0500, which refuses sBPF v0 to v2. When an imported binary is v0 to v2 and the
-cluster refuses it, the deploy SHALL stop with nothing sent and nothing built, with a message that names
-`cargo build-sbf --arch v3`.
+Before any transaction, a deploy SHALL read the sBPF version in the binary's ELF header (`e_flags`: 0 to 4, or the
+legacy `0x20` for v2) and, only when it is v0 to v2, whether the selected cluster has activated SIMD-0500. When an
+imported binary is v0 to v2 and the cluster refuses it, the deploy SHALL stop with nothing sent and nothing built,
+with a message that names `cargo build-sbf --arch v3`.
 
 #### Scenario: An imported sBPF v0 program
 
@@ -17,21 +17,21 @@ cluster refuses it, the deploy SHALL stop with nothing sent and nothing built, w
 
 ### Requirement: A Playground build the cluster cannot take is built again
 
-When the build server no longer holds the program's build, or the build is sBPF v0 to v2 and the cluster refuses
-it, the deploy SHALL print a warning in the terminal, build the program again and deploy the new build. The
-warning SHALL say which of the two it is.
+When the build server holds no binary for the program's build, or the build is sBPF v0 to v2 and the cluster
+refuses it, the deploy SHALL print a warning in the terminal that says which of the two it found, build the program
+again and deploy the new build.
 
 #### Scenario: A build the server no longer holds
 
 - **WHEN** the user deploys a Playground build and the build server answers "Program is not built"
-- **THEN** the terminal prints "Warning: The build server no longer holds this program's build. Building it
+- **THEN** the terminal prints "Warning: The build server holds no binary for this program's build. Building it
   again.", the program is built again, and the deploy goes on with the new build
 
-#### Scenario: A build from before sBPF v3
+#### Scenario: A build the cluster refuses
 
 - **WHEN** the user deploys a Playground build that declares sBPF v0 on a cluster with SIMD-0500 active
-- **THEN** the terminal prints a warning that starts "Warning: This build is from before the build server moved to
-  sBPF v3", the program is built again, and the deploy goes on with the new build
+- **THEN** the terminal prints "Warning: This build is sBPF v0, which the cluster refuses. Building it again.", the
+  program is built again, and the deploy goes on with the new build
 
 ### Requirement: A new build that still cannot deploy stops the deploy
 
@@ -45,6 +45,12 @@ fix the build errors, build again, or choose a build server that builds sBPF v3.
 - **THEN** the deploy stops before any transaction with "The program did not build. Fix the build errors, then
   deploy again."
 
+#### Scenario: The new build holds no binary
+
+- **WHEN** the check builds the program again and the build server still answers "Program is not built"
+- **THEN** the deploy stops before any transaction with "The build server holds no binary for the build it just
+  made. Build again, then deploy."
+
 #### Scenario: The build server still builds old sBPF
 
 - **WHEN** the check builds the program again and the new binary still declares sBPF v0 on a cluster with
@@ -52,16 +58,29 @@ fix the build errors, build again, or choose a build server that builds sBPF v3.
 - **THEN** the deploy stops before any transaction, and the error names the version and says to choose a build
   server that builds sBPF v3
 
+### Requirement: A build-server answer that is not a program stops the deploy
+
+When the build server answers a Playground build's download with bytes that are not a 64-bit little-endian ELF, the
+deploy SHALL stop before building or sending anything, with "The build server answered with something that is not a
+program binary. Build again, then deploy.", and SHALL report the failure to error tracking.
+
+#### Scenario: The build server answers with no program binary
+
+- **WHEN** the user deploys a Playground build and the build server's download answers with an HTML page
+- **THEN** the deploy stops before building or sending anything, with the message naming that the answer is not a
+  program binary
+
 ### Requirement: A binary the cluster may take goes on
 
-The check SHALL NOT stop or rebuild a binary that declares sBPF v3 or later, one whose bytes are not a 64-bit ELF
-(the cluster judges it), or a v0 to v2 binary on a cluster where SIMD-0500 is not active. When the feature cannot be
-read, a v0 to v2 binary SHALL count as refused, as every public cluster refuses it.
+The check SHALL NOT stop or rebuild a binary that declares sBPF v3 or later, an imported binary whose version cannot
+be read (bytes that are not a 64-bit ELF, or flags no loader version knows; the cluster judges it), or a v0 to v2
+binary on a cluster where SIMD-0500 is not active. When the feature cannot be read, a v0 to v2 binary SHALL count as
+refused, the terminal SHALL say the refusal was not checked, and an error SHALL say the cluster may not deploy it.
 
 #### Scenario: A v3 build
 
 - **WHEN** the user deploys a Playground build that declares sBPF v3
-- **THEN** the deploy goes on without building again
+- **THEN** the deploy goes on without building again or reading the cluster's feature
 
 #### Scenario: A cluster without SIMD-0500
 
@@ -71,12 +90,13 @@ read, a v0 to v2 binary SHALL count as refused, as every public cluster refuses 
 #### Scenario: The cluster's feature cannot be read
 
 - **WHEN** the user deploys a Playground build that declares sBPF v0 and reading SIMD-0500's account fails
-- **THEN** the program is built again, as on a cluster that refuses v0
+- **THEN** the terminal prints "Warning: Could not read whether this cluster deploys sBPF v0; treating it as
+  refused.", and the program is built again, as on a cluster that refuses v0
 
 #### Scenario: A binary that is not an ELF
 
 - **WHEN** the user deploys an imported binary whose bytes are not a 64-bit ELF
-- **THEN** the check lets the deploy go on
+- **THEN** the check lets the deploy go on without reading the cluster's feature
 
 ## MODIFIED Requirements
 

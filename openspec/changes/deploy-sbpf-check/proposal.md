@@ -30,8 +30,11 @@ binaries still reach a deploy:
   the check builds again as above.
 - The test for the build server's "Program is not built" answer is declared once, in `utils/server-error.ts`, and
   shared by the deploy check and the CLI deploy guide's download. The download's behaviour does not change.
-- Telemetry: no event is added, renamed or removed. A deploy the check stops is already `deploy_failed` with step
-  `checks`. The funnel events of the deploy step keep firing as before.
+- A build-server answer that is not a program binary stops the deploy before building or sending, and is reported
+  to error tracking.
+- Telemetry: no event is added, renamed or removed. A deploy from the Deploy stage that the check stops is already
+  `deploy_failed` with step `checks`; a `deploy` typed in the terminal sends no deploy event, before or after this
+  change. The funnel events of the deploy step keep firing as before.
 
 ## Capabilities
 
@@ -55,4 +58,5 @@ None.
   the check and the upload each fetch the binary.
 - Out of scope: the "Download .so" button of the CLI deploy guide, which still saves an old binary without a
   warning; replacing the retry message "might be an RPC related issue" for other refusals at the deploy
-  instruction; a check in the Build stage before any deploy; the server's own refusal of old builds.
+  instruction; a check in the Build stage before any deploy; the server's own refusal of old builds; uploading the bytes the
+  check read rather than downloading them again (a `TODO` in `processDeploy` records it).
