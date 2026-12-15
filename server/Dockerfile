@@ -80,13 +80,16 @@ ARG SOLANA_SHA256="a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd974988298
 # than the SDK's default, v1.52, which ships no `sbpfv3-solana-solana` sysroot
 # (prebuilt core/std; v1.53 is the first release with one, and v1.55 fixes v3
 # relocations: https://github.com/anza-xyz/platform-tools/releases/tag/v1.55).
+# v1.58, the default of Anza's standalone `cargo-build-sbf` 4.6, also fixes a
+# floating-point comparison miscompile
+# (https://github.com/anza-xyz/platform-tools/releases/tag/v1.58).
 # So every `cargo-build-sbf` passes `--tools-version`: the ones below, and
 # `program::build`, which reads the `PLATFORM_TOOLS_VERSION` this stage sets in
 # the environment (a test there checks the two agree). Drop the pin once the
 # SDK's default ships a v3 sysroot. The final stage fails the build if the SDK
 # fetched anything else.
-ARG PLATFORM_TOOLS_VERSION="v1.56"
-ARG PLATFORM_TOOLS_SHA256="afdad6e0672942b00d69fc51ebde0d182c9b9ed21e078357fcedb50f921dae2d"
+ARG PLATFORM_TOOLS_VERSION="v1.58"
+ARG PLATFORM_TOOLS_SHA256="7b82eb420b5aebd1e5590db0ae25c523eca06724d4238ae02139690535636c37"
 ARG CRITERION_VERSION="v2.3.3"
 ARG CRITERION_SHA256="ee7f92d7268563848aa3ae90bbf5df86604b8d0fb0e4942b0ecfbf6201596550"
 

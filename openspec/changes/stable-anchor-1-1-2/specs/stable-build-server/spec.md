@@ -9,7 +9,7 @@ depend on, and what its response carries.
 
 ### Requirement: The stable route compiles against Anchor 1.1.2
 
-The stable `/build` route SHALL compile a submitted program with the Solana 3.1.10 toolchain and platform tools v1.56
+The stable `/build` route SHALL compile a submitted program with the Solana 3.1.10 toolchain and platform tools v1.58
 against `anchor-lang` and `anchor-spl` 1.1.2, resolved from a committed lockfile with no network access during the
 build.
 
@@ -79,7 +79,7 @@ since a second version makes `thiserror::` ambiguous in a program that imports t
 Four crates SHALL stay below their newest release, since each newer release breaks interop with `anchor-spl` or
 `anchor-lang` 1.1.2. Each newer release was relocked from the committed lock, which kept one `solana-program` 3.0.0 and
 `anchor-lang` and `anchor-spl` at 1.1.2, and built with the Solana 3.1.10 toolchain, first on its default platform
-tools, v1.52, then for sBPF v3 on v1.56, where each hit the same error. A newer `spl-token-2022` was relocked with
+tools, v1.52, then for sBPF v3 on v1.56 and v1.58, where each hit the same error. A newer `spl-token-2022` was relocked with
 the other `spl-*` pins loosened to caret, since an exact `spl-token-group-interface` pin does not resolve beside it:
 
 | Crate | Pinned | Newer releases and the error each hits |

@@ -538,8 +538,8 @@ mod tests {
     #[test]
     fn target_args_build_sbpf_v3_on_the_given_tools() {
         assert_eq!(
-            target_args(Some("v1.56")),
-            ["--arch", "v3", "--tools-version", "v1.56"]
+            target_args(Some("v1.58")),
+            ["--arch", "v3", "--tools-version", "v1.58"]
         );
         assert_eq!(target_args(None), ["--arch", "v3"]);
     }
