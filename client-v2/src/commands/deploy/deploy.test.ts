@@ -11,6 +11,14 @@ import { MainnetDeployRefusedError } from "./mainnet-block";
 import { NetworkRefusedError } from "./network-refused";
 import { PgDeployRun } from "./run";
 
+/** An sBPF v3 program: a 64-bit little-endian ELF whose `e_flags` is 3 */
+const sbpfV3 = vi.hoisted(() => {
+  const bytes = new Uint8Array(64);
+  bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+  bytes[48] = 3;
+  return bytes;
+});
+
 /** What each test sets: the run's stop, the wallet's balance, the terminal */
 const env = vi.hoisted(() => ({
   /** Holds the deploy took on the wallet's accounts and has not released */
@@ -145,7 +153,7 @@ vi.mock("../../utils", () => ({
     },
   },
   PgProgramInfo: {
-    importedProgram: { bytes: new Uint8Array(10) },
+    importedProgram: { bytes: sbpfV3 },
     get onChain() {
       return env.onChain;
     },

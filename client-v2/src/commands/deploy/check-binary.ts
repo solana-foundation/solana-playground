@@ -11,21 +11,40 @@ const DISABLE_OLD_SBPF = new PublicKey(
 /** The `e_flags` toolchains before `--arch v3` wrote for sBPF v2 */
 const LEGACY_V2_FLAGS = 0x20;
 
-/** The sBPF version in a program ELF's `e_flags`; `undefined` for bytes that are no ELF */
+/** The newest sBPF version the loader knows */
+const NEWEST_SBPF_VERSION = 4;
+
+/** The offset of `e_flags` in a 64-bit ELF header */
+const E_FLAGS_OFFSET = 48;
+
+/**
+ * Whether the bytes are a 64-bit little-endian ELF, the only form a program
+ * takes: anything else pays for a buffer the loader refuses
+ */
+export const isProgramElf = (bytes: Uint8Array): boolean =>
+  bytes.length >= E_FLAGS_OFFSET + 4 &&
+  bytes[0] === 0x7f &&
+  bytes[1] === 0x45 &&
+  bytes[2] === 0x4c &&
+  bytes[3] === 0x46 &&
+  // `EI_CLASS` 64-bit, `EI_DATA` little-endian
+  bytes[4] === 2 &&
+  bytes[5] === 1;
+
+/**
+ * The sBPF version in a program ELF's `e_flags`; `undefined` for bytes that
+ * are no program ELF and for flags no loader version knows, which the cluster
+ * judges
+ */
 export const sbpfVersionOf = (bytes: Uint8Array): number | undefined => {
-  const isElf =
-    bytes.length >= 52 &&
-    bytes[0] === 0x7f &&
-    bytes[1] === 0x45 &&
-    bytes[2] === 0x4c &&
-    bytes[3] === 0x46;
-  if (!isElf) return undefined;
+  if (!isProgramElf(bytes)) return undefined;
   const flags = new DataView(
     bytes.buffer,
     bytes.byteOffset,
     bytes.byteLength
-  ).getUint32(48, true);
-  return flags === LEGACY_V2_FLAGS ? 2 : flags;
+  ).getUint32(E_FLAGS_OFFSET, true);
+  if (flags === LEGACY_V2_FLAGS) return 2;
+  return flags <= NEWEST_SBPF_VERSION ? flags : undefined;
 };
 
 /**
@@ -53,10 +72,10 @@ if (import.meta.vitest) {
   const { describe, it, expect } = import.meta.vitest;
 
   describe("commands/deploy/check-binary", () => {
-    /** An ELF header whose `e_flags` is `flags` */
+    /** A 64-bit little-endian ELF header whose `e_flags` is `flags` */
     const elf = (flags: number) => {
       const bytes = new Uint8Array(64);
-      bytes.set([0x7f, 0x45, 0x4c, 0x46]);
+      bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
       new DataView(bytes.buffer).setUint32(48, flags, true);
       return bytes;
     };
@@ -81,6 +100,22 @@ if (import.meta.vitest) {
       expect(sbpfVersionOf(elf(LEGACY_V2_FLAGS))).toBe(2);
       expect(sbpfVersionOf(elf(3))).toBe(3);
       expect(sbpfVersionOf(new Uint8Array(100))).toBeUndefined();
+    });
+
+    it("reads no version from flags no loader knows", () => {
+      expect(sbpfVersionOf(elf(4))).toBe(4);
+      expect(sbpfVersionOf(elf(5))).toBeUndefined();
+    });
+
+    it("takes only a 64-bit little-endian ELF that reaches e_flags", () => {
+      expect(isProgramElf(elf(3))).toBe(true);
+      expect(isProgramElf(elf(3).subarray(0, 51))).toBe(false);
+      const elf32 = elf(3);
+      elf32[4] = 1;
+      expect(isProgramElf(elf32)).toBe(false);
+      const bigEndian = elf(3);
+      bigEndian[5] = 2;
+      expect(isProgramElf(bigEndian)).toBe(false);
     });
 
     it("refuses v0 to v2 where the feature is active", async () => {

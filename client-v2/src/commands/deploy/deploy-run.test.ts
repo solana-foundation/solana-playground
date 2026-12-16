@@ -25,6 +25,13 @@ const { DEVNET_RPC } = await vi.hoisted(async () => ({
 }));
 const balance = vi.fn(async () => 10_000_000_000);
 const waitForInput = vi.fn(async () => true);
+/** A program of this sBPF version: a 64-bit little-endian ELF whose `e_flags` is the version */
+const sbpf = vi.hoisted(() => (version: number) => {
+  const bytes = new Uint8Array(100);
+  bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+  new DataView(bytes.buffer).setUint32(48, version, true);
+  return bytes;
+});
 
 /** The deploy's hold on the current account: taken, and released */
 const accountHold = vi.hoisted(() => ({ taken: 0, held: 0 }));
@@ -95,7 +102,7 @@ vi.mock("../../utils", () => {
     },
     PgProgramInfo: {
       uuid: "u",
-      importedProgram: { bytes: new Uint8Array(100) },
+      importedProgram: { bytes: sbpf(3) },
       lastBuildFailed: false,
       pk,
       kp: { publicKey: pk },
@@ -187,7 +194,7 @@ beforeEach(() => {
   balance.mockResolvedValue(10_000_000_000);
   Object.assign(PgProgramInfo, {
     lastBuildFailed: false,
-    importedProgram: { bytes: new Uint8Array(100) },
+    importedProgram: { bytes: sbpf(3) },
     onChain: { deployed: false, upgradable: true, programDataLen: 0 },
   });
 });
@@ -638,13 +645,6 @@ describe("deploy run", () => {
   );
 
   describe("before anything is sent", () => {
-    /** An sBPF program header: an ELF whose `e_flags` is the version */
-    const sbpf = (version: number) => {
-      const bytes = new Uint8Array(100);
-      bytes.set([0x7f, 0x45, 0x4c, 0x46]);
-      new DataView(bytes.buffer).setUint32(48, version, true);
-      return bytes;
-    };
     let refusal: { mockRestore: () => void } | undefined;
     /** The cluster refuses sBPF v0 to v2: SIMD-0500's feature is active */
     const refusingOldSbpf = async () => {
@@ -690,6 +690,35 @@ describe("deploy run", () => {
       await expectNothingSent();
     });
 
+    it("checks the build on the network the deploy started on when the network changes during its download", async () => {
+      await refusingOldSbpf();
+      const { PgConnection } = await import("../../utils");
+      const start = PgConnection.current;
+      // A network without the SIMD-0500 feature, which would pass sBPF v0
+      const local = {
+        getBalance: start.getBalance,
+        getMinimumBalanceForRentExemption:
+          start.getMinimumBalanceForRentExemption,
+        // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for a missing account
+        getAccountInfo: async () => null,
+        rpcEndpoint: TEST_ENDPOINT.TESTNET,
+      };
+      Object.assign(PgProgramInfo, { importedProgram: undefined });
+      Object.assign(PgServer, {
+        deploy: vi.fn(async () => {
+          Object.assign(PgConnection, { current: local });
+          return sbpf(0);
+        }),
+      });
+
+      try {
+        await expect(handleDeploy()).rejects.toThrow(RebuildNeededError);
+      } finally {
+        Object.assign(PgConnection, { current: start });
+      }
+      await expectNothingSent();
+    });
+
     it("stops an imported program the cluster would refuse, naming the import", async () => {
       await refusingOldSbpf();
       Object.assign(PgProgramInfo, { importedProgram: { bytes: sbpf(2) } });
@@ -705,6 +734,46 @@ describe("deploy run", () => {
       Object.assign(PgProgramInfo, { importedProgram: { bytes: sbpf(3) } });
 
       await expect(handleDeploy()).resolves.toBeTruthy();
+    });
+
+    it("deploys flags no loader version knows, for the cluster to judge", async () => {
+      await refusingOldSbpf();
+      Object.assign(PgProgramInfo, { importedProgram: { bytes: sbpf(0x40) } });
+
+      await expect(handleDeploy()).resolves.toBeTruthy();
+    });
+
+    it("stops an imported file that is no program binary", async () => {
+      const elf32 = sbpf(3);
+      elf32[4] = 1;
+      Object.assign(PgProgramInfo, { importedProgram: { bytes: elf32 } });
+
+      await expect(handleDeploy()).rejects.toThrow(
+        "The imported file is not a program binary"
+      );
+      await expectNothingSent();
+    });
+
+    it("stops and reports a build server answer that is no program binary", async () => {
+      const logged = memoryProvider();
+      initLogger({ providers: [logged] });
+      const earlier = logged.entries.length;
+      try {
+        Object.assign(PgProgramInfo, { importedProgram: undefined });
+        Object.assign(PgServer, {
+          deploy: vi.fn(async () => new TextEncoder().encode("<html>")),
+        });
+
+        await expect(handleDeploy()).rejects.toThrow(
+          "The build server answered with something that is not a program binary"
+        );
+        await expectNothingSent();
+        expect(logged.entries.slice(earlier)).toEqual([
+          expect.objectContaining({ level: "error", report: true }),
+        ]);
+      } finally {
+        resetLogger();
+      }
     });
   });
 
