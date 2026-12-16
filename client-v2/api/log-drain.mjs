@@ -47,6 +47,7 @@ async function handler(req, res) {
     return;
   }
 
+  const bodyLimitError = new Error("Log drain body exceeds limit");
   let body;
   try {
     if (req.body !== undefined) {
@@ -58,18 +59,40 @@ async function handler(req, res) {
         body = events.map((event) => JSON.stringify(event)).join("\n");
       }
     } else {
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of req) {
-        size += Buffer.byteLength(chunk);
-        if (size > MAX_BYTES) {
-          res.statusCode = 413;
-          res.end();
-          return;
-        }
-        chunks.push(Buffer.from(chunk));
-      }
-      body = Buffer.concat(chunks).toString("utf8");
+      // Vercel restores unparsed bodies through data/end listeners after the
+      // original request is destroyed; its async iterator cannot see that replay.
+      body = await new Promise((resolve, reject) => {
+        const chunks = [];
+        let size = 0;
+        const onData = (chunk) => {
+          size += Buffer.byteLength(chunk);
+          if (size > MAX_BYTES) {
+            chunks.length = 0;
+            reject(bodyLimitError);
+            return;
+          }
+          chunks.push(Buffer.from(chunk));
+        };
+        const cleanup = () => {
+          req.removeListener("data", onData);
+          req.removeListener("end", onEnd);
+          req.removeListener("error", onError);
+          req.removeListener("aborted", onAborted);
+        };
+        const onEnd = () => {
+          cleanup();
+          resolve(Buffer.concat(chunks).toString("utf8"));
+        };
+        const onError = (error) => {
+          cleanup();
+          reject(error);
+        };
+        const onAborted = () => onError(new Error("Log drain request aborted"));
+        req.on("error", onError);
+        req.on("aborted", onAborted);
+        req.on("end", onEnd);
+        req.on("data", onData);
+      });
     }
     if (Buffer.byteLength(body) > MAX_BYTES) {
       res.statusCode = 413;
@@ -118,7 +141,12 @@ async function handler(req, res) {
       res.end();
       return;
     }
-  } catch {
+  } catch (error) {
+    if (error === bodyLimitError) {
+      res.statusCode = 413;
+      res.end();
+      return;
+    }
     log.warn("Rejected malformed log-drain batch");
     res.statusCode = 400;
     res.end();

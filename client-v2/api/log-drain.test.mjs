@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { PassThrough, Readable } from "node:stream";
-import { after, afterEach, beforeEach, mock, test } from "node:test";
+import { after, afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import {
   initServerLogger,
@@ -76,48 +76,56 @@ const call = async (method, secret, body) => {
   return res;
 };
 
-test("verifies the endpoint on GET without sending logs", async () => {
-  const res = await call("GET", "", "");
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.headers["x-vercel-verify"], "made-up-verification");
-  assert.equal(pushes.length, 0);
-});
-test("rejects missing and incorrect authentication before parsing", async () => {
-  for (const secret of ["", "wrong", "made-up-drain-secreX"]) {
-    assert.equal((await call("POST", secret, "invalid")).statusCode, 403);
-  }
-  assert.equal(pushes.length, 0);
-});
-test("preserves status fields and labels for Explorer-style queries", async () => {
-  const res = await call(
-    "POST",
-    process.env.VERCEL_DRAIN_SECRET,
-    JSON.stringify(event("/api/health"))
-  );
-  assert.equal(res.statusCode, 204);
-  const stream = JSON.parse(pushes[0].init.body).streams[0];
-  assert.deepEqual(stream.stream, {
-    service: "playground",
-    env: "prd",
-    source: "lambda",
-    level: "error",
+describe("client-v2-log-drain: Endpoint verification", () => {
+  test("verifies the endpoint on GET without sending logs", async () => {
+    const res = await call("GET", "", "");
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers["x-vercel-verify"], "made-up-verification");
+    assert.equal(pushes.length, 0);
   });
-  assert.equal(stream.values[0][0], "1795600000000000000");
-  assert.equal(JSON.parse(stream.values[0][1]).proxy.statusCode, 503);
 });
-test("drops receiver traffic, other projects, and preview logs", async () => {
-  const other = event("/api/health");
-  other.projectId = "another-project";
-  const preview = event("/api/health");
-  preview.environment = "preview";
-  const body = [event("/api/log-drain?test=1"), other, preview]
-    .map(JSON.stringify)
-    .join("\n");
-  assert.equal(
-    (await call("POST", process.env.VERCEL_DRAIN_SECRET, body)).statusCode,
-    204
-  );
-  assert.equal(pushes.length, 0);
+describe("client-v2-log-drain: Invalid authentication", () => {
+  test("rejects missing and incorrect authentication before parsing", async () => {
+    for (const secret of ["", "wrong", "made-up-drain-secreX"]) {
+      assert.equal((await call("POST", secret, "invalid")).statusCode, 403);
+    }
+    assert.equal(pushes.length, 0);
+  });
+});
+describe("client-v2-log-drain: Production error event", () => {
+  test("preserves status fields and labels for Explorer-style queries", async () => {
+    const res = await call(
+      "POST",
+      process.env.VERCEL_DRAIN_SECRET,
+      JSON.stringify(event("/api/health"))
+    );
+    assert.equal(res.statusCode, 204);
+    const stream = JSON.parse(pushes[0].init.body).streams[0];
+    assert.deepEqual(stream.stream, {
+      service: "playground",
+      env: "prd",
+      source: "lambda",
+      level: "error",
+    });
+    assert.equal(stream.values[0][0], "1795600000000000000");
+    assert.equal(JSON.parse(stream.values[0][1]).proxy.statusCode, 503);
+  });
+});
+describe("client-v2-log-drain: Ingestion loop prevention", () => {
+  test("drops receiver traffic, other projects, and preview logs", async () => {
+    const other = event("/api/health");
+    other.projectId = "another-project";
+    const preview = event("/api/health");
+    preview.environment = "preview";
+    const body = [event("/api/log-drain?test=1"), other, preview]
+      .map(JSON.stringify)
+      .join("\n");
+    assert.equal(
+      (await call("POST", process.env.VERCEL_DRAIN_SECRET, body)).statusCode,
+      204
+    );
+    assert.equal(pushes.length, 0);
+  });
 });
 test("bounds source and level labels", async () => {
   const row = event("/");
@@ -144,41 +152,45 @@ test("rejects malformed batches without partially delivering them", async () => 
   }
   assert.equal(pushes.length, 0);
 });
-test("rejects oversized payloads", async () => {
-  assert.equal(
-    (
-      await call(
-        "POST",
-        process.env.VERCEL_DRAIN_SECRET,
-        "x".repeat(4 * 1024 * 1024 + 1)
-      )
-    ).statusCode,
-    413
-  );
-  assert.equal(pushes.length, 0);
-});
-test("keeps upstream failures retryable and redacts secrets", async () => {
-  for (const shouldThrow of [false, true]) {
-    mock.method(globalThis, "fetch", async () => {
-      if (shouldThrow) throw new Error(process.env.GRAFANA_LOKI_TOKEN);
-      return new Response("private upstream body", { status: 503 });
-    });
+describe("client-v2-log-drain: Oversized batch", () => {
+  test("rejects oversized payloads", async () => {
     assert.equal(
       (
         await call(
           "POST",
           process.env.VERCEL_DRAIN_SECRET,
-          JSON.stringify(event("/"))
+          "x".repeat(4 * 1024 * 1024 + 1)
         )
       ).statusCode,
-      502
+      413
     );
-  }
-  assert.ok(
-    entries.every(
-      (entry) => !entry.error?.message.includes("made-up-write-token")
-    )
-  );
+    assert.equal(pushes.length, 0);
+  });
+});
+describe("client-v2-log-drain: Loki failure", () => {
+  test("keeps upstream failures retryable and redacts secrets", async () => {
+    for (const shouldThrow of [false, true]) {
+      mock.method(globalThis, "fetch", async () => {
+        if (shouldThrow) throw new Error(process.env.GRAFANA_LOKI_TOKEN);
+        return new Response("private upstream body", { status: 503 });
+      });
+      assert.equal(
+        (
+          await call(
+            "POST",
+            process.env.VERCEL_DRAIN_SECRET,
+            JSON.stringify(event("/"))
+          )
+        ).statusCode,
+        502
+      );
+    }
+    assert.ok(
+      entries.every(
+        (entry) => !entry.error?.message.includes("made-up-write-token")
+      )
+    );
+  });
 });
 test("fails closed when configuration is missing", async () => {
   delete process.env.GRAFANA_LOKI_TOKEN;
@@ -257,5 +269,25 @@ test("reads an NDJSON batch that Vercel's helpers already consumed", async () =>
 
 test("rejects a malformed NDJSON batch that Vercel's helpers already consumed", async () => {
   assert.equal((await callAfterVercelHelpers("not json\n")).statusCode, 400);
+  assert.equal(pushes.length, 0);
+});
+
+test("rejects an oversized NDJSON replay from Vercel's helpers", async () => {
+  const res = await callAfterVercelHelpers("x".repeat(4 * 1024 * 1024 + 1));
+  assert.equal(res.statusCode, 413);
+  assert.equal(pushes.length, 0);
+});
+
+test("rejects an interrupted request without pushing a partial batch", async () => {
+  const req = new Readable({
+    read() {
+      this.destroy(new Error("request interrupted"));
+    },
+  });
+  req.method = "POST";
+  req.headers = { "x-vercel-drain-secret": process.env.VERCEL_DRAIN_SECRET };
+  const res = { statusCode: 0, setHeader() {}, end() {} };
+  await handler(req, res);
+  assert.equal(res.statusCode, 400);
   assert.equal(pushes.length, 0);
 });

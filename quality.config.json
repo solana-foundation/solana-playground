@@ -28,6 +28,7 @@
         "name": "vitest",
         "dir": "client-v2",
         "include": [
+          "api/**/*.test.ts",
           "src/**/__tests__/**/*.{js,jsx,ts,tsx,mts}",
           "src/**/*.{spec,test}.{js,jsx,ts,tsx,mts}",
           "e2e/**/*.test.mts"
