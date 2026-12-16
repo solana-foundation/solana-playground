@@ -320,6 +320,34 @@ describe("runTurn", () => {
       });
     });
 
+    it.each([
+      ["Please pass a valid API key"],
+      ["API key not valid. Please pass a valid API key."],
+    ])(
+      "Gemini's 400 refusing the key on the hosted backend, which sends no user key, is a server fault: reported, never asking for the user's key (%s)",
+      async (said) => {
+        const { fetch } = fakeFetch(
+          new Response(
+            JSON.stringify([
+              {
+                error: { code: 400, message: said, status: "INVALID_ARGUMENT" },
+              },
+            ]),
+            { status: 400, headers: { "content-type": "application/json" } }
+          )
+        );
+        const failure = (await runTurn({
+          model: openAi(fetch),
+          messages: USER,
+          apiKey: "",
+        }).catch((e: unknown) => e)) as AiTurnError;
+
+        expect(failure.kind).toBe("provider");
+        expect(failure.message).not.toMatch(/key/i);
+        expect(reported()).toHaveLength(1);
+      }
+    );
+
     it("a 400 the provider could not read is reported, and not resent", async () => {
       const failure = await failOn(openAiError(400, "Invalid 'messages[0]'"));
 

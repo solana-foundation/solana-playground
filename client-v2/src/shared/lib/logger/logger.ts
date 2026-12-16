@@ -25,8 +25,9 @@ export const toError = (value: unknown): Error =>
  * The `Error` a logged value becomes. `null` and `undefined` carry no message
  * and no stack, and `toError` turned them into "Error: null" with nothing to
  * say who logged them (Sentry SOLANA-PLAYGROUND-19, -1F, -1G); this message
- * names the namespace that logged one, or says that nothing caught it, and
- * the stack is taken here, at the log call.
+ * names the namespace that logged one, or says that nothing caught it. The
+ * logger method then restarts the stack of an `Error` made here at its caller
+ * (`stackBelow`).
  *
  * @param from the namespace that logged the value, or `unhandled` when the
  * global handler did
@@ -42,6 +43,29 @@ const toErrorFor =
         : `${from} logged ${String(value)} instead of an Error`;
     return new Error(message, { cause: value });
   };
+
+/**
+ * Retakes `target`'s stack at the log call, starting at the logger's caller.
+ * Sentry would otherwise attach frames taken inside the reporter, the same
+ * for every caller, and Chrome's 10-frame limit cut the caller off
+ * (SOLANA-PLAYGROUND-4M, -4N, -40). Where the engine has no
+ * `captureStackTrace` the stack is left as it was: the logger's own frames on
+ * top, the caller's below them.
+ *
+ * @param below the logger method called; it and every frame above it are left out
+ * @returns `target`
+ */
+const stackBelow = <T extends object>(
+  below: (...args: never[]) => void,
+  target: T
+): T => {
+  (
+    Error as {
+      captureStackTrace?: (target: object, below?: unknown) => void;
+    }
+  ).captureStackTrace?.(target, below);
+  return target;
+};
 
 const deliver = (entry: LogEntry, to: LogProvider[]) => {
   for (const provider of to) {
@@ -140,43 +164,77 @@ export interface Log {
  * ```
  */
 export const createLogger = (ns: Namespace): Log => {
-  const entry = (
-    level: Level,
-    options: ErrorOptions | undefined,
-    fields: Pick<LogEntry, "message" | "error">
-  ): LogEntry => ({
-    ns: options?.ns ?? ns,
+  /**
+   * @param below the logger method called, left out of the call site with
+   * every frame above it, so the stack starts at its caller
+   */
+  const entry = ({
     level,
-    ...fields,
-    context: options?.context,
+    options,
+    fields,
+    below,
+  }: {
+    level: Level;
+    options: ErrorOptions | undefined;
+    fields: Pick<LogEntry, "message" | "error">;
+    below: (...args: never[]) => void;
+  }): LogEntry => {
     // A files database gone under the page fails every request after it;
     // `shared/lib/storage-lost` reports it once, and no copy is reported again
-    report:
+    const report =
       isReported(level, options?.report === true) &&
-      !isStorageLost(fields.error),
-    unhandled: options?.unhandled === true,
-  });
+      !isStorageLost(fields.error);
+    const unhandled = options?.unhandled === true;
+    return {
+      ns: options?.ns ?? ns,
+      level,
+      ...fields,
+      context: options?.context,
+      report,
+      unhandled,
+      // A global handler's caller is the handler itself, which says nothing
+      ...(report && !unhandled && { callSite: stackBelow(below, new Error()) }),
+    };
+  };
 
-  return {
+  // Each method names itself as `below`, so a stack taken here starts at its caller
+  const log: Log = {
     panic: (error, options) => {
       const from = options?.unhandled ? "unhandled" : options?.ns ?? ns;
-      send(entry("panic", options, { error: toErrorFor(from)(error) }));
+      const made = toErrorFor(from)(error);
+      // An `Error` made of a logged non-Error starts at the caller too
+      const fields = {
+        error: made === error ? made : stackBelow(log.panic, made),
+      };
+      send(entry({ level: "panic", options, fields, below: log.panic }));
     },
     error: (error, options) => {
-      const from = options?.ns ?? ns;
-      send(entry("error", options, { error: toErrorFor(from)(error) }));
+      const made = toErrorFor(options?.ns ?? ns)(error);
+      const fields = {
+        error: made === error ? made : stackBelow(log.error, made),
+      };
+      send(entry({ level: "error", options, fields, below: log.error }));
     },
-    warn: (message, options) =>
+    warn: (message, options) => {
+      const fields =
+        message instanceof Error ? { error: message } : { message };
+      send(entry({ level: "warn", options, fields, below: log.warn }));
+    },
+    info: (message, options) =>
       send(
-        entry(
-          "warn",
-          options,
-          message instanceof Error ? { error: message } : { message }
-        )
+        entry({ level: "info", options, fields: { message }, below: log.info })
       ),
-    info: (message, options) => send(entry("info", options, { message })),
-    debug: (message, options) => send(entry("debug", options, { message })),
+    debug: (message, options) =>
+      send(
+        entry({
+          level: "debug",
+          options,
+          fields: { message },
+          below: log.debug,
+        })
+      ),
   };
+  return log;
 };
 
 /** For one-off and legacy calls; a slice that logs often binds its own with `createLogger` */
@@ -224,6 +282,96 @@ if (import.meta.vitest) {
         Logger.error(new Error("x"), { report: true });
 
         expect(logged.entries[0].report).toBe(true);
+      });
+    });
+
+    describe("the call site of a reported entry", () => {
+      // Named, so the frame can be found in the stack
+      function warnsFromHere() {
+        Logger.warn("model request failed", { report: true });
+      }
+      function errsFromHere() {
+        Logger.error(new Error("x"), { report: true });
+      }
+      function panicsFromHere() {
+        Logger.panic(new Error("x"));
+      }
+      function logsAStringFromHere() {
+        Logger.error("push rejected", { report: true });
+      }
+      function logsUndefinedFromHere() {
+        Logger.error(undefined, { report: true });
+      }
+      const firstFrameOf = (stack: string | undefined) =>
+        stack?.split("\n").find((line) => line.trim().startsWith("at "));
+
+      it.each([
+        { level: "warn", call: warnsFromHere },
+        { level: "error", call: errsFromHere },
+        { level: "panic", call: panicsFromHere },
+      ])(
+        "should start a $level's stack at the caller, not in the logger",
+        ({ call }) => {
+          call();
+
+          expect(firstFrameOf(logged.entries[0].callSite?.stack)).toContain(
+            call.name
+          );
+        }
+      );
+
+      it.each([
+        { value: "a string", call: logsAStringFromHere },
+        { value: "undefined", call: logsUndefinedFromHere },
+      ])(
+        "should start the stack of the Error it makes of $value at the caller",
+        ({ call }) => {
+          call();
+
+          expect(firstFrameOf(logged.entries[0].error?.stack)).toContain(
+            call.name
+          );
+        }
+      );
+
+      it("should leave a logged Error's own stack alone", () => {
+        const thrown = new Error("x");
+        const { stack } = thrown;
+        Logger.error(thrown, { report: true });
+
+        expect(logged.entries[0].error?.stack).toBe(stack);
+      });
+
+      it("should still take one, with the caller below the logger's frames, where the engine has no captureStackTrace", () => {
+        const original = Error.captureStackTrace;
+        Object.defineProperty(Error, "captureStackTrace", {
+          value: undefined,
+          configurable: true,
+          writable: true,
+        });
+        try {
+          warnsFromHere();
+        } finally {
+          Object.defineProperty(Error, "captureStackTrace", {
+            value: original,
+            configurable: true,
+            writable: true,
+          });
+        }
+
+        expect(logged.entries[0].callSite?.stack).toContain("warnsFromHere");
+      });
+
+      it("should take none for an entry that is not reported", () => {
+        Logger.warn("clipboard unavailable");
+
+        expect(logged.entries[0].callSite).toBeUndefined();
+      });
+
+      it("should take none for an unhandled one: its caller is the global handler", () => {
+        Logger.panic(new Error("x"), { unhandled: true });
+
+        expect(logged.entries[0].callSite).toBeUndefined();
       });
     });
 

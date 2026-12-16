@@ -22,8 +22,11 @@ export type AiFailureKind =
 const TOO_LONG =
   /prompt is too long|context_length_exceeded|maximum context length|context window|exceeds the maximum number of tokens/i;
 
-/** Gemini refuses a bad key with a 400, not a 401 */
-const KEY_INVALID = /API_KEY_INVALID|API key not valid/i;
+/**
+ * Gemini refuses a bad key with a 400, not a 401; its OpenAI-compatible
+ * endpoint words a missing or malformed one "Please pass a valid API key"
+ */
+const KEY_INVALID = /API_KEY_INVALID|API key not valid|pass a valid API key/i;
 
 /** Anthropic's 529, and the 502, 503 and 504 of a gateway */
 const OUTAGE = new Set([502, 503, 504, 529]);
@@ -140,6 +143,19 @@ if (import.meta.vitest) {
       const body =
         '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}';
       expect(failureKindOf(400, body)).toBe("key-refused");
+    });
+
+    it("Gemini's OpenAI-compatible 400 for a missing or bad key is key-refused (SOLANA-PLAYGROUND-4M)", () => {
+      const body =
+        '[{\n  "error": {\n    "code": 400,\n    "message": "Please pass a valid API key",\n    "status": "INVALID_ARGUMENT"\n  }\n}\n]';
+      expect(failureKindOf(400, body)).toBe("key-refused");
+      expect(isReportedFailure(failureKindOf(400, body), 400)).toBe(false);
+    });
+
+    it("a 400 that only mentions an API key elsewhere stays invalid", () => {
+      const body =
+        '{"error":{"code":400,"message":"Invalid value at tools[0]: api key field is unsupported","status":"INVALID_ARGUMENT"}}';
+      expect(failureKindOf(400, body)).toBe("invalid");
     });
 
     it("a key without access to the model says so (Spec 08)", () => {

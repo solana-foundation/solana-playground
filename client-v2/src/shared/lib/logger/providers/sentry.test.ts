@@ -102,14 +102,15 @@ it("should mark an error from a global handler as unhandled", () => {
   });
 });
 
-it("should prefix a reported warning with its namespace", () => {
+it("should send a reported warning as an exception named by its namespace", () => {
   sentryProvider({ dsn: DSN, tracesSampleRate: 0 }).log(
     entry({ level: "warn", report: true, message: "slow push" })
   );
 
   expect(scope.setLevel).toHaveBeenCalledWith("warning");
-  expect(Sentry.captureMessage).toHaveBeenCalledWith(
-    "[persistence:sync] slow push"
+  expect(Sentry.captureMessage).not.toHaveBeenCalled();
+  expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "persistence:sync", message: "slow push" })
   );
 });
 
