@@ -181,6 +181,7 @@ import {
   MAINNET_DEPLOY_BLOCKED,
   MAINNET_DEPLOY_WAY_OUT,
 } from "../../../commands/deploy/mainnet-block";
+import { RebuildNeededError } from "../../../commands/deploy/rebuild-needed";
 import {
   DeployCancelledError,
   DeployFundingError,
@@ -389,6 +390,26 @@ describe("Deploy stage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Go to Build" }));
     expect(mocks.setStage).toHaveBeenCalledWith("build");
+  });
+
+  it("asks for a new build in place until a build succeeds", async () => {
+    const message =
+      "The build server no longer holds this program's build. Build it again, then deploy.";
+    mocks.execute.mockRejectedValue(new RebuildNeededError(message));
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+
+    expect(screen.getByRole("alert").textContent).toContain(message);
+    expect(mocks.report).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Go to Build" }));
+    expect(mocks.setStage).toHaveBeenCalledWith("build");
+
+    // A successful build of another project answers nothing here
+    act(() => PgStageDeploy.forgetRebuild("another"));
+    expect(screen.queryByText(message)).toBeTruthy();
+    act(() => PgStageDeploy.forgetRebuild("counter"));
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   it("opens the console from Show full log after a failed deploy", () => {

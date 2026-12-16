@@ -1,9 +1,11 @@
 import { PgSession } from "@/features/auth";
+import { PgStageDeploy } from "@/features/deploy";
 import { createLogger } from "@/shared/lib/logger";
 import { setStaleReleaseBusy } from "@/shared/lib/stale-release";
 
 import { emptyFileOf } from "../../../commands/build/empty-source";
 import { NetworkRefusedError } from "../../../commands/deploy/network-refused";
+import { RebuildNeededError } from "../../../commands/deploy/rebuild-needed";
 import type { Disposable } from "../../../utils";
 import {
   PgCommand,
@@ -562,7 +564,10 @@ export class PgFlow {
         // old answer.
         const run = PgFlow._running;
         if (run && out.at >= run.at) {
-          if (!out.failed) PgFlow._built = run.source;
+          if (!out.failed) {
+            PgFlow._built = run.source;
+            PgStageDeploy.forgetRebuild(out.workspace);
+          }
           PgFlow._running = undefined;
         }
         PgFlow._recheckSource();
@@ -610,7 +615,12 @@ export class PgFlow {
           PgFlow._dispatch({ type: "deploy-stop" });
           return;
         }
-        if ("err" in result && result.err instanceof NetworkRefusedError) {
+        // Nothing was sent: the deploy did not start, so it did not fail
+        if (
+          "err" in result &&
+          (result.err instanceof NetworkRefusedError ||
+            result.err instanceof RebuildNeededError)
+        ) {
           PgFlow._dispatch({ type: "deploy-refused" });
           return;
         }

@@ -20,7 +20,12 @@ import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { BrandButton, BrandButtonIcon } from "@/shared/ui/brand-button";
 import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
+import {
+  Callout,
+  CalloutAction,
+  CalloutActions,
+  CalloutDescription,
+} from "@/shared/ui/callout";
 import { CopyButton } from "@/shared/ui/copy-button";
 import {
   StageEmpty,
@@ -659,6 +664,14 @@ const BaseDeploy = (p: BaseDeployProps) => {
             onSignIn={p.onSignIn}
             onFund={p.fundFor?.(view.stop.address)}
           />
+        )}
+        {view.kind === "rebuild" && (
+          <Callout variant="warning">
+            <CalloutDescription>{view.message}</CalloutDescription>
+            <CalloutActions>
+              <CalloutAction onClick={p.onGoToBuild}>Go to Build</CalloutAction>
+            </CalloutActions>
+          </Callout>
         )}
         {view.kind === "failed" && (
           <Callout variant="error" role="alert">

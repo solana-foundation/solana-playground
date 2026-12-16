@@ -32,9 +32,15 @@ import { createCmd } from "../create";
 import { additionalProgramLen } from "./additional-len";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
+import {
+  isNotBuiltError,
+  isProgramElf,
+  refusedSbpfVersionFor,
+} from "./check-binary";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
+import { RebuildNeededError } from "./rebuild-needed";
 import { refusedWriteLine } from "./refused-write";
 import type { DeployResult, FundingFailure } from "./run";
 import { DeployCancelledError, DeployFundingError, PgDeployRun } from "./run";
@@ -262,6 +268,50 @@ Your address: ${address}`);
 }
 
 /**
+ * The binary to deploy, stopped before anything is sent when the build
+ * server no longer holds the build, the bytes are no program, or the
+ * connection's cluster refuses its sBPF version (SIMD-0500)
+ */
+const fetchDeployableBytesFor = async (
+  connection: typeof PgConnection.current
+) => {
+  const imported = PgProgramInfo.importedProgram?.bytes;
+  const bytes =
+    imported ??
+    (await PgServer.deploy(PgProgramInfo.uuid!).catch((e: unknown) => {
+      if (!isNotBuiltError(e)) throw e;
+      throw new RebuildNeededError(
+        "The build server no longer holds this program's build. Build it again, then deploy."
+      );
+    }));
+  if (!isProgramElf(bytes)) {
+    if (imported) {
+      throw new TerminalLineError(
+        "The imported file is not a program binary. Import the `.so` that `cargo build-sbf` writes, then deploy."
+      );
+    }
+    log.error("the build server answered with no program binary", {
+      report: true,
+      context: { uuid: PgProgramInfo.uuid, length: bytes.length },
+    });
+    throw new Error(
+      "The build server answered with something that is not a program binary. Build again, then deploy; if it repeats, check the build server in Settings."
+    );
+  }
+  const refusedVersion = await refusedSbpfVersionFor(connection)(bytes);
+  if (refusedVersion === undefined) return bytes;
+  const refusal = `sBPF v${refusedVersion}, which this network no longer deploys`;
+  if (imported) {
+    throw new TerminalLineError(
+      `The imported program is ${refusal}. Build it with \`cargo build-sbf --arch v3\` and import it again.`
+    );
+  }
+  throw new RebuildNeededError(
+    `This build is ${refusal}. Build it again, then deploy.`
+  );
+};
+
+/**
  * Deploy the current program.
  *
  * @param lockStop called once the final deploy or upgrade begins, which
@@ -273,9 +323,17 @@ const processDeploy = async (
   lockStop: () => void,
   signal: AbortSignal
 ): Promise<DeployResult> => {
-  const programBytes =
-    PgProgramInfo.importedProgram?.bytes ??
-    (await PgServer.deploy(PgProgramInfo.uuid!));
+  // Decide whether it's an initial deployment or an upgrade and calculate
+  // how much SOL user needs before creating the buffer. The run keeps this
+  // connection and what the program info says about its network: a network
+  // change from here on must not split it across two networks, so the binary
+  // is checked on this connection too.
+  // Taken together, before any network read: a network change during one
+  // refreshes the program info for the other network.
+  const connection = PgConnection.current;
+  const onChain = PgProgramInfo.onChain;
+  if (!onChain) throw new Error("Failed to get on-chain program info");
+  const programBytes = await fetchDeployableBytesFor(connection);
   const programLen = programBytes.length;
 
   // The signer the run starts with, kept to its end: a wallet that connects
@@ -285,15 +343,6 @@ const processDeploy = async (
     ? [wallet, null]
     : [PgWallet.create(PgWallet.accounts[0]), wallet];
 
-  // Decide whether it's an initial deployment or an upgrade and calculate
-  // how much SOL user needs before creating the buffer. The run keeps this
-  // connection and what the program info says about its network: a network
-  // change from here on must not split it across two networks.
-  // Taken together, before the network read below: a network change during
-  // that read refreshes the program info for the other network.
-  const connection = PgConnection.current;
-  const onChain = PgProgramInfo.onChain;
-  if (!onChain) throw new Error("Failed to get on-chain program info");
   const programExists = onChain.deployed;
   const additionalLen = additionalLenFor(onChain)(programLen);
   // Again on the run's own connection, before any send: the network can move
