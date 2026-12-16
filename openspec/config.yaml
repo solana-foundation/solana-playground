@@ -8,11 +8,12 @@ context: |
   React App client (React 17 today, React 19 arriving in change
   ui-migration), moving to Tailwind 4, shadcn/ui on Radix and vitest. Create
   React App stays; Next is a later, separate decision.
-  The fork deleted upstream's client/. server/ and wasm/ start from
-  upstream's code; the build server, its toolchain and the deploy mechanics
-  are the fork's, and a change there adds itself to the fork-owned list the
-  root CLAUDE.md keeps under "Gotchas" (the build path's time limit and
-  queue bound among them), so an upstream sync keeps it. All other
+  The fork deleted upstream's client/. server/ (the build server) starts
+  from upstream's code, but the server, its image toolchain and the deploy
+  mechanics are the fork's to change; wasm/ is upstream's client-side crates
+  plus fork-owned pins. A change to either adds itself to the fork-owned
+  list the root CLAUDE.md keeps under "Gotchas" (the build path's time limit
+  and queue bound among them), so an upstream sync keeps it. All other
   changes go in client-v2/ and design-system/. client-v2 is not synced
   with the upstream frontend; wanted upstream work is ported as a feature.
   New code follows client-v2/CLAUDE.md: feature-sliced layers, the
@@ -72,8 +73,8 @@ operations:
         every critical finding and the important ones the PR needs in the same
         PR (a deferred important gets a TODO at the site saying why), and send
         a finding outside the PR to its Linear issue, or a new one
-      - Edit server/ only where the task's ticket needs it, and record the change in the root CLAUDE.md "Gotchas" list of
-        fork-owned server changes
+      - A change to server/ or wasm/ is fork work like any other; record it in the root CLAUDE.md "Gotchas" list of
+        fork-owned changes
       - A slice the task touches emits the events its spec describes; when
         the spec describes none and the slice has user actions, stop and
         propose events before writing code
