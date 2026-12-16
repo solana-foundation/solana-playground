@@ -3,8 +3,9 @@ import { createLogger } from "@/shared/lib/logger";
 import type { Disposable } from "../../../../../../utils";
 
 /**
- * Where the Rust analyzer's start is, for the status indicator. Set only by
- * `trackStartWith`; "taking longer" is the reader's call, from `since`.
+ * Where the Rust analyzer's start is, for the status indicator. Set by
+ * `trackStartWith`, and to `failed` by the analyzer's `onDown` when it panics
+ * after starting; "taking longer" is the reader's call, from `since`.
  */
 export type AnalyzerState =
   /** No Rust file has started it yet */
@@ -12,7 +13,7 @@ export type AnalyzerState =
   /** The worker and the default crates are loading, since `Date.now()` */
   | { kind: "starting"; since: number }
   | { kind: "ready" }
-  /** The start threw */
+  /** The start threw, or the analyzer panicked after it started */
   | { kind: "failed" }
   /** The page is not cross-origin isolated, so it never starts here */
   | { kind: "off" };
@@ -43,7 +44,7 @@ const log = createLogger("rust-analyzer:start");
 /**
  * Runs the analyzer's start under the state the indicator reads: `off` where
  * the page cannot run it, `starting` while `start` runs, then `ready`, or
- * `failed` with the error logged and rethrown
+ * `failed` with the error reported once, resolving with nothing to dispose
  *
  * @param start what starts the analyzer
  * @returns a function taking `window.crossOriginIsolated`, which the worker needs
@@ -60,14 +61,15 @@ export const trackStartWith =
     try {
       started = await start();
     } catch (e) {
-      // Reported here: `Monaco`'s language init rethrows it from a listener
-      // nobody awaits, which reaches no error tracking
+      // Reported here and not rethrown: `Monaco`'s language init would wrap
+      // it in a new error from a listener nobody awaits, which the global
+      // handler reports a second time, as a fatal (SOLANA-PLAYGROUND-32)
       log.error(e instanceof Error ? e : new Error(String(e)), {
         report: true,
         context: { what: "start the Rust analyzer" },
       });
       PgAnalyzerStatus.set({ kind: "failed" });
-      throw e;
+      return { dispose: () => {} };
     }
     // Outside the `try`: a subscriber that throws is not a failed start
     PgAnalyzerStatus.set({ kind: "ready" });
@@ -75,10 +77,17 @@ export const trackStartWith =
   };
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi, afterEach } = import.meta.vitest;
+  const { describe, it, expect, vi, afterEach, beforeAll } = import.meta.vitest;
 
   describe("components/Editor/Monaco/languages/rust/rust-analyzer/status", () => {
-    afterEach(() => PgAnalyzerStatus.set({ kind: "idle" }));
+    let logger: typeof import("@/shared/lib/logger");
+    beforeAll(async () => {
+      logger = await import("@/shared/lib/logger");
+    });
+    afterEach(() => {
+      PgAnalyzerStatus.set({ kind: "idle" });
+      logger.resetLogger();
+    });
 
     it("starts idle", () => {
       expect(PgAnalyzerStatus.get()).toEqual({ kind: "idle" });
@@ -115,12 +124,22 @@ if (import.meta.vitest) {
       expect(seen).toEqual(["idle", "starting", "ready"]);
     });
 
-    it("is failed when the start throws, and rethrows", async () => {
+    it("is failed when the start throws, reports it once, and resolves instead of rethrowing", async () => {
+      const logged = logger.memoryProvider();
+      logger.initLogger({ providers: [logged] });
       const boom = new Error("worker");
-      await expect(
-        trackStartWith(() => Promise.reject(boom))(true)
-      ).rejects.toBe(boom);
+      const started = await trackStartWith(() => Promise.reject(boom))(true);
+      expect(() => started.dispose()).not.toThrow();
       expect(PgAnalyzerStatus.get()).toEqual({ kind: "failed" });
+      expect(logged.entries.filter((entry) => entry.level === "error")).toEqual(
+        [
+          expect.objectContaining({
+            ns: "rust-analyzer:start",
+            error: boom,
+            report: true,
+          }),
+        ]
+      );
     });
 
     it("stops telling a disposed subscriber", () => {
