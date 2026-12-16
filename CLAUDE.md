@@ -68,9 +68,11 @@ deleted upstream's `client/` (HOO-2686); the `sync-upstream` skill drops
 upstream's changes to it, and an upstream `client/` feature the fork wants is
 ported to `client-v2/` by hand.
 
-`server/` and `wasm/` are upstream's and out of scope per the project's
-own principles ("No backend changes"), except for the fork-owned changes
-listed under "Gotchas".
+`server/` and `wasm/` start from upstream's code, but the build server, its
+toolchain and the deploy mechanics are the fork's: we run our own instance,
+and a change there is planned and reviewed as our work. Only upstream Rust we
+do not change stays upstream's. Every fork-owned change there is listed under
+"Gotchas", so an upstream sync keeps it.
 
 ## Commit messages
 
