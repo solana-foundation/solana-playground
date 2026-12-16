@@ -4,6 +4,7 @@ import { editorFont } from "@/shared/lib/editor-font";
 import type { MergeBand } from "@/shared/ui/merge";
 import { mergeHunkVariants } from "@/shared/ui/merge";
 
+import { initOutline } from "../../../../components/Editor/Monaco/languages/typescript/outline";
 import type { Disposable } from "../../../../utils/types";
 import { canHideLines, setHiddenLines } from "./hidden-areas";
 import { hunkLineClass } from "./hunk-class";
@@ -12,6 +13,10 @@ import { MergeFile } from "./merge-file";
 import type { HunkAction, ResultChange } from "./result-model";
 import { MergeResult } from "./result-model";
 import { MERGE_SCHEME } from "./scheme";
+
+// A conflict in a .ts file can be the first TypeScript model of the page, and
+// Monaco's own outline throws on nested symbols (HOO-3168)
+initOutline();
 
 /** A fold's height, as `MergeFold` draws it */
 const FOLD_PX = 24;

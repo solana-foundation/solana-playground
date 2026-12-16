@@ -35,12 +35,17 @@ import { createAutosave } from "./autosave";
 import { editorBuffersOf } from "./editor-buffers";
 import { positionOrReattach } from "./editor-position";
 import { initLanguages } from "./languages";
+import { initOutline } from "./languages/typescript/outline";
 import { createMountOpen } from "./mount-open";
 import { leavesFocusElsewhere } from "./open-focus";
 import { rewriteRustProgramId } from "./program-id";
 import { revealAtThird } from "./reveal-line";
 
 const log = createLogger("editor:monaco");
+
+// Before any TypeScript model exists: Monaco's own outline throws on nested
+// symbols (HOO-3168)
+initOutline();
 
 /**
  * Monaco paints its own canvas and cannot read CSS variables, so the theme's
