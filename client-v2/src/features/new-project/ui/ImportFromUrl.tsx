@@ -17,6 +17,11 @@ export interface ImportFromUrlProps {
    * features
    */
   importLink: (link: string) => Promise<LinkImport>;
+  /**
+   * Opens the files import and says whether a project was imported; the
+   * widget passes it, since that dialog belongs to the explorer
+   */
+  importFiles: () => Promise<boolean>;
   /** Something else runs (Start, a card's Open): Import waits for it */
   held?: boolean;
   /** Hears when an import starts and ends, so others can wait */
@@ -34,9 +39,11 @@ export interface ImportFromUrlProps {
  * Import from GitHub, connected: the link goes to `importLink`, the card
  * shows the import while it runs and what went wrong under the field. A
  * closed program picker is the user changing their mind, not a failure.
+ * Files go to `importFiles`.
  */
 const ImportFromUrl = ({
   importLink,
+  importFiles,
   held = false,
   onRunning,
   onImported,
@@ -109,8 +116,13 @@ const ImportFromUrl = ({
     }
   };
 
+  const handleImportFiles = async () => {
+    if (await importFiles()) onImported?.();
+  };
+
   return (
     <BaseImportFromUrl
+      onImportFiles={handleImportFiles}
       url={url}
       onUrl={(next) => {
         setUrl(next);

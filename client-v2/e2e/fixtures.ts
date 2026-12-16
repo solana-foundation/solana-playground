@@ -29,9 +29,21 @@ export const homeRegion = (page: Page) =>
 export const newProjectPage = (page: Page) =>
   page.getByRole("region", { name: "New project" });
 
-/** The New project dialog, which the navigation, Home and `/new` open */
+/** The New project dialog, which the New project page's own button opens */
 export const newProjectDialog = (page: Page) =>
   page.getByRole("dialog", { name: "New project" });
+
+/**
+ * Opens the New project dialog from the New project page's own button, the
+ * page already showing
+ */
+export const openDialogFromPage = async (page: Page) => {
+  await expect(newProjectPage(page)).toBeVisible(LONG);
+  await newProjectPage(page)
+    .getByRole("button", { name: "New project", exact: true })
+    .click();
+  await expect(newProjectDialog(page)).toBeVisible(LONG);
+};
 
 /**
  * Names the project in the open New project dialog and presses Create, with
@@ -45,8 +57,9 @@ export const createInDialog = async (page: Page, name: string) => {
 };
 
 /**
- * Makes a project from Home's New project tile, through the New project
- * dialog it opens (`features/new-project`).
+ * Makes a project from Home's New project tile, through the New project page
+ * it opens and the dialog of the page's New project button
+ * (`features/new-project`).
  *
  * The tile is scoped to Home's region: the navigation has a "New project"
  * item of the same name.
@@ -57,6 +70,7 @@ export const startProject = async (page: Page, name: string, timeout = {}) => {
   await homeRegion(page)
     .getByRole("button", { name: /^New project/ })
     .click();
+  await openDialogFromPage(page);
   await createInDialog(page, name);
   await expect(home(page)).toBeHidden(timeout);
 };
@@ -599,19 +613,19 @@ export const projectMenu = async (page: Page, name: string) => {
   return menu;
 };
 
-/** Opens the New project dialog through the navigation's New project item */
+/**
+ * Opens the New project dialog through the navigation's New project item,
+ * which shows the page, and the page's own New project button
+ */
 export const openNewProjectDialog = async (page: Page) => {
   await page
     .locator('[data-slot="sidebar"]')
     .getByRole("button", { name: "New project" })
     .click();
-  await expect(newProjectDialog(page)).toBeVisible(LONG);
+  await openDialogFromPage(page);
 };
 
-/**
- * Opens the New project page by its link: the navigation opens the dialog,
- * and the page holds Import from GitHub, Tutorials and Programs
- */
+/** Opens the New project page by its link */
 export const openNewProjectPage = async (page: Page) => {
   await page.goto("/new");
   await expect(newProjectPage(page)).toBeVisible(LONG);

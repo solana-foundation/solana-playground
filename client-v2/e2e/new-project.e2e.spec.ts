@@ -44,22 +44,28 @@ test("client-v2-layout: Opening from the navigation", async ({
   seededPage: page,
 }) => {
   const lines = linesOn(page);
+  // The navigation shows the page; the page's own button opens the dialog
   await openNewProjectDialog(page);
 
   await expect(newProjectDialog(page)).toBeVisible();
   await expect
     .poll(() => lineOf(lines, "new_project_dialog_opened"))
-    .toContain("nav");
+    .toContain("new_page");
 });
 
 test("client-v2-layout: New project from the navigation", async ({
   seededPage: page,
 }) => {
-  await openNewProjectDialog(page);
+  const lines = linesOn(page);
+  const item = page
+    .locator('[data-slot="sidebar"]')
+    .getByRole("button", { name: "New project" });
+  await item.click();
 
-  await expect(newProjectDialog(page)).toBeVisible();
-  // Not by role: the open dialog hides the page behind it from the role tree
-  await expect(page.locator("[data-new-project]")).toHaveCount(0);
+  await expect(newProjectPage(page)).toBeVisible(LONG);
+  await expect(item).toHaveAttribute("data-active", "true");
+  await expect(newProjectDialog(page)).toHaveCount(0);
+  await expect.poll(() => lineOf(lines, "catalog_shown")).toContain("via: nav");
 });
 
 test("client-v2-layout: The three starts", async ({ seededPage: page }) => {

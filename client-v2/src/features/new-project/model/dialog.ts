@@ -55,10 +55,10 @@ if (import.meta.vitest) {
     });
 
     it("counts an open once while the dialog stays open", () => {
-      openNewProject("nav");
-      openNewProject("home");
+      openNewProject("new_page");
+      openNewProject("new_page");
       expect(sent.events.map((e) => [e.name, e.params])).toEqual([
-        ["new_project_dialog_opened", { entry: "nav" }],
+        ["new_project_dialog_opened", { entry: "new_page" }],
       ]);
     });
   });

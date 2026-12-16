@@ -8,9 +8,9 @@ While a page shows, Home in the navigation SHALL close it, and SHALL do
 nothing else when Home is under the page. Otherwise Home SHALL show Home,
 and leave Home in place while Home shows, except over a shared project,
 which the project list cannot name: there it SHALL go back to the work.
-New project SHALL open the New project dialog and no page. Tutorials and
-Programs SHALL open the Tutorials and Programs pages, with the item of the
-page shown marked current, and no dialog.
+New project, Tutorials and Programs SHALL open the New project, Tutorials
+and Programs pages, with the item of the page shown marked current, and no
+dialog.
 
 #### Scenario: Programs from the navigation
 
@@ -21,7 +21,8 @@ page shown marked current, and no dialog.
 #### Scenario: New project from the navigation
 
 - **WHEN** a user clicks New project in the navigation
-- **THEN** the New project dialog opens and no page shows
+- **THEN** the New project page shows, New project is marked current in the
+  navigation, and no dialog opens
 
 ### Requirement: Tutorials and Programs are pages
 
