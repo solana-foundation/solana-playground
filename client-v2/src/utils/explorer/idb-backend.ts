@@ -29,6 +29,13 @@ export interface IdbBackend {
   unlink(inode: number): Promise<void>;
   wipe(): Promise<void>;
   close(): Promise<void>;
+  /**
+   * Whether the browser has yet to answer an `indexedDB.open` of the
+   * database, an abandoned one included: a busy disk or a stalled browser,
+   * which holds every request on the files. The marker check after the open
+   * is this module's own work and does not count.
+   */
+  isOpenPending(): boolean;
 }
 
 /**
@@ -206,6 +213,8 @@ class ReopeningIdbBackend implements IdbBackend {
    * may create the database, and a reopen must find the same marker.
    */
   private _identity?: { marker?: unknown };
+  /** `indexedDB.open` calls the browser has not answered yet (`isOpenPending`) */
+  private _unansweredOpens = 0;
   /** The last request of each key, which the next request for it waits for */
   private readonly _tails = new Map<IDBValidKey, Promise<unknown>>();
 
@@ -213,6 +222,10 @@ class ReopeningIdbBackend implements IdbBackend {
     private readonly _dbName: string,
     private readonly _storeName: string
   ) {}
+
+  isOpenPending() {
+    return this._unansweredOpens > 0;
+  }
 
   saveSuperblock(superblock: unknown) {
     return this._write(SUPERBLOCK_KEY, (store) =>
@@ -390,9 +403,15 @@ class ReopeningIdbBackend implements IdbBackend {
     const identity = this._identity;
     // Never time-limited here: a request that stops waiting leaves the open
     // to the requests after it (`limitOpenWith` in `_attempt`)
-    const db = await (identity
+    const opening = identity
       ? openDatabaseWith(refuseDeleted)(this._dbName)
-      : openDatabaseWith(createStore(this._storeName))(this._dbName));
+      : openDatabaseWith(createStore(this._storeName))(this._dbName);
+    this._unansweredOpens += 1;
+    const answered = () => {
+      this._unansweredOpens -= 1;
+    };
+    opening.then(answered, answered);
+    const db = await opening;
     try {
       if (!identity) {
         // The database the page loaded with is this backend's own, marked or not

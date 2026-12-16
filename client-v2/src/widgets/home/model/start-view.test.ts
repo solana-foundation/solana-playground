@@ -35,10 +35,12 @@ const router = vi.hoisted(() => ({
 const isFilesLockHeldElsewhere = vi.hoisted(() =>
   vi.fn<() => Promise<boolean | "unknown">>()
 );
+const isFilesOpenPending = vi.hoisted(() => vi.fn<() => boolean>());
 vi.mock("@/utils", () => ({
   PgExplorer: explorer,
   PgRouter: router,
   isFilesLockHeldElsewhere,
+  isFilesOpenPending,
 }));
 
 import { decideStart, START_TIMEOUT_MS, useStartView } from "./start-view";
@@ -67,6 +69,7 @@ beforeEach(() => {
   router.location.pathname = "/";
   router.changed = [];
   isFilesLockHeldElsewhere.mockReset().mockResolvedValue(false);
+  isFilesOpenPending.mockReset().mockReturnValue(false);
   // As `PgRouter.onDidChangePath` does: the current path at once, then each
   router.onDidChangePath.mockImplementation((cb: (path: string) => void) => {
     const subscription = sub(router.changed)(cb);
@@ -273,7 +276,10 @@ describe("when the explorer never answers", () => {
     expect(logs.entries).toHaveLength(1);
     expect(logs.entries[0].ns).toBe("home:start");
     expect(logs.entries[0].report).toBe(true);
-    expect(logs.entries[0].context).toEqual({ filesLockHeldElsewhere: false });
+    expect(logs.entries[0].context).toEqual({
+      filesLockHeldElsewhere: false,
+      filesOpenPending: false,
+    });
   });
 
   it.each([true, "unknown"] as const)(
@@ -284,9 +290,54 @@ describe("when the explorer never answers", () => {
       await act(async () => vi.advanceTimersByTime(START_TIMEOUT_MS));
       expect(logs.entries[0].context).toEqual({
         filesLockHeldElsewhere: held,
+        filesOpenPending: false,
       });
     }
   );
+
+  it("warns, never reporting, when the browser has not opened the files' database", async () => {
+    isFilesOpenPending.mockReturnValue(true);
+    const { result } = renderHook(() => useStartView());
+    await act(async () => vi.advanceTimersByTime(START_TIMEOUT_MS));
+    expect(result.current.view).toBe("work");
+    expect(logs.entries).toHaveLength(1);
+    expect(logs.entries[0].level).toBe("warn");
+    expect(logs.entries[0].report).toBe(false);
+    expect(logs.entries[0].context).toEqual({
+      filesLockHeldElsewhere: false,
+      filesOpenPending: true,
+    });
+  });
+
+  it.each([true, "unknown"] as const)(
+    "reports while the open is pending when the lock query cannot rule out another tab (%s)",
+    async (held) => {
+      isFilesOpenPending.mockReturnValue(true);
+      isFilesLockHeldElsewhere.mockResolvedValue(held);
+      renderHook(() => useStartView());
+      await act(async () => vi.advanceTimersByTime(START_TIMEOUT_MS));
+      expect(logs.entries[0].report).toBe(true);
+      expect(logs.entries[0].context).toEqual({
+        filesLockHeldElsewhere: held,
+        filesOpenPending: true,
+      });
+    }
+  );
+
+  it("keeps the open's state from when the wait ran out, not from when the lock query answers", async () => {
+    isFilesOpenPending.mockReturnValue(true);
+    const query = Promise.withResolvers<boolean>();
+    isFilesLockHeldElsewhere.mockReturnValue(query.promise);
+    renderHook(() => useStartView());
+    act(() => vi.advanceTimersByTime(START_TIMEOUT_MS));
+    isFilesOpenPending.mockReturnValue(false);
+    await act(async () => query.resolve(false));
+    expect(logs.entries[0].level).toBe("warn");
+    expect(logs.entries[0].context).toEqual({
+      filesLockHeldElsewhere: false,
+      filesOpenPending: true,
+    });
+  });
 
   it("stops waiting when unmounted", () => {
     const { unmount } = renderHook(() => useStartView());

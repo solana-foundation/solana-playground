@@ -325,7 +325,10 @@ when a session reads a file matching the `paths` in the frontmatter.
   "Failed to fetch"), which is also counted (`sync_request_dropped`) and asked
   again by the next push, pull or reconcile; and an IndexedDB open that did not
   answer in time (`isOpenTimeout`), which the store keeps and its next request
-  takes. A request that ran out of time (`TimeoutError`) is still reported, but
+  takes. The Home start's watchdog (`useStartView`) warns the same way of a
+  start held by a files-database open the browser has not answered
+  (`isFilesOpenPending`), unless the files lock may be held by another tab.
+  A request that ran out of time (`TimeoutError`) is still reported, but
   as an error named by what timed out, with the bare DOMException as its
   `cause`: bare, every sync timeout shared one Sentry issue. In the browser
   console, `__pgSyncDiagnostics.failures()` lists them. A
