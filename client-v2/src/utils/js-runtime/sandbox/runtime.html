@@ -3,6 +3,33 @@
   <head>
     <meta charset="utf-8" />
     <title>Solana Playground runtime</title>
+    <script>
+      // Tells the page why the runtime failed before its handshake, so a run
+      // fails at once with the cause (`isStartupFailure` in `protocol.ts`):
+      // a script that did not download, or code that threw. A plain script
+      // ahead of the deferred entry, so it hears both. After the handshake
+      // the page no longer listens on `window`, so nothing posted counts.
+      (function () {
+        var report = function (kind, message) {
+          parent.postMessage(
+            { type: "startup-failed", kind: kind, message: String(message) },
+            "*"
+          );
+        };
+        addEventListener(
+          "error",
+          function (event) {
+            var target = event.target;
+            if (target && target.tagName === "SCRIPT") {
+              report("load", new URL(target.src).pathname);
+            } else if (event.message || event.error) {
+              report("error", event.message || event.error);
+            }
+          },
+          true
+        );
+      })();
+    </script>
     <% for (const src of htmlWebpackPlugin.files.js) { %>
     <script defer crossorigin="anonymous" src="<%= src %>"></script>
     <% } %>

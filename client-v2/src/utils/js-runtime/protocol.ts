@@ -105,6 +105,36 @@ export const isHandshake = (data: unknown): boolean =>
   (data as { type?: unknown }).type === HANDSHAKE.type;
 
 /**
+ * The type of the window message `runtime.html`'s inline reporter posts when
+ * the sandbox fails before its handshake. The reporter is plain HTML and
+ * cannot import this module; a test in `sandbox-frame.ts` keeps the two in
+ * step.
+ */
+export const STARTUP_FAILED = "startup-failed";
+
+/**
+ * Why the sandbox failed before its handshake: `load` when one of its
+ * scripts did not download (`message` is its URL), `error` when its code
+ * threw (`message` is the error's)
+ */
+export interface StartupFailure {
+  type: typeof STARTUP_FAILED;
+  kind: "load" | "error";
+  message: string;
+}
+
+/** Whether a window message is the sandbox's startup failure */
+export const isStartupFailure = (data: unknown): data is StartupFailure => {
+  if (typeof data !== "object" || data === null) return false;
+  const { type, kind, message } = data as Record<string, unknown>;
+  return (
+    type === STARTUP_FAILED &&
+    (kind === "load" || kind === "error") &&
+    typeof message === "string"
+  );
+};
+
+/**
  * Whether a type can carry bytes anywhere in it: a typed array, a buffer, or
  * an array of numbers, at any depth. Distributes over unions, so a union with
  * one such member reads `boolean`.
