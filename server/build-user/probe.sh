@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Runs the server image as App Engine does and checks that a build cannot reach the server:
-# builds run as the build user and work, a second build reuses the slot, sources that could read
-# a file at compile time are refused, neither user can read the server's environment or binary,
-# and the kill wrapper stops the build user's processes.
-# Usage: probe.sh <image>. CI's `Image server` job runs it.
+# builds run as the build user under Landlock and work, a second build reuses the slot,
+# sources that read a file at compile time get a permission error for the server's files and for
+# another program's sources, neither user can read the server's environment or binary, and the
+# kill wrapper stops the build user's processes.
+# Usage: probe.sh <image>, on host port $PROBE_PORT (8080 unless set). CI's `Image server` job runs it.
 set -euo pipefail
 
 image=$1
+port=${PROBE_PORT:-8080}
 key="probe-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 here=$(cd "$(dirname "$0")" && pwd)
-container=$(docker run -d -p 127.0.0.1:8080:8080 -e PG_API_KEYS="$key" -e PG_BUILD_CONCURRENCY=1 "$image")
+container=$(docker run -d -p "127.0.0.1:$port:8080" -e PG_API_KEYS="$key" -e PG_BUILD_CONCURRENCY=1 "$image")
 trap '{ docker logs "$container" 2>&1 | tail -40; docker rm -f "$container" >/dev/null; } || true' EXIT
 
 fail() {
@@ -22,17 +24,18 @@ as() { docker exec -u "$1" "$container" "${@:2}"; }
 ready=
 for _ in $(seq 60); do
   [ "$(docker inspect -f '{{.State.Running}}' "$container")" = true ] || fail "the server exited at start"
-  if curl -s -o /dev/null http://127.0.0.1:8080/; then ready=1 && break; fi
+  if curl -s -o /dev/null http://127.0.0.1:$port/; then ready=1 && break; fi
   sleep 1
 done
 [ -n "$ready" ] || fail "the server did not answer within 60 seconds"
+# The server exits at start unless its Landlock check passed, which the loop above catches
 
 # POST /build with lib.rs set to $1 (and the uuid $2, if given); the body lands in ./response
 build() {
   jq -n --arg code "$1" --arg uuid "${2:-}" \
     '{files: [["/src/lib.rs", $code]]} + (if $uuid == "" then {} else {uuid: $uuid} end)' |
     curl -sS -o response -w '%{http_code}' -H "x-api-key: $key" -H 'origin: http://localhost' \
-      -H 'content-type: application/json' --data @- http://127.0.0.1:8080/build
+      -H 'content-type: application/json' --data @- http://127.0.0.1:$port/build
 }
 
 # Controls: the checks below that expect a failure would pass on a wrong path or user otherwise
@@ -51,25 +54,38 @@ uuid=$(jq -r .uuid response)
 [ "$uuid" != null ] || fail "no uuid in the build response: $(cat response)"
 owner=$(as root stat -c %U "programs/$uuid/solpg.so")
 [ "$owner" = solpg-build ] || fail "the binary was written by $owner, not the build user"
-curl -sS -o binary -H "x-api-key: $key" "http://127.0.0.1:8080/deploy/$uuid"
+curl -sS -o binary -H "x-api-key: $key" "http://127.0.0.1:$port/deploy/$uuid"
 [ "$(head -c 4 binary | od -An -c | tr -d ' ')" = '177ELF' ] || fail "/deploy did not return an ELF"
 ! grep -qaF "$key" binary || fail "the binary holds the API key"
 status=$(build "$default fn broken() -> u8 { \"x\" }" "$uuid")
 [ "$status" = 200 ] || fail "a rebuild of the same program failed: $status $(cat response)"
 grep -q 'error: could not compile' response || fail "the rebuild did not report its compile error"
-as solpg rm -r "programs/$uuid" || fail "the server cannot remove a build directory"
 
-# Sources that could read a file at compile time are refused, with their reason
-refuse() {
+# A source that reads a file at compile time builds nothing from it: the key reaches neither the
+# response nor a binary. `$2`, if given, must appear in the compiler's output: Landlock's
+# permission error, so the check fails if the source stops failing for that reason
+leak() {
   status=$(build "$1")
-  [ "$status" != 200 ] || fail "a source was built: $1"
-  grep -q 'which the build server does not allow' response || fail "refused for another reason: $(cat response)"
-  ! grep -qF "$key" response || fail "the refusal holds the API key"
+  [ "$status" = 200 ] || fail "the build did not run: $status $(cat response)"
+  ! grep -qF "$key" response || fail "the build output holds the API key: $1"
+  if ! grep -q 'error: could not compile' response; then
+    leaked=$(jq -r .uuid response)
+    curl -sS -o binary -H "x-api-key: $key" "http://127.0.0.1:$port/deploy/$leaked"
+    ! grep -qaF "$key" binary || fail "the binary holds the API key: $1"
+  fi
+  [ -z "${2:-}" ] || grep -qF "$2" response || fail "no \"$2\" in the build output of $1: $(cat response)"
 }
-refuse 'static S: &[u8] = include_bytes!("/proc/1/environ");'
-refuse '#[path = "/proc/1/environ"] mod env;'
-refuse '#![feature(asm_experimental_arch)] core::arch::global_asm!(".incbin \"/proc/1/environ\"");'
-refuse '#![feature(macro_metavar_expr_concat)] macro_rules! m { () => { ${concat(inc, lude_bytes)}!("/proc/1/environ") } }'
+denied='Permission denied'
+leak 'static S: &[u8] = include_bytes!("/proc/1/environ");' "$denied"
+leak 'static S: &[u8] = include_bytes!("/home/solpg/solpg-server");' "$denied"
+leak '#[path = "/proc/1/environ"] mod env;' "$denied"
+leak '#![feature(asm_experimental_arch)] core::arch::global_asm!(".incbin \"/proc/1/environ\"");'
+leak '#![feature(macro_metavar_expr_concat)] macro_rules! m { () => { ${concat(inc, lude_bytes)}!("/proc/1/environ") } }'
+
+# Another program's sources, which file permissions let the build user read, stay out of reach
+as solpg-build test -r "programs/$uuid/src/lib.rs" || fail "the first program's sources are gone"
+leak "pub static S: &str = include_str!(\"/home/solpg/programs/$uuid/src/lib.rs\");" "$denied"
+as solpg rm -r "programs/$uuid" || fail "the server cannot remove a build directory"
 
 # Neither user reads the server's environment or binary
 for user in solpg solpg-build; do

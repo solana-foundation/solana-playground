@@ -20,7 +20,6 @@ axum = "0.8.9"
 blake3 = "1.8.7"
 dotenv = "0.15.0"
 libc = "0.2.186"
-proc-macro2 = { version = "1.0.106", default-features = false }
 regex = "1.12.3"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
@@ -31,6 +30,15 @@ tower-http = { version = "0.6.10", features = ["compression-br", "cors", "limit"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.23.1", features = ["v4", "fast-rng"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+
+# Runs cargo-build-sbf for the stable build under Landlock, as the build user; not the unstable
+# routes' Docker sandbox
+[[bin]]
+name = "landlock-build"
+path = "src/processes/landlock_build.rs"
 
 [[bin]]
 name = "build-program"
