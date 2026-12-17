@@ -17,6 +17,7 @@ steps, and the expected result, so it can be run by hand and later scripted.
 | [Default backend access](#9-default-backend-access) | `/api/agent` refuses every request without a session, from the browser and from `curl` |
 | [Tutorial flow on devnet](#10-tutorial-flow-on-devnet) | Hello Anchor end to end on the real build server and devnet |
 | [IDL build guide](#11-idl-build-guide) | the guide's placement, its Docker and local commands on a real machine, and an uploaded IDL in Interact |
+| [Server release smoke](#12-server-release-smoke) | after each server release: the smoke job, then build, deploy and Hello Anchor by hand on production |
 
 Case IDs are stable: refer to a case by ID, not by position.
 
@@ -1318,3 +1319,49 @@ Expect:
 - [ ] after the upload, Interact lists the IDL's instructions.
 - [ ] the `initialize` transaction succeeds.
 - [ ] after the rebuild, Interact still lists the same instructions: a build that returns no IDL keeps the uploaded one.
+
+## 12. Server release smoke
+
+Run after every **Server: release** run that moves traffic ([server-release.md](server-release.md)), rollbacks
+included. The run files the checklist as an Urgent Linear issue, "Server release smoke: `<version>`"; walk it on
+production and close the issue. A client release has no checklist: its developer tests the change by hand before the
+PR merges and again on production after it merges (`client-v2/CLAUDE.md`, "Before a PR").
+
+A failure in SR-2 to SR-4 is a broken core flow: post it to the critical-alerts channel as an incident, then roll back
+with an empty **Server: release** input.
+
+Precondition: a browser signed in to production with GitHub, and a funded wallet on devnet.
+
+### SR-1. the new version is live
+
+- [ ] the **Server: release** run passed. Its summary names the version before and the target, and the run fails
+      unless the target holds all traffic after the move.
+
+### SR-2. the server smoke job passes
+
+- [ ] the `smoke` job of the same release run passed: the new version built the Anchor template, and the binary
+      deployed to devnet and testnet and was closed again. A notice (a cluster down, a smoke wallet low, a cluster with
+      no keypair) passes the job but leaves that cluster unchecked: rerun **Server: smoke** once it is cleared.
+
+### SR-3. build and deploy on production by hand
+
+1. Create a project from the Anchor template.
+2. Build it.
+3. Set the endpoint to Devnet and deploy.
+
+Expect:
+
+- [ ] the terminal prints `Build successful.`, with no error.
+- [ ] the terminal prints `Deployment successful.`, and the program ID resolves to a deployed program on devnet in an
+      explorer.
+
+SR-2 checks the server alone; SR-3 is the path users take, through `/api/build-server` and the wallet.
+
+### SR-4. Hello Anchor tutorial
+
+Open Hello Anchor from Home and walk it from the intro card to the finish card on Devnet.
+
+Expect:
+
+- [ ] step 1's build and step 2's deploy pass.
+- [ ] step 4's call lands, and the finish card shows its receipt with the program's `Hello` log line.

@@ -26,7 +26,8 @@ A PR is done when all four hold:
 - Greptile's score for the head commit is 5/5 and no review thread is unresolved. Greptile reviews only PRs into
   `master` (`greptile.json`) on the foundation repository (root `CLAUDE.md`, "This is a fork"); for any other PR
   this condition holds by default.
-- No `- [ ]` item is left under `## Checklist` in the PR body on GitHub, not the local file.
+- No `- [ ]` item is left under `## Checklist` in the PR body on GitHub, not the local file, except the
+  "Tested on production after the merge" item, which stays open until after the merge.
 
 A failing or skipped `Vercel` check does not count against the second condition: "Before a PR" says a red or
 skipped Vercel preview does not hold the merge. The report lists the check as expected, never as a failure to fix.
@@ -215,6 +216,10 @@ needs a local run, recorded the same way.
 
 The Greptile item takes step 4's result as its evidence: tick it when the score for `headRefOid` is 5/5 and no
 review thread is unresolved. On a PR that step 4 skips, strike it.
+
+The two manual-test items are the developer's, never the skill's: it neither ticks nor strikes them. "Tested by
+hand before the merge" stays open until the author ticks it, and the report names it as left to the author. "Tested
+on production after the merge" stays open and holds nothing: the report lists it as after the merge.
 
 ## 6. Apply the body
 
