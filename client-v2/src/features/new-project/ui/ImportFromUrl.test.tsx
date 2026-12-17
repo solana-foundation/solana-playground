@@ -39,7 +39,7 @@ const field = () =>
 const button = () =>
   screen.getByRole<HTMLButtonElement>("button", { name: /^Import(ing…)?$/ });
 /** A files import whose dialog closes with nothing imported */
-const noFiles = async () => false;
+const noFiles = async () => {};
 
 /** A link import that ends as told, once `settle` is called */
 const deferred = () => {
@@ -227,7 +227,7 @@ it("imports once however often Import is pressed while it runs", async () => {
 });
 
 it("hands over once the files import made a project", async () => {
-  const importFiles = vi.fn(async () => true);
+  const importFiles = vi.fn(async (onImported: () => void) => onImported());
   const onImported = vi.fn();
   render(
     <ImportFromUrl
@@ -245,6 +245,30 @@ it("hands over once the files import made a project", async () => {
   expect(onImported).toHaveBeenCalledTimes(1);
   // The files dialog counts its own import; the card sends nothing
   expect(sent.events).toEqual([]);
+});
+
+it("holds the others from the files press until the dialog closes", async () => {
+  let close: () => void = () => {};
+  const importFiles = vi.fn(
+    () => new Promise<void>((resolve) => (close = resolve))
+  );
+  const onRunning = vi.fn();
+  render(
+    <ImportFromUrl
+      importLink={deferred().importLink}
+      importFiles={importFiles}
+      onRunning={onRunning}
+    />
+  );
+
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Import files" }))
+  );
+  // The dialog's code may still be loading: nothing else may start
+  expect(onRunning.mock.calls).toEqual([[true]]);
+
+  await act(async () => close());
+  expect(onRunning.mock.calls).toEqual([[true], [false]]);
 });
 
 it("stays when the files import closed with nothing imported", async () => {

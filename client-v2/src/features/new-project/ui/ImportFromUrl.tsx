@@ -18,10 +18,11 @@ export interface ImportFromUrlProps {
    */
   importLink: (link: string) => Promise<LinkImport>;
   /**
-   * Opens the files import and says whether a project was imported; the
-   * widget passes it, since that dialog belongs to the explorer
+   * Opens the files import and ends once it closes, calling `onImported`
+   * when a project was imported; the widget passes it, since that dialog
+   * belongs to the explorer
    */
-  importFiles: () => Promise<boolean>;
+  importFiles: (onImported: () => void) => Promise<void>;
   /** Something else runs (Start, a card's Open): Import waits for it */
   held?: boolean;
   /** Hears when an import starts and ends, so others can wait */
@@ -116,8 +117,21 @@ const ImportFromUrl = ({
     }
   };
 
+  // The others wait from the press on: the dialog's code may still be
+  // downloading, and a start then would end under the dialog
   const handleImportFiles = async () => {
-    if (await importFiles()) onImported?.();
+    onRunning?.(true);
+    try {
+      await importFiles(() => {
+        try {
+          onImported?.();
+        } catch (e) {
+          log.error(e, { report: true, context: { after: "files imported" } });
+        }
+      });
+    } finally {
+      onRunning?.(false);
+    }
   };
 
   return (
