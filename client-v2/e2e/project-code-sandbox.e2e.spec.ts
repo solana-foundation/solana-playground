@@ -443,6 +443,26 @@ test.describe("project-code-sandbox", () => {
     );
   });
 
+  test("project-code-sandbox: A runtime that loaded and did not start fails the run", async ({
+    context,
+    page,
+  }) => {
+    await seedSandboxProject(context, page);
+    await context.route("**/static/js/sandbox*.js", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        headers: {
+          "Cross-Origin-Resource-Policy": "cross-origin",
+          "Access-Control-Allow-Origin": "*",
+        },
+        body: 'throw new Error("boom");',
+      })
+    );
+
+    await runFor(page)("run", /The runtime did not start: .*boom/);
+    await expect(terminalRows(page)).not.toContainText("longer than usual");
+  });
+
   test("project-code-sandbox: The runtime is served sandboxed, for the app's frames only", async ({
     page,
   }) => {

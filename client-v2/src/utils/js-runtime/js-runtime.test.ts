@@ -17,8 +17,8 @@ const log = vi.hoisted(() => ({
 }));
 vi.mock("@/shared/lib/logger", () => ({ createLogger: () => log }));
 
-// A refusal comes before the run touches any of these; their modules reach
-// the wasm packages, which do not load under vitest
+// Their modules reach the wasm packages, which do not load under vitest; a
+// run that fails to connect touches only the stubbed parts
 vi.mock("../common", () => ({ PgCommon: {} }));
 vi.mock("../connection", () => ({
   PgConnection: { current: { rpcEndpoint: "https://rpc.test" } },
@@ -38,20 +38,7 @@ vi.mock("../wallet", () => ({
 }));
 vi.mock("../wallet/sign-bridge", () => ({ signRequestWith: vi.fn() }));
 vi.mock("./prepare-code", () => ({ prepareCode: (code: string) => code }));
-vi.mock("./sandbox-frame", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./sandbox-frame")>();
-  return {
-    connectWith: vi.fn(),
-    isSlowNetwork: actual.isSlowNetwork,
-    RELOADED_ERROR: actual.RELOADED_ERROR,
-    RuntimeLoadTimeoutError: actual.RuntimeLoadTimeoutError,
-    RuntimeStartError: actual.RuntimeStartError,
-    SANDBOX_LIMITS: actual.SANDBOX_LIMITS,
-    SANDBOX_URL: actual.SANDBOX_URL,
-    SLOW_LOAD_NOTICE: actual.SLOW_LOAD_NOTICE,
-    watchReloadsOf: actual.watchReloadsOf,
-  };
-});
+vi.mock("./sandbox-frame", { spy: true });
 
 describe("PgJsRuntime busy refusal", () => {
   const runtime = PgJsRuntime as unknown as {
@@ -85,7 +72,9 @@ describe("PgJsRuntime busy refusal", () => {
 describe("PgJsRuntime sandbox that does not connect", () => {
   /** Makes the next run's connection fail with `error` */
   const failConnectingWith = (error: Error) =>
-    vi.mocked(connectWith).mockReturnValue(() => () => Promise.reject(error));
+    vi
+      .mocked(connectWith)
+      .mockReturnValue(() => () => () => Promise.reject(error));
   const run = () =>
     PgJsRuntime.execute({ fileName: "a.ts", code: "", isTest: false });
 
@@ -115,15 +104,15 @@ describe("PgJsRuntime sandbox that does not connect", () => {
   });
 
   it("tells the user in the terminal when the runtime is slow to load", async () => {
-    let limits: { onSlow?: () => void } = {};
-    vi.mocked(connectWith).mockReturnValue((given) => {
-      limits = given;
+    let onSlow = () => {};
+    vi.mocked(connectWith).mockReturnValue(() => (given) => {
+      onSlow = given;
       return () => Promise.reject(new RuntimeLoadTimeoutError("x"));
     });
     const { PgTerminal } = await import("../terminal");
 
     await expect(run()).rejects.toThrow();
-    limits.onSlow?.();
+    onSlow();
 
     expect(PgTerminal.println).toHaveBeenCalledWith(SLOW_LOAD_NOTICE);
   });

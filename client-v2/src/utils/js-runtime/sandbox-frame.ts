@@ -1,7 +1,9 @@
 import {
   HANDSHAKE,
   isHandshake,
+  isRuntimePage,
   isStartupFailure,
+  RUNTIME_PAGE,
   STARTUP_FAILED,
 } from "./protocol";
 
@@ -39,7 +41,8 @@ type LoadHost = Pick<EventTarget, "addEventListener" | "removeEventListener">;
 
 /**
  * The sandbox did not arrive over the network: it was still loading at the
- * time limit, or one of its scripts did not download. The user can run again
+ * time limit, its page did not arrive, or one of its scripts did not
+ * download. The user can run again
  * on a better connection; it is reported as a warning
  */
 export class RuntimeLoadTimeoutError extends Error {
@@ -62,12 +65,11 @@ export const isSlowNetwork = (error: unknown) =>
 const RUN_AGAIN = "Check the network and run again.";
 const RELOAD = "Reload the page and run again.";
 
-/** The limits a connection is opened with, and who hears it is slow */
+/** The limits a connection is opened with (`SANDBOX_LIMITS`) */
 interface Limits {
   slowMs: number;
   timeoutMs: number;
   graceMs: number;
-  onSlow?: () => void;
 }
 
 /** The sandbox's frame: its window, and the element whose `load` is watched */
@@ -87,19 +89,24 @@ interface SandboxFrame {
  *
  * A connection that fails says whose fault it was (`isSlowNetwork`): a frame
  * still loading at `timeoutMs`, or a script of it that did not download, is
- * the network's; a frame that loaded and stayed silent past `graceMs`, or
- * whose code threw (`runtime.html`'s reporter), is the runtime's. At
- * `slowMs`, a frame still loading calls `onSlow` once.
+ * the network's, and so is a frame that loaded without the sandbox's page
+ * (`runtime.html` announces itself first, so the browser's offline page is
+ * told apart); a page that loaded and stayed silent past `graceMs`, or whose
+ * code threw (`runtime.html`'s reporter), is the runtime's. At `slowMs`, a
+ * frame still loading calls `onSlow` once.
  *
  * @param host the page's window
- * @returns a function of the limits, then of the frame
+ * @returns a function of the limits, then of who hears the load is slow,
+ * then of the frame
  */
 export const connectWith =
   (host: MessageHost) =>
-  ({ slowMs, timeoutMs, graceMs, onSlow }: Limits) =>
+  ({ slowMs, timeoutMs, graceMs }: Limits) =>
+  (onSlow: () => void) =>
   (frame: SandboxFrame): Promise<MessagePort> =>
     new Promise((resolve, reject) => {
       let isLoaded = false;
+      let isPage = false;
       let grace: ReturnType<typeof setTimeout> | undefined;
       const stop = () => {
         clearTimeout(slow);
@@ -115,6 +122,10 @@ export const connectWith =
       const handleMessage = (event: MessageEvent) => {
         const frameWindow = frame.window();
         if (!frameWindow || event.source !== frameWindow) return;
+        if (isRuntimePage(event.data)) {
+          isPage = true;
+          return;
+        }
         if (isStartupFailure(event.data)) {
           const { kind, message } = event.data;
           fail(
@@ -139,19 +150,26 @@ export const connectWith =
       };
       const handleLoad = () => {
         isLoaded = true;
+        // From here the grace decides, not the time limit
+        clearTimeout(slow);
+        clearTimeout(timer);
         frame.element.removeEventListener("load", handleLoad);
         grace = setTimeout(
           () =>
             fail(
-              new RuntimeStartError(
-                `The runtime loaded but did not start. ${RELOAD}`
-              )
+              isPage
+                ? new RuntimeStartError(
+                    `The runtime loaded but did not start. ${RELOAD}`
+                  )
+                : new RuntimeLoadTimeoutError(
+                    `The runtime page did not load. ${RUN_AGAIN}`
+                  )
             ),
           graceMs
         );
       };
       const slow = setTimeout(() => {
-        if (!isLoaded) onSlow?.();
+        if (!isLoaded) onSlow();
       }, slowMs);
       const timer = setTimeout(
         () =>
@@ -238,12 +256,9 @@ if (import.meta.vitest) {
       };
     };
     const limits = { slowMs: 15_000, timeoutMs: 60_000, graceMs: 2_000 };
-    const limitsWith = (onSlow: () => void) => ({
-      slowMs: limits.slowMs,
-      timeoutMs: limits.timeoutMs,
-      graceMs: limits.graceMs,
-      onSlow,
-    });
+    const quiet = () => {};
+    /** The page's announcement that it arrived */
+    const PAGE = { type: RUNTIME_PAGE };
     const failureOf = (connected: Promise<MessagePort>) =>
       connected.then(
         () => undefined,
@@ -258,7 +273,7 @@ if (import.meta.vitest) {
       const { host, deliver, isListening } = hostFor();
       const { window: frame, frame: sandbox } = frameFor();
       const foreign = frameWindowFor();
-      const connected = connectWith(host)(limits)(sandbox);
+      const connected = connectWith(host)(limits)(quiet)(sandbox);
 
       deliver({ source: foreign, data: HANDSHAKE });
       deliver({ source: frame, data: { type: "sign", id: 1 } });
@@ -284,7 +299,7 @@ if (import.meta.vitest) {
       const { host, deliver } = hostFor();
       const { window: frame, frame: sandbox, load } = frameFor();
       const onSlow = vi.fn();
-      const connected = connectWith(host)(limitsWith(onSlow))(sandbox);
+      const connected = connectWith(host)(limits)(onSlow)(sandbox);
 
       vi.advanceTimersByTime(limits.slowMs - 1);
       expect(onSlow).not.toHaveBeenCalled();
@@ -305,7 +320,7 @@ if (import.meta.vitest) {
       vi.useFakeTimers();
       const { host, isListening } = hostFor();
       const { frame: sandbox } = frameFor();
-      const failed = failureOf(connectWith(host)(limits)(sandbox));
+      const failed = failureOf(connectWith(host)(limits)(quiet)(sandbox));
 
       vi.advanceTimersByTime(limits.timeoutMs - 1);
       expect(isListening()).toBe(true);
@@ -320,14 +335,15 @@ if (import.meta.vitest) {
       expect(isListening()).toBe(false);
     });
 
-    it("fails as a start failure when the frame loaded but never announced itself", async () => {
+    it("fails as a start failure when the page loaded but never announced itself", async () => {
       vi.useFakeTimers();
-      const { host, isListening } = hostFor();
-      const { frame: sandbox, load } = frameFor();
+      const { host, deliver, isListening } = hostFor();
+      const { window: frame, frame: sandbox, load } = frameFor();
       const onSlow = vi.fn();
-      const failed = failureOf(connectWith(host)(limitsWith(onSlow))(sandbox));
+      const failed = failureOf(connectWith(host)(limits)(onSlow)(sandbox));
 
       vi.advanceTimersByTime(3_000);
+      deliver({ source: frame, data: PAGE });
       load();
       vi.advanceTimersByTime(limits.graceMs);
 
@@ -341,11 +357,46 @@ if (import.meta.vitest) {
       expect(isListening()).toBe(false);
     });
 
+    it("fails as a slow network when the frame loaded something other than the runtime page", async () => {
+      vi.useFakeTimers();
+      const { host, deliver } = hostFor();
+      const { frame: sandbox, load } = frameFor();
+      const foreign = frameWindowFor();
+      const failed = failureOf(connectWith(host)(limits)(quiet)(sandbox));
+
+      deliver({ source: foreign, data: PAGE });
+      load();
+      vi.advanceTimersByTime(limits.graceMs);
+
+      const error = await failed;
+      expect(error).toBeInstanceOf(RuntimeLoadTimeoutError);
+      expect((error as Error).message).toBe(
+        "The runtime page did not load. Check the network and run again."
+      );
+    });
+
+    it("leaves the decision to the grace once the frame loaded, past the time limit", async () => {
+      vi.useFakeTimers();
+      const { host, deliver } = hostFor();
+      const { window: frame, frame: sandbox, load } = frameFor();
+      const connected = connectWith(host)(limits)(quiet)(sandbox);
+
+      vi.advanceTimersByTime(limits.timeoutMs - 1);
+      deliver({ source: frame, data: PAGE });
+      load();
+      vi.advanceTimersByTime(limits.graceMs - 1);
+      deliver({ source: frame, data: HANDSHAKE });
+
+      const port = await connected;
+      expect(port).toBeInstanceOf(MessagePort);
+      port.close();
+    });
+
     it("gives a handshake still on its way the grace after the frame's load", async () => {
       vi.useFakeTimers();
       const { host, deliver } = hostFor();
       const { window: frame, frame: sandbox, load } = frameFor();
-      const connected = connectWith(host)(limits)(sandbox);
+      const connected = connectWith(host)(limits)(quiet)(sandbox);
 
       load();
       vi.advanceTimersByTime(limits.graceMs - 1);
@@ -360,7 +411,7 @@ if (import.meta.vitest) {
       const { host, deliver, isListening } = hostFor();
       const { window: frame, frame: sandbox } = frameFor();
       const foreign = frameWindowFor();
-      const failed = failureOf(connectWith(host)(limits)(sandbox));
+      const failed = failureOf(connectWith(host)(limits)(quiet)(sandbox));
 
       deliver({
         source: foreign,
@@ -387,7 +438,7 @@ if (import.meta.vitest) {
     it("fails as a slow network when one of the frame's scripts does not download", async () => {
       const { host, deliver } = hostFor();
       const { window: frame, frame: sandbox } = frameFor();
-      const failed = failureOf(connectWith(host)(limits)(sandbox));
+      const failed = failureOf(connectWith(host)(limits)(quiet)(sandbox));
 
       deliver({
         source: frame,
@@ -414,6 +465,11 @@ if (import.meta.vitest) {
         "utf8"
       );
       expect(html).toContain(`type: "${STARTUP_FAILED}"`);
+      expect(html).toContain(`type: "${RUNTIME_PAGE}"`);
+      expect(html).toContain(`report("load"`);
+      expect(html).toContain(`"error",`);
+      // It stops listening at the page's answer to the handshake
+      expect(html).toContain(`type === "${HANDSHAKE.type}"`);
       // The reporter runs before the entry's deferred scripts
       expect(html.indexOf(STARTUP_FAILED)).toBeLessThan(
         html.indexOf("<script defer")

@@ -218,10 +218,9 @@ export class PgJsRuntime {
     // Watched before the frame is pointed at the sandbox, so the sandbox's
     // own `load` is the first one counted
     const reloads = watchReloadsOf(frame);
-    const connected = connectWith(window)({
-      ...SANDBOX_LIMITS,
-      onSlow: () => PgTerminal.println(PgTerminal.info(SLOW_LOAD_NOTICE)),
-    })({ window: () => frame.contentWindow, element: frame });
+    const connected = connectWith(window)(SANDBOX_LIMITS)(() =>
+      PgTerminal.println(PgTerminal.info(SLOW_LOAD_NOTICE))
+    )({ window: () => frame.contentWindow, element: frame });
     frame.src = SANDBOX_URL;
     // Attached only now, with its `src` set: a frame attached without one
     // loads `about:blank` first, which would count as a reload

@@ -4,34 +4,70 @@
     <meta charset="utf-8" />
     <title>Solana Playground runtime</title>
     <!--
-      Tells the page why the runtime failed before its handshake, so a run
-      fails at once with the cause (`isStartupFailure` in `protocol.ts`): a
-      script that did not download, or code that threw. A plain script ahead
-      of the deferred entry, so it hears both. After the handshake the page no
-      longer listens on `window`, so nothing posted counts. The explanation
-      sits in this comment, which the production build strips; the script's
-      own text is shipped as written.
+      Tells the page that this page arrived, then why the runtime failed
+      before its handshake, so a run fails at once with the cause
+      (`isRuntimePage` and `isStartupFailure` in `protocol.ts`): one of our
+      scripts (under /static/js/) that did not download, or our code that
+      threw. A plain script ahead of the deferred entry, so it hears both.
+      It stops listening once the page answers the handshake ("ready"), and
+      the page no longer listens on `window` after that anyway. The
+      explanation sits in this comment, which the production build strips;
+      the script's own text is shipped as written.
     -->
     <script>
       (function () {
+        var post = function (message) {
+          parent.postMessage(message, "*");
+        };
         var report = function (kind, message) {
-          parent.postMessage(
-            { type: "startup-failed", kind: kind, message: String(message) },
-            "*"
+          post({
+            type: "startup-failed",
+            kind: kind,
+            message: String(message).slice(0, 300),
+          });
+        };
+        var ourPath = function (url) {
+          try {
+            var path = new URL(url).pathname;
+            return path.indexOf("/static/js/") === 0 ? path : null;
+          } catch (error) {
+            return null;
+          }
+        };
+        var onError = function (event) {
+          var target = event.target;
+          if (target && target.tagName === "SCRIPT") {
+            var src = ourPath(target.src);
+            if (src) report("load", src);
+            return;
+          }
+          var file = ourPath(event.filename);
+          if (!file) return;
+          report(
+            "error",
+            (event.message || event.error) +
+              " (" +
+              file +
+              ":" +
+              event.lineno +
+              ":" +
+              event.colno +
+              ")"
           );
         };
-        addEventListener(
-          "error",
-          function (event) {
-            var target = event.target;
-            if (target && target.tagName === "SCRIPT") {
-              report("load", new URL(target.src).pathname);
-            } else if (event.message || event.error) {
-              report("error", event.message || event.error);
-            }
-          },
-          true
-        );
+        var onMessage = function (event) {
+          if (
+            event.source === parent &&
+            event.data &&
+            event.data.type === "ready"
+          ) {
+            removeEventListener("error", onError, true);
+            removeEventListener("message", onMessage);
+          }
+        };
+        addEventListener("error", onError, true);
+        addEventListener("message", onMessage);
+        post({ type: "runtime-page" });
       })();
     </script>
     <% for (const src of htmlWebpackPlugin.files.js) { %>

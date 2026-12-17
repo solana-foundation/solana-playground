@@ -146,7 +146,8 @@ the start, the command SHALL fail with an error saying that the runtime did
 not load and to check the network, and SHALL log the failure as a warning. If
 one of the sandbox's scripts does not download, the command SHALL fail at
 once with an error naming the script's path and saying to check the network,
-logged as a warning. If the frame loaded and the sandbox did not report ready
+logged as a warning, and so SHALL a frame that loaded without the sandbox's
+page (an offline or error page). If the sandbox's page loaded and did not report ready
 within 2 seconds, or its code threw before it did, the command SHALL fail at
 once with an error saying that the runtime did not start, carrying the
 sandbox's own error text when there is one, and SHALL log the failure as an
@@ -171,7 +172,7 @@ error.
 - **THEN** the terminal says the runtime is taking longer than usual to load,
   and the client then runs to the end
 
-#### Scenario: A runtime that loaded and did not start fails the run (manual)
+#### Scenario: A runtime that loaded and did not start fails the run
 
 - **WHEN** the sandbox's page loads but its script throws before it reports
   ready, and `run` is started
