@@ -417,7 +417,7 @@ test.describe("project-code-sandbox", () => {
     await seedSandboxProject(context, page);
     await context.route("**/static/js/sandbox*.js", (route) => route.abort());
 
-    // Well inside the 15 s notice: the frame's reporter says which script
+    // Before any slow-load notice: the frame's reporter says which script
     await runFor(page)(
       "run",
       /The runtime could not download \/static\/js\/sandbox/

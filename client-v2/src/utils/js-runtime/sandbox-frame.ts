@@ -30,11 +30,12 @@ export const HANDSHAKE_GRACE_MS = 2_000;
 
 /**
  * What the terminal says when the runtime is slow to load. It follows the
- * command's own "This is taking longer than usual." (`watchSlowRun`, 10 s),
- * so it names the cause instead of repeating it
+ * command's own slow-run line (`SLOW_RUN_LINE`, from `watchSlowRun`), so it
+ * names the cause instead of repeating it
  */
-export const SLOW_LOAD_NOTICE =
-  "Still loading the runtime, which usually means a slow network. Waiting up to a minute...";
+export const SLOW_LOAD_NOTICE = `Still loading the runtime, which usually means a slow network. Waiting up to ${
+  LOAD_TIMEOUT_MS / 1_000
+} s in all...`;
 
 /** The part of `window` the handshake listens on */
 type MessageHost = Pick<Window, "addEventListener" | "removeEventListener">;
@@ -48,15 +49,16 @@ type LoadHost = Pick<EventTarget, "addEventListener" | "removeEventListener">;
  * download. The user can run again on a better connection; it is reported as
  * a warning.
  *
- * A broken deploy (`runtime.html` served as an error page, `/static` without
- * its CORS headers) fails the same way, for every user at once. That stays a
- * warning on purpose: each cause has its own message, which Sentry groups as
- * its own issue, so a deploy break shows as a new issue with a spike rather
- * than hiding among slow lines, and the page cannot tell the two apart
- * without a request of its own
+ * A broken deploy fails the same way, for every user at once, and stays a
+ * warning on purpose: the page cannot tell it from a bad line without a
+ * request of its own. `runtime.html` served as an error page fails at its own
+ * throw site ("The runtime page did not load"), so Sentry, which groups these
+ * by stack (`shared/lib/reporter/sentry.ts`), keeps it as an issue of its
+ * own; a script that `/static` serves without its CORS headers shares the
+ * download failure's issue and shows there as a spike
  */
-export class RuntimeLoadTimeoutError extends Error {
-  override name = "RuntimeLoadTimeoutError";
+export class RuntimeLoadError extends Error {
+  override name = "RuntimeLoadError";
 }
 
 /**
@@ -70,7 +72,7 @@ export class RuntimeStartError extends Error {
 
 /** Whether a failed connection is the network's, not the runtime's */
 export const isSlowNetwork = (error: unknown) =>
-  error instanceof RuntimeLoadTimeoutError;
+  error instanceof RuntimeLoadError;
 
 const RUN_AGAIN = "Check the network and run again.";
 const RELOAD = "Reload the page and run again.";
@@ -111,7 +113,6 @@ export const connectWith =
   (onSlow: () => void) =>
   (frame: SandboxFrame): Promise<MessagePort> =>
     new Promise((resolve, reject) => {
-      let isLoaded = false;
       let isPage = false;
       let grace: ReturnType<typeof setTimeout> | undefined;
       const stop = () => {
@@ -136,7 +137,7 @@ export const connectWith =
           const { kind, message } = event.data;
           fail(
             kind === "load"
-              ? new RuntimeLoadTimeoutError(
+              ? new RuntimeLoadError(
                   `The runtime could not download ${message}. ${RUN_AGAIN}`
                 )
               : new RuntimeStartError(
@@ -155,7 +156,6 @@ export const connectWith =
         resolve(channel.port1);
       };
       const handleLoad = () => {
-        isLoaded = true;
         // From here the grace decides, not the time limit
         clearTimeout(slow);
         clearTimeout(timer);
@@ -167,7 +167,7 @@ export const connectWith =
                 ? new RuntimeStartError(
                     `The runtime loaded but did not start. ${RELOAD}`
                   )
-                : new RuntimeLoadTimeoutError(
+                : new RuntimeLoadError(
                     `The runtime page did not load. ${RUN_AGAIN}`
                   )
             ),
@@ -175,12 +175,12 @@ export const connectWith =
         );
       };
       const slow = setTimeout(() => {
-        if (!isLoaded) onSlow();
+        onSlow();
       }, slowMs);
       const timer = setTimeout(
         () =>
           fail(
-            new RuntimeLoadTimeoutError(
+            new RuntimeLoadError(
               `The runtime did not load in ${Math.round(
                 timeoutMs / 1000
               )} s. ${RUN_AGAIN}`
@@ -230,8 +230,12 @@ if (import.meta.vitest) {
   describe("utils/js-runtime/sandbox-frame", () => {
     let RUNTIME_PAGE: typeof import("./protocol").RUNTIME_PAGE;
     let STARTUP_FAILED: typeof import("./protocol").STARTUP_FAILED;
+    let readFileSync: typeof import("node:fs").readFileSync;
+    let join: typeof import("node:path").join;
     beforeAll(async () => {
       ({ RUNTIME_PAGE, STARTUP_FAILED } = await import("./protocol"));
+      ({ readFileSync } = await import("node:fs"));
+      ({ join } = await import("node:path"));
     });
     /** A host whose one listener the test calls with its own events */
     const hostFor = () => {
@@ -353,7 +357,7 @@ if (import.meta.vitest) {
       vi.advanceTimersByTime(1);
 
       const error = await failed;
-      expect(error).toBeInstanceOf(RuntimeLoadTimeoutError);
+      expect(error).toBeInstanceOf(RuntimeLoadError);
       expect(isSlowNetwork(error)).toBe(true);
       expect((error as Error).message).toBe(
         "The runtime did not load in 60 s. Check the network and run again."
@@ -395,7 +399,7 @@ if (import.meta.vitest) {
       vi.advanceTimersByTime(limits.graceMs);
 
       const error = await failed;
-      expect(error).toBeInstanceOf(RuntimeLoadTimeoutError);
+      expect(error).toBeInstanceOf(RuntimeLoadError);
       expect((error as Error).message).toBe(
         "The runtime page did not load. Check the network and run again."
       );
@@ -476,16 +480,14 @@ if (import.meta.vitest) {
       });
 
       const error = await failed;
-      expect(error).toBeInstanceOf(RuntimeLoadTimeoutError);
+      expect(error).toBeInstanceOf(RuntimeLoadError);
       expect(isSlowNetwork(error)).toBe(true);
       expect((error as Error).message).toBe(
         "The runtime could not download /static/js/sandbox.js. Check the network and run again."
       );
     });
 
-    it("keeps the startup reporter in runtime.html in step with the protocol", async () => {
-      const { readFileSync } = await import("node:fs");
-      const { join } = await import("node:path");
+    it("keeps the startup reporter in runtime.html in step with the protocol", () => {
       const html = readFileSync(
         join(__dirname, "sandbox", "runtime.html"),
         "utf8"

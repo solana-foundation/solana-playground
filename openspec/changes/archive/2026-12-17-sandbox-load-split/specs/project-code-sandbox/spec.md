@@ -11,12 +11,14 @@ the start, the command SHALL fail with an error saying that the runtime did
 not load and to check the network, and SHALL log the failure as a warning. If
 one of the sandbox's scripts does not download, the command SHALL fail at
 once with an error naming the script's path and saying to check the network,
-logged as a warning, and so SHALL a frame that loaded without the sandbox's
-page (an offline or error page). If the sandbox's page loaded and did not report ready
-within 2 seconds, or its code threw before it did, the command SHALL fail at
-once with an error saying that the runtime did not start, carrying the
-sandbox's own error text when there is one, and SHALL log the failure as an
-error.
+logged as a warning. If the frame loaded something other than the sandbox's
+page (an offline or error page), the command SHALL fail 2 seconds after the
+frame's load with an error saying that the runtime page did not load and to
+check the network, logged as a warning. If the sandbox's page loaded and did
+not report ready within 2 seconds of the frame's load, the command SHALL then
+fail, and if its code threw before it reported ready, the command SHALL fail
+at once; either way with an error saying that the runtime did not start,
+carrying the sandbox's own error text when there is one, logged as an error.
 
 #### Scenario: The sandbox page fails to load (manual)
 

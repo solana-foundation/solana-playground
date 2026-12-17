@@ -4,7 +4,7 @@ import { isRunBusy, RunBusyError } from "./busy";
 import { PgJsRuntime } from "./js-runtime";
 import {
   connectWith,
-  RuntimeLoadTimeoutError,
+  RuntimeLoadError,
   RuntimeStartError,
   SLOW_LOAD_NOTICE,
 } from "./sandbox-frame";
@@ -84,7 +84,7 @@ describe("PgJsRuntime sandbox that does not connect", () => {
   });
 
   it("reports a slow network as a warning, never an error", async () => {
-    const error = new RuntimeLoadTimeoutError("did not load");
+    const error = new RuntimeLoadError("did not load");
     failConnectingWith(error);
 
     await expect(run()).rejects.toBe(error);
@@ -107,7 +107,7 @@ describe("PgJsRuntime sandbox that does not connect", () => {
     let onSlow = () => {};
     vi.mocked(connectWith).mockReturnValue(() => () => () => (given) => {
       onSlow = given;
-      return () => Promise.reject(new RuntimeLoadTimeoutError("x"));
+      return () => Promise.reject(new RuntimeLoadError("x"));
     });
     const { PgTerminal } = await import("../terminal");
 
