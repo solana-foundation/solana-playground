@@ -8,8 +8,9 @@ import { PgExplorer } from "./explorer";
  * (`components/Editor/Monaco/Monaco.tsx`), and that model still holds the old
  * text. So a write under the file the user is looking at would be saved
  * correctly and stay invisible until a reload, and the next autosave would
- * put the old text back. Setting the model's value also gives the user a
- * normal editor undo.
+ * put the old text back. The editor's buffers write it as one undoable edit;
+ * not the model's `setValue`, which Monaco 0.37 can throw inside before the
+ * view hears of the new text (HOO-3223, see `playground-bridge.ts`).
  *
  * For the tutorial conversation's writes, which put code under a live editor.
  * The assistant's `applyPatch` (`playground-bridge.ts`) does the same and also
@@ -27,7 +28,5 @@ export const applyFile = async (path: string, content: string) => {
     openOptions: { dontOpen: true },
   });
 
-  const monaco = await import("monaco-editor");
-  const model = monaco.editor.getModels().find((m) => m.uri.path === fullPath);
-  if (model && model.getValue() !== content) model.setValue(content);
+  PgExplorer.editorBuffers?.write(fullPath, content);
 };

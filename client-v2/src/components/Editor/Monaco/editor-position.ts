@@ -25,8 +25,11 @@ export interface Desync {
  * The editor's position, or a re-attach of its model when the view has run
  * past it.
  *
- * Monaco's view can end up with more lines than the model under it (HOO-3063;
- * seen after an approved assistant patch, the cause not yet pinned). From then
+ * Monaco's view can end up with more lines than the model under it (HOO-3063).
+ * The cause found is Monaco 0.37's `setValue` throwing before it tells the
+ * view, when the new text ends above the top of the viewport (HOO-3223, see
+ * `shrink-under-viewport.test.ts`), so our writers edit models instead of
+ * setting them whole; this stays for any other way into the state. From then
  * on reading the visible ranges, moving the cursor and rendering all throw
  * "Illegal value for lineNumber", and the position save read the ranges every
  * second. Re-attaching the model rebuilds the view from the model's lines,
@@ -119,10 +122,11 @@ if (import.meta.vitest) {
       track(live.editor.createModel(lines(lineCount), "rust", uri()));
 
     /**
-     * A reproduction, not the confirmed cause: `setValue` swaps the model's
-     * buffer, then something throws before the model tells the view. Here it
-     * is the bracket pair update, which `TextModel._emitContentChangedEvent`
-     * runs just before firing the change event.
+     * The reported state: `setValue` swaps the model's buffer, then something
+     * throws before the model tells the view. In production that is the
+     * re-tokenizing of the lines last on screen (HOO-3223); here it is the
+     * bracket pair update, which `TextModel._emitContentChangedEvent` runs
+     * just before firing the change event, and which needs no drawn editor.
      */
     const desynced = (lineCount: number) => {
       const text = model(50);
