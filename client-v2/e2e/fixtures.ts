@@ -726,6 +726,7 @@ export const seedNativeWorkspace = async (page: Page) => {
   await homeRegion(page)
     .getByRole("button", { name: /^New project/ })
     .click();
+  await openDialogFromPage(page);
   await newProjectDialog(page)
     .getByRole("radio", { name: "Native", exact: true })
     .click();

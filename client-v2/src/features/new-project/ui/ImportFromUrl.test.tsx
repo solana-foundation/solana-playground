@@ -271,6 +271,31 @@ it("holds the others from the files press until the dialog closes", async () => 
   expect(onRunning.mock.calls).toEqual([[true], [false]]);
 });
 
+it("holds its own Import from the files press until the dialog closes", async () => {
+  let close: () => void = () => {};
+  const importFiles = vi.fn(
+    () => new Promise<void>((resolve) => (close = resolve))
+  );
+  render(
+    <ImportFromUrl
+      importLink={deferred().importLink}
+      importFiles={importFiles}
+    />
+  );
+  fireEvent.change(field(), {
+    target: { value: "https://github.com/acme/escrow" },
+  });
+
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Import files" }))
+  );
+  // The dialog's code may still be loading: a link import would end under it
+  expect(button().disabled).toBe(true);
+
+  await act(async () => close());
+  expect(button().disabled).toBe(false);
+});
+
 it("stays when the files import closed with nothing imported", async () => {
   const onImported = vi.fn();
   render(

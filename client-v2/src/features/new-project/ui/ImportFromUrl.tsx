@@ -52,10 +52,14 @@ const ImportFromUrl = ({
 }: ImportFromUrlProps) => {
   const [url, setUrl] = useState("");
   const [status, setStatus] = useState<UrlImport>({ state: "idle" });
+  // From the Import files press until its dialog closes: `held` comes from
+  // the page, which does not count this card's own files import
+  const [isFilesOpen, setFilesOpen] = useState(false);
+  const isHeld = held || isFilesOpen;
 
   const handleImport = async () => {
     const link = url.trim();
-    if (!link || held || status.state === "importing") return;
+    if (!link || isHeld || status.state === "importing") return;
 
     setStatus({ state: "importing" });
     onRunning?.(true);
@@ -120,6 +124,7 @@ const ImportFromUrl = ({
   // The others wait from the press on: the dialog's code may still be
   // downloading, and a start then would end under the dialog
   const handleImportFiles = async () => {
+    setFilesOpen(true);
     onRunning?.(true);
     try {
       await importFiles(() => {
@@ -130,6 +135,7 @@ const ImportFromUrl = ({
         }
       });
     } finally {
+      setFilesOpen(false);
       onRunning?.(false);
     }
   };
@@ -143,7 +149,7 @@ const ImportFromUrl = ({
         if (status.state !== "importing") setStatus({ state: "idle" });
       }}
       status={status}
-      held={held}
+      held={isHeld}
       onImport={handleImport}
     />
   );
