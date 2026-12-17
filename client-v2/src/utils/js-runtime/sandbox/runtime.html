@@ -3,12 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <title>Solana Playground runtime</title>
+    <!--
+      Tells the page why the runtime failed before its handshake, so a run
+      fails at once with the cause (`isStartupFailure` in `protocol.ts`): a
+      script that did not download, or code that threw. A plain script ahead
+      of the deferred entry, so it hears both. After the handshake the page no
+      longer listens on `window`, so nothing posted counts. The explanation
+      sits in this comment, which the production build strips; the script's
+      own text is shipped as written.
+    -->
     <script>
-      // Tells the page why the runtime failed before its handshake, so a run
-      // fails at once with the cause (`isStartupFailure` in `protocol.ts`):
-      // a script that did not download, or code that threw. A plain script
-      // ahead of the deferred entry, so it hears both. After the handshake
-      // the page no longer listens on `window`, so nothing posted counts.
       (function () {
         var report = function (kind, message) {
           parent.postMessage(
