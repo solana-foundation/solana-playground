@@ -74,7 +74,7 @@ describe("PgJsRuntime sandbox that does not connect", () => {
   const failConnectingWith = (error: Error) =>
     vi
       .mocked(connectWith)
-      .mockReturnValue(() => () => () => Promise.reject(error));
+      .mockReturnValue(() => () => () => () => () => Promise.reject(error));
   const run = () =>
     PgJsRuntime.execute({ fileName: "a.ts", code: "", isTest: false });
 
@@ -105,7 +105,7 @@ describe("PgJsRuntime sandbox that does not connect", () => {
 
   it("tells the user in the terminal when the runtime is slow to load", async () => {
     let onSlow = () => {};
-    vi.mocked(connectWith).mockReturnValue(() => (given) => {
+    vi.mocked(connectWith).mockReturnValue(() => () => () => (given) => {
       onSlow = given;
       return () => Promise.reject(new RuntimeLoadTimeoutError("x"));
     });

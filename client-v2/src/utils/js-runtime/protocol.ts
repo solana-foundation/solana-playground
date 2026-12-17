@@ -1,6 +1,8 @@
 /**
  * The messages the page and the project-code sandbox (`runtime.html`) send
- * each other. Both halves import this module, so they cannot drift.
+ * each other. The page and the sandbox's bundle import this module, so they
+ * cannot drift; `runtime.html`'s inline reporter cannot import it, and a test
+ * in `sandbox-frame.ts` keeps its literals in step.
  *
  * The page opens the conversation: the sandbox posts `ready` on `window`, the
  * page answers with a `MessagePort`, and from then on both sides talk only on

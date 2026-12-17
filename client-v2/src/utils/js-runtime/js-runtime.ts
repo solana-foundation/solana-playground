@@ -14,10 +14,12 @@ import type { SandboxWallet, ToSandbox } from "./protocol";
 import { relayRpcWith, sendEncodedOnPage } from "./rpc-relay";
 import {
   connectWith,
+  HANDSHAKE_GRACE_MS,
   isSlowNetwork,
+  LOAD_TIMEOUT_MS,
   RELOADED_ERROR,
-  SANDBOX_LIMITS,
   SANDBOX_URL,
+  SLOW_LOAD_MS,
   SLOW_LOAD_NOTICE,
   watchReloadsOf,
 } from "./sandbox-frame";
@@ -218,9 +220,12 @@ export class PgJsRuntime {
     // Watched before the frame is pointed at the sandbox, so the sandbox's
     // own `load` is the first one counted
     const reloads = watchReloadsOf(frame);
-    const connected = connectWith(window)(SANDBOX_LIMITS)(() =>
-      PgTerminal.println(PgTerminal.info(SLOW_LOAD_NOTICE))
-    )({ window: () => frame.contentWindow, element: frame });
+    const connected = connectWith(window)(SLOW_LOAD_MS)(LOAD_TIMEOUT_MS)(
+      HANDSHAKE_GRACE_MS
+    )(() => PgTerminal.println(PgTerminal.info(SLOW_LOAD_NOTICE)))({
+      window: () => frame.contentWindow,
+      element: frame,
+    });
     frame.src = SANDBOX_URL;
     // Attached only now, with its `src` set: a frame attached without one
     // loads `about:blank` first, which would count as a reload

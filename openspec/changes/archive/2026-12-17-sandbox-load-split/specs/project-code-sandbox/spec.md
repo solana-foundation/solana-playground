@@ -34,7 +34,7 @@ error.
 #### Scenario: A runtime slow to load is waited for, with a notice
 
 - **WHEN** the sandbox's script arrives 17 seconds after `run` is started
-- **THEN** the terminal says the runtime is taking longer than usual to load,
+- **THEN** the terminal says it is still loading the runtime,
   and the client then runs to the end
 
 #### Scenario: A runtime that loaded and did not start fails the run

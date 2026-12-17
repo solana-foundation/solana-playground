@@ -422,7 +422,9 @@ test.describe("project-code-sandbox", () => {
       "run",
       /The runtime could not download \/static\/js\/sandbox/
     );
-    await expect(terminalRows(page)).not.toContainText("longer than usual");
+    await expect(terminalRows(page)).not.toContainText(
+      "Still loading the runtime"
+    );
   });
 
   test("project-code-sandbox: A runtime slow to load is waited for, with a notice", async ({
@@ -436,7 +438,7 @@ test.describe("project-code-sandbox", () => {
       await route.continue();
     });
 
-    await runFor(page)("run", /taking longer than usual to load/);
+    await runFor(page)("run", /Still loading the runtime/);
     await expect(terminalRows(page)).toContainText(
       /My balance: [\d.]+ SOL/,
       LONG
@@ -460,7 +462,9 @@ test.describe("project-code-sandbox", () => {
     );
 
     await runFor(page)("run", /The runtime did not start: .*boom/);
-    await expect(terminalRows(page)).not.toContainText("longer than usual");
+    await expect(terminalRows(page)).not.toContainText(
+      "Still loading the runtime"
+    );
   });
 
   test("project-code-sandbox: The runtime is served sandboxed, for the app's frames only", async ({
