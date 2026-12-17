@@ -12,8 +12,14 @@ import { editorBuffersOf } from "./editor-buffers";
  * count but not the start, so a range that now starts past the end throws
  * "Illegal value for lineNumber" and the view never hears of the new text: it
  * keeps the old line count, and reading the visible ranges throws from then
- * on. An edit is not a flush and re-tokenizes nothing, so the editor's
- * buffers write with edits.
+ * on. An edit is not a flush: it never re-tokenizes the old viewport's lines,
+ * so the editor's buffers write with edits, and so does the merge pane.
+ *
+ * This file owns that version and mechanism; the writers point here. A file of
+ * its own rather than `editor-buffers.ts`'s in-source block, because it loads
+ * and draws a whole Monaco editor, which that module's tests keep out on
+ * purpose. The `setValue` case is a canary: when a Monaco upgrade fixes
+ * `refreshRange` it turns red, and only it goes.
  */
 describe("components/Editor/Monaco: a file shrunk under the viewport", () => {
   let live: typeof monaco;
@@ -78,6 +84,22 @@ describe("components/Editor/Monaco: a file shrunk under the viewport", () => {
     const buffers = editorBuffersOf(() => live.editor.getModels());
 
     buffers.write(model.uri.path, lines(40));
+
+    expect(model.getValue()).toBe(lines(40));
+    expect(editor.getVisibleRanges()[0].endLineNumber).toBeLessThanOrEqual(40);
+  });
+
+  // The merge pane's drift repair (`MergeResult._write`): one edit over the
+  // whole model rather than an edit per changed run of lines
+  it("keeps the view in step when one edit replaces the whole text", () => {
+    const { model, editor } = scrolledToTheEnd();
+
+    model.pushEditOperations(
+      [],
+      [{ range: model.getFullModelRange(), text: lines(40) }],
+      // eslint-disable-next-line unicorn/no-null -- Monaco's "no selection to restore"
+      () => null
+    );
 
     expect(model.getValue()).toBe(lines(40));
     expect(editor.getVisibleRanges()[0].endLineNumber).toBeLessThanOrEqual(40);

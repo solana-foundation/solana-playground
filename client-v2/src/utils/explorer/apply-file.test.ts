@@ -8,7 +8,7 @@ const { explorer, buffers } = vi.hoisted(() => {
       convertToFullPath: (path: string) => `/ws/${path}`,
       createItem: vi.fn(async () => {}),
       /** The mounted editor's buffers; none while no editor is mounted */
-      editorBuffers: mounted as typeof mounted | undefined,
+      editorBuffers: mounted as typeof mounted | null,
     },
   };
 });
@@ -40,10 +40,7 @@ describe("utils/explorer/apply-file", () => {
     expect(order).toEqual(["save", "editor"]);
   });
 
-  // Through the buffers' edits, never a `setValue` on the model: Monaco 0.37
-  // throws inside `setValue` when the new text ends above the top of the
-  // editor's viewport, before the view hears of it, and the view then runs
-  // past its model (HOO-3223)
+  // Edits, not `setValue` (HOO-3223, see `shrink-under-viewport.test.ts`)
   it("puts the content in the editor through its buffers", async () => {
     await applyFile("src/lib.rs", "new");
 
@@ -54,7 +51,8 @@ describe("utils/explorer/apply-file", () => {
   });
 
   it("saves the file when no editor is mounted", async () => {
-    explorer.editorBuffers = undefined;
+    // eslint-disable-next-line unicorn/no-null -- `PgExplorer.editorBuffers` is null with no editor
+    explorer.editorBuffers = null;
     try {
       await applyFile("src/lib.rs", "new");
     } finally {

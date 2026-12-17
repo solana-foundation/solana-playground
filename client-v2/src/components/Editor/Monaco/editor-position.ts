@@ -26,9 +26,8 @@ export interface Desync {
  * past it.
  *
  * Monaco's view can end up with more lines than the model under it (HOO-3063).
- * The cause found is Monaco 0.37's `setValue` throwing before it tells the
- * view, when the new text ends above the top of the viewport (HOO-3223, see
- * `shrink-under-viewport.test.ts`), so our writers edit models instead of
+ * The cause found is `setValue` on a model shrunk under the viewport
+ * (HOO-3223, see `shrink-under-viewport.test.ts`), so our writers edit models instead of
  * setting them whole; this stays for any other way into the state. From then
  * on reading the visible ranges, moving the cursor and rendering all throw
  * "Illegal value for lineNumber", and the position save read the ranges every

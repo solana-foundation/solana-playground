@@ -326,11 +326,8 @@ export const realBridge: PlaygroundBridge = {
      * old text. So a patch applied to the file the user is looking at would be
      * saved correctly and stay invisible until a reload.
      *
-     * Through the editor's buffers, which write it as one undoable edit. Not
-     * the model's `setValue`: Monaco 0.37 throws inside it when the new text
-     * ends above the top of the viewport, after the file is saved and before
-     * the view hears of it, so the patch read as not written and the view ran
-     * past its model (HOO-3223).
+     * Through the editor's buffers, which write it as one undo step of edits,
+     * not `setValue` (HOO-3223, see `shrink-under-viewport.test.ts`).
      */
     const buffers = PgExplorer.editorBuffers;
     const live = buffers?.read(fullPath);

@@ -109,11 +109,7 @@ describe("realBridge", () => {
       expect(model.text).toBe("patched");
     });
 
-    // Through the buffers' edits, never a `setValue` on the model: Monaco
-    // 0.37 throws inside `setValue` when the new text ends above the top of
-    // the editor's viewport, after the file is saved and before the view
-    // hears of it (HOO-3223), so the patch read as not written and the view
-    // ran past its model
+    // Edits, not `setValue` (HOO-3223, see `shrink-under-viewport.test.ts`)
     it("writes the editor through its buffers", async () => {
       explorer.createItem.mockResolvedValue(undefined);
 

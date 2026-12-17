@@ -135,9 +135,7 @@ export class MergeResult {
       // Line breaks alone are expected: the model holds one kind, and a
       // file whose copies mix them is asked about whole (`mixesLineBreaks`),
       // where the file keeps each side's bytes for Apply. An edit, not
-      // `setValue`: Monaco 0.37 throws inside `setValue` when the new text
-      // ends above the top of the viewport, before the view hears of it, and
-      // the view runs past its model (HOO-3223)
+      // `setValue` (HOO-3223, see `shrink-under-viewport.test.ts`)
       if (!this._holds(this._file.result)) {
         model.pushEditOperations(
           [],
@@ -251,9 +249,7 @@ if (import.meta.vitest) {
     };
 
     describe("MergeResult write", () => {
-      // Never `setValue` on the pane's model: Monaco 0.37 throws inside it
-      // when the new text ends above the top of the pane's viewport, before
-      // the view hears of it, and the view runs past its model (HOO-3223)
+      // Never `setValue` on the pane's model (HOO-3223, see `shrink-under-viewport.test.ts`)
       it("puts the file's text back with an edit when the model has drifted from it", async () => {
         const file = conflict();
         const model = monaco.editor.createModel(
