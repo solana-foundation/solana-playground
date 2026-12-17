@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import test, { describe } from "node:test";
+
+import {
+  assigneeEmailFor,
+  fileIssueWith,
+  issueFor,
+  linearWith,
+} from "./linear-ticket.mjs";
+
+const RELEASE = {
+  version: "20261217t101500",
+  actor: "octo",
+  runUrl: "https://github.com/o/r/actions/runs/1",
+  assigneeEmail: undefined,
+};
+
+/** A fake Linear that answers each query by the first word of its operation name */
+const linearFake = (answers) => {
+  const calls = [];
+  const linear = async (query, variables) => {
+    const operation = query.match(/^(query|mutation) (\w+)/)[2];
+    calls.push({ operation, variables });
+    return answers[operation];
+  };
+  return { linear, calls };
+};
+
+const TEAM = {
+  teams: {
+    nodes: [
+      {
+        id: "team-1",
+        labels: { nodes: [{ id: "label-1", name: "spg-deploy" }] },
+      },
+    ],
+  },
+};
+const CREATED = {
+  issueCreate: {
+    success: true,
+    issue: { identifier: "HOO-1", url: "https://linear/HOO-1" },
+  },
+};
+
+describe("issueFor", () => {
+  test("names the version and carries the four checklist items", () => {
+    const issue = issueFor(RELEASE);
+    assert.equal(issue.title, "Server release smoke: 20261217t101500");
+    assert.match(
+      issue.description,
+      /released by @octo \(\[run\]\(https:\/\/github.com\/o\/r\/actions\/runs\/1\)\)/
+    );
+    for (const item of ["SR-1", "SR-2", "SR-3", "SR-4"]) {
+      assert.match(issue.description, new RegExp(`- \\[ \\] ${item}\\.`));
+    }
+  });
+});
+
+describe("assigneeEmailFor", () => {
+  test("maps the actor through the JSON object", () => {
+    assert.equal(
+      assigneeEmailFor('{"octo":"octo@example.com"}')("octo"),
+      "octo@example.com"
+    );
+  });
+
+  test("leaves the issue unassigned for an unset, unknown or broken map", (t) => {
+    t.mock.method(console, "warn", () => undefined);
+    assert.equal(assigneeEmailFor(undefined)("octo"), undefined);
+    assert.equal(
+      assigneeEmailFor('{"other":"x@example.com"}')("octo"),
+      undefined
+    );
+    assert.equal(assigneeEmailFor("{not json")("octo"), undefined);
+  });
+});
+
+describe("fileIssueWith", () => {
+  test("files an Urgent issue in the project with the area label", async () => {
+    const { linear, calls } = linearFake({ Team: TEAM, Create: CREATED });
+    const issue = await fileIssueWith(linear)(RELEASE);
+    assert.deepEqual(issue, {
+      identifier: "HOO-1",
+      url: "https://linear/HOO-1",
+    });
+    const { input } = calls.find((c) => c.operation === "Create").variables;
+    assert.equal(input.teamId, "team-1");
+    assert.equal(input.projectId, "b85e8e2a-5ca4-449a-acda-70d1ccef68eb");
+    assert.equal(input.priority, 1);
+    assert.deepEqual(input.labelIds, ["label-1"]);
+    assert.equal("assigneeId" in input, false);
+  });
+
+  test("assigns the Linear user with the mapped email", async () => {
+    const { linear, calls } = linearFake({
+      Team: TEAM,
+      User: { users: { nodes: [{ id: "user-1" }] } },
+      Create: CREATED,
+    });
+    await fileIssueWith(linear)({
+      version: RELEASE.version,
+      actor: RELEASE.actor,
+      runUrl: RELEASE.runUrl,
+      assigneeEmail: "octo@example.com",
+    });
+    assert.equal(
+      calls.find((c) => c.operation === "Create").variables.input.assigneeId,
+      "user-1"
+    );
+  });
+
+  test("fails when Linear does not create the issue", async () => {
+    const { linear } = linearFake({
+      Team: TEAM,
+      Create: { issueCreate: { success: false, issue: null } },
+    });
+    await assert.rejects(fileIssueWith(linear)(RELEASE), /did not create/);
+  });
+});
+
+describe("linearWith", () => {
+  test("sends the key as Authorization and throws Linear's errors", async (t) => {
+    const fetchImpl = t.mock.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ errors: [{ message: "Authentication required" }] }),
+          {
+            status: 400,
+          }
+        )
+    );
+    await assert.rejects(
+      linearWith(fetchImpl)("made-up-key")("query Team { x }", {}),
+      /400: Authentication required/
+    );
+    assert.equal(
+      fetchImpl.mock.calls[0].arguments[1].headers.authorization,
+      "made-up-key"
+    );
+  });
+});
