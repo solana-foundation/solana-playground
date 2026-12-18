@@ -83,11 +83,11 @@ const tailOf = (text) => text.trim().split("\n").slice(-8).join("\n");
  * The run's settings from `env`. The server URL and key are required: without
  * them nothing can be checked, which is a broken job, not a notice.
  *
- * @param {Record<string, string | undefined>} env
  * @param {{ devnet: string, testnet: string }} endpoints each cluster's RPC
  *   unless `SMOKE_<CLUSTER>_RPC_URL` names another
+ * @param {Record<string, string | undefined>} env
  */
-export const readConfig = (env, endpoints) => {
+export const readConfig = (endpoints, env) => {
   const serverUrl = env.SMOKE_SERVER_URL?.trim();
   const apiKey = env.SMOKE_SERVER_API_KEY?.trim();
   if (!serverUrl || !apiKey) {
@@ -629,10 +629,10 @@ if (isMain()) {
       "../src/entities/cluster/model/endpoint.ts"
     );
     const verdict = await smokeWith(fetch)(
-      readConfig(process.env, {
-        devnet: Endpoint.DEVNET,
-        testnet: Endpoint.TESTNET,
-      })
+      readConfig(
+        { devnet: Endpoint.DEVNET, testnet: Endpoint.TESTNET },
+        process.env
+      )
     );
     if (verdict === "notice") {
       console.log(
