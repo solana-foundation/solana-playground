@@ -59,7 +59,7 @@ const MESSAGE_SHOWN = 200;
  * say what failed), else its keys. Other values are never shown, since they
  * may be anything.
  */
-const describeObject = (value: object) => {
+const describeObject = (value: object, kind: string) => {
   const { code, message } = value as { code?: unknown; message?: unknown };
   const shownCode =
     typeof code === "string" || typeof code === "number"
@@ -71,31 +71,46 @@ const describeObject = (value: object) => {
       oneLine.length > MESSAGE_SHOWN
         ? `${oneLine.slice(0, MESSAGE_SHOWN)}...`
         : oneLine;
-    return `an object (${shownCode ? `${shownCode}: ` : ""}${text})`;
+    return `${kind} (${shownCode ? `${shownCode}: ` : ""}${text})`;
   }
   const keys = Object.keys(value);
   const more = keys.length > KEYS_SHOWN ? ", ..." : "";
   const listed = keys.length
     ? `keys: ${keys.slice(0, KEYS_SHOWN).join(", ")}${more}`
     : "no keys";
-  return `an object (${shownCode ? `${shownCode}; ` : ""}${listed})`;
+  return `${kind} (${shownCode ? `${shownCode}; ` : ""}${listed})`;
+};
+
+/**
+ * "an object", or the built-in type its `[object X]` tag names ("an Event",
+ * "a Response"). The tag comes from the engine or `Symbol.toStringTag`, so a
+ * production build's minifier leaves it alone, unlike a class name.
+ */
+const kindOf = (tag: string) => {
+  const type = /^\[object (.+)\]$/.exec(tag)?.[1];
+  if (!type || type === "Object") return "an object";
+  return `${/^[AEIOU]/.test(type) ? "an" : "a"} ${type}`;
 };
 
 /**
  * How a message names a logged value: `null` and `undefined` by name, and an
- * object that is not an `Error` and has no `toString` of its own by
- * `describeObject`. Anything else, a string or an object whose `toString`
- * says what it is, is `undefined`: `toError` keeps it as it is. Reading the
- * object can throw (a getter, a revoked proxy, no prototype), and a logger
- * that throws loses the report, so such an object is named as unreadable.
+ * object that is not an `Error` and whose `String` is only its `[object X]`
+ * tag by `describeObject`. Anything else, a string or an object whose
+ * `toString` says what it is, is `undefined`: `toError` keeps it as it is.
+ * Reading the object can throw (a getter, a revoked proxy, no prototype),
+ * and a logger that throws loses the report, so such an object is named as
+ * unreadable.
  */
 const describeNonError = (value: unknown) => {
   if (value === null || value === undefined) return String(value);
-  if (typeof value !== "object" || value instanceof Error) return undefined;
+  if (typeof value !== "object") return undefined;
   try {
-    if (!String(value).startsWith("[object ")) return undefined;
-    return describeObject(value);
+    if (value instanceof Error) return undefined;
+    const tag = String(value);
+    if (!tag.startsWith("[object ")) return undefined;
+    return describeObject(value, kindOf(tag));
   } catch {
+    // Thrown by the value itself; the message says so, and `cause` keeps it
     return "an object that could not be read";
   }
 };
@@ -678,7 +693,7 @@ if (import.meta.vitest) {
       });
     });
 
-    describe("an error that is a plain object", () => {
+    describe("an error that is an object, not an Error", () => {
       it("should name an unhandled rejection's object by its own code and message", () => {
         createLogger("logger:global").panic(
           { code: 4001, message: "User rejected the request." },
@@ -708,14 +723,13 @@ if (import.meta.vitest) {
         expect(error?.message).not.toContain("s3cr3t");
       });
 
-      it("should name an object that is not an Error by its keys, not its class", () => {
-        // A class name is minified in a production build, so it says nothing
+      it("should name a built-in object's type from its tag", () => {
         createLogger("logger:global").panic(new Event("error"), {
           unhandled: true,
         });
 
-        expect(logged.entries[0].error?.message).toBe(
-          "a promise rejected with an object (keys: isTrusted) and nothing caught it"
+        expect(logged.entries[0].error?.message).toMatch(
+          /^a promise rejected with an Event \(/
         );
       });
 
@@ -763,6 +777,14 @@ if (import.meta.vitest) {
           }),
         ],
         ["no prototype", Object.create(null) as object],
+        [
+          "a revoked proxy",
+          (() => {
+            const { proxy, revoke } = Proxy.revocable({}, {});
+            revoke();
+            return proxy;
+          })(),
+        ],
       ])("should still log an object it cannot read: %s", (_, value) => {
         createLogger("logger:global").panic(value, { unhandled: true });
 
