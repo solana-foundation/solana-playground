@@ -54,6 +54,18 @@ const KEYS_SHOWN = 8;
 const MESSAGE_SHOWN = 200;
 
 /**
+ * `text` cut to whole words within `MESSAGE_SHOWN` characters, "..." marking
+ * the cut. Never inside a word: a key cut short is no longer long enough for
+ * the reporter's scrub to recognise and redact, so a word that does not fit
+ * goes whole, and one longer than the limit leaves only "...".
+ */
+const shortened = (text: string) => {
+  if (text.length <= MESSAGE_SHOWN) return text;
+  const cut = text.lastIndexOf(" ", MESSAGE_SHOWN);
+  return cut > 0 ? `${text.slice(0, cut)} ...` : "...";
+};
+
+/**
  * An object that is not an `Error`, as a message can name it: its own `code`
  * and `message` where it has them (a wallet's or an RPC's error object, which
  * say what failed), else its keys. Other values are never shown, since they
@@ -66,11 +78,7 @@ const describeObject = (value: object, kind: string) => {
       ? `code ${code}`
       : undefined;
   if (typeof message === "string" && message.trim()) {
-    const oneLine = message.replaceAll(/\s+/g, " ").trim();
-    const text =
-      oneLine.length > MESSAGE_SHOWN
-        ? `${oneLine.slice(0, MESSAGE_SHOWN)}...`
-        : oneLine;
+    const text = shortened(message.replaceAll(/\s+/g, " ").trim());
     return `${kind} (${shownCode ? `${shownCode}: ` : ""}${text})`;
   }
   const keys = Object.keys(value);
@@ -769,15 +777,30 @@ if (import.meta.vitest) {
         );
       });
 
-      it("should keep a long message to one line of 200 characters", () => {
+      it("should cut a long message to whole words within 200 characters, on one line", () => {
+        const key = "K".repeat(88);
         createLogger("logger:global").panic(
-          { message: `first\n${"x".repeat(300)}` },
+          { message: `first\n${"x".repeat(150)} ${"y".repeat(40)} ${key}` },
           { unhandled: true }
         );
 
         const message = logged.entries[0].error?.message ?? "";
-        expect(message).toContain(`(first ${"x".repeat(194)}...)`);
+        expect(message).toContain(
+          `(first ${"x".repeat(150)} ${"y".repeat(40)} ...)`
+        );
+        expect(message).not.toContain("K");
         expect(message).not.toContain("\n");
+      });
+
+      it("should drop a single word longer than 200 characters whole", () => {
+        createLogger("logger:global").panic(
+          { message: "K".repeat(300) },
+          { unhandled: true }
+        );
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (...) and nothing caught it"
+        );
       });
 
       it.each([
