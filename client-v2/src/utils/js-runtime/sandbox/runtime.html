@@ -10,7 +10,9 @@
       scripts (under /static/js/) that did not download, or our code that
       threw. A plain script ahead of the deferred entry, so it hears both.
       It stops listening once the page answers the handshake ("ready"), and
-      the page no longer listens on `window` after that anyway. The
+      the page no longer listens on `window` after that anyway. A URL is
+      read through an anchor, which resolves any string without throwing (an
+      empty `filename` resolves to this page), so no failure is swallowed. The
       explanation sits in this comment, which the production build strips;
       the script's own text is shipped as written.
     -->
@@ -26,15 +28,13 @@
             message: String(message).slice(0, 300),
           });
         };
+        var link = document.createElement("a");
         var ourPath = function (url) {
-          try {
-            var path = new URL(url).pathname;
-            return path.indexOf("/static/js/") === 0 ? path : null;
-          } catch (error) {
-            return null;
-          }
+          link.href = url || "";
+          var path = link.pathname;
+          return path.indexOf("/static/js/") === 0 ? path : undefined;
         };
-        var onError = function (event) {
+        var handleError = function (event) {
           var target = event.target;
           if (target && target.tagName === "SCRIPT") {
             var src = ourPath(target.src);
@@ -55,18 +55,18 @@
               ")"
           );
         };
-        var onMessage = function (event) {
+        var handleMessage = function (event) {
           if (
             event.source === parent &&
             event.data &&
             event.data.type === "ready"
           ) {
-            removeEventListener("error", onError, true);
-            removeEventListener("message", onMessage);
+            removeEventListener("error", handleError, true);
+            removeEventListener("message", handleMessage);
           }
         };
-        addEventListener("error", onError, true);
-        addEventListener("message", onMessage);
+        addEventListener("error", handleError, true);
+        addEventListener("message", handleMessage);
         post({ type: "runtime-page" });
       })();
     </script>
