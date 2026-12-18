@@ -1,0 +1,177 @@
+name: "Server: smoke"
+
+# Builds the Anchor template on the production build server and deploys it to
+# devnet and testnet, with no browser and no sign-in (postmortem HOO-3097,
+# action 8). Runs on a schedule, by hand, and from `server-release.yml` after
+# traffic moves. An alert or a notice posts to Slack when SLACK_BOT_TOKEN and
+# the channel variables are set, and only logs otherwise. client-v2/scripts/server-smoke.mjs
+# says what fails a run and what only reports. See docs/server-release.md.
+on:
+  schedule:
+    # Every two hours: a cluster change shows within one interval, and the
+    # build server's queue (PG_BUILD_QUEUE_LIMIT) is barely touched
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      trigger:
+        description: What started the run, for the report
+        type: string
+        default: release
+    secrets:
+      SMOKE_SERVER_API_KEY:
+        required: false
+      SMOKE_DEVNET_KEYPAIR:
+        required: false
+      SMOKE_TESTNET_KEYPAIR:
+        required: false
+      SMOKE_DEVNET_RPC_URL:
+        required: false
+      SMOKE_TESTNET_RPC_URL:
+        required: false
+      SLACK_BOT_TOKEN:
+        required: false
+      SERVICE_ACCOUNT:
+        required: false
+      GCP_KEY:
+        required: false
+      PROJECT_ID:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Build and deploy on the production server
+    runs-on: ubuntu-latest
+    # The script's own budget (RUN_BUDGET_MS) is shorter, so it reports first
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # GCP sign-in through Workload Identity Federation, to read the server's URL
+      id-token: write
+    # One run at a time: two would share the smoke wallets. GitHub keeps one
+    # waiting run and a newer one replaces it, so a release's smoke can be
+    # cancelled by a later dispatch; SR-2 then reruns this workflow by hand
+    concurrency:
+      group: server-smoke
+      cancel-in-progress: false
+    steps:
+      # Forks such as hoodieshq hold none of the secrets; a scheduled run there
+      # passes with a notice instead of failing every two hours
+      - name: Check the repository
+        id: repo
+        run: |
+          if [ "$GITHUB_REPOSITORY_ID" != "1003072868" ]; then
+            echo "::notice::Runs only in solana-foundation/solana-playground; $GITHUB_REPOSITORY checked nothing."
+            echo "armed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "armed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        if: steps.repo.outputs.armed == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/gcp-auth
+            client-v2/.nvmrc
+            client-v2/scripts/server-smoke.mjs
+            client-v2/src/entities/cluster/model/endpoint.ts
+            client-v2/src/frameworks/anchor/files/src/lib.rs
+            server/Dockerfile
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: steps.repo.outputs.armed == 'true'
+        with:
+          node-version-file: client-v2/.nvmrc
+
+      # The same Agave release, by the same checksum, as the build server's image
+      - name: Install the Solana CLI
+        if: steps.repo.outputs.armed == 'true'
+        run: |
+          version=$(sed -n 's/^ARG SOLANA_VERSION="\(.*\)"$/\1/p' server/Dockerfile)
+          sha256=$(sed -n 's/^ARG SOLANA_SHA256="\(.*\)"$/\1/p' server/Dockerfile)
+          if [ -z "$version" ] || [ -z "$sha256" ]; then
+            echo "::error::server/Dockerfile names no SOLANA_VERSION or SOLANA_SHA256"
+            exit 1
+          fi
+          curl --proto '=https' --tlsv1.2 -sSfLo "$RUNNER_TEMP/solana-release.tar.bz2" \
+            "https://github.com/anza-xyz/agave/releases/download/v${version}/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
+          echo "${sha256}  $RUNNER_TEMP/solana-release.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/solana-release.tar.bz2" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
+
+      # The production server unless SMOKE_SERVER_URL names another: App Engine
+      # gives its URL, so no tracked file names the host (OpenSpec
+      # client-v2-build-server-endpoint, "No source file names the production
+      # build server")
+      - name: Sign in to GCP
+        if: steps.repo.outputs.armed == 'true' && vars.SMOKE_SERVER_URL == ''
+        uses: ./.github/actions/gcp-auth # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.GCP_KEY }}
+          project_id: ${{ secrets.PROJECT_ID }}
+
+      - name: Find the build server
+        id: server
+        if: steps.repo.outputs.armed == 'true'
+        env:
+          CONFIGURED_URL: ${{ vars.SMOKE_SERVER_URL }}
+        run: |
+          if [ -n "$CONFIGURED_URL" ]; then
+            echo "url=$CONFIGURED_URL" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          host=$(gcloud app describe --format='value(defaultHostname)')
+          if [ -z "$host" ]; then
+            echo "::error::App Engine named no default hostname; set SMOKE_SERVER_URL"
+            exit 1
+          fi
+          echo "url=https://playground-server-dot-$host" >> "$GITHUB_OUTPUT"
+
+      - name: Build and deploy
+        id: smoke
+        if: steps.repo.outputs.armed == 'true'
+        env:
+          SMOKE_SERVER_URL: ${{ steps.server.outputs.url }}
+          SMOKE_SERVER_API_KEY: ${{ secrets.SMOKE_SERVER_API_KEY }}
+          SMOKE_DEVNET_KEYPAIR: ${{ secrets.SMOKE_DEVNET_KEYPAIR }}
+          SMOKE_TESTNET_KEYPAIR: ${{ secrets.SMOKE_TESTNET_KEYPAIR }}
+          # Secrets, not variables: a private RPC's URL carries its key, and
+          # this repository's logs are public
+          SMOKE_DEVNET_RPC_URL: ${{ secrets.SMOKE_DEVNET_RPC_URL }}
+          SMOKE_TESTNET_RPC_URL: ${{ secrets.SMOKE_TESTNET_RPC_URL }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_ALERTS_CHANNEL: ${{ vars.SLACK_ALERTS_CHANNEL }}
+          SLACK_NOTICES_CHANNEL: ${{ vars.SLACK_NOTICES_CHANNEL }}
+          SMOKE_TRIGGER: ${{ inputs.trigger || github.event_name }}
+        # The script takes the clusters' RPCs from Endpoint, a TypeScript enum
+        run: node --experimental-transform-types --no-warnings client-v2/scripts/server-smoke.mjs
+
+      # The script did not report: a setup step (GCP sign-in, the CLI's
+      # install) failed, the script crashed, or the job timed out or was
+      # cancelled. Alert anyway, or a broken schedule goes quiet in Slack
+      - name: Report a broken run
+        if: (failure() || cancelled()) && steps.repo.outputs.armed == 'true' && steps.smoke.outputs.reported != 'true'
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_ALERTS_CHANNEL: ${{ vars.SLACK_ALERTS_CHANNEL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$SLACK_BOT_TOKEN" ] || [ -z "$SLACK_ALERTS_CHANNEL" ]; then
+            echo "Slack is not configured; the failure stays in the log."
+            exit 0
+          fi
+          jq -n --arg channel "$SLACK_ALERTS_CHANNEL" \
+            --arg text "Server smoke did not finish: a setup step failed, or the run crashed, timed out or was cancelled."$'\n'"Run: $RUN_URL" \
+            '{channel: $channel, text: $text}' |
+            curl -sS --max-time 20 https://slack.com/api/chat.postMessage \
+              -H "authorization: Bearer $SLACK_BOT_TOKEN" \
+              -H "content-type: application/json; charset=utf-8" \
+              --data @- |
+            jq -e '.ok' > /dev/null || echo "::error::Slack refused the alert"

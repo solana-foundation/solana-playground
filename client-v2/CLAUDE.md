@@ -416,6 +416,17 @@ also apply every warning's autofix across the tree.
 
 ## Before a PR
 
+- **The developer tests the change by hand, before the merge and after.**
+  Before the merge, on a local build or a preview, walk the flows the change
+  touches; a change to build or deploy (`src/commands/build`,
+  `src/commands/deploy`, `src/features/deploy`, `src/features/build-server`,
+  `api/build-server.mjs`) also builds and deploys a program on devnet. After
+  the merge, once Vercel has deployed the commit, do the same on production
+  and say so in a comment on the PR. A client release has no checklist of its
+  own: this is it (postmortem HOO-3097). A break on production is an incident:
+  post it to the critical-alerts channel and roll back in Vercel. The
+  after-merge line of the PR checklist is ticked after the merge, so the merge
+  never waits on it.
 - **A test for a bug fails first.** Run it against the code before the fix
   and put the failing output, or the commit it failed at, in the PR
   description. A test that passes with the fix reverted proves nothing.
