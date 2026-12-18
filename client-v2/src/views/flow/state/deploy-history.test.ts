@@ -77,7 +77,7 @@ describe("PgDeployHistory", () => {
   });
 
   it("returns the record and notifies listeners where the storage refuses writes", () => {
-    // What `shared/lib/blocked-storage` puts in place of a blocked storage
+    // What `shared/lib/storage-fallback` puts in place of a blocked storage
     const refused = vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(() => {

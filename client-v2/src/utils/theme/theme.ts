@@ -123,7 +123,7 @@ export class PgTheme {
 
     // What is applied now stands in for what is stored when storage holds
     // nothing: a browser blocking site data saves no choice
-    // (`shared/lib/blocked-storage`), and changing the font alone must not
+    // (`shared/lib/storage-fallback`), and changing the font alone must not
     // reset the theme, nor the reverse
     const current = PgTheme._theme as ThemeInternal | undefined;
     const currentFont = PgTheme._font as Font | undefined;
@@ -205,7 +205,7 @@ export class PgTheme {
     document.documentElement.style.setProperty("--pg-font-code", codeFamily);
 
     // Save to storage. A browser that blocks site data refuses the write
-    // (`shared/lib/blocked-storage`): the theme still applies for this page
+    // (`shared/lib/storage-fallback`): the theme still applies for this page
     try {
       localStorage.setItem(this._THEME_KEY, this._theme.name);
       localStorage.setItem(this._FONT_KEY, this._font.family);

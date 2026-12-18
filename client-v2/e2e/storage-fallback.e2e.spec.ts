@@ -5,7 +5,7 @@ import { expect, LONG, newProjectPage, test } from "./fixtures";
 /**
  * A browser that blocks site data throws a SecurityError on the first read of
  * `window.localStorage` (HOO-3213, Sentry SOLANA-PLAYGROUND-4X), which left
- * the page blank. `shared/lib/blocked-storage` puts an empty storage that
+ * the page blank. `shared/lib/storage-fallback` puts an empty storage that
  * refuses writes in its place, before any module reads it.
  */
 
@@ -23,7 +23,7 @@ const blockStorage = (page: Page) =>
     }
   });
 
-test("blocked-storage: The app starts where the browser blocks localStorage", async ({
+test("storage-fallback: The app starts where the browser blocks localStorage", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -51,7 +51,11 @@ test("blocked-storage: The app starts where the browser blocks localStorage", as
   expect(errors).toEqual([]);
 });
 
-test("blocked-storage: Allowing analytics where the browser cannot save the choice", async ({
+// The writer whose refusal matters most: a stand-in that accepted the write
+// would start analytics on a choice that is gone on reload. Here, not in the
+// consent suite, because its tests each name a scenario of the
+// `analytics-consent` spec, which has none for blocked storage
+test("storage-fallback: Allowing analytics where the browser cannot save the choice", async ({
   page,
 }) => {
   const gtag: string[] = [];

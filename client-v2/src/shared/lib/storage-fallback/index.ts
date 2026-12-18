@@ -117,7 +117,7 @@ export const storageFallback: StorageFallback =
 if (import.meta.vitest) {
   const { describe, it, expect, afterEach } = import.meta.vitest;
 
-  describe("shared/lib/blocked-storage", () => {
+  describe("shared/lib/storage-fallback", () => {
     const denied = () => {
       throw new DOMException(
         "Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",

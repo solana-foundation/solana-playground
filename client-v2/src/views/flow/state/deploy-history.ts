@@ -1,6 +1,6 @@
 import { currentMonikerOf } from "@/entities/cluster";
-import { isRefusedWrite } from "@/shared/lib/blocked-storage";
 import { createLogger } from "@/shared/lib/logger";
+import { isRefusedWrite } from "@/shared/lib/storage-fallback";
 
 import type { Disposable } from "../../../utils";
 import {
@@ -70,7 +70,7 @@ export class PgDeployHistory {
       localStorage.setItem(KEY, JSON.stringify(all));
     } catch (e) {
       // A browser that blocks site data refuses every write
-      // (`shared/lib/blocked-storage`): the deploy happened, only its record is lost
+      // (`shared/lib/storage-fallback`): the deploy happened, only its record is lost
       if (!isRefusedWrite(e)) throw e;
       log.warn("deploy not recorded: storage refused the write", {
         context: { e },

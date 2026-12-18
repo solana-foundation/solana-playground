@@ -1,5 +1,5 @@
-import { isRefusedWrite } from "../../shared/lib/blocked-storage";
 import { createLogger } from "../../shared/lib/logger";
+import { isRefusedWrite } from "../../shared/lib/storage-fallback";
 import { PgCommon } from "../common";
 import type { GeneratableInstruction } from "./generator";
 import type { IdlAccount, IdlInstruction } from "./idl-types";
@@ -145,7 +145,7 @@ const saveAllInstructions = (ixs: SavedInstructions) => {
     storage.setItem(STORAGE_KEY, JSON.stringify(ixs));
   } catch (e) {
     // A browser that blocks site data refuses every write
-    // (`shared/lib/blocked-storage`): the form keeps its values for this page
+    // (`shared/lib/storage-fallback`): the form keeps its values for this page
     if (!isRefusedWrite(e)) throw e;
     log.warn("instructions not saved: storage refused the write", {
       context: { e },
@@ -163,7 +163,7 @@ if (import.meta.vitest) {
     });
 
     it("reads no instructions where the storage refuses writes", () => {
-      // What `shared/lib/blocked-storage` puts in place of a blocked storage
+      // What `shared/lib/storage-fallback` puts in place of a blocked storage
       vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
         throw new DOMException("blocked", "SecurityError");
       });

@@ -1,5 +1,5 @@
-import { isRefusedWrite } from "../../shared/lib/blocked-storage";
 import { createLogger } from "../../shared/lib/logger";
+import { isRefusedWrite } from "../../shared/lib/storage-fallback";
 import { PgCommon } from "../common";
 import type { Disposable, KeyOf, SyncOrAsync } from "../types";
 import { addInit, addOnDidChange, getChangePropName, PROPS } from "./common";
@@ -142,7 +142,7 @@ export function updatable<T extends Record<string, any>>(params: {
 
           // Runs in a timer, where a throw reaches no caller. A storage that
           // refuses the write, as a browser blocking site data does
-          // (`shared/lib/blocked-storage`) or a full quota, keeps the change
+          // (`shared/lib/storage-fallback`) or a full quota, keeps the change
           // for this page; anything else is a fault and is reported
           try {
             storage.write(updatableState);
@@ -473,7 +473,7 @@ if (import.meta.vitest) {
           defaultState: { blockExplorer: { name: "Solana Explorer" } },
           storage: {
             read: () => ({} as never),
-            // Where the browser blocks site data (`shared/lib/blocked-storage`)
+            // Where the browser blocks site data (`shared/lib/storage-fallback`)
             write: () => {
               throw new DOMException("blocked", "SecurityError");
             },
