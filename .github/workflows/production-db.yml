@@ -88,9 +88,11 @@ jobs:
             client-v2/db/migrations
 
       # A PR into master has its head in a fork as a rule, so the branch is
-      # looked up among the open PRs first, by head branch name, and read at
-      # the PR's head commit, which the base repository serves; then among
-      # this repository's branches.
+      # looked up among the open PRs, by head branch name, and read at the
+      # PR's head commit, which the base repository serves; and among this
+      # repository's branches. A fork's PR whose head branch shares a name
+      # with a branch here is refused as ambiguous, so nobody can stand in for
+      # a branch of this repository by naming a branch of their own after it.
       - name: Resolve the branch
         id: resolve
         env:
@@ -99,11 +101,23 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           git check-ref-format --branch "$BRANCH" >/dev/null || { echo "::error::not a branch name: $BRANCH"; exit 1; }
+          # The name goes into an API path unencoded
+          case "$BRANCH" in *[#%?]*) echo "::error::a branch name with #, % or ? is not supported: $BRANCH"; exit 1 ;; esac
+          # This repository's branch: its sha, nothing for a 404, any other
+          # error stops the step rather than reading as "no such branch"
+          if out=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>&1); then
+            here=$out
+          elif [[ "$out" == *"HTTP 404"* ]]; then
+            here=
+          else
+            echo "::error::looking up branch $BRANCH of $REPO: $out"
+            exit 1
+          fi
           # `master` is always this repository's, never a fork's branch of that name
           prs=
           if [ "$BRANCH" != master ]; then
             prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=master&per_page=100" \
-              --jq '.[] | select(.head.ref == env.BRANCH) | "\(.number) \(.head.sha) \(.head.label)"')
+              --jq '.[] | select(.head.ref == env.BRANCH) | "\(.number) \(.head.sha) \(.head.repo.full_name // "") \(.head.label)"')
           fi
           count=$(grep -c . <<<"$prs" || true)
           if [ "$count" -gt 1 ]; then
@@ -111,9 +125,14 @@ jobs:
             printf '%s\n' "$prs"
             exit 1
           elif [ "$count" -eq 1 ]; then
-            read -r number sha label <<<"$prs"
+            read -r number sha head_repo label <<<"$prs"
+            if [ -n "$here" ] && [ "$head_repo" != "$REPO" ]; then
+              echo "::error::$BRANCH names both a branch of $REPO and the head of PR #$number from $label: ambiguous, rename one of them"
+              exit 1
+            fi
             what="PR #$number ($label)"
-          elif sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null); then
+          elif [ -n "$here" ]; then
+            sha=$here
             what="Branch \`$BRANCH\`"
           else
             echo "::error::no open PR into master has the head branch $BRANCH, and $REPO has no such branch"
@@ -159,6 +178,7 @@ jobs:
       CLOUD_SQL_LOGIN_USER: ${{ vars.GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT }}
       DBMATE_MIGRATIONS_DIR: ${{ github.workspace }}/branch/client-v2/db/migrations
       DRY_RUN: ${{ inputs.dry_run }}
+      BRANCH: ${{ inputs.branch }}
       ADDED: ${{ needs.plan.outputs.added }}
     steps:
       - name: Check out master's scripts
@@ -169,8 +189,8 @@ jobs:
             .github/scripts
             client-v2/scripts/db
 
-      # The commit the plan job read, so a push to the branch after the
-      # approval changes nothing
+      # The commit the plan job read, so a push to the branch after the plan
+      # changes nothing
       - name: Check out the branch's migrations
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -201,10 +221,11 @@ jobs:
       - name: Install the Cloud SQL Auth Proxy
         run: bash .github/scripts/install-cloud-sql-proxy.sh
 
-      # Same version as preview.yml and preview-shared-db.yml; only this job
-      # checks the SHA-256 GitHub records for the release asset, since it runs
-      # dbmate with production's identity. A bump changes all three files and
-      # the hash here.
+      # Same version as every other workflow that installs dbmate (preview.yml,
+      # preview-shared-db.yml, reusable-client-v2.yml); only this job checks
+      # the SHA-256 GitHub records for the release asset, since it runs dbmate
+      # with production's identity. A bump changes all of them and the hash
+      # here.
       - name: Install dbmate
         run: |
           curl -fsSL -o /usr/local/bin/dbmate \
