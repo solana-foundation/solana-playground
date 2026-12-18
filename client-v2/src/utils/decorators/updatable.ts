@@ -75,7 +75,8 @@ export function updatable<T extends Record<string, any>>(params: {
         if (params.recursive) recursivelyDefineSetters(sClass, [prop]);
       }
 
-      if (!params.storage) return;
+      const { storage } = params;
+      if (!storage) return;
 
       // Recursively get all accessors
       const getAllAccessors = (
@@ -144,7 +145,7 @@ export function updatable<T extends Record<string, any>>(params: {
           // (`shared/lib/blocked-storage`) or a full quota, keeps the change
           // for this page; anything else is a fault and is reported
           try {
-            params.storage!.write(updatableState);
+            storage.write(updatableState);
           } catch (e) {
             if (isRefusedWrite(e)) {
               log.warn("state not saved: storage refused the write", {
