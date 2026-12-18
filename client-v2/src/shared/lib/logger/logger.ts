@@ -87,33 +87,40 @@ const describeObject = (value: object, kind: string) => {
  * production build's minifier leaves it alone, unlike a class name.
  */
 const kindOf = (tag: string) => {
-  const type = /^\[object (.+)\]$/.exec(tag)?.[1];
+  const type = /^\[object ([^\]]+)\]$/.exec(tag)?.[1];
   if (!type || type === "Object") return "an object";
   return `${/^[AEIOU]/.test(type) ? "an" : "a"} ${type}`;
 };
 
 /**
- * How a message names a logged value: `null` and `undefined` by name, and an
- * object that is not an `Error` and whose `String` is only its `[object X]`
- * tag by `describeObject`. Anything else, a string or an object whose
- * `toString` says what it is, is `undefined`: `toError` keeps it as it is.
- * Reading the object can throw (a getter, a revoked proxy, no prototype),
- * and a logger that throws loses the report, so such an object is named as
- * unreadable.
+ * How a message names a logged value: `null` and `undefined` by name, an
+ * array by its length, and an object that is not an `Error` and has no
+ * `toString` of its own (its `String` is its `[object X]` tag) by
+ * `describeObject`. Anything else, a string or an object whose `toString`
+ * says what it is, is `undefined`: `toError` keeps it as it is. Reading the
+ * object can throw (a getter, a revoked proxy), and a logger that throws
+ * loses the report, so such an object is named as unreadable.
  */
 const describeNonError = (value: unknown) => {
   if (value === null || value === undefined) return String(value);
   if (typeof value !== "object") return undefined;
   try {
     if (value instanceof Error) return undefined;
-    const tag = String(value);
-    if (!tag.startsWith("[object ")) return undefined;
+    if (Array.isArray(value)) return `an array of ${value.length} items`;
+    const tag = Object.prototype.toString.call(value);
+    if (stringOf(value) !== tag) return undefined;
     return describeObject(value, kindOf(tag));
   } catch {
-    // Thrown by the value itself; the message says so, and `cause` keeps it
+    // The value threw while it was read; `cause` still carries it
     return "an object that could not be read";
   }
 };
+
+/** `String(value)`, or its tag where the object has no `toString` (no prototype) */
+const stringOf = (value: object) =>
+  typeof (value as { toString?: unknown }).toString === "function"
+    ? String(value)
+    : Object.prototype.toString.call(value);
 
 /**
  * Retakes `target`'s stack at the log call, starting at the logger's caller.
@@ -776,7 +783,6 @@ if (import.meta.vitest) {
             },
           }),
         ],
-        ["no prototype", Object.create(null) as object],
         [
           "a revoked proxy",
           (() => {
@@ -800,6 +806,23 @@ if (import.meta.vitest) {
         );
 
         expect(logged.entries[0].error?.message).toBe("custom failure");
+      });
+
+      it("should name an object with no prototype by its keys", () => {
+        const bare = Object.assign(Object.create(null) as object, { id: 1 });
+        createLogger("logger:global").panic(bare, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (keys: id) and nothing caught it"
+        );
+      });
+
+      it("should name an array by its length", () => {
+        createLogger("logger:global").panic([{}, {}], { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an array of 2 items and nothing caught it"
+        );
       });
 
       it("should say an object has no keys", () => {
