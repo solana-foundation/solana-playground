@@ -23,7 +23,7 @@ if (
   storageFallback.unreplaced.length > 0
 ) {
   createLogger("app:blocked-storage").warn(
-    "site storage is blocked: settings last only until the page closes",
+    "site storage is blocked: nothing this page changes is saved",
     { context: storageFallback }
   );
 }

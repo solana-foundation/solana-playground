@@ -94,11 +94,25 @@ const installStorageFallback = (target: Window): StorageFallback => {
 };
 
 /**
+ * Whether a storage write threw because the storage refuses writes: blocked
+ * site data (this module's stand-in throws the same error) or a full quota.
+ * Such a write is expected to fail on some browsers; any other throw is a bug.
+ */
+export const isRefusedWrite = (error: unknown) =>
+  error instanceof DOMException &&
+  (error.name === "SecurityError" || error.name === "QuotaExceededError");
+
+/**
  * Installed as this module is imported. `index.tsx` imports it first, and it
  * imports nothing itself, so no module that reads storage while it is
  * imported can run before it.
  */
-export const storageFallback = installStorageFallback(window);
+export const storageFallback: StorageFallback =
+  // A worker or a Node test imports it too, through the writers that use
+  // `isRefusedWrite`, and has no window to guard
+  typeof window === "undefined"
+    ? { replaced: [], unreplaced: [] }
+    : installStorageFallback(window);
 
 if (import.meta.vitest) {
   const { describe, it, expect, afterEach } = import.meta.vitest;
@@ -153,6 +167,23 @@ if (import.meta.vitest) {
         expect.objectContaining({ name: "SecurityError" })
       );
       expect(target.localStorage.getItem("theme")).toBeNull();
+    });
+
+    it("tells a refused write from any other error", () => {
+      const target = blockedWindow(["localStorage"]);
+      installStorageFallback(target);
+      let refused: unknown;
+      try {
+        target.localStorage.setItem("theme", "dark");
+      } catch (error) {
+        refused = error;
+      }
+
+      expect(isRefusedWrite(refused)).toBe(true);
+      expect(
+        isRefusedWrite(new DOMException("full", "QuotaExceededError"))
+      ).toBe(true);
+      expect(isRefusedWrite(new TypeError("cyclic"))).toBe(false);
     });
 
     it("removes and clears without throwing, since it holds nothing", () => {
