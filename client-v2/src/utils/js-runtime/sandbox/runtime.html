@@ -3,6 +3,73 @@
   <head>
     <meta charset="utf-8" />
     <title>Solana Playground runtime</title>
+    <!--
+      Tells the page that this page arrived, then why the runtime failed
+      before its handshake, so a run fails at once with the cause
+      (`isRuntimePage` and `isStartupFailure` in `protocol.ts`): one of our
+      scripts (under /static/js/) that did not download, or our code that
+      threw. A plain script ahead of the deferred entry, so it hears both.
+      It stops listening once the page answers the handshake ("ready"), and
+      the page no longer listens on `window` after that anyway. A URL is
+      read through an anchor, which resolves any string without throwing (an
+      empty `filename` resolves to this page), so no failure is swallowed. The
+      explanation sits in this comment, which the production build strips;
+      the script's own text is shipped as written.
+    -->
+    <script>
+      (function () {
+        var post = function (message) {
+          parent.postMessage(message, "*");
+        };
+        var report = function (kind, message) {
+          post({
+            type: "startup-failed",
+            kind: kind,
+            message: String(message).slice(0, 300),
+          });
+        };
+        var link = document.createElement("a");
+        var ourPath = function (url) {
+          link.href = url || "";
+          var path = link.pathname;
+          return path.indexOf("/static/js/") === 0 ? path : undefined;
+        };
+        var handleError = function (event) {
+          var target = event.target;
+          if (target && target.tagName === "SCRIPT") {
+            var src = ourPath(target.src);
+            if (src) report("load", src);
+            return;
+          }
+          var file = ourPath(event.filename);
+          if (!file) return;
+          report(
+            "error",
+            (event.message || event.error) +
+              " (" +
+              file +
+              ":" +
+              event.lineno +
+              ":" +
+              event.colno +
+              ")"
+          );
+        };
+        var handleMessage = function (event) {
+          if (
+            event.source === parent &&
+            event.data &&
+            event.data.type === "ready"
+          ) {
+            removeEventListener("error", handleError, true);
+            removeEventListener("message", handleMessage);
+          }
+        };
+        addEventListener("error", handleError, true);
+        addEventListener("message", handleMessage);
+        post({ type: "runtime-page" });
+      })();
+    </script>
     <% for (const src of htmlWebpackPlugin.files.js) { %>
     <script defer crossorigin="anonymous" src="<%= src %>"></script>
     <% } %>
