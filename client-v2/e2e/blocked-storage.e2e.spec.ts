@@ -42,7 +42,6 @@ test("blocked-storage: The app starts where the browser blocks localStorage", as
       return localStorage.getItem("e2e");
     })
   ).toBe("kept");
-  expect(errors.filter((error) => error.startsWith("SecurityError"))).toEqual(
-    []
-  );
+  // Any uncaught error, not only the SecurityError: a fallback can fail differently
+  expect(errors).toEqual([]);
 });
