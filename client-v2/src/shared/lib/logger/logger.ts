@@ -36,13 +36,59 @@ export const toError = (value: unknown): Error =>
 const toErrorFor =
   (from: Namespace | "unhandled") =>
   (value: unknown): Error => {
-    if (value !== null && value !== undefined) return toError(value);
+    const what = describeNonError(value);
+    if (what === undefined) return toError(value);
     const message =
       from === "unhandled"
-        ? `a promise rejected with ${String(value)} and nothing caught it`
-        : `${from} logged ${String(value)} instead of an Error`;
+        ? `a promise rejected with ${what} and nothing caught it`
+        : `${from} logged ${what} instead of an Error`;
     return new Error(message, { cause: value });
   };
+
+/** Most keys an object's description lists */
+const KEYS_SHOWN = 8;
+
+/**
+ * A plain object, as a message can name it: its own `code` and `message`
+ * where it has them (a wallet's or an RPC's error object), else its keys,
+ * never their values, which may be anything. `String` made each one
+ * "[object Object]", which says nothing of where it came from (Sentry
+ * SOLANA-PLAYGROUND-Z, -2Q).
+ */
+const describeObject = (value: object) => {
+  const { code, message } = value as { code?: unknown; message?: unknown };
+  const kind = kindOf(value);
+  if (typeof message === "string" && message) {
+    const isCode = typeof code === "string" || typeof code === "number";
+    return `${kind} (${isCode ? `code ${code}: ` : ""}${message})`;
+  }
+  const keys = Object.keys(value);
+  if (!keys.length) return `${kind} (no keys)`;
+  const more = keys.length > KEYS_SHOWN ? ", ..." : "";
+  return `${kind} (keys: ${keys.slice(0, KEYS_SHOWN).join(", ")}${more})`;
+};
+
+/** "an object", or its class where it has one: "an Event" */
+const kindOf = (value: object) => {
+  const name = (value.constructor as { name?: unknown } | undefined)?.name;
+  if (typeof name !== "string" || !name || name === "Object") {
+    return "an object";
+  }
+  return `${/^[AEIOU]/.test(name) ? "an" : "a"} ${name}`;
+};
+
+/**
+ * How a message names a logged value that is not an `Error` and that
+ * `String` cannot describe: `null`, `undefined` or a plain object. Anything
+ * else, a string included, is `undefined`: `toError` keeps it as it is.
+ */
+const describeNonError = (value: unknown) => {
+  if (value === null || value === undefined) return String(value);
+  if (typeof value !== "object" || value instanceof Error) return undefined;
+  // One with a `toString` of its own already says what it is
+  if (!String(value).startsWith("[object ")) return undefined;
+  return describeObject(value);
+};
 
 /**
  * Retakes `target`'s stack at the log call, starting at the logger's caller.
@@ -619,6 +665,64 @@ if (import.meta.vitest) {
       expect(logged.entries[0]).toMatchObject({
         level: "warn",
         error: { message: "name taken", stack: error.stack },
+      });
+    });
+
+    describe("an error that is a plain object", () => {
+      it("should name an unhandled rejection's object by its own message, name and code", () => {
+        createLogger("logger:global").panic(
+          { code: 4001, message: "User rejected the request." },
+          { unhandled: true }
+        );
+
+        const { error } = logged.entries[0];
+        expect(error?.message).toBe(
+          "a promise rejected with an object (code 4001: User rejected the request.) and nothing caught it"
+        );
+        expect(error?.cause).toEqual({
+          code: 4001,
+          message: "User rejected the request.",
+        });
+      });
+
+      it("should list the keys of an object with no message, never their values", () => {
+        createLogger("wallet:connect").error({
+          isTrusted: true,
+          secret: "s3cr3t",
+        });
+
+        const { error } = logged.entries[0];
+        expect(error?.message).toBe(
+          "wallet:connect logged an object (keys: isTrusted, secret) instead of an Error"
+        );
+        expect(error?.message).not.toContain("s3cr3t");
+      });
+
+      it("should name an object's class", () => {
+        createLogger("logger:global").panic(new Event("error"), {
+          unhandled: true,
+        });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an Event (keys: isTrusted) and nothing caught it"
+        );
+      });
+
+      it("should keep an object's own toString", () => {
+        createLogger("logger:global").panic(
+          { toString: () => "custom failure" },
+          { unhandled: true }
+        );
+
+        expect(logged.entries[0].error?.message).toBe("custom failure");
+      });
+
+      it("should say an object has no keys", () => {
+        createLogger("logger:global").panic({}, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (no keys) and nothing caught it"
+        );
       });
     });
 
