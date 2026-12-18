@@ -41,7 +41,7 @@ const written = new Map<string, PatchApproval>();
  */
 const stranded = new Map<string, PatchApproval>();
 
-/** Cards whose file `can` cannot read now: reported once per outage, not per render */
+/** Cards whose file `can` cannot read for a reason other than no project open: reported once per outage, not per render */
 const unreadable = new Set<string>();
 
 /** Cards whose file `can` cannot read because no project is open: warned of once per outage */
@@ -247,8 +247,9 @@ export class PgPatchUndo {
         // project open (mid-switch, the last one deleted) is the known cause
         // and a state, not a fault, so it is logged; anything else is
         // reported. Undo comes back on the next render that can read the file
-        // Each is said once per card and outage, apart, so a warning about
-        // no project open never hides a later fault from the report
+        // The warning and the report each have their own once-per-outage
+        // set, so a warning about no project open never keeps a later fault
+        // from being reported.
         const [said, say] = isNoProjectOpen(error)
           ? [
               unopened,
@@ -271,7 +272,7 @@ export class PgPatchUndo {
         }
         return false;
       }
-      // Readable again: the next outage is said afresh
+      // Readable again: the next outage is warned of or reported again
       unreadable.delete(item.id);
       unopened.delete(item.id);
       // A stranded attempt whose write did land: the press finishes it

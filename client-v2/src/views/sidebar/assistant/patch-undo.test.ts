@@ -195,25 +195,45 @@ describe("PgPatchUndo", () => {
     ["no project open", PgWorkspace.errors.CURRENT_NOT_FOUND],
     ["no project list", PgWorkspace.errors.NOT_FOUND],
   ])(
-    "offers no Undo and reports nothing while there is %s",
+    // eslint-disable-next-line jest/valid-title -- %s names the case from the table above
+    "offers no Undo, warns once and reports nothing while there is %s",
     async (_, message) => {
       clearFailures();
       const card = await applied("old", "new");
       PgPatchUndo.wrote(card.id);
       const { bridge } = fakeBridge("new");
-      bridge.readFile = () => {
+      const { initLogger, memoryProvider, resetLogger } = await import(
+        "@/shared/lib/logger"
+      );
+      const logs = memoryProvider();
+      initLogger({ providers: [logs] });
+      const warnings = () =>
+        logs.entries.filter(
+          (e) => e.ns === "assistant:patch-undo" && e.level === "warn"
+        );
+      const unopened = () => {
         throw new Error(message);
       };
+      try {
+        bridge.readFile = unopened;
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+        expect(getFailures()).toEqual([]);
+        expect(warnings()).toHaveLength(1);
 
-      expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
-      expect(getFailures()).toEqual([]);
-
-      bridge.readFile = () => "new";
-      expect(PgPatchUndo.canWith(bridge)(card)).toBe(true);
+        // Readable again, then not: the next outage is warned of afresh
+        bridge.readFile = () => "new";
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(true);
+        bridge.readFile = unopened;
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+        expect(warnings()).toHaveLength(2);
+      } finally {
+        resetLogger();
+      }
     }
   );
 
-  it("still reports a read failure that follows one with no project open", async () => {
+  it("reports a read failure that follows one with no project open", async () => {
     clearFailures();
     const card = await applied("old", "new");
     PgPatchUndo.wrote(card.id);

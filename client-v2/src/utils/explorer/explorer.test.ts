@@ -224,10 +224,10 @@ describe("deleting a workspace that is not open", () => {
   });
 
   it("deletes it while no workspace is current", async () => {
-    // The list can hold workspaces with none current, as it does inside
-    // `deleteWorkspace` before it moves to another one, and sync's delete of
-    // a project tombstoned elsewhere runs then: the src-folder guard asked
-    // for the current workspace and threw "Current workspace not found".
+    // The stored list can hold workspaces with none current, and sync's
+    // delete of a project tombstoned on another device (`settleDeletes`)
+    // runs then: the src-folder guard asked for the current workspace and
+    // threw "Current workspace not found" (Sentry SOLANA-PLAYGROUND-1H).
     await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
     await PgExplorer.createWorkspace("beta", { files: files("beta") });
     const statics = PgExplorer as unknown as { _workspace: PgWorkspace };
@@ -243,7 +243,7 @@ describe("deleting a workspace that is not open", () => {
     expect(await PgExplorer.fs.exists("/alpha/")).toBe(false);
   });
 
-  it("still refuses to delete the current workspace's src folder", async () => {
+  it("refuses to delete the current workspace's src folder", async () => {
     await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
 
     await expect(PgExplorer.deleteItem("/alpha/src/")).rejects.toThrow(
@@ -251,7 +251,7 @@ describe("deleting a workspace that is not open", () => {
     );
   });
 
-  it("still refuses to delete a temporary view's src folder", async () => {
+  it("refuses to delete a temporary view's src folder", async () => {
     await PgExplorer.init({ files: [["/src/lib.rs", "temporary"]] });
     expect(PgExplorer.isTemporary).toBe(true);
 
