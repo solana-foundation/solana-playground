@@ -22,11 +22,13 @@ export const toError = (value: unknown): Error =>
   value instanceof Error ? value : new Error(String(value), { cause: value });
 
 /**
- * The `Error` a logged value becomes. `null` and `undefined` carry no message
- * and no stack, and `toError` turned them into "Error: null" with nothing to
- * say who logged them (Sentry SOLANA-PLAYGROUND-19, -1F, -1G); this message
- * names the namespace that logged one, or says that nothing caught it. The
- * logger method then restarts the stack of an `Error` made here at its caller
+ * The `Error` a logged value becomes. `null`, `undefined` and an object that
+ * is not an `Error` carry no message and no stack: `toError` turned them into
+ * "Error: null" or "Error: [object Object]" with nothing to say who logged
+ * them or what they were (Sentry SOLANA-PLAYGROUND-19, -1F, -1G, -Z, -2Q).
+ * This message names the namespace that logged one, or says that nothing
+ * caught it, and describes the value (`describeNonError`). The logger method
+ * then restarts the stack of an `Error` made here at its caller
  * (`stackBelow`).
  *
  * @param from the namespace that logged the value, or `unhandled` when the
@@ -36,13 +38,96 @@ export const toError = (value: unknown): Error =>
 const toErrorFor =
   (from: Namespace | "unhandled") =>
   (value: unknown): Error => {
-    if (value !== null && value !== undefined) return toError(value);
+    const what = describeNonError(value);
+    if (what === undefined) return toError(value);
     const message =
       from === "unhandled"
-        ? `a promise rejected with ${String(value)} and nothing caught it`
-        : `${from} logged ${String(value)} instead of an Error`;
+        ? `a promise rejected with ${what} and nothing caught it`
+        : `${from} logged ${what} instead of an Error`;
     return new Error(message, { cause: value });
   };
+
+/** Most keys an object's description lists */
+const KEYS_SHOWN = 8;
+
+/**
+ * `text` on one line. Never cut: the reporter's scrub masks a secret key only
+ * whole, so a key, or a list of its bytes, cut short here would reach Sentry
+ * unmasked. Sentry shortens a long title itself, after the scrub has run.
+ */
+const oneLine = (text: string) => text.replaceAll(/\s+/g, " ").trim();
+
+/**
+ * An object that is not an `Error`, as a message can name it: its `code` and
+ * `message`, own or inherited (a `CloseEvent`'s `code`), where it has them (a wallet's or an RPC's error object, which
+ * say what failed), else its keys. Other values are never shown, since they
+ * may be anything.
+ */
+const describeObject = (value: object, kind: string) => {
+  const { code, message } = value as { code?: unknown; message?: unknown };
+  const shownCode =
+    typeof code === "string" || typeof code === "number"
+      ? `code ${oneLine(String(code))}`
+      : undefined;
+  if (typeof message === "string" && message.trim()) {
+    const text = oneLine(message);
+    return `${kind} (${shownCode ? `${shownCode}: ` : ""}${text})`;
+  }
+  const keys = Object.keys(value);
+  const more = keys.length > KEYS_SHOWN ? ", ..." : "";
+  const listed = keys.length
+    ? `keys: ${keys.slice(0, KEYS_SHOWN).map(oneLine).join(", ")}${more}`
+    : "no keys";
+  return `${kind} (${shownCode ? `${shownCode}; ` : ""}${listed})`;
+};
+
+/**
+ * "an object", or the built-in type its `[object X]` tag names ("an Event",
+ * "a Response"). The tag comes from the engine or `Symbol.toStringTag`, so a
+ * production build's minifier leaves it alone, unlike a class name.
+ */
+const kindOf = (tag: string) => {
+  const type = /^\[object ([^\]]+)\]$/.exec(tag)?.[1];
+  if (!type || type === "Object") return "an object";
+  return `${/^[AEIO]/.test(type) ? "an" : "a"} ${oneLine(type)}`;
+};
+
+/**
+ * How a message names a logged value: `null` and `undefined` by name, an
+ * array by its length, a typed array by its size, and any other object that
+ * is not an `Error` and whose `String` is only its `[object X]` tag by
+ * `describeObject`. Anything else, a string or an object whose `toString`
+ * (its own or inherited) says more than the tag, is `undefined`: `toError`
+ * keeps it as it is. Reading the
+ * object can throw (a getter, a revoked proxy), and a logger that throws
+ * loses the report, so such an object is named as unreadable.
+ */
+const describeNonError = (value: unknown) => {
+  if (value === null || value === undefined) return String(value);
+  if (typeof value !== "object") return undefined;
+  try {
+    if (value instanceof Error) return undefined;
+    if (Array.isArray(value)) return `an array of ${value.length} items`;
+    // Its `String` lists every byte, and a logged key is bytes
+    if (ArrayBuffer.isView(value)) {
+      return `${kindOf(Object.prototype.toString.call(value))} of ${
+        value.byteLength
+      } bytes`;
+    }
+    const tag = Object.prototype.toString.call(value);
+    if (stringOf(value) !== tag) return undefined;
+    return describeObject(value, kindOf(tag));
+  } catch {
+    // The value threw while it was read; `cause` still carries it
+    return "an object that could not be read";
+  }
+};
+
+/** `String(value)`, or its tag where the object has no `toString` (no prototype) */
+const stringOf = (value: object) =>
+  typeof (value as { toString?: unknown }).toString === "function"
+    ? String(value)
+    : Object.prototype.toString.call(value);
 
 /**
  * Retakes `target`'s stack at the log call, starting at the logger's caller.
@@ -619,6 +704,88 @@ if (import.meta.vitest) {
       expect(logged.entries[0]).toMatchObject({
         level: "warn",
         error: { message: "name taken", stack: error.stack },
+      });
+    });
+
+    describe("an error that is an object, not an Error", () => {
+      it("should name a built-in object's type from its tag", () => {
+        createLogger("logger:global").panic(new Event("error"), {
+          unhandled: true,
+        });
+
+        expect(logged.entries[0].error?.message).toMatch(
+          /^a promise rejected with an Event \(/
+        );
+      });
+
+      it("should list at most eight keys", () => {
+        const many = Object.fromEntries(
+          Array.from({ length: 10 }, (_, i) => [`k${i}`, i])
+        );
+        createLogger("logger:global").panic(many, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (keys: k0, k1, k2, k3, k4, k5, k6, k7, ...) and nothing caught it"
+        );
+      });
+
+      it("should keep a code with no message beside the keys", () => {
+        createLogger("logger:global").panic(
+          { code: "ECONNRESET", data: 1 },
+          { unhandled: true }
+        );
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (code ECONNRESET; keys: code, data) and nothing caught it"
+        );
+      });
+
+      it("should still log an object whose getter throws", () => {
+        const value = Object.defineProperty({}, "message", {
+          enumerable: true,
+          get: () => {
+            throw new Error("getter");
+          },
+        });
+        createLogger("logger:global").panic(value, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object that could not be read and nothing caught it"
+        );
+      });
+
+      it("should keep an object's own toString", () => {
+        createLogger("logger:global").panic(
+          { toString: () => "custom failure" },
+          { unhandled: true }
+        );
+
+        expect(logged.entries[0].error?.message).toBe("custom failure");
+      });
+
+      it("should name an object with no prototype by its keys", () => {
+        const bare = Object.assign(Object.create(null) as object, { id: 1 });
+        createLogger("logger:global").panic(bare, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (keys: id) and nothing caught it"
+        );
+      });
+
+      it("should name an array by its length", () => {
+        createLogger("logger:global").panic([{}, {}], { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an array of 2 items and nothing caught it"
+        );
+      });
+
+      it("should say an object has no keys", () => {
+        createLogger("logger:global").panic({}, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (no keys) and nothing caught it"
+        );
       });
     });
 
