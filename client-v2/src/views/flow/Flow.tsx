@@ -75,6 +75,7 @@ import StageBar from "./header/StageBar";
 import LeftPanel from "./left/LeftPanel";
 import StageRouter from "./stages/StageRouter";
 import { PgDeployHistory } from "./state/deploy-history";
+import { PgProgramCloses } from "./state/program-closes";
 import type { FlowState } from "./state/stage";
 import { INITIAL_FLOW_STATE, PgFlow } from "./state/stage";
 import { useStagesOffered } from "./use-stages-offered";
@@ -292,6 +293,7 @@ const FlowFrame = () => {
     const subs = [
       PgFlow.init(),
       PgDeployHistory.init(),
+      PgProgramCloses.init(),
       PgFlow.onDidChange(setState),
     ];
     return () => subs.forEach((s) => s.dispose());

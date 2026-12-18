@@ -4,6 +4,14 @@ import { rateLimitOf } from "@/shared/lib/rpc-rate-limit";
 
 import type { WalletOption } from "../../utils";
 import { PgCommon, PgConnection, PgTx, PgWallet, PgWeb3 } from "../../utils";
+import {
+  awaitAnswerWith,
+  MAX_WRITES_PER_SECOND,
+  nextBackoff,
+  paceFor,
+  START_WRITES_PER_SECOND,
+  UnansweredWriteError,
+} from "./pacing";
 
 const log = createLogger("commands:deploy");
 
@@ -14,66 +22,8 @@ const log = createLogger("commands:deploy");
  */
 type SendOption = WalletOption & { connection?: PgWeb3.Connection };
 
-// The write rates are guesses for an RPC whose cluster has no send cap (`PgConnection.getSendTxPerSecond`)
-
-/** Buffer writes per second across all workers when a load starts */
-const START_WRITES_PER_SECOND = 4;
-
-/** The rate a run of rate limits halves it down to */
-const MIN_WRITES_PER_SECOND = 1;
-
-/** The rate a run of landed writes raises it up to, when the cluster has no send cap */
-const MAX_WRITES_PER_SECOND = 20;
-
-/** Writes per second added after {@link WRITES_PER_STEP} landed writes in a row */
-const WRITES_PER_SECOND_STEP = 1;
-
-const WRITES_PER_STEP = 10;
-
 /** Workers enough to reach {@link MAX_WRITES_PER_SECOND} at a few hundred ms per send */
 const LOAD_CONCURRENCY = 4;
-
-/** A worker's first pause after a failed write that is not a parsed 429; each failure in a row doubles it */
-const FAILED_WRITE_BACKOFF_MS = 500;
-
-const MAX_FAILED_WRITE_BACKOFF_MS = 8000;
-
-/**
- * A pace shared by all workers, starting at `startPerSecond`: `turnIn` is the ms a caller waits so turns come
- * `1000 / rate` ms apart; a rate limit halves the rate, and {@link WRITES_PER_STEP} landed writes in a row raise it
- * up to `maxPerSecond`.
- */
-const paceFor = (maxPerSecond: number) => (startPerSecond: number) => {
-  let perSecond = startPerSecond;
-  let landedInRow = 0;
-  let next = 0;
-  return {
-    turnIn: () => {
-      const now = Date.now();
-      const at = Math.max(now, next);
-      next = at + 1000 / perSecond;
-      return at - now;
-    },
-    recordWrite: () => {
-      landedInRow++;
-      if (landedInRow < WRITES_PER_STEP) return;
-      landedInRow = 0;
-      // A start above the ceiling is kept, not lowered by a landed write
-      if (perSecond >= maxPerSecond) return;
-      perSecond = Math.min(perSecond + WRITES_PER_SECOND_STEP, maxPerSecond);
-    },
-    recordFailure: () => {
-      landedInRow = 0;
-    },
-    recordRateLimit: () => {
-      landedInRow = 0;
-      perSecond = Math.max(
-        perSecond / 2,
-        Math.min(perSecond, MIN_WRITES_PER_SECOND)
-      );
-    },
-  };
-};
 
 /** A connection to the same RPC on which web3.js does not retry a 429 itself, so the pace sees the first one */
 const withoutRetryOnRateLimit = (connection: PgWeb3.Connection) =>
@@ -86,13 +36,6 @@ const pauseWith =
       if (!abortController?.signal.aborted) throw e;
     });
 
-/** The pause after `previous` ms, for one more failed write in a row */
-const nextBackoff = (previous: number) =>
-  Math.min(
-    previous ? previous * 2 : FAILED_WRITE_BACKOFF_MS,
-    MAX_FAILED_WRITE_BACKOFF_MS
-  );
-
 /**
  * How long a buffer write may wait for an answer before it counts as refused. A send is at most 1 + `PgTx`'s
  * `MAX_FRESH_BLOCKHASH_SENDS` `sendRawTransaction` calls with their blockhash fetches and a slot's sleep between the
@@ -100,57 +43,6 @@ const nextBackoff = (previous: number) =>
  * after the `SLOW_RUN_MS` notice.
  */
 const WRITE_ANSWER_TIMEOUT_MS = 20_000;
-
-/** A buffer write that got no answer within {@link WRITE_ANSWER_TIMEOUT_MS} */
-class UnansweredWriteError extends Error {}
-
-/**
- * `send`, or a rejection with {@link UnansweredWriteError} once `ms` pass, or with the stop's reason once
- * `abortController` aborts. The request is not aborted: `PgTx.send` goes on, fresh-blockhash resends included. A write
- * that lands late is found by a later buffer read, and may already have been sent again (a second fee), so its late
- * outcome goes to the debug log only.
- */
-const awaitAnswerWith =
-  (ms: number) =>
-  (abortController: AbortController | undefined) =>
-  <T>(send: Promise<T>) =>
-    new Promise<T>((resolve, reject) => {
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        reject(new UnansweredWriteError(`No answer in ${ms / 1000} s`));
-      }, ms);
-      const signal = abortController?.signal;
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(signal?.reason);
-      };
-      if (signal?.aborted) onAbort();
-      signal?.addEventListener("abort", onAbort, { once: true });
-      send
-        .then(
-          (value) => {
-            if (timedOut) {
-              log.debug("A buffer write answered after its time limit", {
-                context: { ms },
-              });
-            }
-            resolve(value);
-          },
-          (e: unknown) => {
-            if (timedOut) {
-              log.debug("A buffer write failed after its time limit", {
-                context: { ms, error: toError(e).message },
-              });
-            }
-            reject(e);
-          }
-        )
-        .finally(() => {
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", onAbort);
-        });
-    });
 
 /** Rounds in a row in which no missing chunk lands before `loadBuffer` gives up, so a refusing RPC cannot hang a deploy */
 const MAX_STALLED_ROUNDS = 5;
