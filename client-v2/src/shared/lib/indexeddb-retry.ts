@@ -1,3 +1,5 @@
+import { isSiteDataBlocked } from "./blocked-storage";
+
 /**
  * Failures that mean the connection is gone rather than the request being
  * wrong: the browser closed it (`InvalidStateError`), aborted its
@@ -108,15 +110,20 @@ export const openRefused = (name: string, cause: unknown) =>
   );
 
 /**
- * What `open` returns, throwing `DatabaseOpenRefusedError`, with the
- * browser's error as its cause, where the browser refuses the page IndexedDB
- * at all: with site data blocked, Chrome and Firefox throw a SecurityError
- * from `indexedDB.open` itself (HOO-3243). Named here, at the open, so no
- * other SecurityError reads as one (`isOpenRefused`).
+ * What `open` returns, throwing `DatabaseOpenRefusedError` where the browser
+ * refuses the page IndexedDB (HOO-3243). Chrome with site data blocked does
+ * not refuse at the call: the open fails later, as an `UnknownError` that
+ * reads like any other, so a page whose site data is blocked
+ * (`isSiteDataBlocked`) does not open at all. A browser that refuses at the
+ * call throws a SecurityError, named here with it as the cause. Named at the
+ * open, so no other error reads as a refusal (`isOpenRefused`).
  */
 const namingRefusalOf =
   (name: string) =>
   (open: () => IDBOpenDBRequest): IDBOpenDBRequest => {
+    if (isSiteDataBlocked()) {
+      throw openRefused(name, new Error("The browser blocks site data"));
+    }
     try {
       return open();
     } catch (error) {
@@ -261,6 +268,24 @@ if (import.meta.vitest) {
 
         expect(isOpenRefused(thrown)).toBe(true);
         expect(thrown).toHaveProperty("cause", denied);
+      });
+
+      it("refuses without opening where the browser blocks site data", async () => {
+        const { storageFallback } = await import("./blocked-storage");
+        const open = vi.fn();
+        vi.stubGlobal("indexedDB", { open });
+        storageFallback.replaced.push("localStorage");
+        try {
+          expect(() => openDatabase("files")).toThrow(
+            expect.objectContaining({ name: "DatabaseOpenRefusedError" })
+          );
+          expect(() => openDatabaseWith(1)("wallet")).toThrow(
+            expect.objectContaining({ name: "DatabaseOpenRefusedError" })
+          );
+          expect(open).not.toHaveBeenCalled();
+        } finally {
+          storageFallback.replaced.length = 0;
+        }
       });
 
       it("throws any other error from the open as it is", () => {
