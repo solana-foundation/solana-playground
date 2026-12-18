@@ -94,10 +94,11 @@ const kindOf = (tag: string) => {
 
 /**
  * How a message names a logged value: `null` and `undefined` by name, an
- * array by its length, a typed array by its size, and an object that is not an `Error` and has no
- * `toString` of its own (its `String` is its `[object X]` tag) by
+ * array by its length, a typed array by its size, and any other object that
+ * is not an `Error` and whose `String` is only its `[object X]` tag by
  * `describeObject`. Anything else, a string or an object whose `toString`
- * says what it is, is `undefined`: `toError` keeps it as it is. Reading the
+ * (its own or inherited) says more than the tag, is `undefined`: `toError`
+ * keeps it as it is. Reading the
  * object can throw (a getter, a revoked proxy), and a logger that throws
  * loses the report, so such an object is named as unreadable.
  */
