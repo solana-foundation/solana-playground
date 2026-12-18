@@ -14,6 +14,19 @@ export const DEPLOY_STAGES = {
   confirming: "Confirming",
 } as const;
 
+/** The stages of a deploy that sends the last build */
+const SEND_STAGES: readonly string[] = [
+  DEPLOY_STAGES.buffer,
+  DEPLOY_STAGES.deploying,
+  DEPLOY_STAGES.confirming,
+];
+
+/** The stages of a deploy that builds first */
+const BUILD_AND_SEND_STAGES: readonly string[] = [
+  DEPLOY_STAGES.building,
+  ...SEND_STAGES,
+];
+
 /** Lamports kept for transaction fees on top of the rent a deploy locks */
 const FEE_HEADROOM = 20_000_000;
 
@@ -254,13 +267,7 @@ export const runDeploy = async (
       if (before < estimate) return short(before, estimate);
     }
 
-    const labelsFor = (building: boolean) => [
-      ...(building ? [DEPLOY_STAGES.building] : []),
-      DEPLOY_STAGES.buffer,
-      DEPLOY_STAGES.deploying,
-      DEPLOY_STAGES.confirming,
-    ];
-    let labels = labelsFor(stale);
+    let labels = stale ? BUILD_AND_SEND_STAGES : SEND_STAGES;
     let index = 0;
     const stage = (label: string) => {
       current = label;
@@ -299,7 +306,7 @@ export const runDeploy = async (
     // build, the card builds it itself, once, as it builds a stale program.
     // Nothing was sent and no stage has shown, so the count is set afresh.
     if (!fetched.ok && !stale) {
-      labels = labelsFor(true);
+      labels = BUILD_AND_SEND_STAGES;
       const stopped = await build();
       if (stopped) return stopped;
       fetched = await port.bytes();
