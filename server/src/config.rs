@@ -31,8 +31,8 @@ pub struct Config {
     /// How many build requests may wait for a slot, and for how long
     pub build_queue: QueueLimits,
     /// Who runs the compiler: `PG_BUILD_USER`, a user the server reaches through `sudo`, which
-    /// the image sets. Unset or empty, the server builds as itself, with no second user between
-    /// a build and the server's files: for local runs, and logged as an error at startup
+    /// the image sets. Unset or empty, it reads as [`Builder::Server`], which only tests build
+    /// with: the server refuses to start on it
     pub builder: Builder,
     /// Keys the build, deploy and unstable routes accept in `x-api-key`, if
     /// any: `PG_API_KEYS`, comma-separated, one per client, or, only when it

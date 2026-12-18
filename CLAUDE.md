@@ -217,7 +217,7 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `solpg-build` through `sudo` and `server/build-user/`, under Landlock
   (`src/processes/landlock_build.rs`, not the unstable routes' `sandbox.rs`),
   which lets a build read only the toolchain and write only its slot and
-  program directory. The server refuses to start where Landlock does not hold; CI's `Image server` job runs
+  program directory. The server refuses to start where Landlock does not hold, and without `PG_BUILD_USER`; CI's `Image server` job runs
   `server/build-user/probe.sh` against the image.
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says
   otherwise.** The local `wasm/*/pkg` deps that `REAL_WASM_MARKERS` names
