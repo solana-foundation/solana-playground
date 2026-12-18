@@ -8,6 +8,7 @@ import {
   clearFailures,
   getFailures,
 } from "@/features/persistence/model/diagnostics";
+import { PgWorkspace } from "@/utils/explorer/workspace";
 
 import type { PlaygroundBridge } from "./bridge/playground-bridge";
 import { PgPatchUndo } from "./patch-undo";
@@ -188,6 +189,68 @@ describe("PgPatchUndo", () => {
     };
     expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
     expect(getFailures()).toHaveLength(2);
+  });
+
+  it.each([
+    ["no project open", PgWorkspace.errors.CURRENT_NOT_FOUND],
+    ["no project list", PgWorkspace.errors.NOT_FOUND],
+  ])(
+    // eslint-disable-next-line jest/valid-title -- %s names the case from the table above
+    "offers no Undo, warns once and reports nothing while there is %s",
+    async (_, message) => {
+      clearFailures();
+      const card = await applied("old", "new");
+      PgPatchUndo.wrote(card.id);
+      const { bridge } = fakeBridge("new");
+      const { initLogger, memoryProvider, resetLogger } = await import(
+        "@/shared/lib/logger"
+      );
+      const logs = memoryProvider();
+      initLogger({ providers: [logs] });
+      const warnings = () =>
+        logs.entries.filter(
+          (e) => e.ns === "assistant:patch-undo" && e.level === "warn"
+        );
+      const unopened = () => {
+        throw new Error(message);
+      };
+      try {
+        bridge.readFile = unopened;
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+        expect(getFailures()).toEqual([]);
+        expect(warnings()).toHaveLength(1);
+
+        // Readable again, then not: the next outage is warned of afresh
+        bridge.readFile = () => "new";
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(true);
+        bridge.readFile = unopened;
+        expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+        expect(warnings()).toHaveLength(2);
+      } finally {
+        resetLogger();
+      }
+    }
+  );
+
+  it("reports a read failure that follows one with no project open", async () => {
+    clearFailures();
+    const card = await applied("old", "new");
+    PgPatchUndo.wrote(card.id);
+    const { bridge } = fakeBridge("new");
+    bridge.readFile = () => {
+      throw new Error(PgWorkspace.errors.CURRENT_NOT_FOUND);
+    };
+    expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+
+    bridge.readFile = () => {
+      throw new Error("disk read failed");
+    };
+    expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+
+    expect(getFailures().map((f) => f.what)).toEqual([
+      expect.stringContaining("src/lib.rs"),
+    ]);
   });
 
   it("writes nothing over an edit made after Apply, and says so", async () => {
