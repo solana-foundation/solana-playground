@@ -95,6 +95,17 @@ export const isOpenTimeout = (error: unknown) =>
   (error as { name?: unknown }).name === OPEN_TIMEOUT;
 
 /**
+ * Whether an IndexedDB open failed because the browser refuses the page
+ * IndexedDB at all: with site data blocked, Chrome and Firefox throw a
+ * SecurityError from `indexedDB.open` (HOO-3243). A browser setting, not a
+ * defect: callers log it rather than report it.
+ */
+export const isAccessDenied = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { name?: unknown }).name === "SecurityError";
+
+/**
  * `opening`, or `openTimedOut(message)` once the caller has waited `ms`.
  * Only the caller stops waiting: the open goes on, so its owner can keep it
  * for the next caller rather than close a connection that answered late.
