@@ -170,8 +170,7 @@ const maskRelativeUrl = (text: string) => {
 const maskUrlsIn = (text: string) =>
   isWholeUrl(text) ? maskedUrl(text) : maskRelativeUrl(maskFoundUrls(text));
 
-/** `text` with every secret key and URL secret the scrub knows masked */
-export const redactText = (text: string) =>
+const redactText = (text: string) =>
   SECRET_PATTERNS.reduce(
     (scrubbed, [pattern, replacement]) =>
       scrubbed.replace(pattern, replacement),

@@ -15,9 +15,9 @@ the object's string conversion, `[object Object]`, and kept the object only as
   object), else by its keys, never their values; a built-in by its
   `[object X]` tag; an array by its length; a typed array by its type and
   size, never its bytes.
-- A `code`, a `message` and each key are kept to one line, masked by the
-  reporter's scrub, then cut to whole words (200 characters, 40 for a key),
-  so no part of a secret key that the scrub would have masked survives a cut.
+- A `code`, a `message` and each key are kept to one line and never cut: the
+  reporter's scrub masks a secret key only whole, so a cut could leave part
+  of one unmasked. Sentry shortens a long title itself, after the scrub.
 - An object that throws while it is read is named as unreadable; the logger
   never throws while it describes a value.
 - No telemetry event is added, renamed or removed.

@@ -223,11 +223,8 @@ with <description> and nothing caught it`:
   parentheses its `code` and `message`, own or inherited, where it has a
   message (`code 4001: User rejected the request.`), else its `code` and its
   keys, at most eight, never their values (`keys: isTrusted`), or `no keys`.
-  Each `code`, `message`, key and tag type is put on one line, has every
-  secret the reporter's scrub knows masked, and is then cut at the last space
-  within its limit, `...` marking the cut, or shown as `...` when its first
-  word is longer: 200 characters for a `code` or `message`, 40 for a key or a
-  tag type.
+  Each `code`, `message`, key and tag type is put on one line and never cut,
+  so the reporter's scrub sees a secret key whole and masks it.
 - An object that throws while it is read: `an object that could not be read`.
 
 An object whose string conversion says more than its tag keeps that
@@ -275,26 +272,12 @@ value.
 - **THEN** the message is `wallet:connect logged a Uint8Array of 3 bytes
   instead of an Error`
 
-#### Scenario: A long key in a message is masked, not cut
+#### Scenario: A long message is kept whole for the scrub
 
-- **WHEN** an object's `message` holds words and then an 88-character hex key,
-  past 200 characters
-- **THEN** the description masks the key as `[redacted]` and holds no part of
-  it
-
-#### Scenario: A long message would cut a key's bytes short
-
-- **WHEN** an object's `message` holds a few words and then a secret key
-  written as 64 comma-separated bytes, past 200 characters
-- **THEN** the description shows `[redacted]` and none of the key's bytes
-
-#### Scenario: A code and keys are kept short
-
-- **WHEN** a logger bound to `wallet:connect` logs an object whose `code` is
-  300 characters of words and, besides `code`, a key of 52 characters with no
-  space
-- **THEN** the description keeps the `code`'s whole words up to 200
-  characters, ended by `...`, and lists the keys as `code, ...`
+- **WHEN** an object's `message` holds words on two lines and then an
+  88-character hex key, past 200 characters in all
+- **THEN** the description holds the whole message on one line, the key
+  included, for the reporter's scrub to mask
 
 #### Scenario: An object throws while it is read
 
