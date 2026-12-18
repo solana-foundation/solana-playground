@@ -6,27 +6,31 @@
 // spends only fees, so a wallet funded once lasts many runs; it warns before
 // it runs dry.
 //
-//   node scripts/server-smoke.mjs
+//   node --experimental-transform-types scripts/server-smoke.mjs
 //
 // Reads the environment (all names below), runs `solana` and `solana-keygen`
-// from PATH, and exits 1 only on a failure the team must act on (`alert`).
-// A cluster that is down, a wallet the faucet has not refilled, or a cluster
-// with no keypair is a `notice`: reported, exit 0, because a red run for
-// someone else's outage teaches people to ignore red runs.
+// from PATH, and exits 1 on a failure the team must act on (`alert`: a broken
+// build or deploy, a close that strands rent, a missing keypair) or when the
+// run could not start. What `verdictOf` calls a `notice` (a cluster or the
+// server too busy or down to check, a wallet too low for a deploy, buffer rent
+// left behind, a wallet close to empty) is reported with exit 0, because a red
+// run for someone else's outage teaches people to ignore red runs.
 //
 // SMOKE_SERVER_URL        the build server's base URL; the workflow reads
 //                         production's from App Engine when unset
 // SMOKE_SERVER_API_KEY    this job's own entry of the server's PG_API_KEYS
 // SMOKE_DEVNET_KEYPAIR    payer keypair for devnet, a JSON byte array
 // SMOKE_TESTNET_KEYPAIR   payer keypair for testnet, a JSON byte array
-// SMOKE_DEVNET_RPC_URL    optional; the public endpoint by default
-// SMOKE_TESTNET_RPC_URL   optional; the public endpoint by default
+// SMOKE_DEVNET_RPC_URL    optional; the public endpoint by default. A secret:
+// SMOKE_TESTNET_RPC_URL   a private RPC's URL carries its key, so the report
+//                         names only its origin
 // SLACK_BOT_TOKEN         optional; with no token the report is only logged
 // SLACK_ALERTS_CHANNEL    optional; where an `alert` goes
 // SLACK_NOTICES_CHANNEL   optional; where a `notice` goes
 // SMOKE_TRIGGER           optional; what started the run, for the message
-// GITHUB_STEP_SUMMARY, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID
-//                         set by GitHub Actions; the summary and the run link
+// GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_SERVER_URL, GITHUB_REPOSITORY,
+// GITHUB_RUN_ID           set by GitHub Actions: the summary, the `reported`
+//                         output the workflow's fallback reads, the run link
 import { execFile } from "node:child_process";
 import {
   appendFileSync,
@@ -54,16 +58,27 @@ const FEE_MARGIN_LAMPORTS = 0.02 * LAMPORTS_PER_SOL;
  */
 const LOW_WATER_LAMPORTS = 0.5 * LAMPORTS_PER_SOL;
 const WEB_FAUCET = "https://faucet.solana.com";
-/** Account sizes of the upgradeable loader, header bytes before the binary */
+/**
+ * Account sizes of the upgradeable loader: the header bytes before the binary
+ * in a buffer and in program data, and the program account's whole size
+ */
 const PROGRAM_DATA_HEADER = 45;
 const BUFFER_HEADER = 37;
 const PROGRAM_ACCOUNT_SIZE = 36;
 const REQUEST_TIMEOUT_MS = 30_000;
 const BUILD_TIMEOUT_MS = 300_000;
-const CLI_TIMEOUT_MS = 600_000;
+const CLI_TIMEOUT_MS = 300_000;
+/**
+ * The whole run's budget, kept under the job's `timeout-minutes` (30): a run
+ * the job timeout kills reports nothing, so the script stops first and reports
+ */
+const RUN_BUDGET_MS = 20 * 60_000;
+/** The longest `Retry-After` a busy build server is waited for, once */
+const BUSY_WAIT_LIMIT_MS = 60_000;
 const AIRDROP_WAIT_MS = 30_000;
 const AIRDROP_POLL_MS = 3_000;
 const CLOSE_RETRY_MS = 2_000;
+const DEPLOY_RETRY_MS = 5_000;
 const TEMPLATE_PATH = fileURLToPath(
   new URL("../src/frameworks/anchor/files/src/lib.rs", import.meta.url)
 );
@@ -78,6 +93,30 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 /** The last lines of a CLI's output: enough to read the error in Slack */
 const tailOf = (text) => text.trim().split("\n").slice(-8).join("\n");
+
+/**
+ * The origin of an RPC URL: a private RPC carries its key in the path or the
+ * query, and the report is public.
+ *
+ * @param {string} url
+ */
+export const originOf = (url) => {
+  try {
+    return new URL(url).origin;
+  } catch (e) {
+    console.warn(`An RPC URL does not parse (${messageOf(e)})`);
+    return "the configured RPC";
+  }
+};
+
+/**
+ * `text` with each of `urls` replaced by its origin, for the report: a CLI's
+ * error can echo the `--url` it was given.
+ *
+ * @param {string[]} urls
+ */
+export const redactFor = (urls) => (text) =>
+  urls.reduce((redacted, url) => redacted.split(url).join(originOf(url)), text);
 
 /**
  * The run's settings from `env`. The server URL and key are required: without
@@ -102,9 +141,12 @@ export const readConfig = (endpoints, env) => {
     apiKey,
     clusters: CLUSTERS.map((cluster) => {
       const prefix = `SMOKE_${cluster.name.toUpperCase()}`;
+      const rpcUrl =
+        env[`${prefix}_RPC_URL`]?.trim() || endpoints[cluster.name];
+      if (!rpcUrl) throw new Error(`No RPC URL for ${cluster.name}`);
       return {
         name: cluster.name,
-        rpcUrl: env[`${prefix}_RPC_URL`]?.trim() || endpoints[cluster.name],
+        rpcUrl,
         airdropSol: cluster.airdropSol,
         keypair: env[`${prefix}_KEYPAIR`]?.trim() || undefined,
       };
@@ -137,6 +179,9 @@ export const withDeclareIdFor = (programId) => (source) =>
  * Whether a build's `stderr` reports a failed compile: the same check the
  * client makes (`src/commands/build/build.ts`), since the server answers 200
  * either way.
+ * TODO(HOO-3234): the string is declared in `build.ts` and
+ * `build-output.ts` too; declare it once in an import-free module the
+ * script can load, as `Endpoint` is.
  *
  * @param {string} stderr
  */
@@ -190,27 +235,67 @@ export const fundingNoteFor =
   };
 
 /**
- * The verdict over every step's outcome: `alert` when the build server or a
- * healthy cluster failed, `notice` when a check could not run, left rent
- * behind, or passed on a wallet close to empty, `ok` otherwise.
+ * @typedef {"ok" | "failed" | "server-busy" | "cluster-down" | "wallet-low" | "not-configured" | "skipped"} Status
+ * @typedef {{ name: string, status: Status, detail: string, leftover?: string, warning?: string }} Outcome
+ */
+
+/** Statuses that page: the job is broken or deploys are */
+const ALERT_STATUSES = new Set(["failed", "not-configured"]);
+/** Statuses that left a check undone for a reason outside the job */
+const UNCHECKED_STATUSES = new Set([
+  "server-busy",
+  "cluster-down",
+  "wallet-low",
+  "skipped",
+]);
+
+/**
+ * The verdict over every step's outcome: `alert` when a step failed or a
+ * keypair is missing, `notice` when a check could not run, rent was left
+ * behind, or a deploy passed on a wallet close to empty, `ok` otherwise.
  *
  * @param {{ build: Outcome, clusters: Outcome[] }} outcomes
- * @typedef {{ name: string, status: "ok" | "failed" | "cluster-down" | "wallet-low" | "not-configured" | "skipped", detail: string, leftover?: string, warning?: string }} Outcome
+ * @returns {"ok" | "notice" | "alert"}
  */
 export const verdictOf = (outcomes) => {
   const all = [outcomes.build, ...outcomes.clusters];
-  if (all.some((o) => o.status === "failed")) return "alert";
+  if (all.some((o) => ALERT_STATUSES.has(o.status))) return "alert";
   const isNotice = (o) =>
-    ["cluster-down", "wallet-low", "not-configured"].includes(o.status) ||
-    o.leftover !== undefined ||
-    o.warning !== undefined;
+    UNCHECKED_STATUSES.has(o.status) || Boolean(o.leftover || o.warning);
   if (all.some(isNotice)) return "notice";
   return "ok";
+};
+
+/**
+ * The report's first line: the verdict, and for a notice which of its reasons,
+ * so a refill reminder does not read as an outage.
+ *
+ * @param {{ build: Outcome, clusters: Outcome[] }} outcomes
+ */
+export const headingFor = (outcomes) => {
+  const all = [outcomes.build, ...outcomes.clusters];
+  if (all.some((o) => o.status === "failed")) {
+    return "Server smoke FAILED: deploys from Playground may be broken";
+  }
+  if (all.some((o) => o.status === "not-configured")) {
+    return "Server smoke is misconfigured: a smoke keypair is missing";
+  }
+  if (all.some((o) => UNCHECKED_STATUSES.has(o.status))) {
+    return "Server smoke: a check could not run";
+  }
+  if (all.some((o) => o.leftover)) {
+    return "Server smoke passed, but left rent behind";
+  }
+  if (all.some((o) => o.warning)) {
+    return "Server smoke passed; a smoke wallet is running low";
+  }
+  return "Server smoke passed";
 };
 
 const STATUS_WORDS = {
   ok: "passed",
   failed: "FAILED",
+  "server-busy": "not checked: the build server was busy",
   "cluster-down": "not checked: the cluster did not answer",
   "wallet-low": "not checked: the smoke wallet is low",
   "not-configured": "not checked: no keypair is set",
@@ -223,12 +308,6 @@ const STATUS_WORDS = {
  * @param {{ trigger: string, runUrl?: string }} context
  */
 export const reportFor = (context) => (outcomes) => {
-  const verdict = verdictOf(outcomes);
-  const heading = {
-    alert: "Server smoke FAILED: deploys from Playground may be broken",
-    notice: "Server smoke: a check could not run",
-    ok: "Server smoke passed",
-  }[verdict];
   const lines = [outcomes.build, ...outcomes.clusters].map((o) => {
     const detail = o.detail ? `: ${o.detail}` : "";
     const leftover = o.leftover ? ` (left behind: ${o.leftover})` : "";
@@ -238,11 +317,75 @@ export const reportFor = (context) => (outcomes) => {
     }${detail}${leftover}${warning}`;
   });
   const runLine = context.runUrl ? `\nRun: ${context.runUrl}` : "";
-  return `${heading} (${context.trigger})\n${lines.join("\n")}${runLine}`;
+  return `${headingFor(outcomes)} (${context.trigger})\n${lines.join(
+    "\n"
+  )}${runLine}`;
 };
 
+/** The process exit code for a verdict: only an alert turns the run red */
+export const exitCodeFor = (verdict) => (verdict === "alert" ? 1 : 0);
+
 /**
- * A JSON-RPC call to a cluster.
+ * The Slack channel a verdict goes to, with the variable that names it;
+ * `undefined` for `ok`, which posts nothing.
+ *
+ * @param {{ alerts?: string, notices?: string }} slack
+ */
+export const channelFor = (slack) => (verdict) =>
+  ({
+    alert: { channel: slack.alerts, variable: "SLACK_ALERTS_CHANNEL" },
+    notice: { channel: slack.notices, variable: "SLACK_NOTICES_CHANNEL" },
+    ok: undefined,
+  }[verdict]);
+
+/**
+ * Posts `text` for `verdict` to its channel. Without a token the report stays
+ * in the log by design; a token without the verdict's channel, or a refusal,
+ * is an annotation on the run, since then a report someone expects in Slack
+ * never arrives.
+ *
+ * @param {typeof fetch} fetchImpl
+ */
+export const postReportWith =
+  (fetchImpl) => (slack) => async (verdict, text) => {
+    const target = channelFor(slack)(verdict);
+    if (!target) return;
+    const level = verdict === "alert" ? "error" : "warning";
+    if (!slack.token) {
+      console.log("Slack is not configured; the report stays in the log.");
+      return;
+    }
+    if (!target.channel) {
+      console.log(
+        `::${level}::SLACK_BOT_TOKEN is set but ${target.variable} is not; the ${verdict} was not posted`
+      );
+      return;
+    }
+    try {
+      const response = await fetchImpl(
+        "https://slack.com/api/chat.postMessage",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            authorization: `Bearer ${slack.token}`,
+          },
+          body: JSON.stringify({ channel: target.channel, text }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        }
+      );
+      const body = await response.json();
+      if (!body.ok) {
+        console.log(`::${level}::Slack refused the ${verdict}: ${body.error}`);
+      }
+    } catch (e) {
+      console.log(`::${level}::Slack did not answer: ${messageOf(e)}`);
+    }
+  };
+
+/**
+ * A JSON-RPC call to a cluster. An HTTP error carries its status in `cause`,
+ * so a caller can tell a throttling RPC (429) from one that is down.
  *
  * @param {typeof fetch} fetchImpl
  */
@@ -253,26 +396,44 @@ export const rpcWith = (fetchImpl) => (url) => async (method, params) => {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`${method}: HTTP ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`${method}: HTTP ${response.status}`, {
+      cause: { status: response.status },
+    });
+  }
   const body = await response.json();
   if (body.error) throw new Error(`${method}: ${body.error.message}`);
   return body.result;
 };
 
-/** Whether the cluster answers: a blockhash comes back */
-const isClusterUp = async (rpc) => {
+/** Why the cluster does not answer, or `undefined` when a blockhash comes back */
+const clusterProblemOf = async (rpc) => {
   try {
     await rpc("getLatestBlockhash", [{ commitment: "confirmed" }]);
-    return true;
+    return undefined;
   } catch (e) {
-    // The run reports the cluster as down; the log keeps why
+    // The caller reports the reason; the log keeps it too
     console.warn(`The cluster did not answer: ${messageOf(e)}`);
-    return false;
+    return messageOf(e);
   }
 };
 
 const balanceOf = async (rpc, address) =>
   (await rpc("getBalance", [address, { commitment: "confirmed" }])).value;
+
+/** Whether `programId` is a deployed program: a deploy that timed out may have landed */
+const hasLandedOn = async (rpc, programId) => {
+  try {
+    const info = await rpc("getAccountInfo", [
+      programId,
+      { encoding: "base64", commitment: "confirmed" },
+    ]);
+    return info?.value?.executable === true;
+  } catch (e) {
+    console.warn(`Could not check ${programId}: ${messageOf(e)}`);
+    return false;
+  }
+};
 
 /**
  * Asks the faucet for `sol` and waits a while for the balance to move. A
@@ -284,7 +445,7 @@ const balanceOf = async (rpc, address) =>
  *
  * @returns {Promise<string | undefined>} why the airdrop did not arrive
  */
-const topUp = async (rpc, { address, sol }) => {
+const topUpWith = (rpc) => (sol) => async (address) => {
   try {
     const before = await balanceOf(rpc, address);
     await rpc("requestAirdrop", [address, sol * LAMPORTS_PER_SOL]);
@@ -295,14 +456,24 @@ const topUp = async (rpc, { address, sol }) => {
     }
     return "the airdrop did not arrive in time";
   } catch (e) {
+    // Expected while the faucets are closed: the funding note carries it
+    console.warn(`The airdrop was refused: ${messageOf(e)}`);
     return messageOf(e);
   }
 };
 
-const cli = async (command, args) => {
+/**
+ * Runs a CLI within the run's budget: each call gets `CLI_TIMEOUT_MS` or what
+ * is left before `deadline`, whichever is less.
+ *
+ * @param {number} deadline epoch milliseconds the run must finish by
+ */
+const cliWith = (deadline) => async (command, args) => {
+  const left = deadline - Date.now();
+  if (left <= 0) throw new Error("the run's time budget ran out");
   try {
     const { stdout } = await run(command, args, {
-      timeout: CLI_TIMEOUT_MS,
+      timeout: Math.min(CLI_TIMEOUT_MS, left),
       maxBuffer: 16 * 1024 * 1024,
     });
     return stdout.trim();
@@ -312,13 +483,26 @@ const cli = async (command, args) => {
   }
 };
 
+/** Seconds a `Retry-After` header asks for, capped; the cap when it is absent */
+const retryAfterMs = (response) => {
+  const header = response.headers.get("retry-after");
+  const seconds = header === null ? Number.NaN : Number(header);
+  return Number.isFinite(seconds) && seconds >= 0
+    ? Math.min(seconds * 1000, BUSY_WAIT_LIMIT_MS)
+    : BUSY_WAIT_LIMIT_MS;
+};
+
 /**
- * Builds the template on the server and downloads the binary.
+ * Builds the template on the server and downloads the binary. A full queue
+ * (`503`, the server's `Error::Busy`) is waited out once and is then a notice:
+ * load is not breakage. A refused key (`401`, `403`) is an alert that says so.
  *
- * @returns {Promise<{ outcome: Outcome, binary?: Uint8Array }>}
+ * @param {typeof fetch} fetchImpl
+ * @returns {(config: { serverUrl: string, apiKey: string }) => (programId: string) => Promise<{ outcome: Outcome, binary?: Uint8Array }>}
  */
-const buildOn = async (config, { programId, fetchImpl }) => {
+export const buildWith = (fetchImpl) => (config) => async (programId) => {
   const name = "build server";
+  const failed = (detail) => ({ outcome: { name, status: "failed", detail } });
   const headers = {
     "content-type": "application/json",
     "x-api-key": config.apiKey,
@@ -326,80 +510,91 @@ const buildOn = async (config, { programId, fetchImpl }) => {
   const source = withDeclareIdFor(programId)(
     readFileSync(TEMPLATE_PATH, "utf8")
   );
-  try {
-    const built = await fetchImpl(new URL("/build", config.serverUrl), {
+  const requestBuild = () =>
+    fetchImpl(new URL("/build", config.serverUrl), {
       method: "POST",
       headers,
       body: JSON.stringify({ files: [["/src/lib.rs", source]] }),
       signal: AbortSignal.timeout(BUILD_TIMEOUT_MS),
     });
+  try {
+    let built = await requestBuild();
+    if (built.status === 503) {
+      await sleep(retryAfterMs(built));
+      built = await requestBuild();
+      if (built.status === 503) {
+        return {
+          outcome: {
+            name,
+            status: "server-busy",
+            detail: "build answered 503 twice",
+          },
+        };
+      }
+    }
+    if (built.status === 401 || built.status === 403) {
+      return failed(
+        `build answered ${built.status}: the server refused SMOKE_SERVER_API_KEY; is it in PG_API_KEYS?`
+      );
+    }
     if (!built.ok) {
       const text = (await built.text()).slice(0, 300);
-      return {
-        outcome: {
-          name,
-          status: "failed",
-          detail: `build answered ${built.status} ${text}`,
-        },
-      };
+      return failed(`build answered ${built.status} ${text}`);
     }
-    const { stderr, uuid } = await built.json();
-    if (isCompileFailed(stderr) || !uuid) {
-      return {
-        outcome: {
-          name,
-          status: "failed",
-          detail: `build did not compile: ${tailOf(stderr)}`,
-        },
-      };
+    const body = await built.json();
+    if (typeof body?.stderr !== "string" || typeof body?.uuid !== "string") {
+      return failed("build answered 200 without `stderr` and `uuid`");
+    }
+    if (isCompileFailed(body.stderr) || !body.uuid) {
+      return failed(`build did not compile: ${tailOf(body.stderr)}`);
     }
     const downloaded = await fetchImpl(
-      new URL(`/deploy/${uuid}`, config.serverUrl),
+      new URL(`/deploy/${body.uuid}`, config.serverUrl),
       { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
     );
     const binary = new Uint8Array(await downloaded.arrayBuffer());
     if (!downloaded.ok || !isElf(binary)) {
-      return {
-        outcome: {
-          name,
-          status: "failed",
-          detail: `download answered ${downloaded.status} with ${binary.length} bytes that are not a program`,
-        },
-      };
+      return failed(
+        `download answered ${downloaded.status} with ${binary.length} bytes that are not a program`
+      );
     }
     return {
       outcome: { name, status: "ok", detail: `${binary.length} bytes` },
       binary,
     };
   } catch (e) {
-    return {
-      outcome: {
-        name,
-        status: "failed",
-        detail: `no answer: ${messageOf(e)}`,
-      },
-    };
+    return failed(`no answer: ${messageOf(e)}`);
   }
 };
 
 /**
  * Deploys the binary to one cluster and closes it, retrying the deploy once.
- * Every exit closes the payer's buffers: a deploy refused after the upload,
- * as in HOO-3097, leaves the buffer holding its rent.
+ * Every exit after the payer's keypair is written closes all of the payer's
+ * buffers, this run's and any an earlier run left: a deploy refused after the
+ * upload, as in HOO-3097, leaves the buffer holding its rent.
  *
- * @returns {Promise<Outcome>}
+ * A deploy refused after the cluster answered is `failed`, whatever the
+ * cluster does next: the refusal is what this job exists to catch, and a
+ * throttling RPC must not turn it into a notice. A program that deployed but
+ * would not close is `failed` too: each run would strand its rent and drain
+ * the wallet.
+ *
+ * @param {typeof fetch} fetchImpl
+ * @param {(command: string, args: string[]) => Promise<string>} cli
+ * @param {{ binaryPath: string, length: number, programKeypath: string, programId: string, dir: string }} program
+ * @returns {(cluster: { name: string, rpcUrl: string, airdropSol: number, keypair?: string }) => Promise<Outcome>}
  */
-const deployOn = async (
-  cluster,
-  { binaryPath, length, programKeypath, programId, dir, fetchImpl }
-) => {
+const deployWith = (fetchImpl) => (cli) => (program) => async (cluster) => {
   const { name, rpcUrl } = cluster;
+  const { binaryPath, length, programKeypath, programId, dir } = program;
   if (!cluster.keypair) {
     return { name, status: "not-configured", detail: "" };
   }
   const rpc = rpcWith(fetchImpl)(rpcUrl);
-  if (!(await isClusterUp(rpc))) {
-    return { name, status: "cluster-down", detail: rpcUrl };
+  const origin = originOf(rpcUrl);
+  const problem = await clusterProblemOf(rpc);
+  if (problem) {
+    return { name, status: "cluster-down", detail: `${origin}: ${problem}` };
   }
 
   const payerPath = join(dir, `${name}-payer.json`);
@@ -410,13 +605,14 @@ const deployOn = async (
       await cli("solana", ["program", "close", "--buffers", ...base]);
       return undefined;
     } catch (e) {
+      console.warn(`${name}: could not close buffers: ${messageOf(e)}`);
       return `buffers (${messageOf(e)})`;
     }
   };
 
   const deployed = async () => {
     const address = await cli("solana-keygen", ["pubkey", payerPath]);
-    const refused = await topUp(rpc, { address, sol: cluster.airdropSol });
+    const refused = await topUpWith(rpc)(cluster.airdropSol)(address);
     const rents = await Promise.all(
       rentSizesFor(length).map((size) =>
         rpc("getMinimumBalanceForRentExemption", [size])
@@ -431,43 +627,48 @@ const deployOn = async (
     // Enough for this run, but not for many more: say so while it still works
     const warning = balance < needed + LOW_WATER_LAMPORTS ? funding : undefined;
 
-    const deploy = () =>
-      cli("solana", [
-        "program",
-        "deploy",
-        binaryPath,
-        "--program-id",
-        programKeypath,
-        "--use-rpc",
-        ...base,
-      ]);
     let deployError;
     for (const attempt of [1, 2]) {
       try {
-        await deploy();
+        await cli("solana", [
+          "program",
+          "deploy",
+          binaryPath,
+          "--program-id",
+          programKeypath,
+          "--use-rpc",
+          ...base,
+        ]);
         deployError = undefined;
         break;
       } catch (e) {
+        // The CLI can fail after the deploy landed (a confirmation timeout);
+        // a retry would then fail "already in use" and never close it
+        if (await hasLandedOn(rpc, programId)) {
+          deployError = undefined;
+          break;
+        }
         deployError = e;
         await closeBuffers();
-        if (!(await isClusterUp(rpc))) {
-          return { name, status: "cluster-down", detail: rpcUrl };
-        }
-        if (attempt === 1) await sleep(5_000);
+        if (attempt === 1) await sleep(DEPLOY_RETRY_MS);
       }
     }
     if (deployError) {
+      const after = await clusterProblemOf(rpc);
+      const then = after
+        ? ` (then the cluster stopped answering: ${after})`
+        : "";
       return {
         name,
         status: "failed",
-        detail: `deploy refused: ${messageOf(deployError)}`,
+        detail: `deploy refused: ${messageOf(deployError)}${then}`,
       };
     }
 
     // The loader refuses to close a program in the slot that deployed it
     // ("Program was deployed in this block already"), so the close waits a
     // slot or two and tries again
-    let leftover;
+    let closeError;
     for (const attempt of [1, 2, 3, 4, 5]) {
       try {
         await sleep(CLOSE_RETRY_MS);
@@ -478,19 +679,24 @@ const deployOn = async (
           "--bypass-warning",
           ...base,
         ]);
-        leftover = undefined;
+        closeError = undefined;
         break;
       } catch (e) {
-        leftover = `program ${programId} after ${attempt} tries (${messageOf(
-          e
-        )})`;
+        closeError = `after ${attempt} tries: ${messageOf(e)}`;
       }
+    }
+    if (closeError) {
+      return {
+        name,
+        status: "failed",
+        detail: `deployed ${programId}, but it would not close, which strands its rent (${closeError})`,
+        ...(warning ? { warning } : {}),
+      };
     }
     return {
       name,
       status: "ok",
       detail: `deployed ${programId}`,
-      ...(leftover ? { leftover } : {}),
       ...(warning ? { warning } : {}),
     };
   };
@@ -501,9 +707,10 @@ const deployOn = async (
       outcome = await deployed();
     } catch (e) {
       // A step before the deploy (rent, balance) did not answer
-      outcome = (await isClusterUp(rpc))
-        ? { name, status: "failed", detail: messageOf(e) }
-        : { name, status: "cluster-down", detail: rpcUrl };
+      const after = await clusterProblemOf(rpc);
+      outcome = after
+        ? { name, status: "cluster-down", detail: `${origin}: ${messageOf(e)}` }
+        : { name, status: "failed", detail: messageOf(e) };
     }
     // Buffers an upload left behind hold rent: the report names them beside
     // whatever the deploy came to, never in its place
@@ -517,43 +724,14 @@ const deployOn = async (
 };
 
 /**
- * Posts `text` to `channel`, or logs that it did not when Slack is not set
- * up: the job then reports through its log and summary only.
+ * The whole run: build once, deploy to each cluster, report. Returns the
+ * verdict and the report, with every RPC URL cut to its origin.
  *
  * @param {typeof fetch} fetchImpl
- */
-export const postSlackWith =
-  (fetchImpl) => (token) => async (channel, text) => {
-    if (!token || !channel) {
-      console.log("Slack is not configured; the report stays in the log.");
-      return;
-    }
-    try {
-      const response = await fetchImpl(
-        "https://slack.com/api/chat.postMessage",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ channel, text }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }
-      );
-      const body = await response.json();
-      if (!body.ok) console.error(`Slack refused the message: ${body.error}`);
-    } catch (e) {
-      console.error(`Slack did not answer: ${messageOf(e)}`);
-    }
-  };
-
-/**
- * The whole run: build once, deploy to each cluster, report.
- *
- * @returns {Promise<"ok" | "notice" | "alert">}
+ * @returns {(config: ReturnType<typeof readConfig>) => Promise<{ verdict: "ok" | "notice" | "alert", report: string }>}
  */
 export const smokeWith = (fetchImpl) => async (config) => {
+  const cli = cliWith(Date.now() + RUN_BUDGET_MS);
   const dir = mkdtempSync(join(tmpdir(), "server-smoke-"));
   try {
     const programKeypath = join(dir, "program.json");
@@ -567,25 +745,22 @@ export const smokeWith = (fetchImpl) => async (config) => {
     ]);
     const programId = await cli("solana-keygen", ["pubkey", programKeypath]);
 
-    const { outcome: build, binary } = await buildOn(config, {
-      programId,
-      fetchImpl,
-    });
+    const { outcome: build, binary } = await buildWith(fetchImpl)(config)(
+      programId
+    );
     const clusters = [];
     if (binary) {
       const binaryPath = join(dir, "program.so");
       writeFileSync(binaryPath, binary);
+      const deploy = deployWith(fetchImpl)(cli)({
+        binaryPath,
+        length: binary.length,
+        programKeypath,
+        programId,
+        dir,
+      });
       for (const cluster of config.clusters) {
-        clusters.push(
-          await deployOn(cluster, {
-            binaryPath,
-            length: binary.length,
-            programKeypath,
-            programId,
-            dir,
-            fetchImpl,
-          })
-        );
+        clusters.push(await deploy(cluster));
       }
     } else {
       for (const cluster of config.clusters) {
@@ -594,19 +769,11 @@ export const smokeWith = (fetchImpl) => async (config) => {
     }
 
     const outcomes = { build, clusters };
-    const verdict = verdictOf(outcomes);
-    const report = reportFor(config)(outcomes);
-    console.log(report);
-    if (config.summaryPath) appendFileSync(config.summaryPath, `${report}\n`);
-    const channel = {
-      alert: config.slack.alerts,
-      notice: config.slack.notices,
-      ok: undefined,
-    }[verdict];
-    if (verdict !== "ok") {
-      await postSlackWith(fetchImpl)(config.slack.token)(channel, report);
-    }
-    return verdict;
+    const redact = redactFor(config.clusters.map((c) => c.rpcUrl));
+    return {
+      verdict: verdictOf(outcomes),
+      report: redact(reportFor(config)(outcomes)),
+    };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -622,38 +789,50 @@ const isMain = () => {
 };
 
 if (isMain()) {
+  const env = process.env;
+  // Tells the workflow's fallback step that the script reported, so it posts
+  // nothing twice; a run killed before this line is the fallback's to report
+  const markReported = () => {
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, "reported=true\n");
+  };
+  const slackFromEnv = {
+    token: env.SLACK_BOT_TOKEN?.trim() || undefined,
+    alerts: env.SLACK_ALERTS_CHANNEL?.trim() || undefined,
+    notices: env.SLACK_NOTICES_CHANNEL?.trim() || undefined,
+  };
   try {
     // `Endpoint` is a TypeScript enum: the workflow runs Node with
     // --experimental-transform-types, and the tests never load it
     const { Endpoint } = await import(
       "../src/entities/cluster/model/endpoint.ts"
     );
-    const verdict = await smokeWith(fetch)(
-      readConfig(
-        { devnet: Endpoint.DEVNET, testnet: Endpoint.TESTNET },
-        process.env
-      )
+    const config = readConfig(
+      { devnet: Endpoint.DEVNET, testnet: Endpoint.TESTNET },
+      env
     );
+    const { verdict, report } = await smokeWith(fetch)(config);
+    console.log(report);
+    if (config.summaryPath) appendFileSync(config.summaryPath, `${report}\n`);
+    await postReportWith(fetch)(config.slack)(verdict, report);
+    markReported();
     if (verdict === "notice") {
-      console.log(
-        "::warning::Server smoke could not run every check; see the report"
-      );
+      console.log("::warning::Server smoke reported a notice; see the report");
     }
-    process.exitCode = verdict === "alert" ? 1 : 0;
+    process.exitCode = exitCodeFor(verdict);
   } catch (e) {
     console.error(`::error::${messageOf(e)}`);
     process.exitCode = 1;
     // A run that could not check anything is an alert too: without it a
     // broken schedule goes quiet in Slack. The settings come from the
     // environment, since reading the config may be what failed
-    const env = process.env;
     const runLine =
       env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
         ? `\nRun: ${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
         : "";
-    await postSlackWith(fetch)(env.SLACK_BOT_TOKEN?.trim())(
-      env.SLACK_ALERTS_CHANNEL?.trim(),
+    await postReportWith(fetch)(slackFromEnv)(
+      "alert",
       `Server smoke could not run: ${messageOf(e)}${runLine}`
     );
+    markReported();
   }
 }

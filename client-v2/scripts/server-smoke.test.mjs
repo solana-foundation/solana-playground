@@ -3,12 +3,18 @@ import test, { describe } from "node:test";
 
 import { TEST_ENDPOINT } from "../src/test-utils/endpoints.mjs";
 import {
+  buildWith,
+  channelFor,
+  exitCodeFor,
   fundingNoteFor,
+  headingFor,
   isCompileFailed,
   isElf,
   lamportsNeededFor,
-  postSlackWith,
+  originOf,
+  postReportWith,
   readConfig,
+  redactFor,
   rentSizesFor,
   reportFor,
   rpcWith,
@@ -26,9 +32,21 @@ const REQUIRED = {
   SMOKE_SERVER_API_KEY: "made-up-key",
 };
 
+const SLACK = {
+  token: "made-up-token",
+  alerts: "#alerts",
+  notices: "#notices",
+};
+
 const outcome = (name, status) => ({ name, status, detail: "" });
 const ok = (name) => outcome(name, "ok");
 const outcomesOf = (build, clusters) => ({ build, clusters });
+const passedWith = (field, value) => ({
+  name: "devnet",
+  status: "ok",
+  detail: "",
+  [field]: value,
+});
 
 describe("readConfig", () => {
   test("refuses to run without the server's URL or key", () => {
@@ -37,6 +55,24 @@ describe("readConfig", () => {
       () =>
         readConfig(ENDPOINTS, { SMOKE_SERVER_URL: "https://server.example" }),
       /SMOKE_SERVER_API_KEY/
+    );
+  });
+
+  test("refuses to run with a key but no server URL", () => {
+    assert.throws(
+      () =>
+        readConfig(ENDPOINTS, {
+          SMOKE_SERVER_URL: " ",
+          SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
+        }),
+      /must be set/
+    );
+  });
+
+  test("refuses a cluster with no RPC URL", () => {
+    assert.throws(
+      () => readConfig({ devnet: TEST_ENDPOINT.DEVNET }, REQUIRED),
+      /No RPC URL for testnet/
     );
   });
 
@@ -85,6 +121,23 @@ describe("readConfig", () => {
   });
 });
 
+describe("originOf and redactFor", () => {
+  test("cuts a private RPC URL to its origin", () => {
+    assert.equal(
+      originOf("https://devnet.rpc.test/v1/?api-key=made-up"),
+      "https://devnet.rpc.test"
+    );
+  });
+
+  test("replaces every RPC URL in a report with its origin", () => {
+    const url = "https://devnet.rpc.test/?api-key=made-up";
+    assert.equal(
+      redactFor([url])(`- devnet FAILED: --url ${url} refused; ${url}`),
+      "- devnet FAILED: --url https://devnet.rpc.test refused; https://devnet.rpc.test"
+    );
+  });
+});
+
 describe("withDeclareIdFor", () => {
   test("sets the program id the template declares", () => {
     const source =
@@ -109,15 +162,104 @@ describe("withDeclareIdFor", () => {
 });
 
 describe("build checks", () => {
-  test("isCompileFailed reads the compiler's failure line", () => {
+  test("reads the compiler's failure line", () => {
     assert.equal(isCompileFailed("error: could not compile `x`"), true);
     assert.equal(isCompileFailed("Finished release"), false);
   });
 
-  test("isElf accepts the ELF magic number only", () => {
+  test("accepts the ELF magic number only", () => {
     assert.equal(isElf(new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 2])), true);
     assert.equal(isElf(new TextEncoder().encode("<html>")), false);
     assert.equal(isElf(new Uint8Array([])), false);
+  });
+});
+
+const ELF = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+const json = (body, status) => new Response(JSON.stringify(body), { status });
+
+/** A build server that answers `/build` with each of `builds` in turn, and `/deploy/<uuid>` with `download` */
+const serverFake = (builds, download) => {
+  let call = 0;
+  return async (url) => {
+    if (new URL(url).pathname === "/build") {
+      const answer = builds[Math.min(call, builds.length - 1)];
+      call += 1;
+      return answer();
+    }
+    return download();
+  };
+};
+const buildOn = (fetchImpl) =>
+  buildWith(fetchImpl)({
+    serverUrl: REQUIRED.SMOKE_SERVER_URL,
+    apiKey: REQUIRED.SMOKE_SERVER_API_KEY,
+  })("Prog1111");
+const built = () => json({ stderr: "Finished release", uuid: "u1" }, 200);
+const binary = () => new Response(ELF, { status: 200 });
+
+describe("buildWith", () => {
+  test("passes with the downloaded program", async () => {
+    const result = await buildOn(serverFake([built], binary));
+    assert.equal(result.outcome.status, "ok");
+    assert.deepEqual(result.binary, ELF);
+  });
+
+  test("fails a compile error the server answers 200 for", async () => {
+    const failed = () =>
+      json({ stderr: "error: could not compile `x`", uuid: "u1" }, 200);
+    const result = await buildOn(serverFake([failed], binary));
+    assert.equal(result.outcome.status, "failed");
+    assert.match(result.outcome.detail, /did not compile/);
+    assert.equal(result.binary, undefined);
+  });
+
+  test("fails a 200 that lacks the build's fields", async () => {
+    const result = await buildOn(serverFake([() => json({}, 200)], binary));
+    assert.equal(result.outcome.status, "failed");
+    assert.match(result.outcome.detail, /without `stderr` and `uuid`/);
+  });
+
+  test("fails a download that is not a program", async () => {
+    const page = () => new Response("<html>", { status: 200 });
+    const result = await buildOn(serverFake([built], page));
+    assert.equal(result.outcome.status, "failed");
+    assert.match(result.outcome.detail, /not a program/);
+  });
+
+  test("names the key when the server refuses it", async () => {
+    const refused = () => new Response("", { status: 401 });
+    const result = await buildOn(serverFake([refused], binary));
+    assert.equal(result.outcome.status, "failed");
+    assert.match(result.outcome.detail, /SMOKE_SERVER_API_KEY/);
+  });
+
+  test("fails another error status", async () => {
+    const broken = () => new Response("boom", { status: 500 });
+    const result = await buildOn(serverFake([broken], binary));
+    assert.equal(result.outcome.status, "failed");
+    assert.match(result.outcome.detail, /500 boom/);
+  });
+
+  test("waits out one busy answer and passes", async () => {
+    const busy = () =>
+      new Response("", { status: 503, headers: { "retry-after": "0" } });
+    const result = await buildOn(serverFake([busy, built], binary));
+    assert.equal(result.outcome.status, "ok");
+  });
+
+  test("reports a server busy twice as busy, not failed", async () => {
+    const busy = () =>
+      new Response("", { status: 503, headers: { "retry-after": "0" } });
+    const result = await buildOn(serverFake([busy, busy], binary));
+    assert.equal(result.outcome.status, "server-busy");
+  });
+
+  test("fails a server that does not answer", async () => {
+    const result = await buildOn(async () => {
+      throw new Error("connect ECONNREFUSED");
+    });
+    assert.equal(result.outcome.status, "failed");
+    assert.match(result.outcome.detail, /no answer: connect ECONNREFUSED/);
   });
 });
 
@@ -131,11 +273,26 @@ describe("fundingNoteFor", () => {
       "Payer1 holds 0.500 SOL and a deploy needs 1.093; send it SOL (https://faucet.solana.com). The airdrop: closed."
     );
   });
+
+  test("leaves the airdrop out when none was refused", () => {
+    assert.equal(
+      fundingNoteFor({ address: "Payer1" })({
+        balance: 500_000_000,
+        needed: 1_093_000_000,
+      }),
+      "Payer1 holds 0.500 SOL and a deploy needs 1.093; send it SOL (https://faucet.solana.com)."
+    );
+  });
+});
+
+describe("rentSizesFor", () => {
+  test("sizes the buffer, the program data and the program account", () => {
+    assert.deepEqual(rentSizesFor(1000), [1037, 1045, 36]);
+  });
 });
 
 describe("lamportsNeededFor", () => {
-  test("adds the rent of the buffer, program data and program to a fee margin", () => {
-    assert.deepEqual(rentSizesFor(1000), [1037, 1045, 36]);
+  test("adds the accounts' rent to a fee margin", () => {
     assert.equal(lamportsNeededFor([10, 20, 30]), 60 + 20_000_000);
   });
 });
@@ -168,35 +325,86 @@ describe("verdictOf", () => {
     );
   });
 
+  test("alerts on a missing keypair", () => {
+    assert.equal(
+      verdictOf(
+        outcomesOf(ok("build server"), [outcome("devnet", "not-configured")])
+      ),
+      "alert"
+    );
+  });
+
   test("gives a notice when a check could not run", () => {
-    for (const status of ["cluster-down", "wallet-low", "not-configured"]) {
+    for (const status of ["cluster-down", "wallet-low"]) {
       assert.equal(
         verdictOf(outcomesOf(ok("build server"), [outcome("devnet", status)])),
         "notice"
       );
     }
+    assert.equal(
+      verdictOf(
+        outcomesOf(outcome("build server", "server-busy"), [
+          outcome("devnet", "skipped"),
+        ])
+      ),
+      "notice"
+    );
   });
 
   test("gives a notice when a deploy passed on a wallet close to empty", () => {
-    const low = {
-      name: "devnet",
-      status: "ok",
-      detail: "",
-      warning: "send it SOL",
-    };
-    assert.equal(verdictOf(outcomesOf(ok("build server"), [low])), "notice");
+    assert.equal(
+      verdictOf(
+        outcomesOf(ok("build server"), [passedWith("warning", "send it SOL")])
+      ),
+      "notice"
+    );
   });
 
-  test("gives a notice when a passing deploy left rent behind", () => {
-    const leftBehind = {
-      name: "devnet",
-      status: "ok",
-      detail: "",
-      leftover: "program X",
-    };
+  test("gives a notice when a passing deploy left buffer rent behind", () => {
     assert.equal(
-      verdictOf(outcomesOf(ok("build server"), [leftBehind])),
+      verdictOf(
+        outcomesOf(ok("build server"), [passedWith("leftover", "buffers")])
+      ),
       "notice"
+    );
+  });
+
+  test("gives a notice when every cluster was skipped after a passing build", () => {
+    assert.equal(
+      verdictOf(outcomesOf(ok("build server"), [outcome("devnet", "skipped")])),
+      "notice"
+    );
+  });
+});
+
+describe("headingFor", () => {
+  test("names the notice's reason", () => {
+    assert.equal(
+      headingFor(
+        outcomesOf(ok("build server"), [outcome("devnet", "cluster-down")])
+      ),
+      "Server smoke: a check could not run"
+    );
+    assert.equal(
+      headingFor(
+        outcomesOf(ok("build server"), [passedWith("leftover", "buffers")])
+      ),
+      "Server smoke passed, but left rent behind"
+    );
+    assert.equal(
+      headingFor(
+        outcomesOf(ok("build server"), [passedWith("warning", "send it SOL")])
+      ),
+      "Server smoke passed; a smoke wallet is running low"
+    );
+  });
+
+  test("tells a missing keypair from a broken deploy", () => {
+    assert.equal(
+      headingFor(
+        outcomesOf(ok("build server"), [outcome("devnet", "not-configured")])
+      ),
+      "Server smoke is misconfigured: a smoke keypair is missing"
     );
   });
 });
@@ -220,12 +428,55 @@ describe("reportFor", () => {
       ].join("\n")
     );
   });
+
+  test("shows what was left behind and which wallet is low", () => {
+    const report = reportFor({ trigger: "release" })(
+      outcomesOf(ok("build server"), [
+        {
+          name: "devnet",
+          status: "ok",
+          detail: "deployed P",
+          leftover: "buffers (x)",
+          warning: "send it SOL",
+        },
+      ])
+    );
+    assert.equal(
+      report,
+      [
+        "Server smoke passed, but left rent behind (release)",
+        "- build server passed",
+        "- devnet passed: deployed P (left behind: buffers (x)) (wallet low: send it SOL)",
+      ].join("\n")
+    );
+  });
+});
+
+describe("exitCodeFor", () => {
+  test("turns only an alert red", () => {
+    assert.equal(exitCodeFor("alert"), 1);
+    assert.equal(exitCodeFor("notice"), 0);
+    assert.equal(exitCodeFor("ok"), 0);
+  });
+});
+
+describe("channelFor", () => {
+  test("sends an alert to the alerts channel and a notice to the notices channel", () => {
+    assert.deepEqual(channelFor(SLACK)("alert"), {
+      channel: "#alerts",
+      variable: "SLACK_ALERTS_CHANNEL",
+    });
+    assert.deepEqual(channelFor(SLACK)("notice"), {
+      channel: "#notices",
+      variable: "SLACK_NOTICES_CHANNEL",
+    });
+    assert.equal(channelFor(SLACK)("ok"), undefined);
+  });
 });
 
 describe("rpcWith", () => {
   test("returns the result and throws the RPC's error", async () => {
-    const answer = (body) => async () =>
-      new Response(JSON.stringify(body), { status: 200 });
+    const answer = (body) => async () => json(body, 200);
     assert.equal(
       await rpcWith(answer({ result: 7 }))("https://rpc")("getBalance", []),
       7
@@ -238,37 +489,80 @@ describe("rpcWith", () => {
       /requestAirdrop: rate limited/
     );
   });
+
+  test("keeps an HTTP error's status", async () => {
+    const throttled = async () => new Response("", { status: 429 });
+    await assert.rejects(
+      rpcWith(throttled)("https://rpc")("getBalance", []),
+      (e) => e.cause.status === 429 && /HTTP 429/.test(e.message)
+    );
+  });
 });
 
-describe("postSlackWith", () => {
-  test("only logs when Slack is not configured", async (t) => {
+describe("postReportWith", () => {
+  test("posts nothing for a passing run", async (t) => {
     const fetchImpl = t.mock.fn();
-    const log = t.mock.method(console, "log", () => undefined);
-    await postSlackWith(fetchImpl)(undefined)("#alerts", "text");
-    await postSlackWith(fetchImpl)("made-up-token")(undefined, "text");
+    await postReportWith(fetchImpl)(SLACK)("ok", "text");
     assert.equal(fetchImpl.mock.callCount(), 0);
-    assert.equal(log.mock.callCount(), 2);
   });
 
-  test("posts the text to the channel with the bot token", async (t) => {
-    const fetchImpl = t.mock.fn(
-      async () => new Response(JSON.stringify({ ok: true }))
+  test("only logs when there is no token", async (t) => {
+    const fetchImpl = t.mock.fn();
+    const log = t.mock.method(console, "log", () => undefined);
+    await postReportWith(fetchImpl)({
+      token: undefined,
+      alerts: "#alerts",
+      notices: "#notices",
+    })("alert", "text");
+    assert.equal(fetchImpl.mock.callCount(), 0);
+    assert.match(log.mock.calls[0].arguments[0], /not configured/);
+  });
+
+  test("annotates a token without the verdict's channel", async (t) => {
+    const fetchImpl = t.mock.fn();
+    const log = t.mock.method(console, "log", () => undefined);
+    await postReportWith(fetchImpl)({
+      token: "made-up-token",
+      alerts: undefined,
+      notices: "#notices",
+    })("alert", "text");
+    assert.equal(fetchImpl.mock.callCount(), 0);
+    assert.match(
+      log.mock.calls[0].arguments[0],
+      /^::error::SLACK_BOT_TOKEN is set but SLACK_ALERTS_CHANNEL is not/
     );
-    await postSlackWith(fetchImpl)("made-up-token")("#alerts", "text");
+  });
+
+  test("posts the text to the verdict's channel with the bot token", async (t) => {
+    const fetchImpl = t.mock.fn(async () => json({ ok: true }, 200));
+    await postReportWith(fetchImpl)(SLACK)("notice", "text");
     const [url, init] = fetchImpl.mock.calls[0].arguments;
     assert.equal(url, "https://slack.com/api/chat.postMessage");
     assert.equal(init.headers.authorization, "Bearer made-up-token");
     assert.deepEqual(JSON.parse(init.body), {
-      channel: "#alerts",
+      channel: "#notices",
       text: "text",
     });
   });
 
-  test("logs Slack's refusal without failing the run", async (t) => {
+  test("annotates Slack's refusal without failing the run", async (t) => {
     const fetchImpl = async () =>
-      new Response(JSON.stringify({ ok: false, error: "channel_not_found" }));
-    const error = t.mock.method(console, "error", () => undefined);
-    await postSlackWith(fetchImpl)("made-up-token")("#alerts", "text");
-    assert.match(error.mock.calls[0].arguments[0], /channel_not_found/);
+      json({ ok: false, error: "channel_not_found" }, 200);
+    const log = t.mock.method(console, "log", () => undefined);
+    await postReportWith(fetchImpl)(SLACK)("notice", "text");
+    assert.match(
+      log.mock.calls[0].arguments[0],
+      /^::warning::Slack refused the notice: channel_not_found/
+    );
+  });
+
+  test("annotates a Slack that does not answer", async (t) => {
+    const fetchImpl = async () => new Response("<html>", { status: 502 });
+    const log = t.mock.method(console, "log", () => undefined);
+    await postReportWith(fetchImpl)(SLACK)("alert", "text");
+    assert.match(
+      log.mock.calls[0].arguments[0],
+      /^::error::Slack did not answer/
+    );
   });
 });

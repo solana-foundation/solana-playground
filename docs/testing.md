@@ -1340,8 +1340,9 @@ Precondition: a browser signed in to production with GitHub, and a funded wallet
 ### SR-2. the server smoke job passes
 
 - [ ] the `smoke` job of the same release run passed: the new version built the Anchor template, and the binary
-      deployed to devnet and testnet and was closed again. A notice (a cluster down, a smoke wallet low, a cluster with
-      no keypair) passes the job but leaves that cluster unchecked: rerun **Server: smoke** once it is cleared.
+      deployed to devnet and testnet and was closed again. A notice (the build server busy, a cluster down, a smoke
+      wallet low) passes the job but leaves that check undone: rerun **Server: smoke** once it is cleared. A `smoke`
+      job that was cancelled, which a later dispatch of **Server: smoke** can do, gets the same rerun.
 
 ### SR-3. build and deploy on production by hand
 
