@@ -154,7 +154,8 @@ CREATE TABLE public.conversations (
     title text,
     created_at timestamp(3) with time zone DEFAULT now() NOT NULL,
     updated_at timestamp(3) with time zone DEFAULT now() NOT NULL,
-    deleted_at timestamp(3) with time zone
+    deleted_at timestamp(3) with time zone,
+    cleared_at timestamp(3) with time zone
 );
 
 
@@ -570,6 +571,7 @@ COPY public.schema_migrations (version) FROM stdin;
 20261105120000
 20261106120000
 20261123120000
+20261211120000
 \.
 
 
