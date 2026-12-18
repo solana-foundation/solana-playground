@@ -103,11 +103,11 @@ if (import.meta.vitest) {
           Promise.reject(new DOMException("denied", "SecurityError"))
         );
         setLocks({ request });
-        storageFallback.replaced.push("localStorage");
+        storageFallback.denied.push("localStorage");
         try {
           expect(await withSyncLock(async () => 7)).toBe(7);
         } finally {
-          storageFallback.replaced.length = 0;
+          storageFallback.denied.length = 0;
         }
         expect(request).not.toHaveBeenCalled();
       });

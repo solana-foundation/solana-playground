@@ -15,3 +15,4 @@ tutorial-runs: Passing step 3 from the Call panel
 [firefox] client-v2-layout: The editor's keyboard button on an iPhone
 [firefox] project-sync-limits: Five files of 100 KiB stop the project
 [firefox] assistant-own-key: A new thread takes the last chosen backend
+[firefox] blocked-storage: A project can be made in Chromium set to block site data

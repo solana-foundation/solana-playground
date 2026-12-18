@@ -274,7 +274,7 @@ if (import.meta.vitest) {
         const { storageFallback } = await import("./blocked-storage");
         const open = vi.fn();
         vi.stubGlobal("indexedDB", { open });
-        storageFallback.replaced.push("localStorage");
+        storageFallback.denied.push("localStorage");
         try {
           expect(() => openDatabase("files")).toThrow(
             expect.objectContaining({ name: "DatabaseOpenRefusedError" })
@@ -284,7 +284,7 @@ if (import.meta.vitest) {
           );
           expect(open).not.toHaveBeenCalled();
         } finally {
-          storageFallback.replaced.length = 0;
+          storageFallback.denied.length = 0;
         }
       });
 

@@ -119,7 +119,7 @@ const refuseDeleted: OnMissing = (request) =>
   );
 
 /** Open `dbName`, doing `onMissing` when it finds no database */
-const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
+const openFilesDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
   new Promise<IDBDatabase>((resolve, reject) => {
     let isSettled = false;
     const fail = (error: unknown) => {
@@ -406,8 +406,8 @@ class ReopeningIdbBackend implements IdbBackend {
     // Never time-limited here: a request that stops waiting leaves the open
     // to the requests after it (`limitOpenWith` in `_attempt`)
     const opening = identity
-      ? openDatabaseWith(refuseDeleted)(this._dbName)
-      : openDatabaseWith(createStore(this._storeName))(this._dbName);
+      ? openFilesDatabaseWith(refuseDeleted)(this._dbName)
+      : openFilesDatabaseWith(createStore(this._storeName))(this._dbName);
     this._unansweredOpens += 1;
     const answered = () => {
       this._unansweredOpens -= 1;

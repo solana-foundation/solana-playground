@@ -852,14 +852,14 @@ if (import.meta.vitest) {
       );
       const open = vi.fn();
       vi.stubGlobal("indexedDB", { open });
-      storageFallback.replaced.push("localStorage");
+      storageFallback.denied.push("localStorage");
       let failure: unknown;
       try {
         await indexedDbStoreFor("pg-wallet").read();
       } catch (error) {
         failure = error;
       } finally {
-        storageFallback.replaced.length = 0;
+        storageFallback.denied.length = 0;
       }
 
       expect(isOpenRefused(failure)).toBe(true);
@@ -876,13 +876,13 @@ if (import.meta.vitest) {
         )
       );
       vi.stubGlobal("navigator", { locks: { request } });
-      storageFallback.replaced.push("localStorage");
+      storageFallback.denied.push("localStorage");
       try {
         expect(
           await indexedDbStoreFor("pg-wallet").exclusive(async () => 1)
         ).toBe(1);
       } finally {
-        storageFallback.replaced.length = 0;
+        storageFallback.denied.length = 0;
       }
 
       expect(request).not.toHaveBeenCalled();
