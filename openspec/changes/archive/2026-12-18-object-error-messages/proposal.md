@@ -11,7 +11,7 @@ the object's string conversion, `[object Object]`, and kept the object only as
 ## What Changes
 
 - The logger describes an object logged or rejected instead of an `Error`: by
-  its own `code` and `message` where it has them (a wallet's or an RPC's error
+  its `code` and `message`, own or inherited, where it has them (a wallet's or an RPC's error
   object), else by its keys, never their values; a built-in by its
   `[object X]` tag; an array by its length; a typed array by its type and
   size, never its bytes.

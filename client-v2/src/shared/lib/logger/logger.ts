@@ -59,13 +59,12 @@ const KEY_SHOWN = 40;
 
 /**
  * `text` as a description shows it: on one line, every secret the reporter's
- * scrub knows masked, then cut to whole words within `limit` characters,
- * "..." marking the cut. The mask comes first because a key cut short, or a
- * list of a key's bytes cut short, is no longer long enough for the scrub to
- * recognise; a word that does not fit goes whole, and one longer than the
- * limit leaves only "...".
+ * scrub knows masked, then cut at the last space within `limit` characters,
+ * "..." marking the cut, or just "..." when the first word is longer than
+ * that. The mask comes first because a list of a key's bytes cut short is no
+ * longer long enough for the scrub to recognise.
  */
-const shown = (text: string, limit: number) => {
+const shownWith = (limit: number) => (text: string) => {
   const clean = redactText(text.replaceAll(/\s+/g, " ").trim());
   if (clean.length <= limit) return clean;
   const cut = clean.lastIndexOf(" ", limit);
@@ -82,10 +81,10 @@ const describeObject = (value: object, kind: string) => {
   const { code, message } = value as { code?: unknown; message?: unknown };
   const shownCode =
     typeof code === "string" || typeof code === "number"
-      ? `code ${shown(String(code), MESSAGE_SHOWN)}`
+      ? `code ${shownWith(MESSAGE_SHOWN)(String(code))}`
       : undefined;
   if (typeof message === "string" && message.trim()) {
-    const text = shown(message, MESSAGE_SHOWN);
+    const text = shownWith(MESSAGE_SHOWN)(message);
     return `${kind} (${shownCode ? `${shownCode}: ` : ""}${text})`;
   }
   const keys = Object.keys(value);
@@ -93,7 +92,7 @@ const describeObject = (value: object, kind: string) => {
   const listed = keys.length
     ? `keys: ${keys
         .slice(0, KEYS_SHOWN)
-        .map((key) => shown(key, KEY_SHOWN))
+        .map(shownWith(KEY_SHOWN))
         .join(", ")}${more}`
     : "no keys";
   return `${kind} (${shownCode ? `${shownCode}; ` : ""}${listed})`;
@@ -107,7 +106,8 @@ const describeObject = (value: object, kind: string) => {
 const kindOf = (tag: string) => {
   const type = /^\[object ([^\]]+)\]$/.exec(tag)?.[1];
   if (!type || type === "Object") return "an object";
-  return `${/^[AEIO]/.test(type) ? "an" : "a"} ${type}`;
+  const shownType = shownWith(KEY_SHOWN)(type);
+  return `${/^[AEIO]/.test(shownType) ? "an" : "a"} ${shownType}`;
 };
 
 /**
@@ -769,17 +769,13 @@ if (import.meta.vitest) {
         );
       });
 
-      it.each([
-        [
-          "a getter that throws",
-          Object.defineProperty({}, "message", {
-            enumerable: true,
-            get: () => {
-              throw new Error("getter");
-            },
-          }),
-        ],
-      ])("should still log an object it cannot read: %s", (_, value) => {
+      it("should still log an object whose getter throws", () => {
+        const value = Object.defineProperty({}, "message", {
+          enumerable: true,
+          get: () => {
+            throw new Error("getter");
+          },
+        });
         createLogger("logger:global").panic(value, { unhandled: true });
 
         expect(logged.entries[0].error?.message).toBe(
