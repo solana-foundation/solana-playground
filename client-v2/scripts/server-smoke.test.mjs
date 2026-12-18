@@ -14,6 +14,12 @@ import {
   verdictOf,
   withDeclareIdFor,
 } from "./server-smoke.mjs";
+import { TEST_ENDPOINT } from "../src/test-utils/endpoints.mjs";
+
+const ENDPOINTS = {
+  devnet: TEST_ENDPOINT.DEVNET,
+  testnet: TEST_ENDPOINT.TESTNET,
+};
 
 const REQUIRED = {
   SMOKE_SERVER_URL: "https://server.example",
@@ -26,36 +32,43 @@ const outcomesOf = (build, clusters) => ({ build, clusters });
 
 describe("readConfig", () => {
   test("refuses to run without the server's URL or key", () => {
-    assert.throws(() => readConfig({}), /SMOKE_SERVER_URL/);
+    assert.throws(() => readConfig({}, ENDPOINTS), /SMOKE_SERVER_URL/);
     assert.throws(
-      () => readConfig({ SMOKE_SERVER_URL: "https://server.example" }),
+      () =>
+        readConfig({ SMOKE_SERVER_URL: "https://server.example" }, ENDPOINTS),
       /SMOKE_SERVER_API_KEY/
     );
   });
 
   test("reads each cluster's keypair and falls back to the public endpoints", () => {
-    const config = readConfig({
-      SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
-      SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
-      SMOKE_DEVNET_KEYPAIR: "[1,2,3]",
-      SMOKE_TESTNET_RPC_URL: "https://testnet.example",
-    });
+    const config = readConfig(
+      {
+        SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
+        SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
+        SMOKE_DEVNET_KEYPAIR: "[1,2,3]",
+        SMOKE_TESTNET_RPC_URL: "https://testnet.example",
+      },
+      ENDPOINTS
+    );
     assert.deepEqual(
       config.clusters.map((c) => [c.name, c.rpcUrl, c.keypair]),
       [
-        ["devnet", "https://api.devnet.solana.com", "[1,2,3]"],
+        ["devnet", TEST_ENDPOINT.DEVNET, "[1,2,3]"],
         ["testnet", "https://testnet.example", undefined],
       ]
     );
   });
 
   test("leaves Slack unset when its variables are empty", () => {
-    const config = readConfig({
-      SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
-      SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
-      SLACK_BOT_TOKEN: "",
-      SLACK_ALERTS_CHANNEL: " ",
-    });
+    const config = readConfig(
+      {
+        SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
+        SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
+        SLACK_BOT_TOKEN: "",
+        SLACK_ALERTS_CHANNEL: " ",
+      },
+      ENDPOINTS
+    );
     assert.deepEqual(config.slack, {
       token: undefined,
       alerts: undefined,
@@ -64,13 +77,16 @@ describe("readConfig", () => {
   });
 
   test("builds the run's link from GitHub's variables", () => {
-    const config = readConfig({
-      SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
-      SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
-      GITHUB_SERVER_URL: "https://github.com",
-      GITHUB_REPOSITORY: "owner/repo",
-      GITHUB_RUN_ID: "42",
-    });
+    const config = readConfig(
+      {
+        SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
+        SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_RUN_ID: "42",
+      },
+      ENDPOINTS
+    );
     assert.equal(
       config.runUrl,
       "https://github.com/owner/repo/actions/runs/42"
