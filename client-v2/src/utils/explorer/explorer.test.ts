@@ -223,6 +223,26 @@ describe("deleting a workspace that is not open", () => {
     expect(PgExplorer.currentWorkspaceName).toBe("beta");
   });
 
+  it("deletes it while no workspace is current", async () => {
+    // The list can hold workspaces with none current (the step inside a
+    // delete, or an account pass that imports projects after the last local
+    // one went), and sync's delete of a project tombstoned elsewhere runs
+    // then: the src-folder guard asked for the current workspace and threw
+    await PgExplorer.createWorkspace("alpha", { files: files("alpha") });
+    await PgExplorer.createWorkspace("beta", { files: files("beta") });
+    const statics = PgExplorer as unknown as { _workspace: PgWorkspace };
+    statics._workspace.setCurrent({
+      workspaces: statics._workspace.get().workspaces,
+      currentId: undefined,
+    });
+    expect(PgExplorer.currentWorkspaceName).toBeUndefined();
+
+    await PgExplorer.deleteWorkspace("alpha");
+
+    expect(PgExplorer.allWorkspaceNames).toEqual(["beta"]);
+    expect(await PgExplorer.fs.exists("/alpha/")).toBe(false);
+  });
+
   it("drops one whose folder is already gone from storage", async () => {
     // A workspace listed in the config with no files under its folder: made
     // by another build, or a delete that removed the files and failed after

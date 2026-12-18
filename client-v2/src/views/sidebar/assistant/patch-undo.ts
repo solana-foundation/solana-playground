@@ -1,5 +1,6 @@
 import { report } from "@/features/persistence";
 import { createLogger } from "@/shared/lib/logger";
+import { PgWorkspace } from "@/utils/explorer/workspace";
 
 import type { PlaygroundBridge } from "./bridge/playground-bridge";
 import { realBridge } from "./bridge/playground-bridge";
@@ -10,6 +11,12 @@ import { undoStrandedOutcome, wroteOutcome } from "./store";
 type ApprovalItem = Extract<ChatItem, { kind: "approval" }>;
 
 const log = createLogger("assistant:patch-undo");
+
+/** Whether reading a file failed only because no project is open */
+const isNoProjectOpen = (error: unknown) =>
+  error instanceof Error &&
+  (error.message === PgWorkspace.errors.CURRENT_NOT_FOUND ||
+    error.message === PgWorkspace.errors.NOT_FOUND);
 
 /**
  * What a press of Undo patch did: put the file back, found it edited since
@@ -234,11 +241,18 @@ export class PgPatchUndo {
         now = bridge.readFile(request.path);
       } catch (error) {
         // Called while rendering: a throw here would take the panel down. No
-        // project open (mid-switch, the last one deleted) is the known cause;
-        // Undo comes back on the next render that can read the file
+        // project open (mid-switch, the last one deleted) is the known cause
+        // and a state, not a fault, so it is logged; anything else is
+        // reported. Undo comes back on the next render that can read the file
         if (!unreadable.has(item.id)) {
           unreadable.add(item.id);
-          report(`undo ${request.path}: read the file to offer Undo`, error);
+          if (isNoProjectOpen(error)) {
+            log.warn("no project open to offer Undo in", {
+              context: { path: request.path },
+            });
+          } else {
+            report(`undo ${request.path}: read the file to offer Undo`, error);
+          }
         }
         return false;
       }

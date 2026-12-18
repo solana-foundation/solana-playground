@@ -8,6 +8,7 @@ import {
   clearFailures,
   getFailures,
 } from "@/features/persistence/model/diagnostics";
+import { PgWorkspace } from "@/utils/explorer/workspace";
 
 import type { PlaygroundBridge } from "./bridge/playground-bridge";
 import { PgPatchUndo } from "./patch-undo";
@@ -189,6 +190,28 @@ describe("PgPatchUndo", () => {
     expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
     expect(getFailures()).toHaveLength(2);
   });
+
+  it.each([
+    ["no project open", PgWorkspace.errors.CURRENT_NOT_FOUND],
+    ["no project list", PgWorkspace.errors.NOT_FOUND],
+  ])(
+    "offers no Undo and reports nothing while there is %s",
+    async (_, message) => {
+      clearFailures();
+      const card = await applied("old", "new");
+      PgPatchUndo.wrote(card.id);
+      const { bridge } = fakeBridge("new");
+      bridge.readFile = () => {
+        throw new Error(message);
+      };
+
+      expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+      expect(getFailures()).toEqual([]);
+
+      bridge.readFile = () => "new";
+      expect(PgPatchUndo.canWith(bridge)(card)).toBe(true);
+    }
+  );
 
   it("writes nothing over an edit made after Apply, and says so", async () => {
     const card = await applied("old", "new");

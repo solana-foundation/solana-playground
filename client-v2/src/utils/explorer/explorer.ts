@@ -699,8 +699,12 @@ export class PgExplorer {
   static async deleteItem(path: string) {
     const fullPath = this.convertToFullPath(path);
 
-    // Can't delete src folder
-    if (PgCommon.isPathsEqual(fullPath, this.getCurrentSrcPath())) {
+    // Can't delete src folder. With no workspace current there is no src
+    // folder to guard: sync deletes a project tombstoned elsewhere then too
+    if (
+      this.getCurrentWorkspacePath() !== null &&
+      PgCommon.isPathsEqual(fullPath, this.getCurrentSrcPath())
+    ) {
       throw new Error(PgExplorer.errors.SRC_DELETE);
     }
 
