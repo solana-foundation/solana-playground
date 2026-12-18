@@ -233,6 +233,21 @@ describe("buildWith", () => {
     assert.match(result.outcome.detail, /SMOKE_SERVER_API_KEY/);
   });
 
+  test("fails a 503 without Retry-After, which is an outage, not a queue", async () => {
+    const down = () => new Response("", { status: 503 });
+    const result = await buildOn(serverFake([down], binary));
+    assert.equal(result.outcome.status, "failed");
+    assert.match(result.outcome.detail, /503/);
+  });
+
+  test("fails a second 503 that drops Retry-After", async () => {
+    const busy = () =>
+      new Response("", { status: 503, headers: { "retry-after": "0" } });
+    const down = () => new Response("", { status: 503 });
+    const result = await buildOn(serverFake([busy, down], binary));
+    assert.equal(result.outcome.status, "failed");
+  });
+
   test("fails another error status", async () => {
     const broken = () => new Response("boom", { status: 500 });
     const result = await buildOn(serverFake([broken], binary));
