@@ -5,46 +5,54 @@
  * unguarded read left the page blank.
  */
 
-/** The storages this guard stands in for */
-export type StorageName = "localStorage" | "sessionStorage";
+type StorageName = "localStorage" | "sessionStorage";
 
 const STORAGE_NAMES: readonly StorageName[] = [
   "localStorage",
   "sessionStorage",
 ];
 
+/** What an install did: the storages it replaced, and the blocked ones it could not */
+type StorageFallback = {
+  replaced: StorageName[];
+  unreplaced: StorageName[];
+};
+
+/** What a refused write throws: the error the blocked storage threw on access */
+const refusal = () =>
+  new DOMException(
+    "The browser blocks site data, so this page cannot store anything.",
+    "SecurityError"
+  );
+
 /**
- * A `Storage` that lives as long as the page: what a blocked storage stands
- * in for. Values are strings, as the browser's storage coerces them.
+ * What a blocked storage stands in for: empty, and refusing every write the
+ * way the blocked one did. Reads find nothing, so a reader runs on its
+ * defaults; a write still throws, so a writer that tells the user a choice or
+ * a wallet was not saved keeps telling them. A store that accepted writes
+ * would make those writers report a save that is lost on reload.
  */
-class MemoryStorage implements Storage {
-  private readonly _items = new Map<string, string>();
+class RefusingStorage implements Storage {
+  readonly length = 0;
 
-  get length() {
-    return this._items.size;
-  }
-
-  key(index: number) {
+  key() {
     // eslint-disable-next-line unicorn/no-null -- `Storage` answers a missing key with null
-    return Array.from(this._items.keys())[index] ?? null;
+    return null;
   }
 
-  getItem(key: string) {
+  getItem() {
     // eslint-disable-next-line unicorn/no-null -- `Storage` answers a missing item with null
-    return this._items.get(String(key)) ?? null;
+    return null;
   }
 
-  setItem(key: string, value: string) {
-    this._items.set(String(key), String(value));
+  setItem(): never {
+    throw refusal();
   }
 
-  removeItem(key: string) {
-    this._items.delete(String(key));
-  }
+  // Removing from a storage that holds nothing leaves it as it was
+  removeItem() {}
 
-  clear() {
-    this._items.clear();
-  }
+  clear() {}
 
   [name: string]: unknown;
 }
@@ -60,20 +68,13 @@ const isBlocked = (target: Window, name: StorageName) => {
   }
 };
 
-/** What an install did: the storages it replaced, and the blocked ones it could not */
-export type StorageFallback = {
-  replaced: StorageName[];
-  unreplaced: StorageName[];
-};
-
 /**
- * Puts an in-memory storage in place of every storage that throws when read,
+ * Puts a refusing storage in place of every storage that throws when read,
  * so the code that reads `localStorage` at startup runs on its defaults
- * instead of throwing. A storage that reads but refuses writes (a full
- * quota) is left alone: its writers catch that. A storage that cannot be
- * redefined keeps throwing, as it did before, and is returned as unreplaced.
+ * instead of throwing. A storage that cannot be redefined keeps throwing, as
+ * it did before, and is returned as unreplaced.
  */
-export const installStorageFallback = (target: Window): StorageFallback => {
+const installStorageFallback = (target: Window): StorageFallback => {
   const fallback: StorageFallback = { replaced: [], unreplaced: [] };
   for (const name of STORAGE_NAMES) {
     if (!isBlocked(target, name)) continue;
@@ -81,7 +82,7 @@ export const installStorageFallback = (target: Window): StorageFallback => {
       Object.defineProperty(target, name, {
         configurable: true,
         enumerable: true,
-        value: new MemoryStorage(),
+        value: new RefusingStorage(),
       });
       fallback.replaced.push(name);
     } catch {
@@ -130,7 +131,7 @@ if (import.meta.vitest) {
       window.sessionStorage.clear();
     });
 
-    it("replaces a storage that throws on access with one that keeps values in memory", () => {
+    it("replaces a storage that throws on access with an empty one", () => {
       const target = blockedWindow(["localStorage", "sessionStorage"]);
 
       expect(installStorageFallback(target)).toEqual({
@@ -138,9 +139,28 @@ if (import.meta.vitest) {
         unreplaced: [],
       });
 
-      target.localStorage.setItem("theme", "dark");
-      expect(target.localStorage.getItem("theme")).toBe("dark");
+      expect(target.localStorage.getItem("theme")).toBeNull();
+      expect(target.localStorage.length).toBe(0);
+      expect(target.localStorage.key(0)).toBeNull();
       expect(target.sessionStorage.getItem("theme")).toBeNull();
+    });
+
+    it("refuses a write with a SecurityError, as the blocked storage did", () => {
+      const target = blockedWindow(["localStorage"]);
+      installStorageFallback(target);
+
+      expect(() => target.localStorage.setItem("theme", "dark")).toThrow(
+        expect.objectContaining({ name: "SecurityError" })
+      );
+      expect(target.localStorage.getItem("theme")).toBeNull();
+    });
+
+    it("removes and clears without throwing, since it holds nothing", () => {
+      const target = blockedWindow(["localStorage"]);
+      installStorageFallback(target);
+
+      expect(() => target.localStorage.removeItem("theme")).not.toThrow();
+      expect(() => target.localStorage.clear()).not.toThrow();
     });
 
     it("leaves a working storage as it is", () => {
@@ -152,24 +172,6 @@ if (import.meta.vitest) {
         unreplaced: [],
       });
       expect(target.localStorage).toBe(local);
-    });
-
-    it("keeps the Storage interface: length, key, removeItem and clear", () => {
-      const target = blockedWindow(["localStorage"]);
-      installStorageFallback(target);
-      const storage = target.localStorage;
-
-      storage.setItem("a", "1");
-      storage.setItem("b", 2 as unknown as string);
-      expect(storage.length).toBe(2);
-      expect(storage.getItem("b")).toBe("2");
-      expect([storage.key(0), storage.key(1)].sort()).toEqual(["a", "b"]);
-      expect(storage.key(2)).toBeNull();
-
-      storage.removeItem("a");
-      expect(storage.getItem("a")).toBeNull();
-      storage.clear();
-      expect(storage.length).toBe(0);
     });
 
     it("replaces nothing where both storages work", () => {

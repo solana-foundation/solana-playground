@@ -5,8 +5,8 @@ import { expect, LONG, newProjectPage, test } from "./fixtures";
 /**
  * A browser that blocks site data throws a SecurityError on the first read of
  * `window.localStorage` (HOO-3213, Sentry SOLANA-PLAYGROUND-4X), which left
- * the page blank. `shared/lib/blocked-storage` puts a storage that lasts
- * until the page closes in its place, before any module reads it.
+ * the page blank. `shared/lib/blocked-storage` puts an empty storage that
+ * refuses writes in its place, before any module reads it.
  */
 
 /** Makes both storages throw on access, as Chrome does with site data blocked */
@@ -35,13 +35,45 @@ test("blocked-storage: The app starts where the browser blocks localStorage", as
   await page.goto("/new");
 
   await expect(newProjectPage(page)).toBeVisible(LONG);
-  // The stand-in keeps what the page writes for as long as it is open
+  // The stand-in refuses a write the way the blocked storage did, so a
+  // writer that tells the user nothing was saved still does
   expect(
     await page.evaluate(() => {
-      localStorage.setItem("e2e", "kept");
-      return localStorage.getItem("e2e");
+      try {
+        localStorage.setItem("e2e", "lost");
+        return "kept";
+      } catch (error) {
+        return (error as DOMException).name;
+      }
     })
-  ).toBe("kept");
+  ).toBe("SecurityError");
   // Any uncaught error, not only the SecurityError: a fallback can fail differently
   expect(errors).toEqual([]);
+});
+
+test("blocked-storage: Allowing analytics where the browser cannot save the choice", async ({
+  page,
+}) => {
+  const gtag: string[] = [];
+  page.on("request", (request) => {
+    if (/googletagmanager\.com\/gtag\/js/.test(request.url())) {
+      gtag.push(request.url());
+    }
+  });
+  await page.route(/googletagmanager\.com|google-analytics\.com/, (route) =>
+    route.fulfill({ contentType: "text/javascript", body: "" })
+  );
+  await blockStorage(page);
+  await page.goto("/new");
+
+  await page
+    .getByRole("region", { name: "Analytics consent" })
+    .getByRole("button", { name: "Allow" })
+    .click();
+
+  // The choice is not saved, so analytics stays off and the user is told
+  await expect(
+    page.getByText("Couldn't save your choice, so analytics stays off.")
+  ).toBeVisible(LONG);
+  expect(gtag).toEqual([]);
 });
