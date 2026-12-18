@@ -32,24 +32,21 @@ const outcomesOf = (build, clusters) => ({ build, clusters });
 
 describe("readConfig", () => {
   test("refuses to run without the server's URL or key", () => {
-    assert.throws(() => readConfig({}, ENDPOINTS), /SMOKE_SERVER_URL/);
+    assert.throws(() => readConfig(ENDPOINTS, {}), /SMOKE_SERVER_URL/);
     assert.throws(
       () =>
-        readConfig({ SMOKE_SERVER_URL: "https://server.example" }, ENDPOINTS),
+        readConfig(ENDPOINTS, { SMOKE_SERVER_URL: "https://server.example" }),
       /SMOKE_SERVER_API_KEY/
     );
   });
 
   test("reads each cluster's keypair and falls back to the public endpoints", () => {
-    const config = readConfig(
-      {
-        SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
-        SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
-        SMOKE_DEVNET_KEYPAIR: "[1,2,3]",
-        SMOKE_TESTNET_RPC_URL: "https://testnet.example",
-      },
-      ENDPOINTS
-    );
+    const config = readConfig(ENDPOINTS, {
+      SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
+      SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
+      SMOKE_DEVNET_KEYPAIR: "[1,2,3]",
+      SMOKE_TESTNET_RPC_URL: "https://testnet.example",
+    });
     assert.deepEqual(
       config.clusters.map((c) => [c.name, c.rpcUrl, c.keypair]),
       [
@@ -60,15 +57,12 @@ describe("readConfig", () => {
   });
 
   test("leaves Slack unset when its variables are empty", () => {
-    const config = readConfig(
-      {
-        SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
-        SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
-        SLACK_BOT_TOKEN: "",
-        SLACK_ALERTS_CHANNEL: " ",
-      },
-      ENDPOINTS
-    );
+    const config = readConfig(ENDPOINTS, {
+      SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
+      SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
+      SLACK_BOT_TOKEN: "",
+      SLACK_ALERTS_CHANNEL: " ",
+    });
     assert.deepEqual(config.slack, {
       token: undefined,
       alerts: undefined,
@@ -77,16 +71,13 @@ describe("readConfig", () => {
   });
 
   test("builds the run's link from GitHub's variables", () => {
-    const config = readConfig(
-      {
-        SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
-        SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
-        GITHUB_SERVER_URL: "https://github.com",
-        GITHUB_REPOSITORY: "owner/repo",
-        GITHUB_RUN_ID: "42",
-      },
-      ENDPOINTS
-    );
+    const config = readConfig(ENDPOINTS, {
+      SMOKE_SERVER_URL: REQUIRED.SMOKE_SERVER_URL,
+      SMOKE_SERVER_API_KEY: REQUIRED.SMOKE_SERVER_API_KEY,
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_REPOSITORY: "owner/repo",
+      GITHUB_RUN_ID: "42",
+    });
     assert.equal(
       config.runUrl,
       "https://github.com/owner/repo/actions/runs/42"

@@ -30,13 +30,13 @@ A run that changed nothing starts neither.
 
 ## Server smoke
 
-**Server: smoke** checks the production build server end to end with no browser and no sign-in: it builds the Anchor template (`client-v2/src/frameworks/anchor/files/src/lib.rs`) with `POST /build`, downloads the binary with `GET /deploy/<uuid>`, deploys it to devnet and testnet with the Solana CLI the server's image pins, and closes the program to take the rent back. It runs every two hours, by hand, and from a release run, one run at a time ([server-smoke.mjs](../client-v2/scripts/server-smoke.mjs)).
+**Server: smoke** checks the production build server end to end with no browser and no sign-in: it builds the Anchor template (`client-v2/src/frameworks/anchor/files/src/lib.rs`) with `POST /build`, downloads the binary with `GET /deploy/<uuid>`, deploys it to devnet and testnet with the Solana CLI the server's image pins, and closes the program to take the rent back. It runs on the schedule in [server-smoke.yml](../.github/workflows/server-smoke.yml), by hand, and from a release run, one run at a time ([server-smoke.mjs](../client-v2/scripts/server-smoke.mjs)).
 
-| Result | When                                                                                                                                                                  | Run                   | Slack                   |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------- |
-| alert  | the build server failed or answered no binary; a cluster that answers refused the deploy twice                                                                        | red                   | `SLACK_ALERTS_CHANNEL`  |
-| notice | a cluster did not answer; a smoke wallet holds less than a deploy needs, or less than 0.5 SOL above it; a cluster has no keypair; a close failed and left rent behind | green, with a warning | `SLACK_NOTICES_CHANNEL` |
-| ok     | everything passed                                                                                                                                                     | green                 | nothing                 |
+| Result | When                                                                                                                                                                                                   | Run                   | Slack                   |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | ----------------------- |
+| alert  | the build server failed or answered no binary; a cluster that answers refused the deploy twice                                                                                                         | red                   | `SLACK_ALERTS_CHANNEL`  |
+| notice | a cluster did not answer; a smoke wallet holds less than a deploy needs, or less than `LOW_WATER_LAMPORTS` in server-smoke.mjs above it; a cluster has no keypair; a close failed and left rent behind | green, with a warning | `SLACK_NOTICES_CHANNEL` |
+| ok     | everything passed                                                                                                                                                                                      | green                 | nothing                 |
 
 Without `SLACK_BOT_TOKEN` or the channel, the report stays in the run's log and summary.
 
