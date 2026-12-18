@@ -647,13 +647,13 @@ if (isMain()) {
     // broken schedule goes quiet in Slack. The settings come from the
     // environment, since reading the config may be what failed
     const env = process.env;
-    const run =
+    const runLine =
       env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
         ? `\nRun: ${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
         : "";
     await postSlackWith(fetch)(env.SLACK_BOT_TOKEN?.trim())(
       env.SLACK_ALERTS_CHANNEL?.trim(),
-      `Server smoke could not run: ${messageOf(e)}${run}`
+      `Server smoke could not run: ${messageOf(e)}${runLine}`
     );
   }
 }
