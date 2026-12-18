@@ -192,9 +192,16 @@ export class PgTheme {
     }
     document.documentElement.style.setProperty("--pg-font-code", codeFamily);
 
-    // Save to storage
-    localStorage.setItem(this._THEME_KEY, this._theme.name);
-    localStorage.setItem(this._FONT_KEY, this._font.family);
+    // Save to storage. A browser that blocks site data refuses the write
+    // (`shared/lib/blocked-storage`): the theme still applies for this page
+    try {
+      localStorage.setItem(this._THEME_KEY, this._theme.name);
+      localStorage.setItem(this._FONT_KEY, this._font.family);
+    } catch (e) {
+      log.warn("theme not saved: storage refused the write", {
+        context: { e },
+      });
+    }
 
     // Dispatch change events
     if (!sameTheme) {

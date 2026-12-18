@@ -1,6 +1,9 @@
+import { createLogger } from "../../shared/lib/logger";
 import { PgCommon } from "../common";
 import type { Disposable, KeyOf, SyncOrAsync } from "../types";
 import { addInit, addOnDidChange, getChangePropName, PROPS } from "./common";
+
+const log = createLogger("decorators:updatable");
 
 /** Updatable decorator */
 export type Updatable<T> = {
@@ -135,7 +138,16 @@ export function updatable<T extends Record<string, any>>(params: {
           // resets during and after a full app crash.
           if (updatableState === params.defaultState) return;
 
-          params.storage!.write(updatableState);
+          // Runs in a timer, where a throw reaches no caller: a storage
+          // that refuses the write, as a browser blocking site data does
+          // (`shared/lib/blocked-storage`), keeps the change for this page
+          try {
+            params.storage!.write(updatableState);
+          } catch (e) {
+            log.warn("state not saved: storage refused the write", {
+              context: { e },
+            });
+          }
         },
         getAllAccessors()
           .map(getChangePropName)
@@ -382,7 +394,7 @@ type PropertiesToUnionOfTuples<T, Acc extends string[] = []> = {
 }[keyof T];
 
 if (import.meta.vitest) {
-  const { describe, it, expect } = import.meta.vitest;
+  const { describe, it, expect, vi } = import.meta.vitest;
 
   describe("utils/decorators/updatable", () => {
     /** A settings-shaped class whose storage holds `stored`. */
@@ -443,6 +455,35 @@ if (import.meta.vitest) {
       expect(sClass[PROPS.INTERNAL_STATE]).toEqual({
         blockExplorer: { name: "Solscan" },
       });
+    });
+
+    it("keeps a change where the storage refuses to save it", async () => {
+      vi.useFakeTimers();
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the decorator adds its methods at runtime, untyped
+        const sClass: any = class {};
+        updatable<{ blockExplorer: { name: string } }>({
+          defaultState: { blockExplorer: { name: "Solana Explorer" } },
+          storage: {
+            read: () => ({} as never),
+            // Where the browser blocks site data (`shared/lib/blocked-storage`)
+            write: () => {
+              throw new DOMException("blocked", "SecurityError");
+            },
+          },
+          recursive: true,
+        })(sClass);
+        await sClass[PROPS.INIT]();
+
+        sClass[PROPS.UPDATE]({ blockExplorer: { name: "Solscan" } });
+
+        expect(() => vi.runAllTimers()).not.toThrow();
+        expect(sClass[PROPS.INTERNAL_STATE]).toEqual({
+          blockExplorer: { name: "Solscan" },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 }
