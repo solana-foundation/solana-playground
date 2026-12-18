@@ -12,7 +12,11 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use solpg_server::log::{self, error, info};
+use solpg_server::{
+    isolation,
+    log::{self, error, info},
+    program::Builder,
+};
 use tokio::net::TcpListener;
 
 use self::{config::Config, middlewares::*, routes::*};
@@ -33,6 +37,7 @@ fn app(config: Config) -> Router {
             post(build).with_state(BuildState::new(
                 config.build_concurrency,
                 config.build_queue,
+                config.builder,
             )),
         )
         .route("/deploy/{uuid}", get(deploy))
@@ -107,6 +112,9 @@ async fn main() -> Result<()> {
     #[cfg_attr(not(feature = "unstable"), allow(unused_mut))]
     let mut config = Config::from_env()?;
     log::init(config.verbose);
+
+    // Before anything is built: a build must not read the keys in this process's environment
+    isolation::hide_from_builds()?;
     info!("Config loaded: {config:#?}");
 
     // Before `setup`, so a server that would refuse builds no image
@@ -135,6 +143,25 @@ async fn main() -> Result<()> {
             "Neither PG_API_KEYS nor PG_API_KEY is set: build, deploy and unstable routes are open"
         ),
     }
+    // Fatal both ways: a server that would build without Landlock must not start, so a platform
+    // without Landlock, or an environment that lost `PG_BUILD_USER`, fails its deploy instead of
+    // serving builds that can read the server's files
+    match &config.builder {
+        Builder::User(user) => {
+            config
+                .builder
+                .check()
+                .map_err(|e| anyhow!("Builds cannot run under Landlock as {user}: {e}"))?;
+            info!("Builds run as {user}, under Landlock");
+        }
+        Builder::Server => {
+            return Err(anyhow!(
+                "PG_BUILD_USER is not set: builds would run without Landlock as the server's own \
+                 user and could read the server's files, so the server does not start"
+            ))
+        }
+    }
+
     let port = config.port;
     let app = app(config);
 

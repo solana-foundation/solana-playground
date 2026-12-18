@@ -1,0 +1,4 @@
+# The build server (@USER@) may run the two build wrappers as the build user (@BUILD_USER@), and
+# nothing else. No pty: the build stays in the process group the server kills at its time limit.
+Defaults:@USER@ !use_pty, !lecture
+@USER@ ALL=(@BUILD_USER@) NOPASSWD: /usr/local/libexec/solpg/build-sbf, /usr/local/libexec/solpg/kill-build

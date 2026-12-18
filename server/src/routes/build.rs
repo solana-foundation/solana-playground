@@ -9,7 +9,11 @@ use axum::{
     response::IntoResponse,
 };
 use serde::{Deserialize, Serialize};
-use solpg_server::{program, utils::Files, Error, Result};
+use solpg_server::{
+    program::{self, Builder},
+    utils::Files,
+    Error, Result,
+};
 use tokio::{
     sync::{Semaphore, TryAcquireError},
     task,
@@ -53,6 +57,8 @@ pub struct BuildState {
     waiting: Arc<AtomicUsize>,
     /// How many requests may wait, and for how long
     queue: QueueLimits,
+    /// Who runs the compiler
+    builder: Arc<Builder>,
 }
 
 /// How many requests may wait for a build slot, and for how long.
@@ -95,7 +101,7 @@ impl BuildState {
     /// build directories in the background.
     ///
     /// Must be called inside a Tokio runtime.
-    pub fn new(concurrency: usize, queue: QueueLimits) -> Self {
+    pub fn new(concurrency: usize, queue: QueueLimits, builder: Builder) -> Self {
         tokio::spawn(async {
             let mut ticks = interval(BUILD_DIR_CLEANUP_INTERVAL);
             loop {
@@ -105,7 +111,10 @@ impl BuildState {
                 }
             }
         });
-        Self::with_limits(concurrency, queue)
+        Self {
+            builder: Arc::new(builder),
+            ..Self::with_limits(concurrency, queue)
+        }
     }
 
     /// Create a new value with the maximum amount of concurrent builds and the queue's limits.
@@ -115,6 +124,7 @@ impl BuildState {
             ids: Arc::new(Mutex::new(vec![false; concurrency])),
             waiting: Arc::new(AtomicUsize::new(0)),
             queue,
+            builder: Arc::new(Builder::Server),
         }
     }
 }
@@ -135,13 +145,14 @@ pub async fn build(
 
     // Only permit a certain number of builds concurrently. The wait is bounded twice: by the
     // queue's own limits inside `acquire`, and by the request's deadline here
+    let builder = Arc::clone(&state.builder);
     let permit = timeout_at(deadline, concurrent::Permit::acquire(state))
         .await
         .map_err(|_| Error::busy())??;
     let (build_result, uuid) = run_holding(permit, move |concurrency_id| {
         let time_limit = deadline.saturating_duration_since(Instant::now());
         (
-            program::build(concurrency_id, &uuid, &payload.files, time_limit),
+            program::build(concurrency_id, &uuid, &payload.files, time_limit, &builder),
             uuid,
         )
     })
