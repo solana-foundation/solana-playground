@@ -3,14 +3,30 @@ import "./index.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./themes/jetbrains-mono-symbols.css";
 import "./themes/hack.css";
+// Evaluated here, before any module that may read `localStorage` while it is
+// imported: where the browser blocks site data, that read throws (HOO-3213)
+import "./shared/lib/storage-fallback";
 
 import React from "react";
 import { createRoot } from "react-dom/client";
 
 import App, { CrashFallback } from "./app";
 import { observabilityEnv } from "./shared/config/client-env";
+import { createLogger } from "./shared/lib/logger";
+import { storageFallback } from "./shared/lib/storage-fallback";
 import { installTranslateGuard } from "./shared/lib/translate-guard";
 import { Observability } from "./widgets/observability";
+
+// Not reported: a browser setting, not a fault, and the app runs on
+if (
+  storageFallback.replaced.length > 0 ||
+  storageFallback.unreplaced.length > 0
+) {
+  createLogger("app:storage-fallback").warn(
+    "site storage is blocked: nothing this page changes is saved",
+    { context: storageFallback }
+  );
+}
 
 // Before the first render: a translated page must not unmount the app
 installTranslateGuard();

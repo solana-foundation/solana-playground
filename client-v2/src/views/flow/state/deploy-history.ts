@@ -1,4 +1,6 @@
 import { currentMonikerOf } from "@/entities/cluster";
+import { createLogger } from "@/shared/lib/logger";
+import { isRefusedWrite } from "@/shared/lib/storage-fallback";
 
 import type { Disposable } from "../../../utils";
 import {
@@ -8,6 +10,8 @@ import {
   PgGlobal,
   PgProgramInfo,
 } from "../../../utils";
+
+const log = createLogger("flow:deploy-history");
 
 export interface DeployRecord {
   id: string;
@@ -62,7 +66,16 @@ export class PgDeployHistory {
       at: Date.now(),
     };
     const all = [record, ...PgDeployHistory._all()].slice(0, MAX_RECORDS);
-    localStorage.setItem(KEY, JSON.stringify(all));
+    try {
+      localStorage.setItem(KEY, JSON.stringify(all));
+    } catch (e) {
+      // A browser that blocks site data refuses every write
+      // (`shared/lib/storage-fallback`): the deploy happened, only its record is lost
+      if (!isRefusedWrite(e)) throw e;
+      log.warn("deploy not recorded: storage refused the write", {
+        context: { e },
+      });
+    }
     for (const cb of PgDeployHistory._listeners) cb();
     return record;
   }

@@ -1,0 +1,86 @@
+import type { Page } from "@playwright/test";
+
+import { expect, LONG, newProjectPage, test } from "./fixtures";
+
+/**
+ * A browser that blocks site data throws a SecurityError on the first read of
+ * `window.localStorage` (HOO-3213, Sentry SOLANA-PLAYGROUND-4X), which left
+ * the page blank. `shared/lib/storage-fallback` puts an empty storage that
+ * refuses writes in its place, before any module reads it.
+ */
+
+/** Makes both storages throw on access, as Chrome does with site data blocked */
+const blockStorage = (page: Page) =>
+  page.addInitScript(() => {
+    const denied = () => {
+      throw new DOMException(
+        "Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+        "SecurityError"
+      );
+    };
+    for (const name of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, name, { configurable: true, get: denied });
+    }
+  });
+
+test("storage-fallback: The app starts where the browser blocks localStorage", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) =>
+    errors.push(`${error.name}: ${error.message}`)
+  );
+  await blockStorage(page);
+
+  await page.goto("/new");
+
+  await expect(newProjectPage(page)).toBeVisible(LONG);
+  // The stand-in refuses a write the way the blocked storage did, so a
+  // writer that tells the user nothing was saved still does
+  expect(
+    await page.evaluate(() => {
+      try {
+        localStorage.setItem("e2e", "lost");
+        return "kept";
+      } catch (error) {
+        return (error as DOMException).name;
+      }
+    })
+  ).toBe("SecurityError");
+  // Any uncaught error, not only the SecurityError: a fallback can fail differently
+  expect(errors).toEqual([]);
+});
+
+// The writer whose refusal matters most: a stand-in that accepted the write
+// would start analytics on a choice that is gone on reload. Here, not in the
+// consent suite, because its tests each name a scenario of the
+// `analytics-consent` spec, which has none for blocked storage
+test("storage-fallback: Allowing analytics where the browser cannot save the choice", async ({
+  page,
+}) => {
+  const gtag: string[] = [];
+  page.on("request", (request) => {
+    if (/googletagmanager\.com\/gtag\/js/.test(request.url())) {
+      gtag.push(request.url());
+    }
+  });
+  await page.route(/googletagmanager\.com|google-analytics\.com/, (route) =>
+    route.fulfill({ contentType: "text/javascript", body: "" })
+  );
+  await blockStorage(page);
+  await page.goto("/new");
+  // The banner renders before the lazy app, which hosts the toasts: a click
+  // that lands first is answered with nothing to show the toast in
+  await expect(newProjectPage(page)).toBeVisible(LONG);
+
+  await page
+    .getByRole("region", { name: "Analytics consent" })
+    .getByRole("button", { name: "Allow" })
+    .click();
+
+  // The choice is not saved, so analytics stays off and the user is told
+  await expect(
+    page.getByText("Couldn't save your choice, so analytics stays off.")
+  ).toBeVisible(LONG);
+  expect(gtag).toEqual([]);
+});
