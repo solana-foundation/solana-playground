@@ -75,6 +75,32 @@ describe("PgDeployHistory", () => {
     });
     expect(cb).toHaveBeenCalledTimes(2); // once immediately, once on add
   });
+
+  it("returns the record and notifies listeners where the storage refuses writes", () => {
+    // What `shared/lib/blocked-storage` puts in place of a blocked storage
+    const refused = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+    try {
+      const cb = vi.fn();
+      PgDeployHistory.onDidChange(cb);
+
+      const record = PgDeployHistory.add({
+        workspace: "w",
+        cluster: "devnet",
+        programId: "A",
+        // eslint-disable-next-line unicorn/no-null -- `DeployRecord.signature` is null for a deploy without one
+        signature: null,
+      });
+
+      expect(record.programId).toBe("A");
+      expect(cb).toHaveBeenCalledTimes(2);
+    } finally {
+      refused.mockRestore();
+    }
+  });
 });
 
 describe("PgDeployHistory.init wiring", () => {
