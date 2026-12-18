@@ -1,0 +1,241 @@
+name: "Production: migrate database"
+
+# Applies a branch's pending migrations to the production database, `solpg` on
+# the Cloud SQL instance `solpg`, by hand: "migrate first, then merge to
+# master", since a push to master deploys production
+# (client-v2/docs/deploy-client-vercel.md, "Conversation and project sync").
+# The setup is client-v2/docs/cloud-sql.md, "Production migrations from
+# GitHub Actions".
+#
+# Only master's copy of this workflow migrates, and only its scripts run: the
+# branch input supplies the migrations directory and nothing else. Two gates
+# keep a branch's code, its own copy of this file included, from production's
+# identity:
+#   1. the `production-db` environment admits deployments from master only,
+#      and its required reviewers approve each run;
+#   2. the service account `github-migrate-production` may be impersonated by
+#      one subject only, `repo:<repo>:environment:production-db`, which GitHub
+#      puts in a job's token only once gate 1 has admitted the job.
+# The `if:`s below only make a dispatch of an unchanged copy from another
+# branch fail loudly, instead of ending green with nothing migrated.
+# No key or password is stored: the job's OIDC token is exchanged for the
+# service account's through Workload Identity Federation.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: >-
+          Branch whose migrations to apply: the head branch of an open PR into
+          master (from any fork), or a branch of this repository. It must hold
+          every migration on master.
+        required: true
+        default: master
+        type: string
+      dry_run:
+        description: Only list the pending migrations; apply nothing (the run does not migrate production)
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+defaults:
+  run:
+    # Explicit, for pipefail: the implicit default runs `bash -e` without it.
+    shell: bash
+
+# One run at a time, so two runs never migrate at once. GitHub keeps one
+# queued run per group and cancels it when a newer dispatch arrives, and a
+# run waiting for approval holds the group: start one migration at a time.
+concurrency:
+  group: production-db
+  cancel-in-progress: false
+
+jobs:
+  refuse:
+    name: refuse a dispatch from a branch
+    if: github.ref != 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Refuse
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          echo "::error::run this workflow from master, not $REF: \"Use workflow from\" picks the workflow; the branch input picks the migrations. Nothing was migrated."
+          exit 1
+
+  plan:
+    name: compare the branch's migrations with master's
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      added: ${{ steps.compare.outputs.added }}
+    steps:
+      - name: Check out master's scripts and migrations
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: master
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            client-v2/db/migrations
+
+      # A PR into master has its head in a fork as a rule, so the branch is
+      # looked up among the open PRs, by head branch name, and read at the
+      # PR's head commit, which the base repository serves; and among this
+      # repository's branches. A fork's PR whose head branch shares a name
+      # with a branch here is refused as ambiguous, so nobody can stand in for
+      # a branch of this repository by naming a branch of their own after it.
+      - name: Resolve the branch
+        id: resolve
+        env:
+          BRANCH: ${{ inputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git check-ref-format --branch "$BRANCH" >/dev/null || { echo "::error::not a branch name: $BRANCH"; exit 1; }
+          # The name goes into an API path unencoded
+          case "$BRANCH" in *[#%?]*) echo "::error::a branch name with #, % or ? is not supported: $BRANCH"; exit 1 ;; esac
+          # This repository's branch: its sha, nothing for a 404, any other
+          # error stops the step rather than reading as "no such branch"
+          if out=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>&1); then
+            here=$out
+          elif [[ "$out" == *"HTTP 404"* ]]; then
+            here=
+          else
+            echo "::error::looking up branch $BRANCH of $REPO: $out"
+            exit 1
+          fi
+          # `master` is always this repository's, never a fork's branch of that name
+          prs=
+          if [ "$BRANCH" != master ]; then
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=master&per_page=100" \
+              --jq '.[] | select(.head.ref == env.BRANCH) | "\(.number) \(.head.sha) \(.head.repo.full_name // "") \(.head.label)"')
+          fi
+          count=$(grep -c . <<<"$prs" || true)
+          if [ "$count" -gt 1 ]; then
+            echo "::error::more than one open PR into master has the head branch $BRANCH:"
+            printf '%s\n' "$prs"
+            exit 1
+          elif [ "$count" -eq 1 ]; then
+            read -r number sha head_repo label <<<"$prs"
+            if [ -n "$here" ] && [ "$head_repo" != "$REPO" ]; then
+              echo "::error::$BRANCH names both a branch of $REPO and the head of PR #$number from $label: ambiguous, rename one of them"
+              exit 1
+            fi
+            what="PR #$number ($label)"
+          elif [ -n "$here" ]; then
+            sha=$here
+            what="Branch \`$BRANCH\`"
+          else
+            echo "::error::no open PR into master has the head branch $BRANCH, and $REPO has no such branch"
+            exit 1
+          fi
+          echo "$what at $sha"
+          { echo "sha=$sha"; echo "label=$what"; } >> "$GITHUB_OUTPUT"
+
+      - name: Check out the branch's migrations
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+          path: branch
+          persist-credentials: false
+          sparse-checkout: client-v2/db/migrations
+
+      - name: Compare
+        id: compare
+        env:
+          LABEL: ${{ steps.resolve.outputs.label }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          [ "$(git -C branch rev-parse HEAD)" = "$SHA" ] || { echo "::error::checked out $(git -C branch rev-parse HEAD), not $SHA"; exit 1; }
+          bash master/.github/scripts/production-db-plan.sh master/client-v2/db/migrations branch/client-v2/db/migrations
+
+  migrate:
+    name: migrate the production database
+    needs: plan
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Required reviewers approve here, after reading the plan job's summary.
+    # The environment's variables name the production instance and identity.
+    environment: production-db
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CLOUD_SQL_INSTANCE: ${{ vars.PRODUCTION_CLOUD_SQL_INSTANCE }}
+      CLOUD_SQL_DATABASE: ${{ vars.PRODUCTION_CLOUD_SQL_DATABASE }}
+      CLOUD_SQL_USER: ${{ vars.PRODUCTION_CLOUD_SQL_USER }}
+      CLOUD_SQL_LOGIN_USER: ${{ vars.GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT }}
+      DBMATE_MIGRATIONS_DIR: ${{ github.workspace }}/branch/client-v2/db/migrations
+      DRY_RUN: ${{ inputs.dry_run }}
+      BRANCH: ${{ inputs.branch }}
+      ADDED: ${{ needs.plan.outputs.added }}
+    steps:
+      - name: Check out master's scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            client-v2/scripts/db
+
+      # The commit the plan job read, so a push to the branch after the plan
+      # changes nothing
+      - name: Check out the branch's migrations
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          path: branch
+          persist-credentials: false
+          sparse-checkout: client-v2/db/migrations
+
+      - name: Check configuration
+        env:
+          PROVIDER: ${{ vars.GCP_CI_WORKLOAD_IDENTITY_PROVIDER }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          : "${SHA:?the plan job named no commit}"
+          : "${CLOUD_SQL_INSTANCE:?PRODUCTION_CLOUD_SQL_INSTANCE variable is unset}"
+          : "${CLOUD_SQL_DATABASE:?PRODUCTION_CLOUD_SQL_DATABASE variable is unset}"
+          : "${CLOUD_SQL_USER:?PRODUCTION_CLOUD_SQL_USER variable is unset}"
+          : "${CLOUD_SQL_LOGIN_USER:?GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT variable is unset}"
+          : "${PROVIDER:?GCP_CI_WORKLOAD_IDENTITY_PROVIDER variable is unset}"
+          echo "production database: $CLOUD_SQL_DATABASE on Cloud SQL instance $CLOUD_SQL_INSTANCE" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Google Cloud credentials
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_CI_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PRODUCTION_MIGRATE_SERVICE_ACCOUNT }}
+
+      - name: Install the Cloud SQL Auth Proxy
+        run: bash .github/scripts/install-cloud-sql-proxy.sh
+
+      # Same version as every other workflow that installs dbmate (preview.yml,
+      # preview-shared-db.yml, reusable-client-v2.yml); only this job checks
+      # the SHA-256 GitHub records for the release asset, since it runs dbmate
+      # with production's identity. A bump changes all of them and the hash
+      # here.
+      - name: Install dbmate
+        run: |
+          curl -fsSL -o /usr/local/bin/dbmate \
+            https://github.com/amacneil/dbmate/releases/download/v2.35.1/dbmate-linux-amd64
+          echo "5f1371fdf2d2798f089832ca73ac42d02694f8e07ed11523ca25a79a1fa9364c  /usr/local/bin/dbmate" | sha256sum -c --quiet
+          chmod +x /usr/local/bin/dbmate
+
+      # The script's header says why `migrate --strict` and not `up`. The
+      # session role is the production user's (migration-url), so it owns
+      # every table a migration creates.
+      - name: Migrate
+        working-directory: client-v2
+        run: bash scripts/db/cloud-sql/migration-url production -- bash ../.github/scripts/production-db-migrate.sh
