@@ -22,11 +22,13 @@ export const toError = (value: unknown): Error =>
   value instanceof Error ? value : new Error(String(value), { cause: value });
 
 /**
- * The `Error` a logged value becomes. `null` and `undefined` carry no message
- * and no stack, and `toError` turned them into "Error: null" with nothing to
- * say who logged them (Sentry SOLANA-PLAYGROUND-19, -1F, -1G); this message
- * names the namespace that logged one, or says that nothing caught it. The
- * logger method then restarts the stack of an `Error` made here at its caller
+ * The `Error` a logged value becomes. `null`, `undefined` and an object that
+ * is not an `Error` carry no message and no stack: `toError` turned them into
+ * "Error: null" or "Error: [object Object]" with nothing to say who logged
+ * them or what they were (Sentry SOLANA-PLAYGROUND-19, -1F, -1G, -Z, -2Q).
+ * This message names the namespace that logged one, or says that nothing
+ * caught it, and describes the value (`describeNonError`). The logger method
+ * then restarts the stack of an `Error` made here at its caller
  * (`stackBelow`).
  *
  * @param from the namespace that logged the value, or `unhandled` when the
@@ -48,46 +50,54 @@ const toErrorFor =
 /** Most keys an object's description lists */
 const KEYS_SHOWN = 8;
 
+/** Most characters of an object's own `message` a description keeps */
+const MESSAGE_SHOWN = 200;
+
 /**
- * A plain object, as a message can name it: its own `code` and `message`
- * where it has them (a wallet's or an RPC's error object), else its keys,
- * never their values, which may be anything. `String` made each one
- * "[object Object]", which says nothing of where it came from (Sentry
- * SOLANA-PLAYGROUND-Z, -2Q).
+ * An object that is not an `Error`, as a message can name it: its own `code`
+ * and `message` where it has them (a wallet's or an RPC's error object, which
+ * say what failed), else its keys. Other values are never shown, since they
+ * may be anything.
  */
 const describeObject = (value: object) => {
   const { code, message } = value as { code?: unknown; message?: unknown };
-  const kind = kindOf(value);
-  if (typeof message === "string" && message) {
-    const isCode = typeof code === "string" || typeof code === "number";
-    return `${kind} (${isCode ? `code ${code}: ` : ""}${message})`;
+  const shownCode =
+    typeof code === "string" || typeof code === "number"
+      ? `code ${code}`
+      : undefined;
+  if (typeof message === "string" && message.trim()) {
+    const oneLine = message.replaceAll(/\s+/g, " ").trim();
+    const text =
+      oneLine.length > MESSAGE_SHOWN
+        ? `${oneLine.slice(0, MESSAGE_SHOWN)}...`
+        : oneLine;
+    return `an object (${shownCode ? `${shownCode}: ` : ""}${text})`;
   }
   const keys = Object.keys(value);
-  if (!keys.length) return `${kind} (no keys)`;
   const more = keys.length > KEYS_SHOWN ? ", ..." : "";
-  return `${kind} (keys: ${keys.slice(0, KEYS_SHOWN).join(", ")}${more})`;
-};
-
-/** "an object", or its class where it has one: "an Event" */
-const kindOf = (value: object) => {
-  const name = (value.constructor as { name?: unknown } | undefined)?.name;
-  if (typeof name !== "string" || !name || name === "Object") {
-    return "an object";
-  }
-  return `${/^[AEIOU]/.test(name) ? "an" : "a"} ${name}`;
+  const listed = keys.length
+    ? `keys: ${keys.slice(0, KEYS_SHOWN).join(", ")}${more}`
+    : "no keys";
+  return `an object (${shownCode ? `${shownCode}; ` : ""}${listed})`;
 };
 
 /**
- * How a message names a logged value that is not an `Error` and that
- * `String` cannot describe: `null`, `undefined` or a plain object. Anything
- * else, a string included, is `undefined`: `toError` keeps it as it is.
+ * How a message names a logged value: `null` and `undefined` by name, and an
+ * object that is not an `Error` and has no `toString` of its own by
+ * `describeObject`. Anything else, a string or an object whose `toString`
+ * says what it is, is `undefined`: `toError` keeps it as it is. Reading the
+ * object can throw (a getter, a revoked proxy, no prototype), and a logger
+ * that throws loses the report, so such an object is named as unreadable.
  */
 const describeNonError = (value: unknown) => {
   if (value === null || value === undefined) return String(value);
   if (typeof value !== "object" || value instanceof Error) return undefined;
-  // One with a `toString` of its own already says what it is
-  if (!String(value).startsWith("[object ")) return undefined;
-  return describeObject(value);
+  try {
+    if (!String(value).startsWith("[object ")) return undefined;
+    return describeObject(value);
+  } catch {
+    return "an object that could not be read";
+  }
 };
 
 /**
@@ -669,7 +679,7 @@ if (import.meta.vitest) {
     });
 
     describe("an error that is a plain object", () => {
-      it("should name an unhandled rejection's object by its own message, name and code", () => {
+      it("should name an unhandled rejection's object by its own code and message", () => {
         createLogger("logger:global").panic(
           { code: 4001, message: "User rejected the request." },
           { unhandled: true }
@@ -698,13 +708,66 @@ if (import.meta.vitest) {
         expect(error?.message).not.toContain("s3cr3t");
       });
 
-      it("should name an object's class", () => {
+      it("should name an object that is not an Error by its keys, not its class", () => {
+        // A class name is minified in a production build, so it says nothing
         createLogger("logger:global").panic(new Event("error"), {
           unhandled: true,
         });
 
         expect(logged.entries[0].error?.message).toBe(
-          "a promise rejected with an Event (keys: isTrusted) and nothing caught it"
+          "a promise rejected with an object (keys: isTrusted) and nothing caught it"
+        );
+      });
+
+      it("should list at most eight keys", () => {
+        const many = Object.fromEntries(
+          Array.from({ length: 10 }, (_, i) => [`k${i}`, i])
+        );
+        createLogger("logger:global").panic(many, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (keys: k0, k1, k2, k3, k4, k5, k6, k7, ...) and nothing caught it"
+        );
+      });
+
+      it("should keep a code with no message beside the keys", () => {
+        createLogger("logger:global").panic(
+          { code: "ECONNRESET", data: 1 },
+          { unhandled: true }
+        );
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (code ECONNRESET; keys: code, data) and nothing caught it"
+        );
+      });
+
+      it("should keep a long message to one line of 200 characters", () => {
+        createLogger("logger:global").panic(
+          { message: `first\n${"x".repeat(300)}` },
+          { unhandled: true }
+        );
+
+        const message = logged.entries[0].error?.message ?? "";
+        expect(message).toContain(`(first ${"x".repeat(194)}...)`);
+        expect(message).not.toContain("\n");
+      });
+
+      it.each([
+        [
+          "a getter that throws",
+          Object.defineProperty({}, "message", {
+            enumerable: true,
+            get: () => {
+              throw new Error("getter");
+            },
+          }),
+        ],
+        ["no prototype", Object.create(null) as object],
+      ])("should still log an object it cannot read: %s", (_, value) => {
+        createLogger("logger:global").panic(value, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object that could not be read and nothing caught it"
         );
       });
 
