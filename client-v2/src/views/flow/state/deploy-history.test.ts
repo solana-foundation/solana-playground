@@ -91,6 +91,7 @@ describe("PgDeployHistory", () => {
         workspace: "w",
         cluster: "devnet",
         programId: "A",
+        // eslint-disable-next-line unicorn/no-null -- `DeployRecord.signature` is null for a deploy without one
         signature: null,
       });
 
