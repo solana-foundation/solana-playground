@@ -51,7 +51,7 @@ it("client-v2-logging: A key is logged as bytes", () => {
   );
 });
 
-it("client-v2-logging: A long message would cut a key short", () => {
+it("client-v2-logging: A long key in a message is masked, not cut", () => {
   const key = "4f".repeat(44);
   createLogger("logger:global").panic(
     { message: `first\n${"word ".repeat(30)}${key}` },
