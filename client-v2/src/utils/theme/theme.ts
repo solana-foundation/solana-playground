@@ -121,7 +121,16 @@ export class PgTheme {
     const defaultTheme = this.themes.find((t) => t.isDefault)!;
     const defaultFont = this.fonts.find((f) => f.isDefault)!;
 
-    const saved = resolveSavedTheme(localStorage.getItem(this._THEME_KEY));
+    // What is applied now stands in for what is stored when storage holds
+    // nothing: a browser blocking site data saves no choice
+    // (`shared/lib/blocked-storage`), and changing the font alone must not
+    // reset the theme, nor the reverse
+    const current = PgTheme._theme as ThemeInternal | undefined;
+    const currentFont = PgTheme._font as Font | undefined;
+    const saved = resolveSavedTheme(
+      // eslint-disable-next-line unicorn/no-null -- `resolveSavedTheme` takes what `getItem` returns
+      localStorage.getItem(this._THEME_KEY) ?? current?.name ?? null
+    );
     if ("removed" in saved) {
       removedThemeNotice.hold(saved.removed);
       log.info("saved theme was removed, falling back to Dark", {
@@ -132,7 +141,10 @@ export class PgTheme {
 
     const { themeName, fontFamily } = PgCommon.setDefault(params, {
       themeName: saved.name,
-      fontFamily: localStorage.getItem(this._FONT_KEY) ?? defaultFont.family,
+      fontFamily:
+        localStorage.getItem(this._FONT_KEY) ??
+        currentFont?.family ??
+        defaultFont.family,
     });
 
     // We might not be able to find the theme from `themeName` if one of the
