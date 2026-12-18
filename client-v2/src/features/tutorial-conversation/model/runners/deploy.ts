@@ -134,7 +134,7 @@ const DEFAULT_LENGTH = 400_000;
  * The line when a build this run made cannot be deployed either: the build
  * server is building what the cluster refuses, or lost the build it just made
  */
-export const NEW_BUILD_REFUSED =
+const NEW_BUILD_REFUSED =
   "The new build can't be deployed either. Try again later; if it repeats, the build server needs a fix.";
 
 /** A short wallet's message: the airdrop card before the deploy funds it */

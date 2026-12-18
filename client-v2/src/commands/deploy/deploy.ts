@@ -280,9 +280,9 @@ Your address: ${address}`);
  */
 export const fetchDeployableBytesFor = async (
   connection: Pick<typeof PgConnection.current, "getAccountInfo">,
-  source: { imported?: Uint8Array; uuid?: string | null }
+  source: { imported: Uint8Array } | { uuid: string }
 ) => {
-  const { imported, uuid } = source;
+  const imported = "imported" in source;
   const fetchBuilt = (built: string) =>
     PgServer.deploy(built).catch((e: unknown) => {
       if (!isNotBuiltError(e)) throw e;
@@ -290,8 +290,7 @@ export const fetchDeployableBytesFor = async (
         "The build server no longer holds this program's build. Build it again, then deploy."
       );
     });
-  const bytes = imported ?? (uuid ? await fetchBuilt(uuid) : undefined);
-  if (!bytes) throw new Error("There is no build to deploy.");
+  const bytes = imported ? source.imported : await fetchBuilt(source.uuid);
   if (!isProgramElf(bytes)) {
     if (imported) {
       throw new TerminalLineError(
@@ -300,7 +299,7 @@ export const fetchDeployableBytesFor = async (
     }
     log.error("the build server answered with no program binary", {
       report: true,
-      context: { uuid, length: bytes.length },
+      context: { uuid: source.uuid, length: bytes.length },
     });
     throw new Error(
       "The build server answered with something that is not a program binary. Build again, then deploy; if it repeats, check the build server in Settings."
@@ -341,10 +340,12 @@ const processDeploy = async (
   const connection = PgConnection.current;
   const onChain = PgProgramInfo.onChain;
   if (!onChain) throw new Error("Failed to get on-chain program info");
-  const programBytes = await fetchDeployableBytesFor(connection, {
-    imported: PgProgramInfo.importedProgram?.bytes,
-    uuid: PgProgramInfo.uuid,
-  });
+  const imported = PgProgramInfo.importedProgram?.bytes;
+  const programBytes = await fetchDeployableBytesFor(
+    connection,
+    // With neither, `checkProgram` built the program first
+    imported ? { imported } : { uuid: PgProgramInfo.uuid! }
+  );
   const programLen = programBytes.length;
 
   // The signer the run starts with, kept to its end: a wallet that connects
