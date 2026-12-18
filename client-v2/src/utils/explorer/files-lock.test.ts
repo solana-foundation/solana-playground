@@ -263,11 +263,11 @@ describe("utils/explorer/files-lock", () => {
 
   describe("where the browser blocks site data (HOO-3243)", () => {
     afterEach(() => {
-      storageFallback.replaced.length = 0;
+      storageFallback.denied.length = 0;
     });
 
     it("activates without Web Locks, which the browser refuses", async () => {
-      storageFallback.replaced.push("localStorage");
+      storageFallback.denied.push("localStorage");
       const request = vi.fn(() =>
         Promise.reject(
           new DOMException("The request was denied.", "SecurityError")

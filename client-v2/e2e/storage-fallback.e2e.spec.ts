@@ -33,7 +33,11 @@ const blockStorage = (page: Page) =>
     }
   });
 
-/** Makes `indexedDB.open` throw too, as Chrome does with site data blocked (HOO-3243) */
+/**
+ * Makes `indexedDB.open` throw a SecurityError at the call, the synchronous
+ * refusal `openDatabase` names. Chrome refuses later instead; the case run in
+ * Chromium's own setting at the end of this file covers that (HOO-3243).
+ */
 const blockIndexedDb = (page: Page) =>
   page.addInitScript(() => {
     const denied = () => {
