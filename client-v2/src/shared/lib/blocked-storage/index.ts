@@ -132,9 +132,10 @@ export const storageFallback: StorageFallback =
     : installStorageFallback(window);
 
 /**
- * Whether the browser blocks this site's data: a storage threw a
- * SecurityError when read. Any other throw is a fault of that storage, and
- * says nothing of IndexedDB.
+ * Whether the browser blocks this site's data, read from a storage that
+ * threw a SecurityError when read: the browsers refuse `localStorage` that
+ * way only when they block the site's data (or the page is sandboxed). Any
+ * other throw is a fault of that storage, and says nothing of IndexedDB.
  * Chrome then refuses the rest of site storage too, each in its own way
  * (HOO-3243): `indexedDB.open` fails late with "The user denied permission
  * to access the database", and a Web Lock request rejects with "The request

@@ -50,14 +50,15 @@ const blockIndexedDb = (page: Page) =>
     IDBFactory.prototype.deleteDatabase = denied;
   });
 
-test("blocked-storage: The app starts where the browser also blocks IndexedDB", async ({
+test("blocked-storage: A project can be made where IndexedDB refuses the open at the call", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) =>
     errors.push(`${error.name}: ${error.message}`)
   );
-  await blockStorage(page);
+  // IndexedDB alone: with `localStorage` blocked too, `openDatabase` refuses
+  // before it calls the open, and this would test that path again
   await blockIndexedDb(page);
 
   await page.goto("/");
