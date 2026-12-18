@@ -71,6 +71,7 @@ jobs:
             .github/actions/gcp-auth
             client-v2/.nvmrc
             client-v2/scripts/server-smoke.mjs
+            client-v2/src/entities/cluster/model/endpoint.ts
             client-v2/src/frameworks/anchor/files/src/lib.rs
             server/Dockerfile
           sparse-checkout-cone-mode: false
@@ -139,4 +140,5 @@ jobs:
           SLACK_ALERTS_CHANNEL: ${{ vars.SLACK_ALERTS_CHANNEL }}
           SLACK_NOTICES_CHANNEL: ${{ vars.SLACK_NOTICES_CHANNEL }}
           SMOKE_TRIGGER: ${{ inputs.trigger || github.event_name }}
-        run: node client-v2/scripts/server-smoke.mjs
+        # The script takes the clusters' RPCs from Endpoint, a TypeScript enum
+        run: node --experimental-transform-types --no-warnings client-v2/scripts/server-smoke.mjs

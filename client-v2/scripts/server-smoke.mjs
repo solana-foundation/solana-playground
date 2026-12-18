@@ -70,16 +70,8 @@ const TEMPLATE_PATH = fileURLToPath(
 
 /** The clusters a run deploys to, with what their faucet gives per request */
 const CLUSTERS = [
-  {
-    name: "devnet",
-    rpcUrl: "https://api.devnet.solana.com",
-    airdropSol: 5,
-  },
-  {
-    name: "testnet",
-    rpcUrl: "https://api.testnet.solana.com",
-    airdropSol: 1,
-  },
+  { name: "devnet", airdropSol: 5 },
+  { name: "testnet", airdropSol: 1 },
 ];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -92,8 +84,10 @@ const tailOf = (text) => text.trim().split("\n").slice(-8).join("\n");
  * them nothing can be checked, which is a broken job, not a notice.
  *
  * @param {Record<string, string | undefined>} env
+ * @param {{ devnet: string, testnet: string }} endpoints each cluster's RPC
+ *   unless `SMOKE_<CLUSTER>_RPC_URL` names another
  */
-export const readConfig = (env) => {
+export const readConfig = (env, endpoints) => {
   const serverUrl = env.SMOKE_SERVER_URL?.trim();
   const apiKey = env.SMOKE_SERVER_API_KEY?.trim();
   if (!serverUrl || !apiKey) {
@@ -110,7 +104,7 @@ export const readConfig = (env) => {
       const prefix = `SMOKE_${cluster.name.toUpperCase()}`;
       return {
         name: cluster.name,
-        rpcUrl: env[`${prefix}_RPC_URL`]?.trim() || cluster.rpcUrl,
+        rpcUrl: env[`${prefix}_RPC_URL`]?.trim() || endpoints[cluster.name],
         airdropSol: cluster.airdropSol,
         keypair: env[`${prefix}_KEYPAIR`]?.trim() || undefined,
       };
@@ -243,8 +237,8 @@ export const reportFor = (context) => (outcomes) => {
       STATUS_WORDS[o.status]
     }${detail}${leftover}${warning}`;
   });
-  const run = context.runUrl ? `\nRun: ${context.runUrl}` : "";
-  return `${heading} (${context.trigger})\n${lines.join("\n")}${run}`;
+  const runLine = context.runUrl ? `\nRun: ${context.runUrl}` : "";
+  return `${heading} (${context.trigger})\n${lines.join("\n")}${runLine}`;
 };
 
 /**
@@ -615,7 +609,17 @@ const isMain = () => {
 
 if (isMain()) {
   try {
-    const verdict = await smokeWith(fetch)(readConfig(process.env));
+    // `Endpoint` is a TypeScript enum: the workflow runs Node with
+    // --experimental-transform-types, and the tests never load it
+    const { Endpoint } = await import(
+      "../src/entities/cluster/model/endpoint.ts"
+    );
+    const verdict = await smokeWith(fetch)(
+      readConfig(process.env, {
+        devnet: Endpoint.DEVNET,
+        testnet: Endpoint.TESTNET,
+      })
+    );
     if (verdict === "notice") {
       console.log(
         "::warning::Server smoke could not run every check; see the report"
