@@ -50,14 +50,15 @@ const blockIndexedDb = (page: Page) =>
     IDBFactory.prototype.deleteDatabase = denied;
   });
 
-test("storage-fallback: The app starts where the browser also blocks IndexedDB", async ({
+test("storage-fallback: A project can be made where IndexedDB refuses the open at the call", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) =>
     errors.push(`${error.name}: ${error.message}`)
   );
-  await blockStorage(page);
+  // IndexedDB alone: with `localStorage` blocked too, `openDatabase` refuses
+  // before it calls the open, and this would test that path again
   await blockIndexedDb(page);
 
   await page.goto("/");
@@ -140,7 +141,7 @@ test("storage-fallback: Allowing analytics where the browser cannot save the cho
  * no stub here imitated before (HOO-3243). Only the full Chromium build reads
  * a profile's content settings; the headless shell ignores them.
  */
-test("blocked-storage: A project can be made in Chromium set to block site data", async ({
+test("storage-fallback: A project can be made in Chromium set to block site data", async ({
   browserName,
 }, testInfo) => {
   test.skip(browserName !== "chromium", "a Chromium profile setting");
