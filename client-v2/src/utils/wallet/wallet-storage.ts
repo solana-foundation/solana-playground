@@ -1,4 +1,7 @@
-import { isOpenTimeout } from "../../shared/lib/indexeddb-retry";
+import {
+  isAccessDenied,
+  isOpenTimeout,
+} from "../../shared/lib/indexeddb-retry";
 import { createLogger, toError } from "../../shared/lib/logger";
 import { PgCommon } from "../common";
 import { PgWeb3 } from "../web3";
@@ -88,6 +91,8 @@ const isMessageSafe = (error: unknown) =>
  *
  * A store that did not open in time is warned of, not reported: a slow
  * device or a stalled browser, not a defect (Sentry SOLANA-PLAYGROUND-1P).
+ * Nor is a store the browser refuses because it blocks site data
+ * (HOO-3243): a setting, which would otherwise report on every start.
  * What follows is the caller's, as for any store failure (`migrate`,
  * `write`); where it asks the store again, the store's open is still pending
  * and serves that call once it answers.
@@ -96,6 +101,12 @@ const reportFailureWith =
   (context: Record<string, number>) => (what: string, error: unknown) => {
     if (isOpenTimeout(error)) {
       log.warn(`${what}: the browser's storage did not open in time`, {
+        context,
+      });
+      return;
+    }
+    if (isAccessDenied(error)) {
+      log.warn(`${what}: the browser blocks this site's storage`, {
         context,
       });
       return;
@@ -1722,6 +1733,32 @@ if (import.meta.vitest) {
           level: "warn",
           message:
             "Wallet store unavailable: the browser's storage did not open in time",
+        }),
+      ]);
+      expect(logged.entries[0].report).not.toBe(true);
+    });
+
+    it("warns of a store the browser refuses, as with site data blocked, never reporting it", async () => {
+      const store = memoryStore(undefined);
+      store.read.mockRejectedValue(
+        new DOMException(
+          "Failed to execute 'open' on 'IDBFactory': access to the Indexed Database API is denied in this context.",
+          "SecurityError"
+        )
+      );
+
+      const read = await walletStorageWith(store)(
+        memoryLocal(undefined)
+      ).read();
+
+      // Nothing can be kept, so no wallet is made to be lost on reload
+      expect(read).toEqual(UNAVAILABLE);
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          ns: "wallet:storage",
+          level: "warn",
+          message:
+            "Wallet store unavailable: the browser blocks this site's storage",
         }),
       ]);
       expect(logged.entries[0].report).not.toBe(true);
