@@ -1,3 +1,4 @@
+import { isRefusedWrite } from "../../shared/lib/blocked-storage";
 import { createLogger } from "../../shared/lib/logger";
 import { PgCommon } from "../common";
 import type { Disposable, KeyOf, SyncOrAsync } from "../types";
@@ -138,15 +139,20 @@ export function updatable<T extends Record<string, any>>(params: {
           // resets during and after a full app crash.
           if (updatableState === params.defaultState) return;
 
-          // Runs in a timer, where a throw reaches no caller: a storage
-          // that refuses the write, as a browser blocking site data does
-          // (`shared/lib/blocked-storage`), keeps the change for this page
+          // Runs in a timer, where a throw reaches no caller. A storage that
+          // refuses the write, as a browser blocking site data does
+          // (`shared/lib/blocked-storage`) or a full quota, keeps the change
+          // for this page; anything else is a fault and is reported
           try {
             params.storage!.write(updatableState);
           } catch (e) {
-            log.warn("state not saved: storage refused the write", {
-              context: { e },
-            });
+            if (isRefusedWrite(e)) {
+              log.warn("state not saved: storage refused the write", {
+                context: { e },
+              });
+            } else {
+              log.error("state not saved", { context: { e }, report: true });
+            }
           }
         },
         getAllAccessors()
