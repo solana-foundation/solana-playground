@@ -32,6 +32,21 @@ const mocks = vi.hoisted(() => ({
   deployState: "ready",
   execute: vi.fn(),
   wallet: undefined as undefined | { isPg?: boolean },
+  isKora: false,
+  /** Whether `execute` ran inside `withDefaultDeployPath` */
+  ranWithDefaultPath: false,
+}));
+
+vi.mock("../../../../commands/deploy/deploy-path", () => ({
+  isDefaultPathKora: async () => mocks.isKora,
+  withDefaultDeployPath: async (run: () => Promise<unknown>) => {
+    mocks.ranWithDefaultPath = true;
+    try {
+      return await run();
+    } finally {
+      mocks.ranWithDefaultPath = false;
+    }
+  },
 }));
 
 vi.mock("../../../../utils", () => ({
@@ -182,7 +197,14 @@ describe("realBridge.quoteDeploy", () => {
       network,
       cost: 1_420_000_000,
       playground: true,
+      isKora: false,
     });
+  });
+
+  it("says the deploy takes the Kora path when the shared resolution does", async () => {
+    mocks.isKora = true;
+    expect((await realBridge.quoteDeploy()).isKora).toBe(true);
+    mocks.isKora = false;
   });
 });
 
@@ -190,6 +212,19 @@ describe("realBridge.deploy", () => {
   beforeEach(() => {
     mocks.deployState = "ready";
     mocks.execute.mockReset();
+  });
+
+  it("runs the deploy command with the path of no pick", async () => {
+    let ranWithDefaultPath = false;
+    mocks.execute.mockImplementation(async () => {
+      ranWithDefaultPath = mocks.ranWithDefaultPath;
+      return { signature: "sig" };
+    });
+
+    // The program id read after the run is not the case's concern
+    await realBridge.deploy().catch(() => {});
+
+    expect(ranWithDefaultPath).toBe(true);
   });
 
   it("refuses while another deploy runs, without pausing it", async () => {

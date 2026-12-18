@@ -62,3 +62,13 @@ export const walletOriginEnv = () => ({
   KEY_ORIGIN: process.env.REACT_APP_WALLET_KEY_ORIGIN,
   APP_ORIGIN: process.env.REACT_APP_WALLET_APP_ORIGIN,
 });
+
+/**
+ * Kora deploys: `DEPLOY` turns the path on, only as `"true"`; `URL` names the
+ * deployer, unset meaning `deployer.devnet.solana.com`. A getter, read when
+ * called, because tests stub these per case.
+ */
+export const koraEnv = () => ({
+  DEPLOY: process.env.REACT_APP_KORA_DEPLOY,
+  URL: process.env.REACT_APP_KORA_URL,
+});

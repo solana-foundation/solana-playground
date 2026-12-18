@@ -10,6 +10,7 @@ import { ClientProjectBar } from "@/widgets/client-project-bar";
 import { useKeybind } from "../../../hooks";
 import type { FlowState } from "../state/stage";
 import { INITIAL_FLOW_STATE, PgFlow, STAGES, stagesOf } from "../state/stage";
+import ProgramCloses from "./ProgramCloses";
 import Stepper from "./Stepper";
 
 /**
@@ -72,6 +73,7 @@ const StageBar: FC = () => {
         fill={row}
         phone={!row}
       />
+      <ProgramCloses />
       {!state.hasProgram && (
         <>
           <Badge variant="outline" id="flow-client-project">

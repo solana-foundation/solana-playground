@@ -38,6 +38,8 @@ export interface DeployResult {
    */
   cost: number | undefined;
   upgraded: boolean;
+  /** Who paid; absent on the own-SOL path, which never said */
+  path?: "kora" | "own_sol";
   /**
    * The network the run deployed to, read from the endpoint of the
    * connection it used: the user may select another one while it runs.

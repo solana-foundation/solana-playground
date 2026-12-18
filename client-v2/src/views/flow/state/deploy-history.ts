@@ -24,6 +24,8 @@ export interface DeployRecord {
   cost?: number;
   /** The deploy upgraded a program already on the cluster */
   upgraded?: boolean;
+  /** Who paid: absent for a record from before the Kora path */
+  path?: "kora" | "own_sol";
 }
 
 const KEY = "flow.deploys";
@@ -44,7 +46,8 @@ const isDeployRecord = (r: unknown): r is DeployRecord => {
     (rec.signature === null || typeof rec.signature === "string") &&
     typeof rec.at === "number" &&
     (rec.cost === undefined || typeof rec.cost === "number") &&
-    (rec.upgraded === undefined || typeof rec.upgraded === "boolean")
+    (rec.upgraded === undefined || typeof rec.upgraded === "boolean") &&
+    (rec.path === undefined || rec.path === "kora" || rec.path === "own_sol")
   );
 };
 
@@ -116,6 +119,7 @@ export class PgDeployHistory {
         // eslint-disable-next-line unicorn/no-null -- `DeployRecord` persists an absent signature as null
         signature: ran?.signature ?? null,
         ...(ran && { upgraded: ran.upgraded }),
+        ...(ran?.path && { path: ran.path }),
         ...(typeof ran?.cost === "number" && { cost: ran.cost }),
       });
     });
