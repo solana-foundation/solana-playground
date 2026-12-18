@@ -155,7 +155,7 @@ cost, and "Closes after 7 days with no transactions · {date}", the date of
 - **THEN** the card reads "Upgraded. The program id stays the same." and
   shows a cost
 
-#### Scenario: Kora result (manual)
+#### Scenario: Kora result
 
 - **WHEN** a first Kora deploy succeeds from the stage on 4 December
 - **THEN** the card reads "Deployed to devnet", shows "Free, paid by Kora",
@@ -466,7 +466,7 @@ While the Kora path is offered (`client-v2-kora-deploy`), the stage's deploy act
 - **WHEN** the user presses "Change" and picks "Deploy with your own wallet"
 - **THEN** the menu closes, the line names the Playground wallet as in "The stage names who pays", and no deploy starts
 
-#### Scenario: Signed out (manual)
+#### Scenario: Signed out
 
 - **WHEN** a signed-out user presses "Change"
 - **THEN** the Kora item's description ends "Asks you to sign in with GitHub."
@@ -475,7 +475,7 @@ While the Kora path is offered (`client-v2-kora-deploy`), the stage's deploy act
 
 For an existing program, the item for the path its upgrade authority rules out SHALL be disabled (`aria-disabled="true"`) and say why: "The Kora paymaster holds this program's upgrade authority. To use your own wallet, deploy it as a new program." or "Your wallet holds this program's upgrade authority, so upgrades use your own SOL."
 
-#### Scenario: Redeploy of a Kora program (manual)
+#### Scenario: Redeploy of a Kora program
 
 - **WHEN** the user presses "Change" for a program whose upgrade authority is the paymaster
 - **THEN** "Upgrade with your own wallet" is disabled with the first reason, and "Upgrade free with Kora" is checked

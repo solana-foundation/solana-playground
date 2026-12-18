@@ -178,7 +178,7 @@ For a program on devnet whose upgrade authority is the deployer's payer, the Flo
 
 From 2 days before the closing date, the stage bar's label SHALL read as a warning and the Deploy stage SHALL show a callout: "This program closes on {date}. After that, deploying gets a new program id. Send it a transaction to keep it."
 
-#### Scenario: Two days left (manual)
+#### Scenario: Two days left
 
 - **WHEN** a Kora program's closing date is 2 days away and the user opens the Deploy stage
 - **THEN** the callout reads "This program closes on {date}. After that, deploying gets a new program id. Send it a transaction to keep it."
