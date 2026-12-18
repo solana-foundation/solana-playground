@@ -3,6 +3,8 @@ import "./index.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./themes/jetbrains-mono-symbols.css";
 import "./themes/hack.css";
+// Before any module that reads `localStorage` while it is imported
+import "./shared/lib/blocked-storage/install";
 
 import React from "react";
 import { createRoot } from "react-dom/client";
