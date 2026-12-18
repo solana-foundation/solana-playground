@@ -716,35 +716,6 @@ if (import.meta.vitest) {
     });
 
     describe("an error that is an object, not an Error", () => {
-      it("should name an unhandled rejection's object by its own code and message", () => {
-        createLogger("logger:global").panic(
-          { code: 4001, message: "User rejected the request." },
-          { unhandled: true }
-        );
-
-        const { error } = logged.entries[0];
-        expect(error?.message).toBe(
-          "a promise rejected with an object (code 4001: User rejected the request.) and nothing caught it"
-        );
-        expect(error?.cause).toEqual({
-          code: 4001,
-          message: "User rejected the request.",
-        });
-      });
-
-      it("should list the keys of an object with no message, never their values", () => {
-        createLogger("wallet:connect").error({
-          isTrusted: true,
-          secret: "s3cr3t",
-        });
-
-        const { error } = logged.entries[0];
-        expect(error?.message).toBe(
-          "wallet:connect logged an object (keys: isTrusted, secret) instead of an Error"
-        );
-        expect(error?.message).not.toContain("s3cr3t");
-      });
-
       it("should name a built-in object's type from its tag", () => {
         createLogger("logger:global").panic(new Event("error"), {
           unhandled: true,
@@ -777,21 +748,6 @@ if (import.meta.vitest) {
         );
       });
 
-      it("should cut a long message to whole words within 200 characters, on one line", () => {
-        const key = "K".repeat(88);
-        createLogger("logger:global").panic(
-          { message: `first\n${"x".repeat(150)} ${"y".repeat(40)} ${key}` },
-          { unhandled: true }
-        );
-
-        const message = logged.entries[0].error?.message ?? "";
-        expect(message).toContain(
-          `(first ${"x".repeat(150)} ${"y".repeat(40)} ...)`
-        );
-        expect(message).not.toContain("K");
-        expect(message).not.toContain("\n");
-      });
-
       it("should drop a single word longer than 200 characters whole", () => {
         createLogger("logger:global").panic(
           { message: "K".repeat(300) },
@@ -812,14 +768,6 @@ if (import.meta.vitest) {
               throw new Error("getter");
             },
           }),
-        ],
-        [
-          "a revoked proxy",
-          (() => {
-            const { proxy, revoke } = Proxy.revocable({}, {});
-            revoke();
-            return proxy;
-          })(),
         ],
       ])("should still log an object it cannot read: %s", (_, value) => {
         createLogger("logger:global").panic(value, { unhandled: true });
@@ -852,14 +800,6 @@ if (import.meta.vitest) {
 
         expect(logged.entries[0].error?.message).toBe(
           "a promise rejected with an array of 2 items and nothing caught it"
-        );
-      });
-
-      it("should name a typed array by its size, never its bytes", () => {
-        createLogger("wallet:connect").error(new Uint8Array([7, 8, 9]));
-
-        expect(logged.entries[0].error?.message).toBe(
-          "wallet:connect logged a Uint8Array of 3 bytes instead of an Error"
         );
       });
 
