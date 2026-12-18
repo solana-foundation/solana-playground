@@ -69,10 +69,13 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const BUILD_TIMEOUT_MS = 300_000;
 const CLI_TIMEOUT_MS = 300_000;
 /**
- * The whole run's budget, kept under the job's `timeout-minutes` (30): a run
- * the job timeout kills reports nothing, so the script stops first and reports
+ * The run's budget for building and deploying, and the reserve after it that
+ * only cleanup (the closes) may spend, so a deploy that lands late is still
+ * closed. Both together stay under the job's `timeout-minutes` (30): a run the
+ * job timeout kills reports nothing, so the script stops first and reports
  */
-const RUN_BUDGET_MS = 20 * 60_000;
+const RUN_BUDGET_MS = 16 * 60_000;
+const CLEANUP_RESERVE_MS = 4 * 60_000;
 /** The longest `Retry-After` a busy build server is waited for, once */
 const BUSY_WAIT_LIMIT_MS = 60_000;
 const AIRDROP_WAIT_MS = 30_000;
@@ -483,19 +486,23 @@ const cliWith = (deadline) => async (command, args) => {
   }
 };
 
-/** Seconds a `Retry-After` header asks for, capped; the cap when it is absent */
+/**
+ * The wait a `503` asks for in `Retry-After`, capped; `undefined` when it has
+ * none. The server's queue refusal (`Error::Busy`) always sends the header, so
+ * a `503` without it is an outage, not a queue.
+ */
 const retryAfterMs = (response) => {
   const header = response.headers.get("retry-after");
   const seconds = header === null ? Number.NaN : Number(header);
   return Number.isFinite(seconds) && seconds >= 0
     ? Math.min(seconds * 1000, BUSY_WAIT_LIMIT_MS)
-    : BUSY_WAIT_LIMIT_MS;
+    : undefined;
 };
 
 /**
  * Builds the template on the server and downloads the binary. A full queue
- * (`503`, the server's `Error::Busy`) is waited out once and is then a notice:
- * load is not breakage. A refused key (`401`, `403`) is an alert that says so.
+ * (`503` with `Retry-After`, the server's `Error::Busy`) is waited out once and
+ * is then a notice: load is not breakage. A `503` without the header fails. A refused key (`401`, `403`) is an alert that says so.
  *
  * @param {typeof fetch} fetchImpl
  * @returns {(config: { serverUrl: string, apiKey: string }) => (programId: string) => Promise<{ outcome: Outcome, binary?: Uint8Array }>}
@@ -519,15 +526,16 @@ export const buildWith = (fetchImpl) => (config) => async (programId) => {
     });
   try {
     let built = await requestBuild();
-    if (built.status === 503) {
-      await sleep(retryAfterMs(built));
+    const firstWait = built.status === 503 ? retryAfterMs(built) : undefined;
+    if (firstWait !== undefined) {
+      await sleep(firstWait);
       built = await requestBuild();
-      if (built.status === 503) {
+      if (built.status === 503 && retryAfterMs(built) !== undefined) {
         return {
           outcome: {
             name,
             status: "server-busy",
-            detail: "build answered 503 twice",
+            detail: "the build queue was full twice (503 with Retry-After)",
           },
         };
       }
@@ -580,11 +588,14 @@ export const buildWith = (fetchImpl) => (config) => async (programId) => {
  * the wallet.
  *
  * @param {typeof fetch} fetchImpl
- * @param {(command: string, args: string[]) => Promise<string>} cli
+ * @param {{ work: Cli, cleanup: Cli }} clis `cleanup`, for the closes, may run
+ *   into the reserve that `work` stops before
+ * @typedef {(command: string, args: string[]) => Promise<string>} Cli
  * @param {{ binaryPath: string, length: number, programKeypath: string, programId: string, dir: string }} program
  * @returns {(cluster: { name: string, rpcUrl: string, airdropSol: number, keypair?: string }) => Promise<Outcome>}
  */
-const deployWith = (fetchImpl) => (cli) => (program) => async (cluster) => {
+const deployWith = (fetchImpl) => (clis) => (program) => async (cluster) => {
+  const { work: cli, cleanup } = clis;
   const { name, rpcUrl } = cluster;
   const { binaryPath, length, programKeypath, programId, dir } = program;
   if (!cluster.keypair) {
@@ -602,7 +613,7 @@ const deployWith = (fetchImpl) => (cli) => (program) => async (cluster) => {
   const base = ["--keypair", payerPath, "--url", rpcUrl];
   const closeBuffers = async () => {
     try {
-      await cli("solana", ["program", "close", "--buffers", ...base]);
+      await cleanup("solana", ["program", "close", "--buffers", ...base]);
       return undefined;
     } catch (e) {
       console.warn(`${name}: could not close buffers: ${messageOf(e)}`);
@@ -672,7 +683,7 @@ const deployWith = (fetchImpl) => (cli) => (program) => async (cluster) => {
     for (const attempt of [1, 2, 3, 4, 5]) {
       try {
         await sleep(CLOSE_RETRY_MS);
-        await cli("solana", [
+        await cleanup("solana", [
           "program",
           "close",
           programId,
@@ -731,7 +742,9 @@ const deployWith = (fetchImpl) => (cli) => (program) => async (cluster) => {
  * @returns {(config: ReturnType<typeof readConfig>) => Promise<{ verdict: "ok" | "notice" | "alert", report: string }>}
  */
 export const smokeWith = (fetchImpl) => async (config) => {
-  const cli = cliWith(Date.now() + RUN_BUDGET_MS);
+  const workEnd = Date.now() + RUN_BUDGET_MS;
+  const cli = cliWith(workEnd);
+  const clis = { work: cli, cleanup: cliWith(workEnd + CLEANUP_RESERVE_MS) };
   const dir = mkdtempSync(join(tmpdir(), "server-smoke-"));
   try {
     const programKeypath = join(dir, "program.json");
@@ -752,7 +765,7 @@ export const smokeWith = (fetchImpl) => async (config) => {
     if (binary) {
       const binaryPath = join(dir, "program.so");
       writeFileSync(binaryPath, binary);
-      const deploy = deployWith(fetchImpl)(cli)({
+      const deploy = deployWith(fetchImpl)(clis)({
         binaryPath,
         length: binary.length,
         programKeypath,
