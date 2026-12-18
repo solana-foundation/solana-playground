@@ -212,7 +212,7 @@ database `postgres`, one built-in user `postgres`.
   with two inputs: the branch whose `client-v2/db/migrations` to apply, and a
   dry run. The branch is the head branch of an open PR into `master`, read at
   the PR's head commit, since PRs come from forks, or else a branch of this
-  repository. Two gates keep a branch's code, its own copy of the workflow
+  repository; a fork's PR named like a branch here is refused as ambiguous. Two gates keep a branch's code, its own copy of the workflow
   included, away from production's identity: the `migrate` job runs in the
   GitHub environment `production-db`, which admits deployments from `master`
   only and waits for a required reviewer; and the service account
@@ -226,13 +226,19 @@ database `postgres`, one built-in user `postgres`.
   an operator is; no key, password or connection string is stored. The branch
   input supplies the migrations directory and nothing else, and `master`'s
   scripts in `.github/scripts/` do the work. A `plan` job, without any Google
-  identity, compares versions, as dbmate does, not file names: it fails when
-  the branch lacks or changes one of `master`'s migrations, or adds one dbmate
-  would skip or whose version is not after `master`'s newest, and lists the
-  added migrations in the run's summary for the reviewer. The `migrate` job
-  reads the commit the plan read, lists what is pending on `solpg`, names an
-  added migration production already holds, refuses a pending version not
-  after every applied one, and runs `dbmate --strict migrate`, never `up`,
+  identity, compares versions as strings, as dbmate orders them, not file
+  names: it fails when the branch lacks or changes one of `master`'s
+  migrations, or adds one with a name outside `<digits>_[A-Za-z0-9_.-]+.sql`,
+  a file that is not regular, or a version that does not sort after
+  `master`'s newest, and lists the added migrations in the run's summary for
+  the reviewer; the name rule keeps a name from hiding SQL in the summary.
+  The `migrate` job reads the commit the plan read, lists what is pending on
+  `solpg`, and reads the versions applied from `schema_migrations`, since
+  dbmate's own `--strict` sees only the branch's files. It refuses a version
+  production holds that the branch lacks, a pending version that does not
+  sort after every applied one, and a pending migration the plan did not
+  show unless the run is for `master`; it names an added migration
+  production already holds, and runs `dbmate migrate --strict`, never `up`,
   under the production user's role; a dry run warns that it migrated
   nothing. The production instance and
   database come from the environment's variables, which a maintainer keeps

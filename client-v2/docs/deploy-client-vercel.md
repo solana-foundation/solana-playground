@@ -836,8 +836,9 @@ never becomes something to click through.
 
 **Nothing migrates production automatically.** CI migrates production only
 when a person dispatches `production-db.yml` and a reviewer approves it;
-otherwise the only real databases it migrates are labelled PRs' preview
-branches. Its `yarn db-migrate` in
+otherwise the only real databases it migrates are preview databases:
+`solpg_preview`, which `preview-shared-db.yml` migrates on push to `master`,
+and each labelled PR's own. Its `yarn db-migrate` in
 `client-v2.yml` runs against a throwaway service container, which proves the
 history replays from scratch but touches nothing real. The Git integration deploys `master` to production with no
 hook before or after it. Production is therefore migrated by a person, either

@@ -454,17 +454,24 @@ Both statements need what step 12's do. Removing an operator reverses each line:
 without an operator's laptop: "migrate first, then merge to `master`", from the Actions tab. It is started by hand
 only, from `master`, with two inputs: the branch whose `client-v2/db/migrations` to apply, and a dry run. The branch
 is the head branch of an open PR into `master`, from any fork, read at the PR's head commit, or else a branch of
-this repository. A dispatch from any branch but `master` fails at once and migrates nothing.
+this repository; a fork's PR whose head branch shares its name with a branch here is refused as ambiguous. A
+dispatch from any branch but `master` fails at once and migrates nothing.
 
 The `plan` job, without any Google identity, fails when the branch lacks or changes one of `master`'s migrations, or
-adds one whose name dbmate would skip or whose version is not after `master`'s newest; it lists the migrations the
-branch adds, with a link to the commit, in the run's summary. The `migrate` job waits for a reviewer of the
-`production-db` environment, then signs in as `github-migrate-production` through Workload Identity Federation,
-starts the Cloud SQL Auth Proxy and lists what is pending on `solpg`. It names any migration the branch adds that
-production already holds, since an edit made after it ran is never applied, and fails when a pending migration is
-not after every applied one. Then it applies them with `dbmate --strict migrate` under the production user's role,
-as `migrate-production-db` does, and writes production's status after the run, a failed one included. A dry run
-stops before applying and warns that production is not migrated. Nothing secret is stored in GitHub: every value
+adds one whose name is not `<digits>_<letters, digits, _ . ->.sql`, that is not a regular file, or whose version does
+not sort after `master`'s newest as dbmate sorts them, as strings; it lists the migrations the branch adds, with a
+link to the commit, in the run's summary. The `migrate` job waits for a reviewer of the `production-db` environment,
+then signs in as `github-migrate-production` through Workload Identity Federation, starts the Cloud SQL Auth Proxy
+and lists what is pending on `solpg`. It reads the versions production holds from `schema_migrations`, since dbmate
+sees only the branch's files, and fails when production holds one the branch lacks (another PR's, migrated and not
+yet merged), or when a pending migration does not sort after every applied one. It names any migration the branch
+adds that production already holds, since an edit made after it ran is never applied. A pending migration the plan
+did not show, one of `master`'s merged without being migrated, fails a run for any branch but `master`; a run for
+`master` applies it with a warning. Then it applies them with `dbmate migrate --strict` under the production user's
+role, and writes production's status after the run, a failed one included, to the log and the summary.
+`migrate-production-db` applies with `dbmate migrate` and makes none of these checks. A dry run stops before
+applying and warns that production is not migrated. A failure that reaches the proxy, a refused sign-in or a missing
+role, prints the proxy's own log. Nothing secret is stored in GitHub: every value
 below is an identifier. The scripts are `.github/scripts/production-db-plan.sh` and
 `.github/scripts/production-db-migrate.sh`, always run from `master`'s checkout.
 
@@ -541,8 +548,9 @@ The IAM side is in [Checks](#checks).
 
 **Using it.** For a PR that adds a migration, once it is approved and rebased onto `master`: dispatch the workflow
 from `master` with the PR's head branch and dry run unticked, read the plan's summary, approve, and merge the PR once
-that run is green. A dry run, green or not, migrates nothing. Start one migration at a time: GitHub keeps one queued
-run per workflow and cancels it when a newer dispatch arrives. A branch whose migration has been applied must not
+that run is green. A dry run, green or not, migrates nothing. Start one migration at a time: runs share the
+concurrency group `production-db`, a run waiting for approval holds it, and GitHub keeps one more queued and cancels
+that one when a newer dispatch arrives. A branch whose migration has been applied must not
 change that migration afterwards; a fix is a new migration, and the run names an applied migration the branch adds
 so the reviewer can check it did not change.
 Removing the path reverses the steps: delete the environment, `gcloud iam service-accounts delete "$MIGRATE_SA"`,
