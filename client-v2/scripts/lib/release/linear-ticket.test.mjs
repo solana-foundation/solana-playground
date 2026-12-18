@@ -15,7 +15,7 @@ const RELEASE = {
   assigneeEmail: undefined,
 };
 
-/** A fake Linear that answers each query by the first word of its operation name */
+/** A fake Linear that answers each query by its operation name */
 const linearFake = (answers) => {
   const calls = [];
   const linear = async (query, variables) => {
@@ -90,6 +90,52 @@ describe("fileIssueWith", () => {
     assert.equal(input.priority, 1);
     assert.deepEqual(input.labelIds, ["label-1"]);
     assert.equal("assigneeId" in input, false);
+    assert.deepEqual(calls.find((c) => c.operation === "Team").variables, {
+      key: "HOO",
+      labels: ["spg-deploy"],
+    });
+  });
+
+  test("warns when the team lacks the area label", async (t) => {
+    const log = t.mock.method(console, "log", () => undefined);
+    const { linear, calls } = linearFake({
+      Team: { teams: { nodes: [{ id: "team-1", labels: { nodes: [] } }] } },
+      Create: CREATED,
+    });
+    await fileIssueWith(linear)(RELEASE);
+    assert.match(
+      log.mock.calls[0].arguments[0],
+      /^::warning::Team HOO has no label spg-deploy/
+    );
+    assert.deepEqual(
+      calls.find((c) => c.operation === "Create").variables.input.labelIds,
+      []
+    );
+  });
+
+  test("fails when Linear has no such team", async () => {
+    const { linear } = linearFake({ Team: { teams: { nodes: [] } } });
+    await assert.rejects(fileIssueWith(linear)(RELEASE), /no team HOO/);
+  });
+
+  test("files unassigned when no Linear user has the email", async (t) => {
+    t.mock.method(console, "warn", () => undefined);
+    const { linear, calls } = linearFake({
+      Team: TEAM,
+      User: { users: { nodes: [] } },
+      Create: CREATED,
+    });
+    await fileIssueWith(linear)({
+      version: RELEASE.version,
+      actor: RELEASE.actor,
+      runUrl: RELEASE.runUrl,
+      assigneeEmail: "nobody@example.com",
+    });
+    assert.equal(
+      "assigneeId" in
+        calls.find((c) => c.operation === "Create").variables.input,
+      false
+    );
   });
 
   test("assigns the Linear user with the mapped email", async () => {
@@ -137,6 +183,23 @@ describe("linearWith", () => {
     assert.equal(
       fetchImpl.mock.calls[0].arguments[1].headers.authorization,
       "made-up-key"
+    );
+  });
+
+  test("returns the data of a good answer", async () => {
+    const fetchImpl = async () =>
+      new Response(JSON.stringify({ data: { ok: 1 } }), { status: 200 });
+    assert.deepEqual(
+      await linearWith(fetchImpl)("made-up-key")("query Team { x }", {}),
+      { ok: 1 }
+    );
+  });
+
+  test("keeps the status of an answer that is not JSON", async () => {
+    const fetchImpl = async () => new Response("<html>", { status: 502 });
+    await assert.rejects(
+      linearWith(fetchImpl)("made-up-key")("query Team { x }", {}),
+      /Linear answered 502 with no JSON/
     );
   });
 });

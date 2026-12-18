@@ -3,8 +3,8 @@ name: "Server: smoke"
 # Builds the Anchor template on the production build server and deploys it to
 # devnet and testnet, with no browser and no sign-in (postmortem HOO-3097,
 # action 8). Runs on a schedule, by hand, and from `server-release.yml` after
-# traffic moves. A failure posts to Slack when SLACK_BOT_TOKEN and the channel
-# variables are set, and only logs otherwise. client-v2/scripts/server-smoke.mjs
+# traffic moves. An alert or a notice posts to Slack when SLACK_BOT_TOKEN and
+# the channel variables are set, and only logs otherwise. client-v2/scripts/server-smoke.mjs
 # says what fails a run and what only reports. See docs/server-release.md.
 on:
   schedule:
@@ -25,6 +25,10 @@ on:
         required: false
       SMOKE_TESTNET_KEYPAIR:
         required: false
+      SMOKE_DEVNET_RPC_URL:
+        required: false
+      SMOKE_TESTNET_RPC_URL:
+        required: false
       SLACK_BOT_TOKEN:
         required: false
       SERVICE_ACCOUNT:
@@ -41,12 +45,15 @@ jobs:
   smoke:
     name: Build and deploy on the production server
     runs-on: ubuntu-latest
+    # The script's own budget (RUN_BUDGET_MS) is shorter, so it reports first
     timeout-minutes: 30
     permissions:
       contents: read
       # GCP sign-in through Workload Identity Federation, to read the server's URL
       id-token: write
-    # One run at a time: two would share the smoke wallets
+    # One run at a time: two would share the smoke wallets. GitHub keeps one
+    # waiting run and a newer one replaces it, so a release's smoke can be
+    # cancelled by a later dispatch; SR-2 then reruns this workflow by hand
     concurrency:
       group: server-smoke
       cancel-in-progress: false
@@ -135,8 +142,10 @@ jobs:
           SMOKE_SERVER_API_KEY: ${{ secrets.SMOKE_SERVER_API_KEY }}
           SMOKE_DEVNET_KEYPAIR: ${{ secrets.SMOKE_DEVNET_KEYPAIR }}
           SMOKE_TESTNET_KEYPAIR: ${{ secrets.SMOKE_TESTNET_KEYPAIR }}
-          SMOKE_DEVNET_RPC_URL: ${{ vars.SMOKE_DEVNET_RPC_URL }}
-          SMOKE_TESTNET_RPC_URL: ${{ vars.SMOKE_TESTNET_RPC_URL }}
+          # Secrets, not variables: a private RPC's URL carries its key, and
+          # this repository's logs are public
+          SMOKE_DEVNET_RPC_URL: ${{ secrets.SMOKE_DEVNET_RPC_URL }}
+          SMOKE_TESTNET_RPC_URL: ${{ secrets.SMOKE_TESTNET_RPC_URL }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_ALERTS_CHANNEL: ${{ vars.SLACK_ALERTS_CHANNEL }}
           SLACK_NOTICES_CHANNEL: ${{ vars.SLACK_NOTICES_CHANNEL }}
@@ -144,10 +153,11 @@ jobs:
         # The script takes the clusters' RPCs from Endpoint, a TypeScript enum
         run: node --experimental-transform-types --no-warnings client-v2/scripts/server-smoke.mjs
 
-      # A setup step (GCP sign-in, the CLI's install) failed before the script
-      # could report: alert anyway, or a broken schedule goes quiet in Slack
+      # The script did not report: a setup step (GCP sign-in, the CLI's
+      # install) failed, the script crashed, or the job timed out or was
+      # cancelled. Alert anyway, or a broken schedule goes quiet in Slack
       - name: Report a broken run
-        if: failure() && steps.repo.outputs.armed == 'true' && steps.smoke.outcome == 'skipped'
+        if: (failure() || cancelled()) && steps.repo.outputs.armed == 'true' && steps.smoke.outputs.reported != 'true'
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_ALERTS_CHANNEL: ${{ vars.SLACK_ALERTS_CHANNEL }}
@@ -158,10 +168,10 @@ jobs:
             exit 0
           fi
           jq -n --arg channel "$SLACK_ALERTS_CHANNEL" \
-            --arg text "Server smoke could not run: a setup step failed."$'\n'"Run: $RUN_URL" \
+            --arg text "Server smoke did not finish: a setup step failed, or the run crashed, timed out or was cancelled."$'\n'"Run: $RUN_URL" \
             '{channel: $channel, text: $text}' |
             curl -sS --max-time 20 https://slack.com/api/chat.postMessage \
               -H "authorization: Bearer $SLACK_BOT_TOKEN" \
               -H "content-type: application/json; charset=utf-8" \
               --data @- |
-            jq -e '.ok' > /dev/null || echo "::warning::Slack refused the alert"
+            jq -e '.ok' > /dev/null || echo "::error::Slack refused the alert"

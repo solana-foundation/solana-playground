@@ -1,5 +1,5 @@
 // Files the server release's checklist as a Linear issue: one issue per
-// version that went live, so a release nobody walked shows as an open Urgent
+// release run that moved traffic, so a release nobody walked shows as an open Urgent
 // issue (postmortem HOO-3097, action 11). Run by the `ticket` job of
 // `.github/workflows/server-release.yml` after traffic moved.
 //
@@ -8,8 +8,9 @@
 // LINEAR_API_KEY       a Linear API key, sent as `Authorization`
 // RELEASE_VERSION      the version that now holds all traffic
 // RELEASE_ACTOR        the GitHub login that ran the release
-// LINEAR_ASSIGNEES     optional JSON object from GitHub login to Linear email;
-//                      a login it does not name leaves the issue unassigned
+// LINEAR_ASSIGNEES     optional secret: JSON object from GitHub login to Linear
+//                      email; a login it does not name leaves the issue
+//                      unassigned
 // GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_STEP_SUMMARY
 //                      set by GitHub Actions
 import { appendFileSync, realpathSync } from "node:fs";
@@ -17,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 const LINEAR_API = "https://api.linear.app/graphql";
 const REQUEST_TIMEOUT_MS = 30_000;
-/** The Linear team and project of Solana Playground (openspec/specs/project-tracking) */
+/** The Linear team and project of Solana Playground */
 const TEAM_KEY = "HOO";
 const PROJECT_ID = "b85e8e2a-5ca4-449a-acda-70d1ccef68eb";
 /** The area of a server release: the build and deploy path ("Labels" in Linear) */
@@ -82,7 +83,19 @@ export const linearWith =
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    const body = await response.json();
+    const text = await response.text();
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch (e) {
+      throw new Error(
+        `Linear answered ${response.status} with no JSON: ${text.slice(
+          0,
+          200
+        )}`,
+        { cause: e }
+      );
+    }
     if (!response.ok || body.errors?.length) {
       const reason = body.errors?.map((e) => e.message).join("; ");
       throw new Error(
@@ -110,7 +123,7 @@ const CREATE_MUTATION = `mutation Create($input: IssueCreateInput!) {
  * Files the release's issue.
  *
  * @param {(query: string, variables: object) => Promise<any>} linear
- * @returns {Promise<{ identifier: string, url: string }>}
+ * @returns {(release: { version: string, actor: string, runUrl?: string, assigneeEmail?: string }) => Promise<{ identifier: string, url: string }>}
  */
 export const fileIssueWith = (linear) => async (release) => {
   const teams = await linear(TEAM_QUERY, {
@@ -119,6 +132,17 @@ export const fileIssueWith = (linear) => async (release) => {
   });
   const team = teams.teams.nodes[0];
   if (!team) throw new Error(`Linear has no team ${TEAM_KEY}`);
+  // The project-tracking spec requires the area label; a renamed label still
+  // files the checklist, but says so on the run
+  const found = new Set(team.labels.nodes.map((l) => l.name));
+  const missing = LABEL_NAMES.filter((label) => !found.has(label));
+  if (missing.length > 0) {
+    console.log(
+      `::warning::Team ${TEAM_KEY} has no label ${missing.join(
+        ", "
+      )}; the release issue is filed without it`
+    );
+  }
 
   let assigneeId;
   if (release.assigneeEmail) {
@@ -168,7 +192,7 @@ if (isMain()) {
   try {
     if (!env.LINEAR_API_KEY) throw new Error("LINEAR_API_KEY is not set");
     if (!env.RELEASE_VERSION) throw new Error("RELEASE_VERSION is not set");
-    const actor = env.RELEASE_ACTOR ?? "unknown";
+    const actor = env.RELEASE_ACTOR?.trim() || "unknown";
     const runUrl =
       env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
         ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`

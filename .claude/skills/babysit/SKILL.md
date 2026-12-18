@@ -3,7 +3,8 @@ name: babysit
 description: >
   Watches the open PR of the current branch until nothing but a human review blocks the merge: no merge
   conflict, CI green as `client-v2/CLAUDE.md` "Before a PR" defines it, Greptile at 5/5 with no unresolved thread, and every item under
-  the body's `## Checklist` ticked with evidence or struck as not applicable. Fixes CI failures and Greptile
+  the body's `## Checklist` ticked with evidence or struck as not applicable, except the two manual-test items,
+  which are the author's. Fixes CI failures and Greptile
   findings with the user's approval for each commit and push; reports a conflict and stops. Covers PRs on
   solana-foundation/solana-playground and feature PRs on hoodieshq/solana-playground. One pass per run;
   `/loop /babysit` repeats passes until all four hold. Use for /babysit, "babysit the PR", "watch the PR until it

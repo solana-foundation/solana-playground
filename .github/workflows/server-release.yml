@@ -137,13 +137,16 @@ jobs:
       SMOKE_SERVER_API_KEY: ${{ secrets.SMOKE_SERVER_API_KEY }}
       SMOKE_DEVNET_KEYPAIR: ${{ secrets.SMOKE_DEVNET_KEYPAIR }}
       SMOKE_TESTNET_KEYPAIR: ${{ secrets.SMOKE_TESTNET_KEYPAIR }}
+      SMOKE_DEVNET_RPC_URL: ${{ secrets.SMOKE_DEVNET_RPC_URL }}
+      SMOKE_TESTNET_RPC_URL: ${{ secrets.SMOKE_TESTNET_RPC_URL }}
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       SERVICE_ACCOUNT: ${{ secrets.SERVICE_ACCOUNT }}
       GCP_KEY: ${{ secrets.GCP_KEY }}
       PROJECT_ID: ${{ secrets.PROJECT_ID }}
 
-  # Files the release checklist in Linear, an Urgent issue for whoever ran the
-  # release, so a release nobody walked stays visible (postmortem HOO-3097, action 11)
+  # Files the release checklist in Linear as an Urgent issue, assigned to whoever
+  # ran the release when LINEAR_ASSIGNEES maps them, so a release nobody walked
+  # stays visible (postmortem HOO-3097, action 11)
   ticket:
     name: File the release checklist
     needs: release
@@ -167,7 +170,8 @@ jobs:
       - name: File the issue
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
-          LINEAR_ASSIGNEES: ${{ vars.LINEAR_ASSIGNEES }}
+          # A secret: it maps logins to work emails, and this repository's logs are public
+          LINEAR_ASSIGNEES: ${{ secrets.LINEAR_ASSIGNEES }}
           RELEASE_VERSION: ${{ needs.release.outputs.target }}
           RELEASE_ACTOR: ${{ github.actor }}
         run: node client-v2/scripts/lib/release/linear-ticket.mjs
