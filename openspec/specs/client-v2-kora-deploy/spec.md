@@ -1,0 +1,211 @@
+# client-v2-kora-deploy Specification
+
+## Purpose
+**Area:** the Flow's Deploy stage and stage bar, and the terminal's `deploy` command (client-v2 UI)
+
+Decides whether a deploy is paid by the user's own SOL or by the Kora paymaster at `deployer.devnet.solana.com`, and deploys through the paymaster: it pays the rent and fees, keeps the upgrade authority, and lets only the registered wallet upgrade.
+
+## Requirements
+
+### Requirement: A build flag turns Kora deploys on
+
+The Kora path SHALL exist only in a build with `REACT_APP_KORA_DEPLOY` set to `true`. Without it, every deploy SHALL pay with the user's own SOL, the stage SHALL show no way to pick, and `deploy --kora` SHALL end with "Kora deploys are not enabled in this build." before sending anything. `REACT_APP_KORA_URL` SHALL name the deployer, `https://deployer.devnet.solana.com` when unset.
+
+#### Scenario: Flag off
+
+- **WHEN** a build without `REACT_APP_KORA_DEPLOY` runs `deploy --kora` on devnet
+- **THEN** the terminal prints "Kora deploys are not enabled in this build." and no request reaches the deployer
+
+#### Scenario: Deployer address from the build
+
+- **WHEN** a build sets `REACT_APP_KORA_URL` to another address and runs a Kora deploy
+- **THEN** every request of the deploy goes to that address
+
+### Requirement: A new devnet program defaults to the Kora path
+
+With the flag on and the cluster devnet, a deploy of a program with no account on devnet SHALL take the Kora path when the user is signed in, unless they picked their own SOL. A signed-out user's deploy SHALL take the own-SOL path unless they picked Kora, so a deploy that works signed out today keeps working. On every other cluster a deploy SHALL take the own-SOL path and the Kora path SHALL not be offered.
+
+#### Scenario: First deploy on devnet
+
+- **WHEN** the flag is on, the cluster is devnet, the user is signed in, the program has no account there and the user picked nothing
+- **THEN** the deploy takes the Kora path
+
+#### Scenario: Signed out
+
+- **WHEN** the flag is on, the cluster is devnet, the user is signed out, the program has no account there and the user picked nothing
+- **THEN** the deploy takes the own-SOL path
+
+#### Scenario: Testnet
+
+- **WHEN** the flag is on and the cluster is testnet
+- **THEN** the deploy takes the own-SOL path and no Kora choice is shown
+
+### Requirement: An upgrade keeps the path of the first deploy
+
+For a program that exists on devnet, the path SHALL follow its upgrade authority: the deployer's payer address (from `getPayerSigner`) means the Kora path, any other authority means the own-SOL path. A pick or a flag for the other path SHALL be refused before any transaction with a sentence naming the authority.
+
+#### Scenario: Upgrade of a Kora program
+
+- **WHEN** the program's upgrade authority is the deployer's payer and the user runs `deploy --own-sol`
+- **THEN** the terminal prints "This program's upgrade authority is the Kora paymaster, so it upgrades through Kora. To pay with your own SOL, deploy it as a new program." and nothing is sent
+
+#### Scenario: Upgrade of an own-SOL program
+
+- **WHEN** the program's upgrade authority is the user's wallet and the user runs `deploy --kora`
+- **THEN** the terminal prints "This program's upgrade authority is your wallet, so it upgrades with your own SOL." and nothing is sent
+
+### Requirement: The Kora path runs on devnet only
+
+The Kora deploy SHALL check the cluster of the connection it sends on before its first request and SHALL refuse any cluster but devnet with "Kora deploys run on devnet only.", sending nothing. The mainnet refusal of `mainnet-deploy-warning` SHALL still come first on mainnet.
+
+#### Scenario: Called on testnet
+
+- **WHEN** the Kora deploy starts on a connection whose cluster is testnet
+- **THEN** it ends with "Kora deploys run on devnet only." and no request reaches the deployer
+
+### Requirement: A Kora deploy checks the binary before it spends the paymaster's SOL
+
+A Kora deploy SHALL take its binary through the same checks as an own-SOL deploy, on the connection it sends on, before its first request to `api/deploy-quota` or the deployer: a build the build server no longer holds, bytes that are no program, and a program whose sBPF version the cluster refuses (SIMD-0500) SHALL each end the deploy with the own-SOL deploy's message, and a Playground build's stop SHALL ask for a new build, so the paymaster pays for no buffer the loader would refuse.
+
+#### Scenario: Build the cluster refuses
+
+- **WHEN** a Kora deploy starts with an sBPF v0 build on a cluster where SIMD-0500 is active
+- **THEN** it asks for a new build and no grant is reserved and no request reaches the deployer
+
+#### Scenario: Build no longer held
+
+- **WHEN** a Kora deploy starts and the build server answers that the program is not built
+- **THEN** it asks for a new build and no grant is reserved and no request reaches the deployer
+
+#### Scenario: Imported file that is no program
+
+- **WHEN** a Kora deploy starts with an imported file that is not a program binary
+- **THEN** it ends asking for the `.so` that `cargo build-sbf` writes, and no grant is reserved and no request reaches the deployer
+
+### Requirement: A Kora deploy needs a grant first
+
+Before its first request to the deployer, a Kora deploy SHALL ask `api/deploy-quota` to reserve the estimated rent. A signed-out user SHALL be asked to sign in, and a refusal SHALL end the deploy with the route's reason, both before any transaction. After the run, the deploy SHALL settle the grant with the rent the paymaster spent.
+
+#### Scenario: Signed out at the grant
+
+- **WHEN** a signed-out user starts a Kora deploy
+- **THEN** the deploy ends with "Sign in with GitHub to deploy free with Kora." and no request reaches the deployer
+
+#### Scenario: Over the allowance
+
+- **WHEN** the route answers that the deploy exceeds the user's allowance
+- **THEN** the deploy ends with "This deploy is larger than your free allowance. Deploy with your own SOL instead." and no request reaches the deployer
+
+### Requirement: The paymaster pays and keeps the authority
+
+A first Kora deploy SHALL create the buffer, write the program and deploy it with the deployer's payer as fee payer, rent payer, buffer authority and upgrade authority, and SHALL register the user's wallet in the deployer's registry as the program's owner. The user's wallet SHALL sign only the registration and SHALL pay nothing.
+
+#### Scenario: Wallet with no SOL (manual)
+
+- **WHEN** a signed-in user with an empty Playground wallet deploys a program on devnet through Kora
+- **THEN** the program is deployed, its upgrade authority is the deployer's payer, and the wallet's balance is still 0
+
+### Requirement: The registered wallet upgrades through the paymaster
+
+A Kora upgrade SHALL write a new buffer through the paymaster and send the upgrade signed by the wallet registered as owner. It SHALL send no extend, also when the new binary is larger than its program data: the loader resizes the program data on upgrade (SIMD-0433), and the deployer accepts no extend. A wallet that is not the registered owner SHALL be refused before any transaction.
+
+#### Scenario: Upgrade by another wallet
+
+- **WHEN** a Kora program registered to wallet A is upgraded while wallet B is current
+- **THEN** the deploy ends with "Only the wallet that first deployed this program can upgrade it." and nothing is sent
+
+#### Scenario: Larger binary (manual)
+
+- **WHEN** a Kora program is upgraded with a binary larger than its program data
+- **THEN** the program is upgraded with no extend before it, and its id stays the same
+
+### Requirement: Every request carries the grant's user id
+
+Every `signAndSendTransaction` request of a Kora deploy SHALL carry, as `user_id`, the value the grant returned, and no other identifier of the user.
+
+#### Scenario: Requests of one deploy
+
+- **WHEN** a Kora deploy sends its transactions through a recording fake of the deployer
+- **THEN** every recorded request carries the grant's `user_id`
+
+### Requirement: A failed Kora deploy returns the buffer's rent
+
+When a Kora deploy fails or is stopped after its buffer exists and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success.
+
+#### Scenario: Stopped while writing
+
+- **WHEN** the user stops a Kora deploy during the writes
+- **THEN** the buffer is closed through the paymaster and the terminal prints "Closed the unfinished buffer."
+
+### Requirement: The deployer's refusals read as sentences
+
+A Kora deploy SHALL end on a refusal from the deployer with one sentence: for a usage limit, "The Kora paymaster's limit for your account is reached. Try again later, or deploy with your own SOL."; for a rejected transaction, "The Kora paymaster refused the transaction: {message}"; for no answer or a network failure, "The Kora paymaster did not answer. Try again, or deploy with your own SOL."
+
+#### Scenario: Deployer unreachable
+
+- **WHEN** the deployer's address does not answer
+- **THEN** the deploy ends with "The Kora paymaster did not answer. Try again, or deploy with your own SOL."
+
+#### Scenario: Rejected transaction
+
+- **WHEN** the deployer answers a JSON-RPC error whose message is "Invalid transaction"
+- **THEN** the deploy ends with "The Kora paymaster refused the transaction: Invalid transaction"
+
+### Requirement: A closed program says so
+
+With the flag on and the cluster devnet, a deploy whose program id belongs to a closed program SHALL end before any transaction, on either path, with "This program was closed, and its id cannot be used again. Create a new program id to deploy." Its closer cannot be read once its program data is gone, so the sentence names none.
+
+#### Scenario: Reaped program
+
+- **WHEN** a deploy on devnet targets a program id whose program account the loader marks closed
+- **THEN** the deploy ends with that sentence and nothing is sent
+
+### Requirement: A Kora program shows when it closes
+
+For a program on devnet whose upgrade authority is the deployer's payer, the Flow's stage bar SHALL show "Closes {date}" (`id="flow-program-closes"`), with a tooltip "Closes after 7 days with no transactions." The date SHALL be the time of the program's latest transaction plus 7 days, read again after each deploy from the stage and each transaction the Interact stage sends.
+
+#### Scenario: Header after a deploy (manual)
+
+- **WHEN** a Kora program's latest transaction was on 4 December
+- **THEN** the stage bar shows "Closes 11 Dec"
+
+#### Scenario: The date moves
+
+- **WHEN** a transaction to the program lands on 6 December and the stage bar reads the date again
+- **THEN** it shows "Closes 13 Dec"
+
+### Requirement: The stage warns before a Kora program closes
+
+From 2 days before the closing date, the stage bar's label SHALL read as a warning and the Deploy stage SHALL show a callout: "This program closes on {date}. After that, deploying gets a new program id. Send it a transaction to keep it."
+
+#### Scenario: Two days left
+
+- **WHEN** a Kora program's closing date is 2 days away and the user opens the Deploy stage
+- **THEN** the callout reads "This program closes on {date}. After that, deploying gets a new program id. Send it a transaction to keep it."
+
+### Requirement: The terminal picks the path with flags
+
+The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its path under the rules above; both together SHALL be refused with "Pick one of --kora and --own-sol.". Without either, the command SHALL take the stage's current pick, else the default path.
+
+#### Scenario: Both flags
+
+- **WHEN** the user runs `deploy --kora --own-sol`
+- **THEN** the terminal prints "Pick one of --kora and --own-sol." and nothing is sent
+
+### Requirement: The assistant takes the default path
+
+A deploy the assistant's `deploy_program` tool starts SHALL take the path the stage would take with no pick, under the same rules, whatever the stage's pick.
+
+#### Scenario: Assistant deploy on devnet
+
+- **WHEN** the flag is on, the user is signed in and the assistant deploys a new program on devnet
+- **THEN** the deploy takes the Kora path
+
+### Requirement: The tutorial deploys with the user's own SOL
+
+The tutorial's deploy step SHALL deploy with the user's own SOL, funded as today, whether or not the Kora path is offered. Its engine assumes the Playground wallet pays; a Kora path for it is follow-up work (HOO-3113).
+
+#### Scenario: Tutorial deploy signed in (manual)
+
+- **WHEN** the flag is on, the user is signed in and the tutorial's deploy step deploys a new program on devnet
+- **THEN** the deploy takes the own-SOL path

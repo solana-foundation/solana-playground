@@ -1,16 +1,38 @@
 import type { FC } from "react";
 import { useEffect, useState } from "react";
 
+import {
+  BaseProgramCloses,
+  formatClosingDate,
+  isClosingSoonWith,
+} from "@/features/deploy";
 import { PgClientRun, RunButton } from "@/features/docs-link";
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
 import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { ClientProjectBar } from "@/widgets/client-project-bar";
 
-import { useKeybind } from "../../../hooks";
+import { useKeybind, useProgramInfo } from "../../../hooks";
 import type { FlowState } from "../state/stage";
 import { INITIAL_FLOW_STATE, PgFlow, STAGES, stagesOf } from "../state/stage";
+import { useProgramCloses } from "../state/use-program-closes";
 import Stepper from "./Stepper";
+
+/**
+ * The stage bar's "Closes {date}" for a Kora program, drawn only while the
+ * date is known; amber inside the window `isClosingSoonWith` checks.
+ */
+const ProgramCloses = () => {
+  const closesAt = useProgramCloses(useProgramInfo().pk?.toBase58());
+  // eslint-disable-next-line unicorn/no-null -- a component that draws nothing returns `null`
+  if (closesAt === undefined) return null;
+  return (
+    <BaseProgramCloses
+      date={formatClosingDate(closesAt)}
+      isWarning={isClosingSoonWith(Date.now())(closesAt)}
+    />
+  );
+};
 
 /**
  * The dev-loop stepper: in the frame, a full-width row of stage tabs at the
@@ -72,6 +94,7 @@ const StageBar: FC = () => {
         fill={row}
         phone={!row}
       />
+      <ProgramCloses />
       {!state.hasProgram && (
         <>
           <Badge variant="outline" id="flow-client-project">

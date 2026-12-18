@@ -61,6 +61,8 @@ const mocks = vi.hoisted(() => ({
   keyPanel: vi.fn(),
   /** The network the deploy's endpoint answers for, read before any send */
   endpointCluster: "devnet",
+  /** The path the command's own resolution answers the stage */
+  deployPath: "own_sol" as "kora" | "own_sol",
   /** Runs while the network is read, as a user acting during a slow read */
   duringNetworkRead: undefined as (() => void) | undefined,
 }));
@@ -125,9 +127,17 @@ vi.mock("@/commands/deploy/check-not-mainnet", async () => {
     },
   };
 });
+// The real resolution reads the chain and the session; here it answers `mocks.deployPath`
+vi.mock("@/commands/deploy/deploy-path", () => ({
+  resolveDeployPath: async () => ({
+    path: mocks.deployPath,
+    state: { kind: "absent" },
+  }),
+}));
 vi.mock("@/features/auth", () => ({
   PgSession: { signInFor: mocks.signInFor },
   isSignInFailure: () => false,
+  useSignedIn: () => false,
 }));
 vi.mock("../../../hooks", () => ({
   useBlockExplorer: () => ({
@@ -223,6 +233,7 @@ afterEach(() => {
   mocks.wallet.currentIndex = -1;
   mocks.wallet.hasKeysInPage.mockReturnValue(true);
   mocks.endpointCluster = "devnet";
+  mocks.deployPath = "own_sol";
   mocks.duringNetworkRead = undefined;
   resetTelemetry();
   vi.clearAllMocks();
@@ -607,7 +618,11 @@ describe("Deploy stage", () => {
     await pressDeploy();
 
     const failed = sent.events.find((e) => e.name === "deploy_failed");
-    expect(failed?.params).toEqual({ cluster: "devnet", step: "write" });
+    expect(failed?.params).toEqual({
+      cluster: "devnet",
+      step: "write",
+      path: "own_sol",
+    });
   });
 
   it("reports a success on the network the deploy ran on", async () => {
@@ -623,7 +638,11 @@ describe("Deploy stage", () => {
     await pressDeploy();
 
     const succeeded = sent.events.find((e) => e.name === "deploy_succeeded");
-    expect(succeeded?.params).toEqual({ cluster: "testnet", redeploy: false });
+    expect(succeeded?.params).toEqual({
+      cluster: "testnet",
+      redeploy: false,
+      path: "own_sol",
+    });
   });
 
   it("reports no success event when the deploy could not name its network", async () => {
@@ -1061,7 +1080,58 @@ describe("Deploy stage", () => {
     await pressDeploy();
 
     const failed = sent.events.find((e) => e.name === "deploy_failed");
-    expect(failed?.params).toEqual({ cluster: "devnet", step: "checks" });
+    expect(failed?.params).toEqual({
+      cluster: "devnet",
+      step: "checks",
+      path: "own_sol",
+    });
+  });
+
+  it("sends the path the command will take on the started, succeeded and failed events", async () => {
+    mocks.wallet.current = pgWallet();
+    mocks.deployPath = "kora";
+    mocks.execute.mockResolvedValueOnce({
+      signature: "sig",
+      cost: 0,
+      upgraded: false,
+      cluster: "devnet",
+    });
+    mocks.execute.mockRejectedValueOnce(new Error("not built"));
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+    await pressDeploy();
+
+    const paths = sent.events
+      .filter((e) => e.name.startsWith("deploy_") && "path" in e.params)
+      .map((e) => [e.name, (e.params as { path: string }).path]);
+    expect(paths).toEqual([
+      ["deploy_started", "kora"],
+      ["deploy_succeeded", "kora"],
+      ["deploy_started", "kora"],
+      ["deploy_failed", "kora"],
+    ]);
+  });
+
+  it("names the quota as the step of a deploy the quota refused, and sends no more", async () => {
+    mocks.wallet.current = pgWallet();
+    mocks.deployPath = "kora";
+    const { KoraQuotaRefusedError } = await import(
+      "@/features/deploy/model/kora/quota-refused"
+    );
+    mocks.execute.mockRejectedValue(
+      new KoraQuotaRefusedError("over_allowance", "newcomer")
+    );
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+
+    const failed = sent.events.find((e) => e.name === "deploy_failed");
+    expect(failed?.params).toEqual({
+      cluster: "devnet",
+      step: "quota",
+      path: "kora",
+    });
   });
 
   it("gives up on a wallet that never connects, says so, and leaves nothing listening", async () => {

@@ -141,6 +141,13 @@ const TESTNET: Cluster = "testnet";
 export const isTestnet = (moniker: string | undefined): boolean =>
   moniker === TESTNET;
 
+/** Devnet's moniker, for callers outside `entities/cluster` that name it, as a result does */
+export const DEVNET: Cluster = "devnet";
+
+/** Callers outside `entities/cluster` compare through this, since `layers/owned-literal` keeps `"devnet"` spelled here only */
+export const isDevnet = (moniker: string | undefined): boolean =>
+  moniker === DEVNET;
+
 /** Monikers a stored record may hold from before a cluster was renamed, under the current one */
 const RENAMED_MONIKERS: Readonly<Record<string, Cluster>> = {
   "mainnet-beta": "mainnet",

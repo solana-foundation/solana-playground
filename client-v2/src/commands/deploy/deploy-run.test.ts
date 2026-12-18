@@ -603,6 +603,55 @@ describe("deploy run", () => {
     expect(upgrades).toContain(true);
   });
 
+  describe("an upgrade to a binary that outgrew the program data", () => {
+    /** The run's cluster answers this SIMD-0433 feature account, or none */
+    const resizingWith = async (data: number[] | undefined) => {
+      const { PgConnection } = await import("../../utils");
+      return vi
+        .spyOn(PgConnection.current, "getAccountInfo")
+        .mockImplementation(
+          async (key: { toBase58?: () => string }) =>
+            (key?.toBase58?.() ===
+              "EhisBfVtGvEA8bVCVN5VMaYEaX6iTfoUrmcDi8LY7Kxy" && data
+              ? { data: Buffer.from(data) }
+              : // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for a missing account
+                null) as never
+        );
+    };
+
+    beforeEach(() => {
+      Object.assign(PgProgramInfo, {
+        onChain: { deployed: true, upgradable: true, programDataLen: 10 },
+      });
+    });
+
+    it("sends no extend where the cluster resizes the program data on upgrade", async () => {
+      const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
+      const spy = await resizingWith([1, 0]);
+      try {
+        const result = await handleDeploy();
+        expect(result).toMatchObject({
+          signature: "sig-upgrade",
+          upgraded: true,
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(BpfLoaderUpgradeable.extendProgram).not.toHaveBeenCalled();
+    });
+
+    it("extends first on a local validator without SIMD-0433", async () => {
+      const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
+      const spy = await resizingWith(undefined);
+      try {
+        await handleDeploy().catch(() => undefined);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(BpfLoaderUpgradeable.extendProgram).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each([
     {
       last: "deploy",

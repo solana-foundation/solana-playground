@@ -24,6 +24,7 @@ export {
   toMicro,
   utcDay,
 } from "./server/ledger.mjs";
+export { readTierWith } from "./server/tier.mjs";
 export { redactSecretsWith } from "./server/redact.mjs";
 export { usageReader } from "./server/stream-usage.mjs";
 export {

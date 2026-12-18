@@ -4,8 +4,10 @@ import type { ReactNode } from "react";
 import type { DeployRunState } from "@/commands/deploy/run";
 import { UNKNOWN_NETWORK } from "@/constants";
 import type { GuideFrom } from "@/features/cli-deploy";
+import type { DeployPath, DeployPathView } from "@/features/deploy";
 import {
   BaseBackupLine,
+  BaseDeployPathMenu,
   BaseDeployProgress,
   BaseNotEnoughSol,
   BaseStaleBuildDialog,
@@ -148,6 +150,22 @@ export interface BaseDeployProps {
   programKeypair: ReactNode;
   /** Opens the CLI deploy guide; `from` is the control pressed */
   onOpenCliGuide: (from: GuideFrom) => void;
+  /**
+   * The path of the next deploy while the Kora path is offered (flag on,
+   * devnet); `undefined` elsewhere, where the action keeps its play mark and
+   * the who-pays line no "Change"
+   */
+  deployPath?: DeployPathView;
+  /** What own SOL costs, as shown ("0.9"); `undefined` while unknown */
+  ownCost?: string;
+  /** "Change" picked a path; nothing deploys */
+  onPickPath?: (path: DeployPath, redeploy: boolean) => void;
+  /** "Change" opened, so the connected stage can read the cost it quotes */
+  onOpenPathMenu?: () => void;
+  /** The Kora program's closing date as shown ("11 Dec"); `undefined` while unread */
+  closesOn?: string;
+  /** From 2 days before it closes: the warning callout's date */
+  closingWarning?: string;
 }
 
 /** Why the Deploy button is off, for its tooltip; undefined when it is on */
@@ -184,6 +202,7 @@ const deployNetwork = (p: BaseDeployProps) =>
  * silent there, and so it does while the cluster is unknown.
  */
 const payerLine = (p: BaseDeployProps) => {
+  if (p.deployPath?.path === "kora") return "Free, paid by Kora";
   const payer = p.payer;
   if (!payer) {
     return p.cluster === "devnet"
@@ -206,13 +225,41 @@ const payerLine = (p: BaseDeployProps) => {
  * What a deploy from a connected wallet asks of it (`commands/deploy`), on its
  * own line under the payer, so the payer stays one line to scan
  */
-const PayerNote = ({ payer }: { payer: DeployPayer | undefined }) =>
-  payer && !payer.playground && payer.name ? (
+const PayerNote = ({ p }: { p: BaseDeployProps }) =>
+  p.payer &&
+  !p.payer.playground &&
+  p.payer.name &&
+  p.deployPath?.path !== "kora" ? (
     <span className="block text-muted-foreground">
-      {payer.name} asks twice: to send SOL for the deploy, then to deploy.
+      {p.payer.name} asks twice: to send SOL for the deploy, then to deploy.
     </span>
   ) : // eslint-disable-next-line unicorn/no-null -- a component that draws nothing returns `null`
   null;
+
+/**
+ * " · Change" at the end of the who-pays line while the Kora path is
+ * offered: the menu of the two ways to pay
+ */
+const PayerChange = ({ p }: { p: BaseDeployProps }) => {
+  const view = p.deployPath;
+  const onPick = p.onPickPath;
+  // eslint-disable-next-line unicorn/no-null -- a component that draws nothing returns `null`
+  if (!view || !onPick) return null;
+  return (
+    <>
+      {" · "}
+      <BaseDeployPathMenu
+        path={view.path}
+        redeploy={view.redeploy}
+        locked={view.locked}
+        isSignedIn={view.isSignedIn}
+        ownCost={p.ownCost}
+        onPick={(path) => onPick(path, view.redeploy)}
+        onOpen={() => p.onOpenPathMenu?.()}
+      />
+    </>
+  );
+};
 
 /**
  * The stage's prose. `latest` is the latest deployment on the network picked
@@ -357,7 +404,8 @@ const DeployResult = ({
         />
       </div>
       <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-caption">
-        {latest.cost !== undefined && (
+        {latest.path === "kora" && <Fact name="Cost">Free, paid by Kora</Fact>}
+        {latest.path !== "kora" && latest.cost !== undefined && (
           <Fact name="Cost">{formatSol(latest.cost)} SOL</Fact>
         )}
         {upgradable !== undefined && (
@@ -371,6 +419,13 @@ const DeployResult = ({
         )}
         <Fact name="When">{new Date(latest.at).toLocaleString()}</Fact>
       </dl>
+      {latest.path === "kora" && (
+        <p className="m-0 text-caption text-muted-foreground">
+          {p.closesOn
+            ? `Closes after 7 days with no transactions · ${p.closesOn}`
+            : "Closes after 7 days with no transactions"}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={p.onInteract}>
           Interact
@@ -537,7 +592,8 @@ const BeforeDeploySummary = ({
         className="m-0 border-t border-border px-4 py-2.5 text-caption font-read text-muted-foreground"
       >
         {payerLine(p)}
-        <PayerNote payer={p.payer} />
+        <PayerChange p={p} />
+        <PayerNote p={p} />
       </p>
     )}
     {/* The last row: the program id, which unfolds into its keypair */}
@@ -584,7 +640,7 @@ const DeployPill = ({
       onClick={p.onDeploy}
     >
       {deployLabel(p, redeploy)}
-      {!running && <BrandButtonIcon />}
+      {!running && !p.deployPath && <BrandButtonIcon />}
     </BrandButton>
   );
 };
@@ -647,7 +703,8 @@ const BaseDeploy = (p: BaseDeployProps) => {
             className="text-caption text-muted-foreground"
           >
             {payerLine(p)}
-            <PayerNote payer={p.payer} />
+            <PayerChange p={p} />
+            <PayerNote p={p} />
           </p>
         )}
 
@@ -671,6 +728,13 @@ const BaseDeploy = (p: BaseDeployProps) => {
             <CalloutActions>
               <CalloutAction onClick={p.onGoToBuild}>Go to Build</CalloutAction>
             </CalloutActions>
+          </Callout>
+        )}
+        {p.closingWarning && (
+          <Callout variant="warning">
+            <CalloutDescription>
+              {`This program closes on ${p.closingWarning}. After that, deploying gets a new program id. Send it a transaction to keep it.`}
+            </CalloutDescription>
           </Callout>
         )}
         {view.kind === "failed" && (

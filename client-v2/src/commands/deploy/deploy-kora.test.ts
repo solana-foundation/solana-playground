@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PgProgramInfo, PgServer } from "../../utils";
+import { PgServerError } from "../../utils/server-error";
+import { TerminalLineError } from "../../utils/terminal/line-error";
+import { processKoraDeploy } from "./deploy-kora";
+import { RebuildNeededError } from "./rebuild-needed";
+
+/** A program of this sBPF version: a 64-bit little-endian ELF whose `e_flags` is the version */
+const sbpf = (version: number) => {
+  const bytes = new Uint8Array(100);
+  bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+  new DataView(bytes.buffer).setUint32(48, version, true);
+  return bytes;
+};
+
+/** What reached the Kora run: the grant's reserve and every request come after this */
+const kora = vi.hoisted(() => ({
+  run: vi.fn(async () => ({ signature: "sig", lamports: 1 })),
+  deps: vi.fn(),
+}));
+
+vi.mock("@/features/deploy", () => ({
+  getBuildTransport: () => ({}),
+  runKoraDeployWithQuotaWith: (deps: unknown) => {
+    kora.deps(deps);
+    return kora.run;
+  },
+}));
+
+vi.mock("../../utils", () => {
+  // SIMD-0500's feature account: active (an `Option<u64>` that is `Some`)
+  const connection = {
+    rpcEndpoint: "https://devnet.test",
+    getAccountInfo: vi.fn(async () => ({ data: Buffer.from([1, 0]) })),
+  };
+  return {
+    PgConnection: {
+      current: connection,
+      getReadBufferConnection: () => connection,
+    },
+    PgProgramInfo: {
+      uuid: "build-1" as string | undefined,
+      importedProgram: undefined,
+      kp: { publicKey: { toBase58: () => "Program1111" } },
+    },
+    PgServer: { deploy: vi.fn() },
+    PgTerminal: { println: vi.fn() },
+    PgWallet: { current: { publicKey: { toBase58: () => "Wa11et" } } },
+  };
+});
+
+const signal = new AbortController().signal;
+
+describe("A Kora deploy checks the binary before it spends the paymaster's SOL", () => {
+  beforeEach(() => {
+    kora.run.mockClear();
+    kora.deps.mockClear();
+    PgProgramInfo.uuid = "build-1";
+    // eslint-disable-next-line unicorn/no-null -- `PgProgramInfo.importedProgram` is `null` without an import
+    PgProgramInfo.importedProgram = null;
+  });
+
+  describe("client-v2-kora-deploy: Build the cluster refuses", () => {
+    it("asks for a new build of sBPF v0 the cluster refuses, before the grant", async () => {
+      vi.mocked(PgServer.deploy).mockResolvedValue(sbpf(0));
+      await expect(processKoraDeploy(signal)).rejects.toThrow(
+        new RebuildNeededError(
+          "This build is sBPF v0, which this network no longer deploys. Build it again, then deploy."
+        )
+      );
+      expect(kora.deps).not.toHaveBeenCalled();
+      expect(kora.run).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("client-v2-kora-deploy: Build no longer held", () => {
+    it("asks for a new build the build server no longer holds, before the grant", async () => {
+      vi.mocked(PgServer.deploy).mockRejectedValue(
+        new PgServerError({
+          url: "https://server.test/deploy/build-1",
+          status: 500,
+          body: "Program is not built",
+        })
+      );
+      await expect(processKoraDeploy(signal)).rejects.toThrow(
+        RebuildNeededError
+      );
+      expect(kora.run).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("client-v2-kora-deploy: Imported file that is no program", () => {
+    it("stops an imported file that is no program, naming the import, before the grant", async () => {
+      PgProgramInfo.importedProgram = {
+        bytes: new Uint8Array(100),
+        fileName: "notes.txt",
+      };
+      const error = await processKoraDeploy(signal).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TerminalLineError);
+      expect(error).not.toBeInstanceOf(RebuildNeededError);
+      expect((error as Error).message).toContain("`cargo build-sbf`");
+      expect(kora.run).not.toHaveBeenCalled();
+    });
+  });
+
+  it("deploys an sBPF v3 build through Kora", async () => {
+    const bytes = sbpf(3);
+    vi.mocked(PgServer.deploy).mockResolvedValue(bytes);
+    const result = await processKoraDeploy(signal);
+    expect(kora.run).toHaveBeenCalledWith(
+      expect.objectContaining({ bytes, signal })
+    );
+    expect(result.path).toBe("kora");
+  });
+});
