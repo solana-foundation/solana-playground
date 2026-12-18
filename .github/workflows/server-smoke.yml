@@ -128,6 +128,7 @@ jobs:
           echo "url=https://playground-server-dot-$host" >> "$GITHUB_OUTPUT"
 
       - name: Build and deploy
+        id: smoke
         if: steps.repo.outputs.armed == 'true'
         env:
           SMOKE_SERVER_URL: ${{ steps.server.outputs.url }}
@@ -142,3 +143,25 @@ jobs:
           SMOKE_TRIGGER: ${{ inputs.trigger || github.event_name }}
         # The script takes the clusters' RPCs from Endpoint, a TypeScript enum
         run: node --experimental-transform-types --no-warnings client-v2/scripts/server-smoke.mjs
+
+      # A setup step (GCP sign-in, the CLI's install) failed before the script
+      # could report: alert anyway, or a broken schedule goes quiet in Slack
+      - name: Report a broken run
+        if: failure() && steps.repo.outputs.armed == 'true' && steps.smoke.outcome == 'skipped'
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_ALERTS_CHANNEL: ${{ vars.SLACK_ALERTS_CHANNEL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$SLACK_BOT_TOKEN" ] || [ -z "$SLACK_ALERTS_CHANNEL" ]; then
+            echo "Slack is not configured; the failure stays in the log."
+            exit 0
+          fi
+          jq -n --arg channel "$SLACK_ALERTS_CHANNEL" \
+            --arg text "Server smoke could not run: a setup step failed."$'\n'"Run: $RUN_URL" \
+            '{channel: $channel, text: $text}' |
+            curl -sS --max-time 20 https://slack.com/api/chat.postMessage \
+              -H "authorization: Bearer $SLACK_BOT_TOKEN" \
+              -H "content-type: application/json; charset=utf-8" \
+              --data @- |
+            jq -e '.ok' > /dev/null || echo "::warning::Slack refused the alert"

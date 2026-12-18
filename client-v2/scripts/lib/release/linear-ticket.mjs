@@ -150,7 +150,10 @@ export const fileIssueWith = (linear) => async (release) => {
 const isMain = () => {
   try {
     return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
+  } catch (e) {
+    console.warn(
+      `Not run as a script: ${e instanceof Error ? e.message : String(e)}`
+    );
     return false;
   }
 };
