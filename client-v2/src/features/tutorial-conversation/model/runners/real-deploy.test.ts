@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   nativeGetBalance: vi.fn(),
   /** The build act's runner, which a deploy's build stage calls */
   runBuild: vi.fn(),
+  /** The terminal deploy's binary read and its checks */
+  fetchDeployableBytes: vi.fn(),
 }));
 
 vi.mock("./build", () => ({ runBuild: h.runBuild }));
@@ -67,7 +69,8 @@ vi.mock("@/utils", () => ({
 // Never reached by the probe; mocked so the module loads without the app's
 // globals and the WASM packages
 vi.mock("@/commands/deploy/deploy", () => ({
-  sendAndConfirmTxWithRetries: vi.fn(),
+  sendAndConfirmTxWithRetriesFor: vi.fn(),
+  fetchDeployableBytesFor: h.fetchDeployableBytes,
 }));
 vi.mock("@/utils/program-interaction/instruction", () => ({
   createGeneratableInstruction: vi.fn(),
@@ -219,6 +222,51 @@ describe("features/tutorial-conversation/model/runners/real-deploy: realDeployPo
       ok: false,
       message: "The build failed. See the terminal.",
     });
+  });
+});
+
+describe("features/tutorial-conversation/model/runners/real-deploy: realDeployPort.bytes", () => {
+  /** A port past its refusal, which takes the run's devnet connection */
+  const startedPort = () => {
+    const port = realDeployPort();
+    expect(port.refusal()).toBeNull();
+    return port;
+  };
+
+  it("reads the build through the terminal deploy's checks, on the run's connection", async () => {
+    const { PgConnection } = await import("@/utils");
+    const bytes = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+    h.fetchDeployableBytes.mockReset().mockResolvedValue(bytes);
+    await expect(startedPort().bytes()).resolves.toEqual({ ok: true, bytes });
+    expect(h.fetchDeployableBytes).toHaveBeenCalledWith(PgConnection.current, {
+      uuid: "build-uuid",
+    });
+  });
+
+  it("answers a build the cluster refuses as one to build again, with the terminal's line", async () => {
+    const { RebuildNeededError } = await import(
+      "@/commands/deploy/rebuild-needed"
+    );
+    const line =
+      "This build is sBPF v2, which this network no longer deploys. Build it again, then deploy.";
+    h.fetchDeployableBytes
+      .mockReset()
+      .mockRejectedValue(new RebuildNeededError(line));
+    await expect(startedPort().bytes()).resolves.toEqual({
+      ok: false,
+      message: line,
+    });
+  });
+
+  it("lets any other failure throw, for the deploy to report", async () => {
+    h.fetchDeployableBytes
+      .mockReset()
+      .mockRejectedValue(
+        new Error(
+          "The build server answered with something that is not a program binary."
+        )
+      );
+    await expect(startedPort().bytes()).rejects.toThrow("not a program binary");
   });
 });
 

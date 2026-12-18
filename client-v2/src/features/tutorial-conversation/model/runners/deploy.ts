@@ -74,8 +74,12 @@ export interface DeployPort {
   build(): Promise<
     { ok: true } | { ok: false; message: string; isStopped?: true }
   >;
-  /** The last build's binary */
-  bytes(): Promise<Uint8Array>;
+  /**
+   * The last build's binary, or why it must be built again first: the build
+   * server no longer holds it, or the cluster refuses its sBPF version
+   * (SIMD-0500). Read before anything is sent.
+   */
+  bytes(): Promise<{ ok: true; bytes: Uint8Array } | RebuildNeeded>;
   /** Whether the program is on chain (an upgrade), its length and authority */
   onChain(id: string): Promise<OnChain>;
   /** Lamports a deploy of `length` bytes locks in rent, before fees */
@@ -106,6 +110,12 @@ export interface DeployPort {
   /** An unexpected throw, with the stage it stopped in, for the team */
   report(error: unknown, stage: string | null): void;
   now(): number;
+}
+
+/** The binary cannot be deployed as built; `message` says why and what to do */
+export interface RebuildNeeded {
+  ok: false;
+  message: string;
 }
 
 /**
@@ -232,13 +242,13 @@ export const runDeploy = async (
       if (before < estimate) return short(before, estimate);
     }
 
-    const labels: string[] = [];
-    if (stale) labels.push(DEPLOY_STAGES.building);
-    labels.push(
+    const labelsFor = (building: boolean) => [
+      ...(building ? [DEPLOY_STAGES.building] : []),
       DEPLOY_STAGES.buffer,
       DEPLOY_STAGES.deploying,
-      DEPLOY_STAGES.confirming
-    );
+      DEPLOY_STAGES.confirming,
+    ];
+    let labels = labelsFor(stale);
     let index = 0;
     const stage = (label: string) => {
       current = label;
@@ -252,18 +262,24 @@ export const runDeploy = async (
         detail: `${written} of ${total} transactions`,
       });
 
-    if (stale) {
+    /** Runs the Building stage; a result when the build stopped the deploy */
+    const build = async (): Promise<RunResult | null> => {
       stage(DEPLOY_STAGES.building);
-      const built = await port.build();
-      if (!built.ok) {
-        return failed(
-          act,
-          started,
-          port.now(),
-          built.isStopped ? "stopped" : "failed",
-          built.message
-        );
-      }
+      const result = await port.build();
+      return result.ok
+        ? null
+        : failed(
+            act,
+            started,
+            port.now(),
+            result.isStopped ? "stopped" : "failed",
+            result.message
+          );
+    };
+
+    if (stale) {
+      const stopped = await build();
+      if (stopped) return stopped;
     }
 
     const built = port.program();
@@ -277,7 +293,23 @@ export const runDeploy = async (
       );
     }
     const id = built.id;
-    const bytes = await port.bytes();
+
+    let fetched = await port.bytes();
+    // The terminal and the Deploy stage ask for a new build here; the card
+    // builds it itself, once, as it builds a stale program. Nothing was
+    // sent yet, and no stage shows, so the count starts over with Building.
+    if (!fetched.ok && !stale) {
+      labels = labelsFor(true);
+      const stopped = await build();
+      if (stopped) return stopped;
+      fetched = await port.bytes();
+    }
+    // A build this run made is refused too: the cluster's rule, no fault
+    if (!fetched.ok) {
+      return failed(act, started, port.now(), "failed", fetched.message);
+    }
+    const { bytes } = fetched;
+
     const onChain = await port.onChain(id);
     const blocked = blocker(onChain, built, address);
     if (blocked) {
@@ -353,6 +385,8 @@ if (import.meta.vitest) {
     const SOL = 1_000_000_000;
     const WALLET = "Wa11et1111111111111111111111111111111111111";
     const PROGRAM = "Prog111111111111111111111111111111111111111";
+    const REFUSED =
+      "This build is sBPF v2, which this network no longer deploys. Build it again, then deploy.";
 
     interface Fake {
       balances: number[];
@@ -370,12 +404,15 @@ if (import.meta.vitest) {
       built?: number;
       /** Write transactions the buffer write reports; none when left out */
       writes?: number;
+      /** Reads of the binary that answer "build it again" before one answers bytes */
+      refused?: number;
     }
 
     /** A port over a scripted chain: balances are read in order, the last repeating */
     const portOf = (fake: Fake) => {
       const reads = fake.balances.slice();
       let id = fake.id;
+      let refused = fake.refused ?? 0;
       const lines: string[] = [];
       const port: DeployPort = {
         refusal: () => null,
@@ -394,7 +431,13 @@ if (import.meta.vitest) {
               return { ok: true as const };
             })
         ),
-        bytes: async () => new Uint8Array(fake.built ?? 120_000),
+        bytes: vi.fn(async () => {
+          if (refused-- > 0) return { ok: false as const, message: REFUSED };
+          return {
+            ok: true as const,
+            bytes: new Uint8Array(fake.built ?? 120_000),
+          };
+        }),
         onChain: async (): Promise<OnChain> =>
           fake.deployed
             ? {
@@ -601,6 +644,66 @@ if (import.meta.vitest) {
       expect(stages).toEqual([]);
       expect(port.build).not.toHaveBeenCalled();
       expect(port.funding.airdrop).not.toHaveBeenCalled();
+      expect(port.writeBuffer).not.toHaveBeenCalled();
+    });
+
+    it("builds again once when the binary has to be rebuilt, then deploys", async () => {
+      const { port } = portOf({
+        balances: [5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+        refused: 1,
+      });
+      const { stages, onStage } = collect();
+      const result = await runDeploy(port, "deploy", onStage);
+      expect(stages.map((s) => `${s.index}/${s.count} ${s.label}`)).toEqual([
+        "1/4 Building",
+        "2/4 Writing buffer",
+        "3/4 Deploying",
+        "4/4 Confirming",
+      ]);
+      expect(result).toMatchObject({ ok: true, signature: "deploySig" });
+      expect(port.build).toHaveBeenCalledTimes(1);
+      expect(port.bytes).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops before anything is sent when the new build is refused too", async () => {
+      const { port } = portOf({
+        balances: [5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+        refused: 2,
+      });
+      await expect(runDeploy(port, "deploy", () => {})).resolves.toMatchObject({
+        ok: false,
+        reason: "failed",
+        message: REFUSED,
+      });
+      expect(port.build).toHaveBeenCalledTimes(1);
+      expect(port.writeBuffer).not.toHaveBeenCalled();
+      expect(port.funding.airdrop).not.toHaveBeenCalled();
+      // Nothing broke: the cluster's rule, not a fault for the team
+      expect(port.report).not.toHaveBeenCalled();
+    });
+
+    it("does not build twice when the build this run made is refused", async () => {
+      const { port } = portOf({
+        balances: [5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+        refused: 1,
+      });
+      await expect(
+        runDeploy(port, "buildDeploy", () => {})
+      ).resolves.toMatchObject({
+        ok: false,
+        reason: "failed",
+        message: REFUSED,
+      });
+      expect(port.build).toHaveBeenCalledTimes(1);
       expect(port.writeBuffer).not.toHaveBeenCalled();
     });
 
