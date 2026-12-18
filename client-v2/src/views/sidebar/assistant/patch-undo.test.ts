@@ -213,6 +213,26 @@ describe("PgPatchUndo", () => {
     }
   );
 
+  it("still reports a read failure that follows one with no project open", async () => {
+    clearFailures();
+    const card = await applied("old", "new");
+    PgPatchUndo.wrote(card.id);
+    const { bridge } = fakeBridge("new");
+    bridge.readFile = () => {
+      throw new Error(PgWorkspace.errors.CURRENT_NOT_FOUND);
+    };
+    expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+
+    bridge.readFile = () => {
+      throw new Error("disk read failed");
+    };
+    expect(PgPatchUndo.canWith(bridge)(card)).toBe(false);
+
+    expect(getFailures().map((f) => f.what)).toEqual([
+      expect.stringContaining("src/lib.rs"),
+    ]);
+  });
+
   it("writes nothing over an edit made after Apply, and says so", async () => {
     const card = await applied("old", "new");
     PgPatchUndo.wrote(card.id);

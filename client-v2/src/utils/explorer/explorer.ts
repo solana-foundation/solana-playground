@@ -699,12 +699,11 @@ export class PgExplorer {
   static async deleteItem(path: string) {
     const fullPath = this.convertToFullPath(path);
 
-    // Can't delete src folder. With no workspace current there is no src
-    // folder to guard: sync deletes a project tombstoned elsewhere then too
-    if (
-      this.getCurrentWorkspacePath() !== null &&
-      PgCommon.isPathsEqual(fullPath, this.getCurrentSrcPath())
-    ) {
+    // Can't delete src folder: the temporary view's, or the current
+    // workspace's. A stored list with no workspace current has no src folder
+    // to guard, and sync deletes a project tombstoned elsewhere then too
+    const hasSrc = this.isTemporary || this.currentWorkspaceName !== undefined;
+    if (hasSrc && PgCommon.isPathsEqual(fullPath, this.getCurrentSrcPath())) {
       throw new Error(PgExplorer.errors.SRC_DELETE);
     }
 
