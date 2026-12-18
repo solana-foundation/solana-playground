@@ -17,10 +17,12 @@ with <description> and nothing caught it`:
   bytes.
 - Any other object whose string conversion is only its `[object X]` tag: `an
   object`, or `a`/`an` and the tag's type for a built-in (`an Event`), then in
-  parentheses its own `code` and `message` where it has a message (`code 4001:
-  User rejected the request.`), the message on one line and cut to whole words
-  within 200 characters with `...` marking the cut, else its `code` and its
+  parentheses its `code` and `message`, own or inherited, where it has a
+  message (`code 4001: User rejected the request.`), else its `code` and its
   keys, at most eight, never their values (`keys: isTrusted`), or `no keys`.
+  Each `code`, `message` and key is put on one line, has every secret the
+  reporter's scrub knows masked, and is then cut to whole words, `...` marking
+  the cut: a `code` or `message` within 200 characters, a key within 40.
 - An object that throws while it is read: `an object that could not be read`.
 
 An object whose string conversion says more than its tag keeps that
@@ -70,10 +72,23 @@ value.
 
 #### Scenario: A long message would cut a key short
 
-- **WHEN** an object's `message` holds words past 200 characters, the last of
-  them an 88-character key
-- **THEN** the description keeps whole words up to 200 characters, ends them
-  with `...`, and holds no part of the key
+- **WHEN** an object's `message` holds words and then an 88-character hex key,
+  past 200 characters
+- **THEN** the description masks the key as `[redacted]` and holds no part of
+  it
+
+#### Scenario: A long message would cut a key's bytes short
+
+- **WHEN** an object's `message` holds a few words and then a secret key
+  written as 64 comma-separated bytes, past 200 characters
+- **THEN** the description shows `[redacted]` and none of the key's bytes
+
+#### Scenario: A code and keys are kept short
+
+- **WHEN** a logger bound to `wallet:connect` logs an object whose `code` is
+  300 characters of words and whose only key is a 52-character name
+- **THEN** the description keeps the `code`'s whole words up to 200
+  characters, ended by `...`, and shows the key as `...`
 
 #### Scenario: An object throws while it is read
 

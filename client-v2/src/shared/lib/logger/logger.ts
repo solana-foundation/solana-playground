@@ -1,4 +1,5 @@
 import { isStorageLost } from "@/shared/lib/indexeddb-retry";
+import { redactText } from "@/shared/lib/reporter/scrub";
 
 import { consoleProvider, reportProviderFailure } from "./providers/console";
 import type { Level } from "./severity";
@@ -50,24 +51,30 @@ const toErrorFor =
 /** Most keys an object's description lists */
 const KEYS_SHOWN = 8;
 
-/** Most characters of an object's own `message` a description keeps */
+/** Most characters of an object's `message` or `code` a description keeps */
 const MESSAGE_SHOWN = 200;
 
+/** Most characters of one key name a description keeps */
+const KEY_SHOWN = 40;
+
 /**
- * `text` cut to whole words within `MESSAGE_SHOWN` characters, "..." marking
- * the cut. Never inside a word: a key cut short is no longer long enough for
- * the reporter's scrub to recognise and redact, so a word that does not fit
- * goes whole, and one longer than the limit leaves only "...".
+ * `text` as a description shows it: on one line, every secret the reporter's
+ * scrub knows masked, then cut to whole words within `limit` characters,
+ * "..." marking the cut. The mask comes first because a key cut short, or a
+ * list of a key's bytes cut short, is no longer long enough for the scrub to
+ * recognise; a word that does not fit goes whole, and one longer than the
+ * limit leaves only "...".
  */
-const shortened = (text: string) => {
-  if (text.length <= MESSAGE_SHOWN) return text;
-  const cut = text.lastIndexOf(" ", MESSAGE_SHOWN);
-  return cut > 0 ? `${text.slice(0, cut)} ...` : "...";
+const shown = (text: string, limit: number) => {
+  const clean = redactText(text.replaceAll(/\s+/g, " ").trim());
+  if (clean.length <= limit) return clean;
+  const cut = clean.lastIndexOf(" ", limit);
+  return cut > 0 ? `${clean.slice(0, cut)} ...` : "...";
 };
 
 /**
- * An object that is not an `Error`, as a message can name it: its own `code`
- * and `message` where it has them (a wallet's or an RPC's error object, which
+ * An object that is not an `Error`, as a message can name it: its `code` and
+ * `message`, own or inherited (a `CloseEvent`'s `code`), where it has them (a wallet's or an RPC's error object, which
  * say what failed), else its keys. Other values are never shown, since they
  * may be anything.
  */
@@ -75,16 +82,19 @@ const describeObject = (value: object, kind: string) => {
   const { code, message } = value as { code?: unknown; message?: unknown };
   const shownCode =
     typeof code === "string" || typeof code === "number"
-      ? `code ${code}`
+      ? `code ${shown(String(code), MESSAGE_SHOWN)}`
       : undefined;
   if (typeof message === "string" && message.trim()) {
-    const text = shortened(message.replaceAll(/\s+/g, " ").trim());
+    const text = shown(message, MESSAGE_SHOWN);
     return `${kind} (${shownCode ? `${shownCode}: ` : ""}${text})`;
   }
   const keys = Object.keys(value);
   const more = keys.length > KEYS_SHOWN ? ", ..." : "";
   const listed = keys.length
-    ? `keys: ${keys.slice(0, KEYS_SHOWN).join(", ")}${more}`
+    ? `keys: ${keys
+        .slice(0, KEYS_SHOWN)
+        .map((key) => shown(key, KEY_SHOWN))
+        .join(", ")}${more}`
     : "no keys";
   return `${kind} (${shownCode ? `${shownCode}; ` : ""}${listed})`;
 };
@@ -750,7 +760,7 @@ if (import.meta.vitest) {
 
       it("should drop a single word longer than 200 characters whole", () => {
         createLogger("logger:global").panic(
-          { message: "K".repeat(300) },
+          { message: "word_".repeat(60) },
           { unhandled: true }
         );
 
