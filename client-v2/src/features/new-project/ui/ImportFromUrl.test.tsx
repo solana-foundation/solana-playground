@@ -37,7 +37,9 @@ const named = (name: string) =>
 const field = () =>
   screen.getByLabelText<HTMLInputElement>("Import from GitHub");
 const button = () =>
-  screen.getByRole<HTMLButtonElement>("button", { name: /^Import/ });
+  screen.getByRole<HTMLButtonElement>("button", { name: /^Import(ing…)?$/ });
+/** A files import whose dialog closes with nothing imported */
+const noFiles = async () => {};
 
 /** A link import that ends as told, once `settle` is called */
 const deferred = () => {
@@ -60,6 +62,7 @@ it("imports the link, then hands over and counts it", async () => {
   render(
     <ImportFromUrl
       importLink={importLink}
+      importFiles={noFiles}
       onRunning={onRunning}
       onImported={onImported}
     />
@@ -89,7 +92,7 @@ it("imports on Enter, never with an empty field", async () => {
       source: "gist",
     })
   );
-  render(<ImportFromUrl importLink={importLink} />);
+  render(<ImportFromUrl importLink={importLink} importFiles={noFiles} />);
 
   expect(button().disabled).toBe(true);
   fireEvent.change(field(), { target: { value: "   " } });
@@ -108,6 +111,7 @@ it("shows why it failed under the field, counts it and passes it up", async () =
   const message = "This isn't a GitHub repo or gist link.";
   render(
     <ImportFromUrl
+      importFiles={noFiles}
       importLink={async () => ({
         outcome: "failed",
         source: "unknown",
@@ -141,6 +145,7 @@ it("shows why it failed under the field, counts it and passes it up", async () =
 it("reports a failure that is not the link's", async () => {
   render(
     <ImportFromUrl
+      importFiles={noFiles}
       importLink={async () => ({
         outcome: "failed",
         source: "github",
@@ -161,6 +166,7 @@ it("goes back to idle when the program picker is closed", async () => {
   const onFailed = vi.fn();
   render(
     <ImportFromUrl
+      importFiles={noFiles}
       importLink={async () => ({ outcome: "cancelled" })}
       onImported={onImported}
       onFailed={onFailed}
@@ -179,7 +185,7 @@ it("goes back to idle when the program picker is closed", async () => {
 
 it("waits while something else on the page runs", async () => {
   const importLink = vi.fn();
-  render(<ImportFromUrl importLink={importLink} held />);
+  render(<ImportFromUrl importLink={importLink} importFiles={noFiles} held />);
 
   fireEvent.change(field(), { target: { value: REPO } });
   expect(button().disabled).toBe(true);
@@ -191,6 +197,7 @@ it("releases the page and says so when the import itself throws", async () => {
   const onRunning = vi.fn();
   render(
     <ImportFromUrl
+      importFiles={noFiles}
       importLink={() => Promise.reject(new Error("bug"))}
       onRunning={onRunning}
     />
@@ -209,7 +216,7 @@ it("releases the page and says so when the import itself throws", async () => {
 
 it("imports once however often Import is pressed while it runs", async () => {
   const { importLink, settle } = deferred();
-  render(<ImportFromUrl importLink={importLink} />);
+  render(<ImportFromUrl importLink={importLink} importFiles={noFiles} />);
 
   await typeAndImport(REPO);
   fireEvent.keyDown(field(), { key: "Enter" });
@@ -217,4 +224,91 @@ it("imports once however often Import is pressed while it runs", async () => {
 
   expect(importLink).toHaveBeenCalledTimes(1);
   await act(async () => settle({ outcome: "imported", source: "github" }));
+});
+
+it("hands over once the files import made a project", async () => {
+  const importFiles = vi.fn(async (onImported: () => void) => onImported());
+  const onImported = vi.fn();
+  render(
+    <ImportFromUrl
+      importLink={deferred().importLink}
+      importFiles={importFiles}
+      onImported={onImported}
+    />
+  );
+
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Import files" }))
+  );
+
+  expect(importFiles).toHaveBeenCalledTimes(1);
+  expect(onImported).toHaveBeenCalledTimes(1);
+  // The files dialog counts its own import; the card sends nothing
+  expect(sent.events).toEqual([]);
+});
+
+it("holds the others from the files press until the dialog closes", async () => {
+  let close: () => void = () => {};
+  const importFiles = vi.fn(
+    () => new Promise<void>((resolve) => (close = resolve))
+  );
+  const onRunning = vi.fn();
+  render(
+    <ImportFromUrl
+      importLink={deferred().importLink}
+      importFiles={importFiles}
+      onRunning={onRunning}
+    />
+  );
+
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Import files" }))
+  );
+  // The dialog's code may still be loading: nothing else may start
+  expect(onRunning.mock.calls).toEqual([[true]]);
+
+  await act(async () => close());
+  expect(onRunning.mock.calls).toEqual([[true], [false]]);
+});
+
+it("holds its own Import from the files press until the dialog closes", async () => {
+  let close: () => void = () => {};
+  const importFiles = vi.fn(
+    () => new Promise<void>((resolve) => (close = resolve))
+  );
+  render(
+    <ImportFromUrl
+      importLink={deferred().importLink}
+      importFiles={importFiles}
+    />
+  );
+  fireEvent.change(field(), {
+    target: { value: "https://github.com/acme/escrow" },
+  });
+
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Import files" }))
+  );
+  // The dialog's code may still be loading: a link import would end under it
+  expect(button().disabled).toBe(true);
+
+  await act(async () => close());
+  expect(button().disabled).toBe(false);
+});
+
+it("stays when the files import closed with nothing imported", async () => {
+  const onImported = vi.fn();
+  render(
+    <ImportFromUrl
+      importLink={deferred().importLink}
+      importFiles={noFiles}
+      onImported={onImported}
+    />
+  );
+
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Import files" }))
+  );
+
+  expect(onImported).not.toHaveBeenCalled();
 });

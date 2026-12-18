@@ -3,8 +3,8 @@ import { createTracker } from "@/shared/lib/telemetry";
 
 import type { LinkImportFailure, LinkSource } from "./link-import";
 
-/** What opened the New project dialog */
-export type NewProjectEntry = "nav" | "home" | "new_page";
+/** What opened the New project dialog: only the `/new` page's New project button does */
+export type NewProjectEntry = "new_page";
 
 /** A framework a new project starts from */
 export type OfferedFramework = FrameworkName;
@@ -16,7 +16,7 @@ export type ProjectStart = OfferedFramework | "TypeScript client";
 export type StartParams = { framework: ProjectStart; version?: string };
 
 type NewProjectEvents = {
-  /** The New project dialog opened, from the navigation, Home or `/new` */
+  /** The New project dialog opened, from the `/new` page's New project button */
   new_project_dialog_opened: { entry: NewProjectEntry };
   /**
    * Create made a project from the start's files; `version` is left out for a

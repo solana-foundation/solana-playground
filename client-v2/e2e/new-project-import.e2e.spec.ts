@@ -112,3 +112,14 @@ test("new-project-import: Private or missing repository", async ({
   ).toBeVisible(LONG);
   await expect(newProjectPage(page)).toBeVisible();
 });
+
+test("new-project-import: Files from the computer", async ({
+  seededPage: page,
+}) => {
+  await openNewProjectPage(page);
+  await newProjectPage(page)
+    .getByRole("button", { name: "Import files", exact: true })
+    .click();
+
+  await expect(page.getByText("Drop a program or a workspace")).toBeVisible();
+});

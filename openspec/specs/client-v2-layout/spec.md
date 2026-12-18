@@ -145,17 +145,21 @@ Rust source, and Export downloads it as is (`project-export`).
 
 ### Requirement: New project opens as a dialog
 
-The "New project" navigation button, Home's New project tile and a "New
+The "New project" navigation button, Home's New project tile and the empty
+project list's "Start a project" SHALL show the `/new` page, with New
+project marked current in the navigation, and SHALL open no dialog. A "New
 project" button on the `/new` page SHALL open a modal dialog titled "New
-project". In the phone layout the dialog SHALL fill the screen. The `/new` page
-SHALL keep Import from GitHub, Tutorials and Programs, and SHALL NOT hold a
-Framework row. Escape and the close button SHALL close the dialog and
-create nothing.
+project". In the phone layout the dialog SHALL fill the screen. The `/new`
+page SHALL keep Import from GitHub, Tutorials and Programs, and SHALL NOT
+hold a Framework row. Escape and the close button SHALL close the dialog
+and create nothing.
 
 #### Scenario: Opening from the navigation
 
-- **WHEN** a user presses "New project" in the navigation
-- **THEN** a dialog named "New project" opens
+- **WHEN** a user presses "New project" in the navigation, then the page's
+  own "New project" button
+- **THEN** the `/new` page shows first, then a dialog named "New project"
+  opens
 
 #### Scenario: The /new page
 
@@ -291,17 +295,17 @@ version.
 
 ### Requirement: The New project dialog is measured
 
-New project SHALL send `new_project_dialog_opened` with `entry` (`nav`,
-`home`, `new_page`) on open; `new_project_started` on create, or
+New project SHALL send `new_project_dialog_opened` with `entry` (`new_page`,
+the only way the dialog opens) on open; `new_project_started` on create, or
 `new_project_start_failed` on failure, each with `framework` (`Anchor`,
 `Native`, `TypeScript client`) and `version` (omitted with none); and
 `new_project_tutorial_chosen`, with no parameter, on "Follow a tutorial".
 
 #### Scenario: Creating an Anchor project is measured
 
-- **WHEN** a user opens the dialog from the navigation and presses "Create
+- **WHEN** a user opens the dialog from the `/new` page and presses "Create
   Anchor project"
-- **THEN** `new_project_dialog_opened` is sent with `entry` `nav`, then
+- **THEN** `new_project_dialog_opened` is sent with `entry` `new_page`, then
   `new_project_started` with `framework` `Anchor` and `version` the one
   version Anchor declares
 

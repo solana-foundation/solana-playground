@@ -8,9 +8,9 @@ While a page shows, Home in the navigation SHALL close it, and SHALL do
 nothing else when Home is under the page. Otherwise Home SHALL show Home,
 and leave Home in place while Home shows, except over a shared project,
 which the project list cannot name: there it SHALL go back to the work.
-New project SHALL open the New project dialog and no page. Tutorials and
-Programs SHALL open the Tutorials and Programs pages, with the item of the
-page shown marked current, and no dialog.
+New project, Tutorials and Programs SHALL open the New project, Tutorials
+and Programs pages, with the item of the page shown marked current, and no
+dialog.
 
 #### Scenario: Programs from the navigation
 
@@ -21,7 +21,8 @@ page shown marked current, and no dialog.
 #### Scenario: New project from the navigation
 
 - **WHEN** a user clicks New project in the navigation
-- **THEN** the New project dialog opens and no page shows
+- **THEN** the New project page shows, New project is marked current in the
+  navigation, and no dialog opens
 
 ### Requirement: Tutorials and Programs are pages
 
@@ -123,9 +124,9 @@ draw them. The page SHALL NOT hold a Framework row. The Tutorials
 list and its count SHALL hold only the start ladder's tutorials (Hello
 Anchor, Lumberjack and Zero Copy, as the Tutorials page and Home list them);
 every other registered tutorial keeps its link. No dialog named
-"What do you want to build?" SHALL exist. The `/new` route and the empty
-editor's Start a project SHALL open the page; the navigation's New project
-and Home's New project tile SHALL open the New project dialog instead. A
+"What do you want to build?" SHALL exist. The `/new` route, the empty
+editor's Start a project, the navigation's New project and Home's New
+project tile SHALL open the page, and no dialog. A
 project made in the dialog SHALL close the page; opening a card SHALL open
 its tutorial or import its program and close the page, and a failure SHALL
 stay on its card. On a phone every card, here and on the other pages, SHALL
@@ -171,9 +172,8 @@ assistant and the work, with the navigation beside it (on a phone, its menu
 page), and SHALL NOT open the New project page. Home SHALL hold the question "Where
 should we begin?" and a composer that opens the assistant. In the desktop and
 tablet layouts it SHALL hold three tiles, New project, Follow a tutorial and
-Open a program, and four tutorial cards; New project SHALL open the New project dialog,
-and the other two SHALL open the Tutorials and Programs pages in Home's
-place. In the phone layout it SHALL hold quick starts for a new Anchor
+Open a program, and four tutorial cards; the three tiles SHALL open the New
+project, Tutorials and Programs pages in Home's place, and no dialog. In the phone layout it SHALL hold quick starts for a new Anchor
 project and a beginner tutorial, a Browse row that opens the Tutorials
 page, and the composer at its foot. Home SHALL give way to the work once a
 project is created or opened or a tutorial opens; projects listed
@@ -190,8 +190,8 @@ shows with no project open.
 
 #### Scenario: New project from Home
 
-- **WHEN** a user on Home clicks New project, then names the project in the
-  New project dialog and presses Create
+- **WHEN** a user on Home clicks New project, then the page's "New project"
+  button, names the project in the New project dialog and presses Create
 - **THEN** Home gives way to the work, with the new project's files in the
   files column and its default file in the editor
 

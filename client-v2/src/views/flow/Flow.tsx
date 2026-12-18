@@ -7,7 +7,7 @@ import Wallet from "@/components/Wallet";
 import { RunConfirm } from "@/features/docs-link";
 import { FeedbackHost } from "@/features/feedback";
 import { FundDialogHost } from "@/features/fund-wallet";
-import { NewProjectDialog, openNewProject } from "@/features/new-project";
+import { NewProjectDialog } from "@/features/new-project";
 import SyncBanner from "@/features/persistence/Component/SyncBanner";
 import { useKeybind, useRenderOnChange } from "@/hooks";
 import { closeOpenLayers } from "@/shared/lib/close-open-layers";
@@ -538,10 +538,9 @@ const FlowFrame = () => {
               onRetryAi={retryHostedModel}
             />
           }
-          home={homeSlotWith(() => page.leaveHome("continue"))((tile) => {
-            if (tile === "new-project") openNewProject("home");
-            else catalogPage.open(tile, "home");
-          })({
+          home={homeSlotWith(() => page.leaveHome("continue"))((tile) =>
+            catalogPage.open(tile, "home")
+          )({
             view: page.view,
             viewport,
             ask: {
@@ -577,7 +576,6 @@ const FlowFrame = () => {
                   // A phone's menu page would cover the page it just opened
                   closeSheet();
                 }}
-                onNewProject={closeSheet}
                 phone={menuPage}
                 collapsed={collapsed}
                 onToggle={toggle}

@@ -17,6 +17,12 @@ export interface ImportFromUrlProps {
    * features
    */
   importLink: (link: string) => Promise<LinkImport>;
+  /**
+   * Opens the files import and ends once it closes, calling `onImported`
+   * when a project was imported; the widget passes it, since that dialog
+   * belongs to the explorer
+   */
+  importFiles: (onImported: () => void) => Promise<void>;
   /** Something else runs (Start, a card's Open): Import waits for it */
   held?: boolean;
   /** Hears when an import starts and ends, so others can wait */
@@ -34,9 +40,11 @@ export interface ImportFromUrlProps {
  * Import from GitHub, connected: the link goes to `importLink`, the card
  * shows the import while it runs and what went wrong under the field. A
  * closed program picker is the user changing their mind, not a failure.
+ * Files go to `importFiles`.
  */
 const ImportFromUrl = ({
   importLink,
+  importFiles,
   held = false,
   onRunning,
   onImported,
@@ -44,10 +52,14 @@ const ImportFromUrl = ({
 }: ImportFromUrlProps) => {
   const [url, setUrl] = useState("");
   const [status, setStatus] = useState<UrlImport>({ state: "idle" });
+  // From the Import files press until its dialog closes: `held` comes from
+  // the page, which does not count this card's own files import
+  const [isFilesOpen, setFilesOpen] = useState(false);
+  const isHeld = held || isFilesOpen;
 
   const handleImport = async () => {
     const link = url.trim();
-    if (!link || held || status.state === "importing") return;
+    if (!link || isHeld || status.state === "importing") return;
 
     setStatus({ state: "importing" });
     onRunning?.(true);
@@ -109,15 +121,35 @@ const ImportFromUrl = ({
     }
   };
 
+  // The others wait from the press on: the dialog's code may still be
+  // downloading, and a start then would end under the dialog
+  const handleImportFiles = async () => {
+    setFilesOpen(true);
+    onRunning?.(true);
+    try {
+      await importFiles(() => {
+        try {
+          onImported?.();
+        } catch (e) {
+          log.error(e, { report: true, context: { after: "files imported" } });
+        }
+      });
+    } finally {
+      setFilesOpen(false);
+      onRunning?.(false);
+    }
+  };
+
   return (
     <BaseImportFromUrl
+      onImportFiles={handleImportFiles}
       url={url}
       onUrl={(next) => {
         setUrl(next);
         if (status.state !== "importing") setStatus({ state: "idle" });
       }}
       status={status}
-      held={held}
+      held={isHeld}
       onImport={handleImport}
     />
   );

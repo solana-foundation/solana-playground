@@ -21,6 +21,7 @@ import {
   home,
   json,
   leaveEditor,
+  openDialogFromPage,
   projectRow,
   reloadAndBoot,
   runInTerminal,
@@ -843,6 +844,7 @@ test.describe("on a phone", () => {
         .getByRole("region", { name: "Navigation" })
         .getByRole("button", { name: "New project", exact: true })
         .click();
+      await openDialogFromPage(page);
       await createInDialog(page, `from-the-menu-${width}`);
 
       // Whole, once the pager's scroll has settled on it
@@ -1374,6 +1376,7 @@ test("client-v2-layout: Everything the header did", async ({
 
   // A second project, so there is one to switch back to
   await nav(page).getByRole("button", { name: "New project" }).click();
+  await openDialogFromPage(page);
   await createInDialog(page, "second");
   await expect(current).toHaveText("second");
 

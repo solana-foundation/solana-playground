@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
 import {
   afterEach,
   beforeEach,
@@ -45,8 +52,9 @@ vi.mock("../../../../../utils", () => utils);
 
 // The `hooks` barrel pulls in wallet and connection hooks the dialog does not
 // use; it needs only to know it is still open
+const mounted = vi.hoisted(() => ({ current: true }));
 vi.mock("../../../../../hooks", () => ({
-  useMounted: () => ({ current: true }),
+  useMounted: () => mounted,
 }));
 
 // The real area is a dropzone, which jsdom cannot drop files on: a button
@@ -79,6 +87,8 @@ beforeEach(() => {
   initLogger({ providers: [logMemory()] });
   utils.PgExplorer.createWorkspace.mockReset();
   utils.PgFramework.importFiles.mockReset();
+  utils.PgView.setModal.mockReset();
+  mounted.current = true;
   close = vi.spyOn(PgViewDirect, "closeModal").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -93,16 +103,16 @@ const projectEvents = () =>
     .filter((event) => event.name.startsWith("project_"))
     .map(({ name, params }) => ({ name, params }));
 
-const draw = () =>
+const drawDialog = (dialog: ReactElement) =>
   render(
     <Modal open>
       <ModalIdContext.Provider value="import-fs">
-        <ModalLayerContext.Provider value>
-          <ImportFs />
-        </ModalLayerContext.Provider>
+        <ModalLayerContext.Provider value>{dialog}</ModalLayerContext.Provider>
       </ModalIdContext.Provider>
     </Modal>
   );
+
+const draw = () => drawDialog(<ImportFs />);
 
 const drop = () =>
   fireEvent.click(screen.getByRole("button", { name: "Drop files" }));
@@ -172,4 +182,27 @@ it("counts a project that could not be created from the files", async () => {
       params: { via: "files", reason: "other" },
     },
   ]);
+});
+
+it("tells the caller about a project imported in the dialog it opened again", async () => {
+  utils.PgFramework.importFiles.mockResolvedValue([["/src/lib.rs", ""]]);
+  utils.PgExplorer.createWorkspace.mockResolvedValue(undefined);
+  const onImported = vi.fn();
+  drawDialog(<ImportFs onImported={onImported} />);
+
+  // Closed while the files are read: it opens again with them
+  mounted.current = false;
+  drop();
+  await waitFor(() => expect(utils.PgView.setModal).toHaveBeenCalledTimes(1));
+  const reopened = utils.PgView.setModal.mock.calls[0][0] as ReactElement;
+  cleanup();
+  mounted.current = true;
+  drawDialog(reopened);
+
+  await waitFor(() =>
+    expect((submitButton() as HTMLButtonElement).disabled).toBe(false)
+  );
+  fireEvent.click(submitButton());
+
+  await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
 });

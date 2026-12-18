@@ -20,7 +20,7 @@ export interface BaseNewProjectProps {
   onNewProject: () => void;
   /** The New project button waits */
   disabled: boolean;
-  /** Import from GitHub, drawn below the New project button */
+  /** Import from GitHub, then files, drawn below the New project button */
   importFromUrl: ReactNode;
   tab: CatalogPage;
   onTab: (tab: CatalogPage) => void;

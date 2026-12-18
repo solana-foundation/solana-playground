@@ -106,7 +106,7 @@ afterEach(() => {
 });
 
 /** Opens the dialog from `entry` and draws it */
-const draw = (entry: "nav" | "home" | "new_page") => {
+const draw = (entry: "new_page") => {
   render(
     <NewProjectDialog onCreated={on.created} onFollowTutorial={on.tutorials} />
   );
@@ -124,7 +124,7 @@ const dialog = () => screen.queryByRole("dialog", { name: "New project" });
 
 describe("client-v2-layout: Creating an Anchor project is measured", () => {
   it("makes the project from the chosen version and sends the open, then the start", async () => {
-    draw("nav");
+    draw("new_page");
 
     await press();
 
@@ -134,7 +134,7 @@ describe("client-v2-layout: Creating an Anchor project is measured", () => {
       { files: ANCHOR_FILES, defaultOpenFile: "src/lib.rs" }
     );
     expect(events()).toEqual([
-      ["new_project_dialog_opened", { entry: "nav" }],
+      ["new_project_dialog_opened", { entry: "new_page" }],
       ["new_project_started", { framework: "Anchor", version: ANCHOR_VERSION }],
     ]);
     expect(on.created).toHaveBeenCalledTimes(1);
@@ -144,7 +144,7 @@ describe("client-v2-layout: Creating an Anchor project is measured", () => {
 
 describe("client-v2-layout: Creating a Native project", () => {
   it("names an unnamed project after Native and makes it from Native's files", async () => {
-    draw("nav");
+    draw("new_page");
     pick("Native");
 
     await press();
@@ -159,7 +159,7 @@ describe("client-v2-layout: Creating a Native project", () => {
 
 describe("client-v2-layout: A client project is measured", () => {
   it("makes a project with no program and sends no version", async () => {
-    draw("nav");
+    draw("new_page");
     pick("TypeScript client");
 
     await press();
@@ -177,7 +177,7 @@ describe("client-v2-layout: A client project is measured", () => {
 
 describe("client-v2-layout: Following a tutorial is measured", () => {
   it("closes, opens the Tutorials page and makes nothing", () => {
-    draw("nav");
+    draw("new_page");
 
     fireEvent.click(screen.getByRole("button", { name: /^Follow a tutorial/ }));
 
@@ -192,7 +192,7 @@ describe("client-v2-layout: A framework with two versions", () => {
   it("offers the newest first, chosen, and makes the project from the one picked", async () => {
     stubs.anchor.versions = ["1.0.0", "1.1.2", "1.1.2-rc.1"];
     const user = userEvent.setup();
-    draw("nav");
+    draw("new_page");
 
     const select = screen.getByRole("combobox", { name: "Version" });
     expect(select.textContent).toBe("1.1.2");
@@ -221,7 +221,7 @@ describe("client-v2-layout: Template versions with the unstable setting on", () 
 
   it("offers them with the stable versions, newest first, the newest chosen", async () => {
     const user = userEvent.setup();
-    draw("nav");
+    draw("new_page");
 
     const select = screen.getByRole("combobox", { name: "Version" });
     expect(select.textContent).toBe("1.2.2");
@@ -252,7 +252,7 @@ describe("client-v2-layout: Template versions with the unstable setting on", () 
     );
 
     PgSettings.experimental.unstable = true;
-    act(() => openNewProject("nav"));
+    act(() => openNewProject("new_page"));
 
     expect(screen.getByRole("combobox", { name: "Version" }).textContent).toBe(
       "1.2.2"
@@ -260,7 +260,7 @@ describe("client-v2-layout: Template versions with the unstable setting on", () 
   });
 
   it("names Native's template version and makes the project from it", async () => {
-    draw("nav");
+    draw("new_page");
     pick("Native");
 
     expect(screen.getByText("Native 5.1.0")).toBeTruthy();
@@ -278,7 +278,7 @@ describe("client-v2-layout: No template version with the unstable setting off", 
     PgSettings.experimental.unstable = false;
     stubs.anchor.unstableVersions = ["1.2.2"];
     stubs.native.unstableVersions = ["5.1.0"];
-    draw("nav");
+    draw("new_page");
 
     expect(screen.queryByRole("combobox", { name: "Version" })).toBeNull();
     expect(screen.getByText(`Anchor ${ANCHOR_VERSION}`)).toBeTruthy();
@@ -289,7 +289,7 @@ describe("client-v2-layout: No template version with the unstable setting off", 
 
 describe("client-v2-layout: Closing without a project", () => {
   it("closes on Escape and makes nothing", () => {
-    draw("nav");
+    draw("new_page");
 
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
 
@@ -299,7 +299,7 @@ describe("client-v2-layout: Closing without a project", () => {
 });
 
 it("offers every framework, then the client, and starts on Anchor", () => {
-  draw("nav");
+  draw("new_page");
 
   expect(screen.getAllByRole("radio")).toHaveLength(3);
   expect(
@@ -313,7 +313,7 @@ const type = (value: string) =>
 
 describe("client-v2-layout: An invalid name", () => {
   it("says the rule under the field, marks the field, makes nothing and counts no failure", async () => {
-    draw("nav");
+    draw("new_page");
     type("my.project");
 
     await press();
@@ -329,7 +329,7 @@ describe("client-v2-layout: An invalid name", () => {
 
 describe("client-v2-layout: A valid name", () => {
   it("shows no message and leaves the field unmarked", () => {
-    draw("nav");
+    draw("new_page");
 
     type("my-project");
 
@@ -340,7 +340,7 @@ describe("client-v2-layout: A valid name", () => {
 
 describe("client-v2-layout: An empty name", () => {
   it("shows the placeholder and drops the mark once a refused name is cleared", async () => {
-    draw("nav");
+    draw("new_page");
     type("my.project");
     await press();
 
@@ -353,7 +353,7 @@ describe("client-v2-layout: An empty name", () => {
 
 it("keeps a taken name refused after another start is picked", () => {
   stubs.PgExplorer.storedWorkspaceNames = ["mine"];
-  draw("nav");
+  draw("new_page");
   fireEvent.change(screen.getByLabelText("Project name"), {
     target: { value: "mine" },
   });
@@ -369,7 +369,7 @@ it("says a name taken meanwhile in the field and does not report it", async () =
   stubs.PgExplorer.createWorkspace.mockRejectedValueOnce(
     new WorkspaceNameTakenError()
   );
-  draw("nav");
+  draw("new_page");
 
   await press();
 
@@ -384,7 +384,7 @@ it("shows a failed start, reports it and accepts a retry", async () => {
   stubs.PgExplorer.createWorkspace.mockRejectedValueOnce(
     new Error("disk full")
   );
-  draw("nav");
+  draw("new_page");
 
   await press();
 
@@ -406,7 +406,7 @@ it("makes one project for a double press", async () => {
   stubs.anchor.getTemplateFiles.mockReturnValue(
     new Promise((resolve) => (release = () => resolve([])))
   );
-  draw("nav");
+  draw("new_page");
 
   fireEvent.click(create());
   fireEvent.click(create());
@@ -422,7 +422,7 @@ describe("client-v2-layout: Follow a tutorial while a project is being made", ()
     stubs.anchor.getTemplateFiles.mockReturnValue(
       new Promise((resolve) => (release = () => resolve([])))
     );
-    draw("nav");
+    draw("new_page");
 
     fireEvent.click(create());
     fireEvent.click(screen.getByRole("button", { name: /^Follow a tutorial/ }));

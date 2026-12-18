@@ -1,5 +1,8 @@
+import { Paperclip } from "lucide-react";
 import { useId } from "react";
 
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+import { AsyncButton } from "@/shared/ui/async-button";
 import { Button } from "@/shared/ui/button";
 import { FieldError } from "@/shared/ui/field";
 import { Input } from "@/shared/ui/input";
@@ -19,12 +22,15 @@ export interface BaseImportFromUrlProps {
   /** Something else on the page runs: Import waits, the field stays */
   held?: boolean;
   autoFocus?: boolean;
+  /** Opens the file import; it resolves once that dialog closes */
+  onImportFiles: () => Promise<unknown>;
 }
 
 /**
- * Import from a link, as a row of its own under Start from scratch: a GitHub
- * repo or gist link and Import, with what went wrong under the field. Import
- * is the outline button, so New project stays the one accent on the page.
+ * Import from GitHub, as a card of its own under Start from scratch: a GitHub
+ * repo or gist link and Import, with what went wrong under the field, then a
+ * link to import files from this computer. Import is an outline button, so
+ * New project stays the one accent on the page.
  */
 const BaseImportFromUrl = ({
   url,
@@ -33,6 +39,7 @@ const BaseImportFromUrl = ({
   onImport,
   held = false,
   autoFocus,
+  onImportFiles,
 }: BaseImportFromUrlProps) => {
   const isImporting = status.state === "importing";
   const error = status.state === "failed" ? status.error : undefined;
@@ -89,6 +96,18 @@ const BaseImportFromUrl = ({
         </div>
         <FieldError id={errorId}>{error}</FieldError>
       </div>
+
+      {/* A link, not a button: Import above stays the card's one button */}
+      <AsyncButton
+        variant="link"
+        className="h-auto self-start px-0 text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-control"
+        disabled={isImporting || held}
+        onClick={onImportFiles}
+        onError={reportButtonFailure("open the file import")}
+      >
+        <Paperclip aria-hidden="true" data-icon="inline-start" />
+        Import files
+      </AsyncButton>
     </div>
   );
 };
