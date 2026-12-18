@@ -2,6 +2,7 @@ import {
   isConnectionLost,
   limitOpenWith,
   namedError,
+  openDatabaseWith,
   withCause,
 } from "../../shared/lib/indexeddb-retry";
 import { createLogger } from "../../shared/lib/logger";
@@ -121,7 +122,7 @@ export const indexedDbStoreFor = (name: string): WalletStore => {
         return;
       }
       let isSettled = false;
-      const request = indexedDB.open(name, 1);
+      const request = openDatabaseWith(1)(name);
       request.onupgradeneeded = () => {
         request.result.createObjectStore(STORE_NAME);
       };

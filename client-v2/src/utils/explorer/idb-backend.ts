@@ -1,10 +1,11 @@
 import { uuid } from "@/shared/lib/ids";
 import {
-  isAccessDenied,
   isConnectionLost,
+  isOpenRefused,
   isStorageLost,
   limitOpenWith,
   namedError,
+  openDatabase,
   storageLostErrorFor,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
@@ -126,7 +127,7 @@ const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
       isSettled = true;
       reject(error);
     };
-    const request = indexedDB.open(dbName);
+    const request = openDatabase(dbName);
     request.onupgradeneeded = () => {
       const refusal = onMissing(request);
       if (!refusal) return;
@@ -632,18 +633,21 @@ class MemoryBackend implements IdbBackend {
 }
 
 /**
- * `primary`, until the browser refuses it IndexedDB before it ever opened:
- * then the files are kept in memory for the rest of the page's life, so the
- * page still works, and nothing is saved past a reload. The page says so
- * once at startup (`shared/lib/blocked-storage`), since a browser that blocks
- * IndexedDB this way blocks `localStorage` too.
+ * `primary`, until the browser refuses it the database outright
+ * (`isOpenRefused`) before any request through it succeeded: then the files
+ * are kept in memory for the rest of the page's life, so the page still
+ * works, and nothing is saved past a reload. Only the console says so, here
+ * and once at startup (`index.tsx`, since a browser that blocks IndexedDB
+ * this way blocks `localStorage` too); telling the user on screen is a
+ * separate change.
  *
- * A refusal after the database opened once never moves to memory: the files
- * are on disk, and memory would start from none of them.
+ * Once a request through the database has succeeded, a refusal never moves
+ * to memory: the files are on disk, and memory would start from none of them.
  */
 class FallingBackIdbBackend implements IdbBackend {
   private _memory?: MemoryBackend;
-  private _hasOpened = false;
+  /** Whether a request through `primary` has succeeded, so its files are on disk */
+  private _hasServed = false;
 
   constructor(
     private readonly _primary: IdbBackend,
@@ -686,10 +690,10 @@ class FallingBackIdbBackend implements IdbBackend {
     if (this._memory) return request(this._memory);
     try {
       const result = await request(this._primary);
-      this._hasOpened = true;
+      this._hasServed = true;
       return result;
     } catch (error) {
-      if (this._hasOpened || !isAccessDenied(error)) throw error;
+      if (this._hasServed || !isOpenRefused(error)) throw error;
       return request(this._inMemory());
     }
   }

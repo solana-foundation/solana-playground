@@ -94,16 +94,55 @@ export const isOpenTimeout = (error: unknown) =>
   error !== null &&
   (error as { name?: unknown }).name === OPEN_TIMEOUT;
 
+/** The name an IndexedDB open the browser refused outright rejects with */
+const OPEN_REFUSED = "DatabaseOpenRefusedError";
+
 /**
- * Whether an IndexedDB open failed because the browser refuses the page
- * IndexedDB at all: with site data blocked, Chrome and Firefox throw a
- * SecurityError from `indexedDB.open` (HOO-3243). A browser setting, not a
- * defect: callers log it rather than report it.
+ * The error an open the browser refused rejects with, carrying the browser's
+ * own error as its cause
  */
-export const isAccessDenied = (error: unknown) =>
+export const openRefused = (name: string, cause: unknown) =>
+  withCause(
+    namedError(OPEN_REFUSED, `The browser refuses to open ${name}`),
+    cause
+  );
+
+/**
+ * What `open` returns, throwing `DatabaseOpenRefusedError`, with the
+ * browser's error as its cause, where the browser refuses the page IndexedDB
+ * at all: with site data blocked, Chrome and Firefox throw a SecurityError
+ * from `indexedDB.open` itself (HOO-3243). Named here, at the open, so no
+ * other SecurityError reads as one (`isOpenRefused`).
+ */
+const namingRefusalOf =
+  (name: string) =>
+  (open: () => IDBOpenDBRequest): IDBOpenDBRequest => {
+    try {
+      return open();
+    } catch (error) {
+      if ((error as { name?: unknown } | undefined)?.name !== "SecurityError") {
+        throw error;
+      }
+      throw openRefused(name, error);
+    }
+  };
+
+/** `indexedDB.open(name)`, an outright refusal named (`namingRefusalOf`) */
+export const openDatabase = (name: string) =>
+  namingRefusalOf(name)(() => indexedDB.open(name));
+
+/** `indexedDB.open(name, version)`, an outright refusal named (`namingRefusalOf`) */
+export const openDatabaseWith = (version: number) => (name: string) =>
+  namingRefusalOf(name)(() => indexedDB.open(name, version));
+
+/**
+ * Whether `error` is an open the browser refused (`openDatabase`). A browser
+ * setting, not a defect: callers log it rather than report it.
+ */
+export const isOpenRefused = (error: unknown) =>
   typeof error === "object" &&
   error !== null &&
-  (error as { name?: unknown }).name === "SecurityError";
+  (error as { name?: unknown }).name === OPEN_REFUSED;
 
 /**
  * `opening`, or `openTimedOut(message)` once the caller has waited `ms`.
@@ -129,7 +168,7 @@ export const limitOpenWith =
     });
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi } = import.meta.vitest;
+  const { describe, it, expect, vi, afterEach } = import.meta.vitest;
 
   describe("shared/lib/indexeddb-retry", () => {
     it("reads a closed, aborted or cleared connection as lost", () => {
@@ -196,6 +235,48 @@ if (import.meta.vitest) {
       const error = new Error("second", { cause: own });
 
       expect(withCause(error, new Error("first"))).toHaveProperty("cause", own);
+    });
+
+    describe("openDatabase", () => {
+      afterEach(() => {
+        vi.unstubAllGlobals();
+      });
+
+      const throwingOpen = (error: unknown) => ({
+        open: () => {
+          throw error;
+        },
+      });
+
+      it("names an open the browser refuses, keeping its error as the cause", () => {
+        const denied = new DOMException("denied", "SecurityError");
+        vi.stubGlobal("indexedDB", throwingOpen(denied));
+
+        let thrown: unknown;
+        try {
+          openDatabase("files");
+        } catch (error) {
+          thrown = error;
+        }
+
+        expect(isOpenRefused(thrown)).toBe(true);
+        expect(thrown).toHaveProperty("cause", denied);
+      });
+
+      it("throws any other error from the open as it is", () => {
+        const other = new TypeError("bad version");
+        vi.stubGlobal("indexedDB", throwingOpen(other));
+
+        expect(() => openDatabaseWith(0)("files")).toThrow(other);
+      });
+
+      it("reads only its own error as refused, not every SecurityError", () => {
+        expect(isOpenRefused(new DOMException("x", "SecurityError"))).toBe(
+          false
+        );
+        expect(isOpenRefused(new Error("x"))).toBe(false);
+        expect(isOpenRefused(undefined)).toBe(false);
+      });
     });
   });
 }
