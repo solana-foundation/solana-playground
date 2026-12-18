@@ -52,15 +52,15 @@ it("client-v2-logging: A key is logged as bytes", () => {
 });
 
 it("client-v2-logging: A long message would cut a key short", () => {
-  const key = "K".repeat(88);
+  const key = "4f".repeat(44);
   createLogger("logger:global").panic(
-    { message: `first\n${"x".repeat(150)} ${"y".repeat(40)} ${key}` },
+    { message: `first\n${"word ".repeat(30)}${key}` },
     { unhandled: true }
   );
 
   const message = logged.entries[0].error?.message ?? "";
-  expect(message).toContain(`(first ${"x".repeat(150)} ${"y".repeat(40)} ...)`);
-  expect(message).not.toContain("K");
+  expect(message).toContain(`(first ${"word ".repeat(30)}[redacted])`);
+  expect(message).not.toContain("4f4f");
   expect(message).not.toContain("\n");
 });
 
@@ -71,5 +71,30 @@ it("client-v2-logging: An object throws while it is read", () => {
 
   expect(logged.entries[0].error?.message).toBe(
     "a promise rejected with an object that could not be read and nothing caught it"
+  );
+});
+
+it("client-v2-logging: A long message would cut a key's bytes short", () => {
+  const bytes = Array.from({ length: 64 }, (_, i) => (i * 37 + 11) % 256);
+  createLogger("logger:global").panic(
+    { message: `${"word ".repeat(14)}${bytes.join(", ")}` },
+    { unhandled: true }
+  );
+
+  const message = logged.entries[0].error?.message ?? "";
+  expect(message).toContain("[redacted]");
+  expect(message).not.toContain(bytes.slice(0, 3).join(", "));
+});
+
+it("client-v2-logging: A code and keys are kept short", () => {
+  createLogger("wallet:connect").error({
+    code: "word ".repeat(60),
+    [`a_${"long_name_".repeat(5)}`]: 1,
+  });
+
+  expect(logged.entries[0].error?.message).toBe(
+    `wallet:connect logged an object (code ${"word "
+      .repeat(40)
+      .trim()} ...; keys: code, ...) instead of an Error`
   );
 });
