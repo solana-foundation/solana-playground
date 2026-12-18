@@ -264,7 +264,9 @@ const isClusterUp = async (rpc) => {
   try {
     await rpc("getLatestBlockhash", [{ commitment: "confirmed" }]);
     return true;
-  } catch {
+  } catch (e) {
+    // The run reports the cluster as down; the log keeps why
+    console.warn(`The cluster did not answer: ${messageOf(e)}`);
     return false;
   }
 };
@@ -412,7 +414,7 @@ const deployOn = async (
     }
   };
 
-  try {
+  const deployed = async () => {
     const address = await cli("solana-keygen", ["pubkey", payerPath]);
     const refused = await topUp(rpc, { address, sol: cluster.airdropSol });
     const rents = await Promise.all(
@@ -491,14 +493,25 @@ const deployOn = async (
       ...(leftover ? { leftover } : {}),
       ...(warning ? { warning } : {}),
     };
-  } catch (e) {
-    // A step before the deploy (rent, balance) did not answer
-    return (await isClusterUp(rpc))
-      ? { name, status: "failed", detail: messageOf(e) }
-      : { name, status: "cluster-down", detail: rpcUrl };
+  };
+
+  try {
+    let outcome;
+    try {
+      outcome = await deployed();
+    } catch (e) {
+      // A step before the deploy (rent, balance) did not answer
+      outcome = (await isClusterUp(rpc))
+        ? { name, status: "failed", detail: messageOf(e) }
+        : { name, status: "cluster-down", detail: rpcUrl };
+    }
+    // Buffers an upload left behind hold rent: the report names them beside
+    // whatever the deploy came to, never in its place
+    const buffers = await closeBuffers();
+    if (!buffers) return outcome;
+    const leftover = [outcome.leftover, buffers].filter(Boolean).join("; ");
+    return { ...outcome, leftover };
   } finally {
-    const leftover = await closeBuffers();
-    if (leftover) console.warn(`${name}: could not close ${leftover}`);
     rmSync(payerPath, { force: true });
   }
 };
@@ -602,7 +615,8 @@ export const smokeWith = (fetchImpl) => async (config) => {
 const isMain = () => {
   try {
     return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
+  } catch (e) {
+    console.warn(`Not run as a script: ${messageOf(e)}`);
     return false;
   }
 };
@@ -629,5 +643,17 @@ if (isMain()) {
   } catch (e) {
     console.error(`::error::${messageOf(e)}`);
     process.exitCode = 1;
+    // A run that could not check anything is an alert too: without it a
+    // broken schedule goes quiet in Slack. The settings come from the
+    // environment, since reading the config may be what failed
+    const env = process.env;
+    const run =
+      env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
+        ? `\nRun: ${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
+        : "";
+    await postSlackWith(fetch)(env.SLACK_BOT_TOKEN?.trim())(
+      env.SLACK_ALERTS_CHANNEL?.trim(),
+      `Server smoke could not run: ${messageOf(e)}${run}`
+    );
   }
 }

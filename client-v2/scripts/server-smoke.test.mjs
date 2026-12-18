@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 
+import { TEST_ENDPOINT } from "../src/test-utils/endpoints.mjs";
 import {
   fundingNoteFor,
   isCompileFailed,
@@ -14,7 +15,6 @@ import {
   verdictOf,
   withDeclareIdFor,
 } from "./server-smoke.mjs";
-import { TEST_ENDPOINT } from "../src/test-utils/endpoints.mjs";
 
 const ENDPOINTS = {
   devnet: TEST_ENDPOINT.DEVNET,
