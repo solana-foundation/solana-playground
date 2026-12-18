@@ -1,3 +1,5 @@
+import { isSiteDataBlocked } from "@/shared/lib/blocked-storage";
+
 /** One name for the whole origin: every tab decides against the same marks */
 export const SYNC_LOCK = "pg-project-sync";
 
@@ -24,7 +26,9 @@ export const SYNC_LOCK = "pg-project-sync";
  */
 export const withSyncLock = async <T>(fn: () => Promise<T>): Promise<T> => {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  if (!locks?.request) return await fn();
+  // With site data blocked the browser refuses the lock, and no tab shares
+  // stored marks to order (HOO-3243)
+  if (!locks?.request || isSiteDataBlocked()) return await fn();
 
   // Counted before waiting, so a holder that finishes meanwhile does not
   // release a lock this caller is about to rely on
@@ -89,6 +93,23 @@ if (import.meta.vitest) {
       it("runs directly where the browser has no Web Locks", async () => {
         setLocks(undefined);
         expect(await withSyncLock(async () => 7)).toBe(7);
+      });
+
+      it("runs directly where the browser blocks site data, which refuses the lock", async () => {
+        const { storageFallback } = await import(
+          "@/shared/lib/blocked-storage"
+        );
+        const request = vi.fn(() =>
+          Promise.reject(new DOMException("denied", "SecurityError"))
+        );
+        setLocks({ request });
+        storageFallback.replaced.push("localStorage");
+        try {
+          expect(await withSyncLock(async () => 7)).toBe(7);
+        } finally {
+          storageFallback.replaced.length = 0;
+        }
+        expect(request).not.toHaveBeenCalled();
       });
 
       it("asks for the one shared lock by name", async () => {

@@ -114,6 +114,16 @@ export const storageFallback: StorageFallback =
     ? { replaced: [], unreplaced: [] }
     : installStorageFallback(window);
 
+/**
+ * Whether the browser blocks this site's data: a storage threw when read.
+ * Chrome then refuses the rest of site storage too, each in its own way
+ * (HOO-3243): `indexedDB.open` fails late with "The user denied permission
+ * to access the database", and a Web Lock request rejects with "The request
+ * was denied". Code that would wait on either asks this first.
+ */
+export const isSiteDataBlocked = () =>
+  storageFallback.replaced.length > 0 || storageFallback.unreplaced.length > 0;
+
 if (import.meta.vitest) {
   const { describe, it, expect, afterEach } = import.meta.vitest;
 

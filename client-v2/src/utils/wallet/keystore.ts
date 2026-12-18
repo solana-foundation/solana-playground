@@ -1,3 +1,4 @@
+import { isSiteDataBlocked } from "../../shared/lib/blocked-storage";
 import {
   isConnectionLost,
   limitOpenWith,
@@ -273,6 +274,9 @@ export const indexedDbStoreFor = (name: string): WalletStore => {
       // Without Web Locks (old browsers, some test environments) the task runs
       // unguarded, as every write did before the keystore
       if (typeof navigator === "undefined" || !navigator.locks) return task();
+      // With site data blocked the browser refuses the lock, a setting and
+      // not a defect, and the store is refused too, so nothing is shared
+      if (isSiteDataBlocked()) return task();
       let hasStarted = false;
       try {
         return await navigator.locks.request(lockName, () => {
@@ -837,6 +841,52 @@ if (import.meta.vitest) {
       expect(logged.entries[0].ns).toBe("wallet:storage");
       expect(logged.entries[0].report).toBe(true);
       expect(String(logged.entries[0].error)).toContain("SecurityError");
+    });
+
+    it("rejects a read as a refused open where site data is blocked, opening nothing", async () => {
+      const { storageFallback } = await import(
+        "../../shared/lib/blocked-storage"
+      );
+      const { isOpenRefused } = await import(
+        "../../shared/lib/indexeddb-retry"
+      );
+      const open = vi.fn();
+      vi.stubGlobal("indexedDB", { open });
+      storageFallback.replaced.push("localStorage");
+      let failure: unknown;
+      try {
+        await indexedDbStoreFor("pg-wallet").read();
+      } catch (error) {
+        failure = error;
+      } finally {
+        storageFallback.replaced.length = 0;
+      }
+
+      expect(isOpenRefused(failure)).toBe(true);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("runs the task without asking for the lock where site data is blocked, reporting nothing", async () => {
+      const { storageFallback } = await import(
+        "../../shared/lib/blocked-storage"
+      );
+      const request = vi.fn(() =>
+        Promise.reject(
+          Object.assign(new Error("denied"), { name: "SecurityError" })
+        )
+      );
+      vi.stubGlobal("navigator", { locks: { request } });
+      storageFallback.replaced.push("localStorage");
+      try {
+        expect(
+          await indexedDbStoreFor("pg-wallet").exclusive(async () => 1)
+        ).toBe(1);
+      } finally {
+        storageFallback.replaced.length = 0;
+      }
+
+      expect(request).not.toHaveBeenCalled();
+      expect(logged.entries).toHaveLength(0);
     });
 
     it("rethrows the task's own failure, not as a refused lock", async () => {
