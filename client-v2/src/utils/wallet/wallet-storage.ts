@@ -1,7 +1,4 @@
-import {
-  isAccessDenied,
-  isOpenTimeout,
-} from "../../shared/lib/indexeddb-retry";
+import { isOpenRefused, isOpenTimeout } from "../../shared/lib/indexeddb-retry";
 import { createLogger, toError } from "../../shared/lib/logger";
 import { PgCommon } from "../common";
 import { PgWeb3 } from "../web3";
@@ -105,7 +102,7 @@ const reportFailureWith =
       });
       return;
     }
-    if (isAccessDenied(error)) {
+    if (isOpenRefused(error)) {
       log.warn(`${what}: the browser blocks this site's storage`, {
         context,
       });
@@ -1021,8 +1018,11 @@ if (import.meta.vitest) {
       ));
     });
     let openTimedOut: typeof import("../../shared/lib/indexeddb-retry").openTimedOut;
+    let openRefused: typeof import("../../shared/lib/indexeddb-retry").openRefused;
     beforeAll(async () => {
-      ({ openTimedOut } = await import("../../shared/lib/indexeddb-retry"));
+      ({ openTimedOut, openRefused } = await import(
+        "../../shared/lib/indexeddb-retry"
+      ));
     });
 
     beforeEach(() => {
@@ -1741,9 +1741,9 @@ if (import.meta.vitest) {
     it("warns of a store the browser refuses, as with site data blocked, never reporting it", async () => {
       const store = memoryStore(undefined);
       store.read.mockRejectedValue(
-        new DOMException(
-          "Failed to execute 'open' on 'IDBFactory': access to the Indexed Database API is denied in this context.",
-          "SecurityError"
+        openRefused(
+          "pg-wallet",
+          new DOMException("access denied", "SecurityError")
         )
       );
 
@@ -1762,6 +1762,17 @@ if (import.meta.vitest) {
         }),
       ]);
       expect(logged.entries[0].report).not.toBe(true);
+    });
+
+    it("still reports a SecurityError that is not a refused open", async () => {
+      const store = memoryStore(undefined);
+      store.read.mockRejectedValue(new DOMException("x", "SecurityError"));
+
+      await walletStorageWith(store)(memoryLocal(undefined)).read();
+
+      expect(logged.entries).toEqual([
+        expect.objectContaining({ level: "error", report: true }),
+      ]);
     });
 
     it("reads none when IndexedDB is missing and localStorage holds no wallet", async () => {

@@ -320,7 +320,10 @@ when a session reads a file matching the `paths` in the frontmatter.
   write must not take the panel down. Every failure still goes through
   `model/diagnostics.ts`, which logs each one under `persistence:diagnostics`
   with `report: true`, so the failure reaches Sentry once a DSN is configured.
-  Two exceptions are recorded and warned of, never reported: a request whose
+  Three exceptions are recorded and warned of, never reported: an IndexedDB
+  open the browser refuses outright because it blocks site data
+  (`isOpenRefused`, HOO-3243), where the files are kept in memory for the page
+  and the wallet reads as unavailable; a request whose
   connection dropped (`isNetworkFailure`: Safari's "Load failed", Chrome's
   "Failed to fetch"), which is also counted (`sync_request_dropped`) and asked
   again by the next push, pull or reconcile; and an IndexedDB open that did not

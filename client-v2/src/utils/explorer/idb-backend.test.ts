@@ -815,6 +815,37 @@ describe("utils/explorer/idb-backend", () => {
       ).toHaveLength(1);
     });
 
+    it("serves requests that arrive together from one memory, logging once", async () => {
+      vi.stubGlobal("indexedDB", refusingFactory());
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+
+      await Promise.all([
+        backend.writeFile(1, Uint8Array.of(1)),
+        backend.writeFile(2, Uint8Array.of(2)),
+      ]);
+
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+      expect(await bytesOf(backend.readFile(2))).toEqual([2]);
+      expect(
+        logged.entries.filter((entry) => entry.message?.includes("in memory"))
+      ).toHaveLength(1);
+    });
+
+    it("fails, and keeps nothing in memory, when the first open fails for another reason", async () => {
+      const other = new TypeError("open failed");
+      vi.stubGlobal("indexedDB", {
+        open: () => {
+          throw other;
+        },
+      });
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+
+      expect(await settled(backend.writeFile(1, Uint8Array.of(1)))).toBe(other);
+      expect(
+        logged.entries.filter((entry) => entry.message?.includes("in memory"))
+      ).toHaveLength(0);
+    });
+
     it("says it is not opening once it keeps the files in memory", async () => {
       vi.stubGlobal("indexedDB", refusingFactory());
       const backend = idbBackend(DB_NAME, STORE_NAME);
@@ -854,7 +885,7 @@ describe("utils/explorer/idb-backend", () => {
 
       const write = settled(backend.writeFile(2, Uint8Array.of(2)));
 
-      expect(await write).toMatchObject({ name: "SecurityError" });
+      expect(await write).toMatchObject({ name: "DatabaseOpenRefusedError" });
       vi.stubGlobal("indexedDB", factory);
       expect(await bytesOf(backend.readFile(1))).toEqual([1]);
     });
