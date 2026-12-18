@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 
-import { expect, LONG, newProjectPage, test } from "./fixtures";
+import {
+  currentProject,
+  expect,
+  LONG,
+  newProjectPage,
+  startProject,
+  test,
+} from "./fixtures";
 
 /**
  * A browser that blocks site data throws a SecurityError on the first read of
@@ -22,6 +29,40 @@ const blockStorage = (page: Page) =>
       Object.defineProperty(window, name, { configurable: true, get: denied });
     }
   });
+
+/** Makes `indexedDB.open` throw too, as Chrome does with site data blocked (HOO-3243) */
+const blockIndexedDb = (page: Page) =>
+  page.addInitScript(() => {
+    const denied = () => {
+      throw new DOMException(
+        "Failed to execute 'open' on 'IDBFactory': access to the Indexed Database API is denied in this context.",
+        "SecurityError"
+      );
+    };
+    IDBFactory.prototype.open = denied;
+    IDBFactory.prototype.deleteDatabase = denied;
+  });
+
+test("blocked-storage: The app starts where the browser also blocks IndexedDB", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) =>
+    errors.push(`${error.name}: ${error.message}`)
+  );
+  await blockStorage(page);
+  await blockIndexedDb(page);
+
+  await page.goto("/");
+
+  // The files are kept in memory, so a project can still be made and edited
+  await startProject(page, "blocked", LONG);
+  await expect(currentProject(page)).toContainText("blocked", LONG);
+  await expect(
+    page.locator(".monaco-editor .view-lines").first()
+  ).toContainText("declare_id!", LONG);
+  expect(errors).toEqual([]);
+});
 
 test("blocked-storage: The app starts where the browser blocks localStorage", async ({
   page,
