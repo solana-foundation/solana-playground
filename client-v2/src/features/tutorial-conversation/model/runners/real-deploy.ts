@@ -223,7 +223,7 @@ export const watchBuildSource = () => {
  * spend a local validator's SOL or change the learner's settings.
  *
  * Every send goes through the connection the run started on and the program
- * `program()` last read, which runs after the build and before the first
+ * `program()` last read, which runs after the last build and before the first
  * send: a project or network switched mid-run cannot redirect a retry or a
  * later buffer write, and the guard stops the run at its next send.
  */
@@ -295,7 +295,7 @@ export const realDeployPort = (): DeployPort => {
         : { ok: false, message: buildFailureOf(built) };
     },
     // Through the terminal deploy's own checks, on the run's connection: a
-    // build the cluster refuses is read before any SOL is locked in a buffer
+    // build the cluster refuses is caught before any SOL is locked in a buffer
     bytes: async () => {
       try {
         const bytes = await fetchDeployableBytesFor(

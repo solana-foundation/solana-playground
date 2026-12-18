@@ -270,25 +270,28 @@ Your address: ${address}`);
 /**
  * The binary to deploy, stopped before anything is sent when the build
  * server no longer holds the build, the bytes are no program, or the
- * connection's cluster refuses its sBPF version (SIMD-0500). Every deploy
- * path reads its binary here: the terminal, the Flow Deploy stage and a
- * tutorial's deploy card (HOO-3242).
+ * connection's cluster refuses its sBPF version (SIMD-0500). The terminal
+ * deploy (which the Flow Deploy stage runs) and a tutorial's deploy card both
+ * read the binary they send here.
  *
  * @param source an imported binary, else the build server's build of `uuid`
+ * @throws RebuildNeededError when a new build may fix it; any other throw is
+ * final
  */
 export const fetchDeployableBytesFor = async (
   connection: Pick<typeof PgConnection.current, "getAccountInfo">,
   source: { imported?: Uint8Array; uuid?: string | null }
 ) => {
-  const { imported } = source;
-  const bytes =
-    imported ??
-    (await PgServer.deploy(source.uuid!).catch((e: unknown) => {
+  const { imported, uuid } = source;
+  const fetchBuilt = (built: string) =>
+    PgServer.deploy(built).catch((e: unknown) => {
       if (!isNotBuiltError(e)) throw e;
       throw new RebuildNeededError(
         "The build server no longer holds this program's build. Build it again, then deploy."
       );
-    }));
+    });
+  const bytes = imported ?? (uuid ? await fetchBuilt(uuid) : undefined);
+  if (!bytes) throw new Error("There is no build to deploy.");
   if (!isProgramElf(bytes)) {
     if (imported) {
       throw new TerminalLineError(
@@ -297,7 +300,7 @@ export const fetchDeployableBytesFor = async (
     }
     log.error("the build server answered with no program binary", {
       report: true,
-      context: { uuid: source.uuid, length: bytes.length },
+      context: { uuid, length: bytes.length },
     });
     throw new Error(
       "The build server answered with something that is not a program binary. Build again, then deploy; if it repeats, check the build server in Settings."

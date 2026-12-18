@@ -66,8 +66,8 @@ vi.mock("@/utils", () => ({
   },
 }));
 
-// Never reached by the probe; mocked so the module loads without the app's
-// globals and the WASM packages
+// Mocked so the module loads without the app's globals and the WASM
+// packages; `fetchDeployableBytesFor` is the binary read the port tests steer
 vi.mock("@/commands/deploy/deploy", () => ({
   sendAndConfirmTxWithRetriesFor: vi.fn(),
   fetchDeployableBytesFor: h.fetchDeployableBytes,
@@ -241,6 +241,24 @@ describe("features/tutorial-conversation/model/runners/real-deploy: realDeployPo
     expect(h.fetchDeployableBytes).toHaveBeenCalledWith(PgConnection.current, {
       uuid: "build-uuid",
     });
+  });
+
+  it("reads the build the last build made, not the one the port started with", async () => {
+    const { PgProgramInfo } = await import("@/utils");
+    const info = PgProgramInfo as unknown as { uuid: string };
+    h.fetchDeployableBytes.mockReset().mockResolvedValue(new Uint8Array(1));
+    const port = startedPort();
+    try {
+      await port.bytes();
+      info.uuid = "rebuilt-uuid";
+      await port.bytes();
+      expect(h.fetchDeployableBytes.mock.calls.map(([, s]) => s)).toEqual([
+        { uuid: "build-uuid" },
+        { uuid: "rebuilt-uuid" },
+      ]);
+    } finally {
+      info.uuid = "build-uuid";
+    }
   });
 
   it("answers a build the cluster refuses as one to build again, with the terminal's line", async () => {

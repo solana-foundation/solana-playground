@@ -65,7 +65,7 @@ export interface DeployPort {
    * airdrop card's press when there is none yet (HOO-2677)
    */
   createWallet(): Promise<string>;
-  /** Read twice, before and after the build, so it answers live */
+  /** Read twice, before any build and after the last, so it answers live */
   program(): ProgramState;
   /**
    * Runs the build; a failure stops the deploy with its message, and a build
@@ -77,7 +77,8 @@ export interface DeployPort {
   /**
    * The last build's binary, or why it must be built again first: the build
    * server no longer holds it, or the cluster refuses its sBPF version
-   * (SIMD-0500). Read before anything is sent.
+   * (SIMD-0500). `ok: false` means only that; any other failure throws,
+   * which is a failed deploy, reported.
    */
   bytes(): Promise<{ ok: true; bytes: Uint8Array } | RebuildNeeded>;
   /** Whether the program is on chain (an upgrade), its length and authority */
@@ -112,7 +113,10 @@ export interface DeployPort {
   now(): number;
 }
 
-/** The binary cannot be deployed as built; `message` says why and what to do */
+/**
+ * The binary cannot be deployed as built, and a new build may fix it; the
+ * deploy builds once more. `message` is the terminal's line for it.
+ */
 export interface RebuildNeeded {
   ok: false;
   message: string;
@@ -125,6 +129,13 @@ export interface RebuildNeeded {
  * airdrops itself
  */
 const DEFAULT_LENGTH = 400_000;
+
+/**
+ * The line when a build this run made cannot be deployed either: the build
+ * server is building what the cluster refuses, or lost the build it just made
+ */
+export const NEW_BUILD_REFUSED =
+  "The new build can't be deployed either. Try again later; if it repeats, the build server needs a fix.";
 
 /** A short wallet's message: the airdrop card before the deploy funds it */
 export const NOT_ENOUGH = "Not enough devnet SOL for the deploy";
@@ -195,8 +206,9 @@ const blocker = (
 
 /**
  * Deploys the workspace's program from the Playground wallet. Stages:
- * Building (only when stale or a build-and-deploy), Writing buffer, Deploying,
- * Confirming; "n of m" counts what shows. It never airdrops: the lesson's
+ * Building (when stale, for a build-and-deploy, or once when the binary has
+ * to be built again), Writing buffer, Deploying, Confirming; "n of m" counts
+ * what shows, fixed before the first stage shows. It never airdrops: the lesson's
  * airdrop card funds the wallet first, and a short wallet stops the deploy
  * with `no_funds` (HOO-2677): before anything runs when the last build's
  * length is known and stands, otherwise after the build, on the real binary.
@@ -282,6 +294,24 @@ export const runDeploy = async (
       if (stopped) return stopped;
     }
 
+    let fetched = await port.bytes();
+    // Where the terminal and the Flow Deploy stage stop and ask for a new
+    // build, the card builds it itself, once, as it builds a stale program.
+    // Nothing was sent and no stage has shown, so the count is set afresh.
+    if (!fetched.ok && !stale) {
+      labels = labelsFor(true);
+      const stopped = await build();
+      if (stopped) return stopped;
+      fetched = await port.bytes();
+    }
+    // A build this run made is refused too: building again cannot help, and
+    // the build server is at fault, so the team hears of it
+    if (!fetched.ok) {
+      port.report(new Error(fetched.message), current);
+      return failed(act, started, port.now(), "failed", NEW_BUILD_REFUSED);
+    }
+    const { bytes } = fetched;
+
     const built = port.program();
     if (!built.id) {
       return failed(
@@ -293,22 +323,6 @@ export const runDeploy = async (
       );
     }
     const id = built.id;
-
-    let fetched = await port.bytes();
-    // The terminal and the Deploy stage ask for a new build here; the card
-    // builds it itself, once, as it builds a stale program. Nothing was
-    // sent yet, and no stage shows, so the count starts over with Building.
-    if (!fetched.ok && !stale) {
-      labels = labelsFor(true);
-      const stopped = await build();
-      if (stopped) return stopped;
-      fetched = await port.bytes();
-    }
-    // A build this run made is refused too: the cluster's rule, no fault
-    if (!fetched.ok) {
-      return failed(act, started, port.now(), "failed", fetched.message);
-    }
-    const { bytes } = fetched;
 
     const onChain = await port.onChain(id);
     const blocked = blocker(onChain, built, address);
@@ -668,7 +682,7 @@ if (import.meta.vitest) {
       expect(port.bytes).toHaveBeenCalledTimes(2);
     });
 
-    it("stops before anything is sent when the new build is refused too", async () => {
+    it("stops before anything is sent when the new build is refused too, and reports it", async () => {
       const { port } = portOf({
         balances: [5 * SOL],
         deployed: false,
@@ -679,13 +693,75 @@ if (import.meta.vitest) {
       await expect(runDeploy(port, "deploy", () => {})).resolves.toMatchObject({
         ok: false,
         reason: "failed",
-        message: REFUSED,
+        message: NEW_BUILD_REFUSED,
       });
       expect(port.build).toHaveBeenCalledTimes(1);
       expect(port.writeBuffer).not.toHaveBeenCalled();
       expect(port.funding.airdrop).not.toHaveBeenCalled();
-      // Nothing broke: the cluster's rule, not a fault for the team
+      // Building again cannot help: the build server is at fault
+      expect(port.report).toHaveBeenCalledWith(new Error(REFUSED), "Building");
+    });
+
+    it("stops as stopped when the learner stops the build it runs again", async () => {
+      const { port } = portOf({
+        balances: [5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+        refused: 1,
+        build: async () => ({
+          ok: false,
+          message: "Stopped.",
+          isStopped: true,
+        }),
+      });
+      const { stages, onStage } = collect();
+      await expect(runDeploy(port, "deploy", onStage)).resolves.toMatchObject({
+        ok: false,
+        reason: "stopped",
+      });
+      expect(stages.map((s) => `${s.index}/${s.count} ${s.label}`)).toEqual([
+        "1/4 Building",
+      ]);
+      expect(port.bytes).toHaveBeenCalledTimes(1);
+      expect(port.writeBuffer).not.toHaveBeenCalled();
       expect(port.report).not.toHaveBeenCalled();
+    });
+
+    it("stops with the build's message when the build it runs again fails", async () => {
+      const { port } = portOf({
+        balances: [5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+        refused: 1,
+        build: async () => ({ ok: false, message: "error[E0412]" }),
+      });
+      await expect(runDeploy(port, "deploy", () => {})).resolves.toMatchObject({
+        ok: false,
+        reason: "failed",
+        message: "error[E0412]",
+      });
+      expect(port.writeBuffer).not.toHaveBeenCalled();
+    });
+
+    it("checks the balance against the new build when it outgrew the estimate", async () => {
+      // The estimate prices the last build's 100 000 bytes; the build run
+      // again is 200 000 bytes, which the balance does not cover
+      const { port } = portOf({
+        balances: [1.5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+        refused: 1,
+        built: 200_000,
+      });
+      await expect(runDeploy(port, "deploy", () => {})).resolves.toMatchObject({
+        ok: false,
+        reason: "no_funds",
+      });
+      expect(port.build).toHaveBeenCalledTimes(1);
+      expect(port.writeBuffer).not.toHaveBeenCalled();
     });
 
     it("does not build twice when the build this run made is refused", async () => {
@@ -701,7 +777,7 @@ if (import.meta.vitest) {
       ).resolves.toMatchObject({
         ok: false,
         reason: "failed",
-        message: REFUSED,
+        message: NEW_BUILD_REFUSED,
       });
       expect(port.build).toHaveBeenCalledTimes(1);
       expect(port.writeBuffer).not.toHaveBeenCalled();
