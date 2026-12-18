@@ -10,7 +10,7 @@ import type { Disposable } from "../../utils/types";
 import { PgAssistant } from "../../views/sidebar/assistant/store";
 import { chatThread } from "./chat-thread";
 import { openThread } from "./open-thread";
-import { pushThread } from "./push-thread";
+import { forgetReplacements, pushThread, takeReplaced } from "./push-thread";
 
 /**
  * Conversations have none of the machinery that keeps project code safe.
@@ -259,6 +259,176 @@ describe("the chat-thread effect", () => {
     await settle();
 
     expect(load).toHaveBeenCalled();
+  });
+
+  describe("a replacement found while its project was not open (HOO-1921)", () => {
+    let switched: () => void = () => {};
+    let current: MockInstance;
+
+    beforeEach(() => {
+      forgetReplacements();
+      PgAssistant.dismissReplaced();
+      vi.spyOn(PgExplorer, "onDidSwitchWorkspace").mockImplementation((cb) => {
+        switched = cb as () => void;
+        return { dispose: () => {} };
+      });
+      current = vi
+        .spyOn(PgExplorer, "currentWorkspaceId", "get")
+        .mockReturnValue("p2" as never);
+    });
+
+    afterEach(() => PgAssistant.dismissReplaced());
+
+    /** Leaves `p1`'s replacement pending, as a push from `p2` finds it */
+    const replacedWhileAway = async () => {
+      vi.spyOn(PgThreadIndex, "workspaceOf").mockResolvedValue("p1");
+      vi.spyOn(PgThreadIndex, "forget").mockResolvedValue(true);
+      // Once: the switches below flush the open thread, which is live
+      push.mockResolvedValueOnce("thread-deleted");
+      await pushThread("t-old");
+    };
+
+    const switchTo = async (workspaceId: string) => {
+      current.mockReturnValue(workspaceId as never);
+      switched();
+      await settle();
+    };
+
+    it("assistant-thread-replacement: Found while away", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+
+      // The project open when it was found says nothing
+      expect(PgAssistant.replaced).toBe(false);
+
+      await switchTo("p1");
+      expect(PgAssistant.replaced).toBe(true);
+    });
+
+    it("assistant-thread-replacement: Leaving the project", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+      await switchTo("p1");
+
+      await switchTo("p2");
+      expect(PgAssistant.replaced).toBe(false);
+      await switchTo("p1");
+      expect(PgAssistant.replaced).toBe(false);
+    });
+
+    it("waits for an open that was overtaken before its thread opened", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+      // `p1`'s index read is still out when the user moves on to `p3`
+      let readDone: (id: string) => void = () => {};
+      // eslint-disable-next-line unicorn/no-null -- `ensureSync` answers `null` for an index not yet in memory
+      vi.spyOn(PgThreadIndex, "ensureSync").mockReturnValue(null);
+      vi.spyOn(PgThreadIndex, "ensure").mockReturnValueOnce(
+        new Promise((resolve) => (readDone = resolve))
+      );
+
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      await switchTo("p3");
+      readDone("t1");
+      await settle();
+      expect(PgAssistant.replaced).toBe(false);
+
+      vi.mocked(PgThreadIndex.ensure).mockResolvedValue("t1");
+      await switchTo("p1");
+      expect(PgAssistant.replaced).toBe(true);
+    });
+
+    it("waits for an open overtaken while its thread was opening", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+      let loaded: () => void = () => {};
+      vi.mocked(PgAssistant.loadThread).mockReturnValueOnce(
+        new Promise<void>((resolve) => (loaded = resolve))
+      );
+
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      await switchTo("p3");
+      loaded();
+      await settle();
+      expect(PgAssistant.replaced).toBe(false);
+
+      await switchTo("p1");
+      expect(PgAssistant.replaced).toBe(true);
+    });
+
+    it("is dropped when the panel is cleared while its thread opens", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+      let loaded: () => void = () => {};
+      vi.mocked(PgAssistant.loadThread).mockReturnValueOnce(
+        new Promise<void>((resolve) => (loaded = resolve))
+      );
+
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      PgAssistant.clear();
+      loaded();
+      await settle();
+      expect(PgAssistant.replaced).toBe(false);
+      expect(takeReplaced("p1")).toBe(false);
+    });
+
+    it("is left to the later open when the user left and came back while its thread opened", async () => {
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+      let loaded: () => void = () => {};
+      vi.mocked(PgAssistant.loadThread).mockReturnValueOnce(
+        new Promise<void>((resolve) => (loaded = resolve))
+      );
+
+      let loadedAgain: () => void = () => {};
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      await switchTo("p3");
+      vi.mocked(PgAssistant.loadThread).mockReturnValueOnce(
+        new Promise<void>((resolve) => (loadedAgain = resolve))
+      );
+      current.mockReturnValue("p1" as never);
+      switched();
+      await settle();
+      // The first open ends first: the switch away closed the thread, but
+      // the entry is the later open's to take
+      loaded();
+      await settle();
+      expect(PgAssistant.replaced).toBe(false);
+      loadedAgain();
+      await settle();
+      expect(PgAssistant.replaced).toBe(true);
+    });
+
+    it("is dropped when the account changes", async () => {
+      await PgSession.refreshWith({
+        id: "u1",
+        name: undefined,
+        image: undefined,
+        login: undefined,
+      });
+      effect = chatThread();
+      await settle();
+      await replacedWhileAway();
+
+      await PgSession.refreshWith(undefined);
+      await settle();
+
+      expect(takeReplaced("p1")).toBe(false);
+    });
   });
 
   it("leaves the thread open when a session ends without a sign-out", async () => {
@@ -646,6 +816,241 @@ describe("pushThread", () => {
 
       expect(PgThreadIndex.forget).toHaveBeenCalledWith("p1");
       expect(PgAssistant.loadThread).not.toHaveBeenCalled();
+    });
+
+    describe("naming the replacement (HOO-1921)", () => {
+      /** Whether the notice is up, as the mocked flag answers */
+      let up = false;
+      let marked: MockInstance;
+      beforeEach(() => {
+        forgetReplacements();
+        up = false;
+        marked = vi
+          .spyOn(PgAssistant, "markReplaced")
+          .mockImplementation(() => {
+            up = true;
+          });
+        vi.spyOn(PgAssistant, "replaced", "get").mockImplementation(() => up);
+        let closes = 0;
+        vi.spyOn(PgAssistant, "closes", "get").mockImplementation(() => closes);
+        vi.spyOn(PgAssistant, "closeThread").mockImplementation(() => {
+          closes++;
+          up = false;
+        });
+        vi.spyOn(PgChatSync, "push").mockResolvedValue("thread-deleted");
+      });
+
+      it("marks it between the close and the reopen of the thread on screen", async () => {
+        const threadId = vi.spyOn(PgAssistant, "threadId", "get");
+        threadId.mockReturnValue("t1");
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async (id) => {
+          threadId.mockReturnValue(id);
+        });
+
+        await pushThread("t1");
+
+        // Marked between the close and the reopen, so the notice is up
+        // while the account's copy loads, and the close does not clear it
+        const [closed] = vi.mocked(PgAssistant.closeThread).mock
+          .invocationCallOrder;
+        const [loaded] = vi.mocked(PgAssistant.loadThread).mock
+          .invocationCallOrder;
+        expect(marked).toHaveBeenCalledTimes(1);
+        expect(marked.mock.invocationCallOrder[0]).toBeGreaterThan(closed);
+        expect(marked.mock.invocationCallOrder[0]).toBeLessThan(loaded);
+        expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("leaves it pending for its project when found while another is open", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        vi.spyOn(PgExplorer, "currentWorkspaceId", "get").mockReturnValue(
+          "p2" as never
+        );
+
+        await pushThread("t1");
+
+        expect(marked).not.toHaveBeenCalled();
+        expect(takeReplaced("p2")).toBe(false);
+        expect(takeReplaced("p1")).toBe(true);
+        // Once
+        expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("marks nothing when the thread could not be forgotten", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        vi.mocked(PgThreadIndex.forget).mockResolvedValue(false);
+
+        await pushThread("t1");
+
+        expect(marked).not.toHaveBeenCalled();
+      });
+
+      it("leaves it pending while the panel still holds another thread", async () => {
+        // The explorer sets the workspace before it announces the switch:
+        // the panel holds the last project's thread until that open runs
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t9");
+
+        await pushThread("t1");
+
+        expect(marked).not.toHaveBeenCalled();
+        expect(PgAssistant.loadThread).not.toHaveBeenCalled();
+        expect(takeReplaced("p1")).toBe(true);
+      });
+
+      it("leaves it pending when the user switched away while it was forgotten", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        const current = vi.spyOn(PgExplorer, "currentWorkspaceId", "get");
+        current.mockReturnValue("p1" as never);
+        vi.mocked(PgThreadIndex.forget).mockImplementation(async () => {
+          current.mockReturnValue("p2" as never);
+          return true;
+        });
+
+        await pushThread("t1");
+
+        // The panel is on `p2` now: nothing is marked or reopened there
+        expect(marked).not.toHaveBeenCalled();
+        expect(PgAssistant.loadThread).not.toHaveBeenCalled();
+        expect(takeReplaced("p1")).toBe(true);
+      });
+
+      it("marks it and reopens when the user came back while it was forgotten", async () => {
+        // Away when the push was refused, back on the dead thread by the
+        // time `forget` returns: the open read the index before it
+        const threadId = vi.spyOn(PgAssistant, "threadId", "get");
+        threadId.mockReturnValue("t9");
+        vi.mocked(PgThreadIndex.forget).mockImplementation(async () => {
+          threadId.mockReturnValue("t1");
+          return true;
+        });
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async (id) => {
+          threadId.mockReturnValue(id);
+        });
+
+        await pushThread("t1");
+
+        expect(PgAssistant.closeThread).toHaveBeenCalled();
+        expect(marked).toHaveBeenCalledTimes(1);
+        expect(PgAssistant.loadThread).toHaveBeenCalledWith("t2");
+        expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("leaves nothing pending when it could not be forgotten while away", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        vi.spyOn(PgExplorer, "currentWorkspaceId", "get").mockReturnValue(
+          "p2" as never
+        );
+        vi.mocked(PgThreadIndex.forget).mockResolvedValue(false);
+
+        await pushThread("t1");
+
+        expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("marks nothing when the account changed while it was forgotten", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        const session = vi.spyOn(PgSession, "get");
+        session.mockReturnValue({ id: "u1" } as never);
+        vi.mocked(PgThreadIndex.forget).mockImplementation(async () => {
+          session.mockReturnValue(undefined);
+          return true;
+        });
+
+        await pushThread("t1");
+
+        expect(marked).not.toHaveBeenCalled();
+        // Reopened all the same: nothing else reopens after an expiry
+        expect(PgAssistant.loadThread).toHaveBeenCalledWith("t2");
+        expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("leaves another account nothing pending", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        vi.spyOn(PgExplorer, "currentWorkspaceId", "get").mockReturnValue(
+          "p2" as never
+        );
+        const session = vi.spyOn(PgSession, "get");
+        session.mockReturnValue({ id: "u1" } as never);
+        vi.mocked(PgThreadIndex.forget).mockImplementation(async () => {
+          session.mockReturnValue({ id: "u2" } as never);
+          return true;
+        });
+
+        await pushThread("t1");
+
+        expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("does not reopen under a project the user switched to during the index read", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        const current = vi.spyOn(PgExplorer, "currentWorkspaceId", "get");
+        current.mockReturnValue("p1" as never);
+        vi.mocked(PgThreadIndex.ensure).mockImplementation(async () => {
+          current.mockReturnValue("p2" as never);
+          return "t2";
+        });
+
+        await pushThread("t1");
+
+        expect(PgAssistant.loadThread).not.toHaveBeenCalled();
+        expect(takeReplaced("p1")).toBe(true);
+      });
+
+      it("leaves it pending when a switch during the reopen took it down", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        const current = vi.spyOn(PgExplorer, "currentWorkspaceId", "get");
+        current.mockReturnValue("p1" as never);
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
+          // The switch's open closes the thread, and the notice with it
+          current.mockReturnValue("p2" as never);
+          PgAssistant.closeThread();
+        });
+
+        await pushThread("t1");
+
+        expect(marked).toHaveBeenCalledTimes(1);
+        expect(takeReplaced("p1")).toBe(true);
+      });
+
+      it("leaves nothing pending when the notice was dismissed over an adopted thread", async () => {
+        const open = vi.spyOn(PgAssistant, "threadId", "get");
+        open.mockReturnValue("t1");
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
+          // Adopted: repointed off the minted id, then dismissed
+          open.mockReturnValue("t-account");
+          up = false;
+        });
+
+        await pushThread("t1");
+
+        expect(marked).toHaveBeenCalledTimes(1);
+        expect(takeReplaced("p1")).toBe(false);
+      });
+
+      it("leaves it pending when the user left and came back during the reopen", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        vi.mocked(PgAssistant.loadThread).mockImplementation(async () => {
+          // X -> Y -> X: the switch away closed the thread, the effect's
+          // open back on X takes the entry after this tail
+          PgAssistant.closeThread();
+        });
+
+        await pushThread("t1");
+
+        expect(takeReplaced("p1")).toBe(true);
+      });
+
+      it("drops what is pending on forgetReplacements", async () => {
+        vi.spyOn(PgAssistant, "threadId", "get").mockReturnValue("t1");
+        vi.spyOn(PgExplorer, "currentWorkspaceId", "get").mockReturnValue(
+          "p2" as never
+        );
+        await pushThread("t1");
+
+        forgetReplacements();
+
+        expect(takeReplaced("p1")).toBe(false);
+      });
     });
 
     it("is left alone when the project itself was deleted", async () => {

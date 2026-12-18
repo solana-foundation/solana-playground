@@ -318,6 +318,15 @@ export const KEY_NOT_FORGOTTEN =
   "remove it.";
 
 /**
+ * Above a conversation that sync put in place of the one this device held,
+ * which the account had deleted (HOO-1921). Not "tutorial": a delete of any
+ * live project's conversation reads the same here.
+ */
+export const THREAD_REPLACED =
+  "This conversation was started again on another device, so this one now " +
+  "shows that conversation.";
+
+/**
  * Shown on a thread that could not be read. Its file may still be recoverable
  * by hand, so nothing is written over it -- which means nothing typed here is
  * kept either, and the user has to be told.
@@ -1635,6 +1644,7 @@ export class PgAssistant {
    * rather than `_emit` is what makes that true.
    */
   static clear() {
+    PgAssistant._closes++;
     PgAssistant._conversation++;
     PgAssistant._forgetElsewhere();
     PgAssistant._denyPending();
@@ -1643,6 +1653,37 @@ export class PgAssistant {
     // list -- a new one would leave it, and anything typed after, unkept
     if (PgAssistant._writes !== "reading") PgAssistant._items = [];
     PgAssistant._status = "idle";
+    PgAssistant._replaced = false;
+    PgAssistant._emitOnly();
+  }
+
+  /**
+   * Whether the panel names a replacement: sync found the account had
+   * deleted the conversation this device held for the open project, and
+   * moved the panel to the account's (HOO-1921).
+   *
+   * Panel state, never a chat item: an item is written with the thread and
+   * uploaded with it, and the account's conversation would then carry the
+   * notice to the device that deleted it, where it is false. So it lives in
+   * this tab's memory only, and a reload drops it. It goes on Dismiss, when
+   * the panel leaves the conversation (`closeThread`) and on `clear`; a
+   * reopen or a move to the account's thread id (`repointThread`) keeps it.
+   */
+  static get replaced() {
+    return PgAssistant._replaced;
+  }
+
+  /** Name a replacement above the conversation; see `replaced` */
+  static markReplaced() {
+    if (PgAssistant._replaced) return;
+    PgAssistant._replaced = true;
+    PgAssistant._emitOnly();
+  }
+
+  /** The user dismissed the notice, or the conversation it named is gone */
+  static dismissReplaced() {
+    if (!PgAssistant._replaced) return;
+    PgAssistant._replaced = false;
     PgAssistant._emitOnly();
   }
 
@@ -1670,15 +1711,21 @@ export class PgAssistant {
    *
    * With a thread open, a turn still running is cut off (`_cutTurn`): its
    * request is aborted and what it adds is dropped until it ends. With none
-   * open this returns early and the turn runs on; sign-out cuts it with
-   * `stopTurn`.
+   * open only the replacement notice goes (`replaced`) and the turn runs on;
+   * sign-out cuts it with `stopTurn`.
    */
   static closeThread() {
-    // Nothing open is nothing to close. Clearing anyway would throw away
+    PgAssistant._closes++;
+    // Nothing open is nothing to close, the notice aside. Clearing anyway would throw away
     // messages typed before the first thread finished resolving -- the ones
     // `loadThread` is about to adopt -- and the explorer announces a switch
     // late enough for that to be an ordinary sequence, not a rare one.
-    if (PgAssistant._threadId === null) return;
+    if (PgAssistant._threadId === null) {
+      // Still the notice: it is raised with no thread open, and the open
+      // it was raised for may never come
+      PgAssistant.dismissReplaced();
+      return;
+    }
     PgAssistant._forgetElsewhere();
 
     PgAssistant._cutTurn();
@@ -1690,6 +1737,7 @@ export class PgAssistant {
     PgAssistant._writes = "open";
     PgAssistant._items = [];
     PgAssistant._status = "idle";
+    PgAssistant._replaced = false;
     PgAssistant._emitOnly();
   }
 
@@ -2155,6 +2203,22 @@ export class PgAssistant {
   // Set by `requestPrompt` when `useTurn` is not around to receive it live;
   // claimed and cleared by the next `onDidRequestPrompt` subscriber.
   private static _pendingPrompt: PromptRequest | null = null;
+
+  /** See `replaced` */
+  private static _replaced = false;
+
+  /** Bumped by every `closeThread` and `clear`, see `closes` */
+  private static _closes = 0;
+
+  /**
+   * How many times the panel has left a conversation (`closeThread`,
+   * `clear`). Compared across a wait, it tells whether the panel left the
+   * thread meanwhile, whatever thread it is on now: an adoption repoints the
+   * open thread to another id without leaving it (HOO-1921).
+   */
+  static get closes() {
+    return PgAssistant._closes;
+  }
 
   private static _threadId: string | null = null;
   /**
@@ -3845,6 +3909,101 @@ if (import.meta.vitest) {
 
         await PgAssistant.loadThread("t1", true);
         expect(PgAssistant.items).toHaveLength(1);
+      });
+    });
+
+    /** HOO-1921: sync replaced the conversation; named once, never stored */
+    describe("PgAssistant replaced notice", () => {
+      const files = () =>
+        (PgFs as unknown as { __files: Map<string, string> }).__files;
+
+      beforeEach(() => {
+        files().clear();
+        PgAssistant.closeThread();
+        PgAssistant.clear();
+        PgAssistant.dismissReplaced();
+      });
+
+      it("counts every leave of a conversation in closes", () => {
+        const before = PgAssistant.closes;
+        PgAssistant.closeThread();
+        PgAssistant.clear();
+        expect(PgAssistant.closes).toBe(before + 2);
+      });
+
+      it("is off until sync marks a replacement", async () => {
+        await PgAssistant.loadThread("t1");
+        expect(PgAssistant.replaced).toBe(false);
+
+        const listener = vi.fn();
+        const sub = PgAssistant.onDidChange(listener);
+        PgAssistant.markReplaced();
+        sub.dispose();
+
+        expect(PgAssistant.replaced).toBe(true);
+        expect(listener).toHaveBeenCalled();
+      });
+
+      it("goes on Dismiss", async () => {
+        await PgAssistant.loadThread("t1");
+        PgAssistant.markReplaced();
+
+        PgAssistant.dismissReplaced();
+
+        expect(PgAssistant.replaced).toBe(false);
+      });
+
+      it("goes when the panel leaves the conversation", async () => {
+        await PgAssistant.loadThread("t1");
+        PgAssistant.markReplaced();
+
+        PgAssistant.closeThread();
+
+        expect(PgAssistant.replaced).toBe(false);
+      });
+
+      it("goes on a close with no thread open", () => {
+        // Raised for an open that never came: the next close must not
+        // carry it over to another project
+        PgAssistant.markReplaced();
+
+        PgAssistant.closeThread();
+
+        expect(PgAssistant.replaced).toBe(false);
+      });
+
+      it("goes when the conversation is cleared", async () => {
+        await PgAssistant.loadThread("t1");
+        PgAssistant.markReplaced();
+
+        PgAssistant.clear();
+
+        expect(PgAssistant.replaced).toBe(false);
+      });
+
+      it("survives the reopen and the move to the account's thread", async () => {
+        // `replaceDeleted` marks it with no thread open, then opens a fresh
+        // one, which `openThread` may repoint at the account's
+        PgAssistant.markReplaced();
+        await PgAssistant.loadThread("t1");
+        await PgAssistant.repointThread("t1", "t2");
+
+        expect(PgAssistant.threadId).toBe("t2");
+        expect(PgAssistant.replaced).toBe(true);
+      });
+
+      it("is never written with the thread", async () => {
+        await PgAssistant.loadThread("t1");
+        PgAssistant.markReplaced();
+        PgAssistant.addUserMessage("hi");
+        await settled();
+
+        expect(await PgChatStorage.read("t1")).toEqual([
+          expect.objectContaining({ kind: "user", text: "hi" }),
+        ]);
+        for (const content of files().values()) {
+          expect(content).not.toContain("another device");
+        }
       });
     });
 
