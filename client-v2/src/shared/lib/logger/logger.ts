@@ -89,12 +89,12 @@ const describeObject = (value: object, kind: string) => {
 const kindOf = (tag: string) => {
   const type = /^\[object ([^\]]+)\]$/.exec(tag)?.[1];
   if (!type || type === "Object") return "an object";
-  return `${/^[AEIOU]/.test(type) ? "an" : "a"} ${type}`;
+  return `${/^[AEIO]/.test(type) ? "an" : "a"} ${type}`;
 };
 
 /**
  * How a message names a logged value: `null` and `undefined` by name, an
- * array by its length, and an object that is not an `Error` and has no
+ * array by its length, a typed array by its size, and an object that is not an `Error` and has no
  * `toString` of its own (its `String` is its `[object X]` tag) by
  * `describeObject`. Anything else, a string or an object whose `toString`
  * says what it is, is `undefined`: `toError` keeps it as it is. Reading the
@@ -107,6 +107,12 @@ const describeNonError = (value: unknown) => {
   try {
     if (value instanceof Error) return undefined;
     if (Array.isArray(value)) return `an array of ${value.length} items`;
+    // Its `String` lists every byte, and a logged key is bytes
+    if (ArrayBuffer.isView(value)) {
+      return `${kindOf(Object.prototype.toString.call(value))} of ${
+        value.byteLength
+      } bytes`;
+    }
     const tag = Object.prototype.toString.call(value);
     if (stringOf(value) !== tag) return undefined;
     return describeObject(value, kindOf(tag));
@@ -822,6 +828,14 @@ if (import.meta.vitest) {
 
         expect(logged.entries[0].error?.message).toBe(
           "a promise rejected with an array of 2 items and nothing caught it"
+        );
+      });
+
+      it("should name a typed array by its size, never its bytes", () => {
+        createLogger("wallet:connect").error(new Uint8Array([7, 8, 9]));
+
+        expect(logged.entries[0].error?.message).toBe(
+          "wallet:connect logged a Uint8Array of 3 bytes instead of an Error"
         );
       });
 
