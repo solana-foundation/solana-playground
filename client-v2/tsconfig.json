@@ -34,6 +34,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"],
+  "include": ["src", "api/**/*.test.ts"],
   "exclude": ["/**/*.raw.d.ts", "/**/declarations/packages/"]
 }
