@@ -158,8 +158,14 @@ describe("production-db-plan.sh", () => {
 });
 
 // `status`: the lines the stub dbmate prints; `applied`: the versions the
-// stub psql reads from schema_migrations, or undefined for no table.
-const stubs = ({ status, applied, migrateFails = false }) => {
+// stub psql reads from schema_migrations, or undefined for no table;
+// `psqlFails`: every psql call exits 2, as on a dropped connection.
+const stubs = ({
+  status,
+  applied,
+  migrateFails = false,
+  psqlFails = false,
+}) => {
   const bin = folder("bin", {});
   const log = join(dir, "dbmate.log");
   writeFileSync(join(dir, "status"), status.join("\n") + "\n");
@@ -176,6 +182,7 @@ esac
   writeFileSync(
     join(bin, "psql"),
     `#!/usr/bin/env bash
+${psqlFails ? "exit 2" : ""}
 case "$*" in
   *to_regclass*) echo ${applied === undefined ? "f" : "t"} ;;
   *) printf '%s\\n' ${(applied ?? []).join(" ")} ;;
@@ -349,6 +356,19 @@ describe("production-db-migrate.sh", () => {
     assert.equal(result.status, 3);
     assert.match(result.stdout, /After:\n\[X\] 20261105120000_a\.sql/);
     assert.match(read("summary"), /### After/);
+  });
+
+  it("stops when production's applied versions cannot be read", () => {
+    const result = migrate({
+      files: FILES,
+      stub: {
+        status: ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
+        applied: ["20261105120000", "20261210000000"],
+        psqlFails: true,
+      },
+    });
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.doesNotMatch(result.calls, /migrate/);
   });
 
   it("starts on a database dbmate has not migrated", () => {

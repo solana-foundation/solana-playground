@@ -42,9 +42,11 @@ for name in ${ADDED:-}; do
   fi
 done
 
-# What production holds, from the table rather than from `status`
+# What production holds, from the table rather than from `status`. A failed
+# query stops the run: read as "no table", it would skip both checks below.
 applied=
-if [ "$(psql_value "select to_regclass('schema_migrations') is not null")" = t ]; then
+has_table=$(psql_value "select to_regclass('schema_migrations') is not null")
+if [ "$has_table" = t ]; then
   applied=$(psql_value "select version from schema_migrations" | nonempty | sort)
 fi
 ours=$(find "$DBMATE_MIGRATIONS_DIR" -maxdepth 1 -name '*.sql' -exec basename {} ';' |
