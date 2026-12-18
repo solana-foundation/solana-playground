@@ -65,6 +65,9 @@ test("blocked-storage: Allowing analytics where the browser cannot save the choi
   );
   await blockStorage(page);
   await page.goto("/new");
+  // The banner renders before the lazy app, which hosts the toasts: a click
+  // that lands first is answered with nothing to show the toast in
+  await expect(newProjectPage(page)).toBeVisible(LONG);
 
   await page
     .getByRole("region", { name: "Analytics consent" })
