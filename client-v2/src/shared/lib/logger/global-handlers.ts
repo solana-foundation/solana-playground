@@ -48,6 +48,25 @@ export const markExpected = (error: unknown) => {
 const nameOf = (reason: object) =>
   reason instanceof Error ? reason.name : "a non-Error object";
 
+/**
+ * `check(reason)`, or `false` where reading the reason throws (a revoked
+ * proxy, a getter that throws): such a reason is neither a lost database nor
+ * a chunk failure, and `panic` names it as an object that could not be read.
+ * A check that threw here would lose the report.
+ */
+const checkSafelyWith =
+  (check: (reason: unknown) => boolean) => (reason: unknown) => {
+    try {
+      return check(reason);
+    } catch {
+      return false;
+    }
+  };
+
+// Read at the call, not at import: a test that mocks a module may leave one out
+const isLostStorage = checkSafelyWith((reason) => isStorageLost(reason));
+const isChunkFailure = checkSafelyWith((reason) => isChunkLoadError(reason));
+
 /** The current wording, and the one older Chromium builds still send */
 const RESIZE_OBSERVER_LOOP_NOTICES = [
   "ResizeObserver loop completed with undelivered notifications.",
@@ -85,8 +104,8 @@ const isResizeObserverLoopNotice = (event: ErrorEvent) =>
 export const reportUnhandled = (reason: unknown) => {
   // The files backend told the user and reported the page's one copy when it
   // first refused the database (`shared/lib/storage-lost`)
-  if (isStorageLost(reason)) return;
-  if (isChunkLoadError(reason)) {
+  if (isLostStorage(reason)) return;
+  if (isChunkFailure(reason)) {
     recoverFromStaleChunk(log, { error: reason });
   } else if (
     typeof reason === "object" &&
@@ -112,8 +131,8 @@ export const installGlobalHandlers = () => {
     if (isResizeObserverLoopNotice(event)) return;
     // A cross-origin script error carries only a message, no `error`
     const error = event.error ?? event.message;
-    if (isStorageLost(error)) return;
-    if (isChunkLoadError(error)) recoverFromStaleChunk(log, { error });
+    if (isLostStorage(error)) return;
+    if (isChunkFailure(error)) recoverFromStaleChunk(log, { error });
     else log.panic(error, { unhandled: true });
   };
   const onRejection = (event: PromiseRejectionEvent) =>
