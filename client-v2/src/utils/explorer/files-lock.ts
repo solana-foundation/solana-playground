@@ -2,9 +2,9 @@ import DefaultBackend, {
   type FilesMutex,
 } from "@isomorphic-git/lightning-fs/src/DefaultBackend";
 
-import { isSiteDataBlocked } from "@/shared/lib/blocked-storage";
 import { isStorageLost } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
+import { isSiteDataBlocked } from "@/shared/lib/storage-fallback";
 import { noticeStorageLost } from "@/shared/lib/storage-lost";
 
 const log = createLogger("explorer:files-lock");

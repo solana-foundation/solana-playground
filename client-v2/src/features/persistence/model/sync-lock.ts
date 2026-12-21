@@ -1,4 +1,4 @@
-import { isSiteDataBlocked } from "@/shared/lib/blocked-storage";
+import { isSiteDataBlocked } from "@/shared/lib/storage-fallback";
 
 /** One name for the whole origin: every tab decides against the same marks */
 export const SYNC_LOCK = "pg-project-sync";
@@ -97,7 +97,7 @@ if (import.meta.vitest) {
 
       it("runs directly where the browser blocks site data, which refuses the lock", async () => {
         const { storageFallback } = await import(
-          "@/shared/lib/blocked-storage"
+          "@/shared/lib/storage-fallback"
         );
         const request = vi.fn(() =>
           Promise.reject(new DOMException("denied", "SecurityError"))

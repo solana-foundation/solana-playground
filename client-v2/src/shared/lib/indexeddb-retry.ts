@@ -1,4 +1,4 @@
-import { isSiteDataBlocked } from "./blocked-storage";
+import { isSiteDataBlocked } from "./storage-fallback";
 
 /**
  * Failures that mean the connection is gone rather than the request being
@@ -271,7 +271,7 @@ if (import.meta.vitest) {
       });
 
       it("refuses without opening where the browser blocks site data", async () => {
-        const { storageFallback } = await import("./blocked-storage");
+        const { storageFallback } = await import("./storage-fallback");
         const open = vi.fn();
         vi.stubGlobal("indexedDB", { open });
         storageFallback.denied.push("localStorage");

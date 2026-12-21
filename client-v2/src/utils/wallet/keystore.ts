@@ -1,4 +1,3 @@
-import { isSiteDataBlocked } from "../../shared/lib/blocked-storage";
 import {
   isConnectionLost,
   limitOpenWith,
@@ -7,6 +6,7 @@ import {
   withCause,
 } from "../../shared/lib/indexeddb-retry";
 import { createLogger } from "../../shared/lib/logger";
+import { isSiteDataBlocked } from "../../shared/lib/storage-fallback";
 import type { SerializedWalletState } from "./types";
 
 const log = createLogger("wallet:storage");
@@ -845,7 +845,7 @@ if (import.meta.vitest) {
 
     it("rejects a read as a refused open where site data is blocked, opening nothing", async () => {
       const { storageFallback } = await import(
-        "../../shared/lib/blocked-storage"
+        "../../shared/lib/storage-fallback"
       );
       const { isOpenRefused } = await import(
         "../../shared/lib/indexeddb-retry"
@@ -868,7 +868,7 @@ if (import.meta.vitest) {
 
     it("runs the task without asking for the lock where site data is blocked, reporting nothing", async () => {
       const { storageFallback } = await import(
-        "../../shared/lib/blocked-storage"
+        "../../shared/lib/storage-fallback"
       );
       const request = vi.fn(() =>
         Promise.reject(

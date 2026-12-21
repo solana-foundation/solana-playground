@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { storageFallback } from "@/shared/lib/blocked-storage";
+import { storageFallback } from "@/shared/lib/storage-fallback";
 import {
   resetStorageLost,
   RESHOW_AFTER_MS,
