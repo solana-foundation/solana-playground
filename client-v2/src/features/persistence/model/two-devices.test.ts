@@ -19,6 +19,7 @@ import { sha256, snapshotOf, SYNCED_WORKSPACE_FILES } from "./snapshot";
 import { PgSyncBase } from "./sync-base";
 import { PgSyncClient } from "./sync-client";
 import { PgSyncMark } from "./sync-mark";
+import { syncMarkerOf } from "./sync-marker";
 import { PgThreadIndex } from "./thread-index";
 
 // Reconcile, adopt and merge reload the open workspace from disk through
@@ -539,6 +540,88 @@ describe("work that never reached the server", () => {
     expect(storedFiles().get(`/${HELLO.name}/src/lib.rs`)).toBe(
       "the other device"
     );
+  });
+});
+
+describe("an upload that ran out of time", () => {
+  beforeEach(() => {
+    setUp();
+    clearFailures();
+  });
+  afterEach(() => {
+    clearFailures();
+    vi.restoreAllMocks();
+  });
+
+  const timedOut = () => new DOMException("signal timed out", "TimeoutError");
+
+  /**
+   * The next PUT times out. `landed` decides whether the server had already
+   * written it when the browser gave up -- a slow answer, not a lost request.
+   */
+  const nextPutTimesOut = ({ landed }: { landed: boolean }) => {
+    const fetchMock = global.fetch as Mock;
+    fetchMock.mockImplementationOnce(
+      async (url: string, init?: RequestInit) => {
+        if (init?.method !== "PUT") return fakeFetch(url, init);
+        if (landed) await fakeFetch(url, init);
+        throw timedOut();
+      }
+    );
+  };
+
+  const inSyncThenEdited = async () => {
+    asDevice([HELLO]);
+    localFilesAre(HELLO.name, { "src/lib.rs": "a\nb\nc\n" });
+    await signedIn();
+    expect(await PgProjectSync.pushCurrent()).toBe("ok");
+    localFilesAre(HELLO.name, { "src/lib.rs": "a\nmine\nc\n" });
+  };
+
+  it("sends the edit on the next push when the request never reached the server", async () => {
+    await inSyncThenEdited();
+    nextPutTimesOut({ landed: false });
+
+    expect(await PgProjectSync.pushCurrent()).toBe("unsent");
+    expect(serverRow(HELLO.id).snapshot).toEqual({
+      files: { "src/lib.rs": "a\nb\nc\n" },
+    });
+
+    expect(await PgProjectSync.pushCurrent()).toBe("ok");
+    expect(serverRow(HELLO.id).snapshot).toEqual({
+      files: { "src/lib.rs": "a\nmine\nc\n" },
+    });
+    expect(await PgProjectSync.pushCurrent()).toBe("unchanged");
+  });
+
+  it("reads Not synced until the next push lands it", async () => {
+    await inSyncThenEdited();
+    // The editor flags the mark before it uploads (`effects/project-sync`)
+    await PgSyncMark.markDirty(HELLO.id);
+    nextPutTimesOut({ landed: false });
+
+    expect(await PgProjectSync.pushCurrent()).toBe("unsent");
+    expect(await syncMarkerOf(HELLO.id, HELLO.name)).toBe("not-synced");
+
+    expect(await PgProjectSync.pushCurrent()).toBe("ok");
+    expect(await syncMarkerOf(HELLO.id, HELLO.name)).toBeUndefined();
+  });
+
+  it("settles without a question when the server wrote it after the browser gave up", async () => {
+    await inSyncThenEdited();
+    nextPutTimesOut({ landed: true });
+    captureWrites();
+
+    expect(await PgProjectSync.pushCurrent()).toBe("unsent");
+
+    // The row moved under a token this device never heard back: the next
+    // push is refused, merges its own edit against itself, and asks nothing
+    expect(await PgProjectSync.pushCurrent()).toBe("ok");
+    expect(serverRow(HELLO.id).snapshot).toEqual({
+      files: { "src/lib.rs": "a\nmine\nc\n" },
+    });
+    expect(PgProjectSync.conflictFor(HELLO.id)).toBeNull();
+    expect(await PgProjectSync.pushCurrent()).toBe("unchanged");
   });
 });
 

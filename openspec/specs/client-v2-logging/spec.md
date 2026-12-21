@@ -241,22 +241,28 @@ failed" or Chrome's "Failed to fetch") SHALL be logged at `warn` without
 `report` by persistence diagnostics and by the AI status probe, and SHALL be
 counted in telemetry instead: `sync_request_dropped` with `op`, the kind of
 failed operation (`pull`, `push`, `fetch`, `list`, `merge`, `delete`, `adopt`,
-`reconcile`, else `other`; never an id), for persistence, and `assistant_default_probe_failed`
-for the probe. A timeout of ours (`TimeoutError`), an `AbortError` and any
-other error SHALL still be reported, and SHALL send no `sync_request_dropped`.
+`reconcile`, else `other`; never an id), and `cause` `connection`, for
+persistence, and `assistant_default_probe_failed` for the probe. A sync
+request that ran out of time (`TimeoutError`) SHALL be treated the same way by
+persistence diagnostics, logged at `warn` as `<what> timed out` and counted
+with `cause` `timeout`, so a route of ours that stalls for everyone shows as
+a rise in that count. An `AbortError` and any other error SHALL still be
+reported, and SHALL send no `sync_request_dropped`.
 
 #### Scenario: A sync pull loses its connection
 
 - **WHEN** persistence diagnostics records `pull <thread>` failing with
   `TypeError("Load failed")`
 - **THEN** the logger records a `warn` entry without `report`, and telemetry
-  records `sync_request_dropped` with `op` `pull`
+  records `sync_request_dropped` with `op` `pull` and `cause` `connection`
 
 #### Scenario: A sync request times out
 
-- **WHEN** persistence diagnostics records a failure with a `TimeoutError`
-- **THEN** the logger records an `error` entry with `report: true`, and no
-  `sync_request_dropped` is sent
+- **WHEN** persistence diagnostics records `push <project>` failing with a
+  `TimeoutError`
+- **THEN** the logger records a `warn` entry `push <project> timed out`
+  without `report`, and telemetry records `sync_request_dropped` with `op`
+  `push` and `cause` `timeout`
 
 ### Requirement: Code in the layers logs through the logger
 

@@ -10,9 +10,10 @@
  * which reaches the console and error tracking in production too: this fires
  * when data the user created failed to be stored, retrieved or synced. Two
  * failures are recorded and warned of, never reported. A request whose
- * connection dropped (`isNetworkFailure`) is also counted
- * (`sync_request_dropped`): the next push, pull or reconcile asks again, and
- * each one reached Sentry as noise (SOLANA-PLAYGROUND-E). The browser's
+ * connection dropped (`isNetworkFailure`) or ran out of time (`TimeoutError`)
+ * is also counted (`sync_request_dropped`, by `cause`): the next push, pull or
+ * reconcile asks again, and each one reached Sentry as noise
+ * (SOLANA-PLAYGROUND-E, SOLANA-PLAYGROUND-53). The browser's
  * storage not opening in time (`isOpenTimeout`) is a slow device or a stalled
  * WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store keeps that open for
  * its next request (`limitOpenWith`). An `AbortError` is still reported:
@@ -59,13 +60,23 @@ const MAX = 20;
 
 const failures: Failure[] = [];
 
+/**
+ * Whether a request failed on the way, not in our code: the connection
+ * dropped, or it ran out of time. Asking again may well succeed.
+ */
+export const isTransportFailure = (error: unknown) =>
+  isNetworkFailure(error) || nameOf(error) === "TimeoutError";
+
 export const report = (what: string, error: unknown) => {
   failures.push({ what, error, at: new Date().toISOString() });
   if (failures.length > MAX) failures.shift();
   const context = { what: `${what} failed` };
   if (isNetworkFailure(error)) {
     log.warn(`${what} failed: the connection dropped`, { context });
-    persistenceTelemetry.track("sync_request_dropped", { op: opOf(what) });
+    persistenceTelemetry.track("sync_request_dropped", {
+      op: opOf(what),
+      cause: "connection",
+    });
     return;
   }
   if (isOpenTimeout(error)) {
@@ -74,15 +85,19 @@ export const report = (what: string, error: unknown) => {
     });
     return;
   }
-  // Still reported, as a route of ours that hangs times out for everyone; but
-  // named by what timed out, as the session read's is. The bare DOMException
-  // says only "signal timed out" and carries no frame of ours, so every sync
-  // request that ran out of time shared one issue (SOLANA-PLAYGROUND-3K).
-  // No limit in the message: `report` takes a timeout from any caller, and
-  // only the caller knows the limit its signal carried.
+  // A slow connection, as a dropped one is: the next push, pull or reconcile
+  // asks again, and the editor's effect retries an upload on its own. Two
+  // people on a phone network and a VPN reached Sentry as a failure
+  // (SOLANA-PLAYGROUND-53). Counted with its own cause, so a route of ours
+  // that hangs for everyone still shows, as a rise in timeouts. Named by what
+  // timed out: the bare DOMException says only "signal timed out"
+  // (SOLANA-PLAYGROUND-3K).
   if (nameOf(error) === "TimeoutError") {
-    const named = new Error(`${what} timed out`, { cause: error });
-    log.error(named, { report: true, context });
+    log.warn(`${what} timed out`, { context });
+    persistenceTelemetry.track("sync_request_dropped", {
+      op: opOf(what),
+      cause: "timeout",
+    });
     return;
   }
   // A failure with no error object, such as an HTTP answer, is named by what
@@ -205,7 +220,7 @@ if (import.meta.vitest) {
       ]);
       expect(logged.entries.some((e) => e.report)).toBe(false);
       expect(events.events.map((e) => [e.name, e.params])).toEqual([
-        ["sync_request_dropped", { op: "pull" }],
+        ["sync_request_dropped", { op: "pull", cause: "connection" }],
       ]);
     });
 
@@ -223,10 +238,11 @@ if (import.meta.vitest) {
       expect(events.events).toEqual([]);
     });
 
-    // The bare DOMException says only "signal timed out" and carries no frame
-    // of ours: every sync request that ran out of time shared one Sentry
-    // issue, named by nothing (SOLANA-PLAYGROUND-3K)
-    it("reports a request that ran out of time as one named by what timed out", () => {
+    // A slow connection, as a dropped one is: two people on a phone network
+    // and a VPN reached Sentry as SOLANA-PLAYGROUND-53, and the next push sent
+    // what this one did not. Counted apart from a drop, so a route of ours
+    // that hangs for everyone still shows, as a rise in timeouts.
+    it("records and counts, but does not report, a request that ran out of time", () => {
       const timeout = new DOMException("signal timed out", "TimeoutError");
 
       report("push t1", timeout);
@@ -234,20 +250,19 @@ if (import.meta.vitest) {
       expect(logged.entries).toEqual([
         expect.objectContaining({
           ns: "persistence:diagnostics",
-          level: "error",
-          report: true,
+          level: "warn",
           context: { what: "push t1 failed" },
         }),
       ]);
-      const [{ error }] = logged.entries;
-      expect(error).toBeInstanceOf(Error);
-      expect(error?.message).toBe("push t1 timed out");
-      expect((error as Error).cause).toBe(timeout);
+      expect(logged.entries[0].message).toContain("push t1 timed out");
+      expect(logged.entries.some((e) => e.report)).toBe(false);
       expect(getLastFailure()).toMatchObject({
         what: "push t1",
         error: timeout,
       });
-      expect(events.events).toEqual([]);
+      expect(events.events.map((e) => [e.name, e.params])).toEqual([
+        ["sync_request_dropped", { op: "push", cause: "timeout" }],
+      ]);
     });
 
     it("records, but does not report, a read whose storage did not open in time", async () => {
@@ -272,7 +287,9 @@ if (import.meta.vitest) {
     it("counts an operation it does not list as other", () => {
       report("threads of p1", new TypeError("Load failed"));
 
-      expect(events.events.map((e) => e.params)).toEqual([{ op: "other" }]);
+      expect(events.events.map((e) => e.params)).toEqual([
+        { op: "other", cause: "connection" },
+      ]);
     });
 
     it("keeps the list bounded so a failing loop cannot grow it forever", () => {

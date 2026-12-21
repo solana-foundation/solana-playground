@@ -25,6 +25,14 @@ import type { Disposable } from "../../utils/types";
 /** Long enough that typing is one upload, short enough to survive a crash */
 const DEBOUNCE_MS = 3000;
 
+/**
+ * The waits before trying again an upload the network did not carry, the last
+ * repeated. A phone on a poor connection or a VPN can lose one request in an
+ * afternoon of good ones (SOLANA-PLAYGROUND-53), and without a retry the edit
+ * waited for the next keystroke, switch or reload to go up.
+ */
+const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
+
 const isVisible = () =>
   typeof document === "undefined" || document.visibilityState === "visible";
 
@@ -52,11 +60,52 @@ const isVisible = () =>
 export const projectSync = (): Disposable => {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  /**
+   * An upload the network did not carry (`unsent`), owed until one lands.
+   * Only the open project's: a switch hands the one left to reconcile, which
+   * finds its mark dirty.
+   */
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let owed = false;
+  let attempts = 0;
+  const clearRetry = () => {
+    if (retry) clearTimeout(retry);
+    retry = undefined;
+  };
+  const forgetRetry = () => {
+    clearRetry();
+    owed = false;
+    attempts = 0;
+  };
+  /**
+   * The next attempt, later each time. Not from a tab in the background,
+   * which leaves uploads to the tab in front and tries again on coming back.
+   */
+  const scheduleRetry = () => {
+    clearRetry();
+    if (!isVisible()) return;
+    const delay =
+      RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length - 1)];
+    attempts++;
+    retry = setTimeout(() => {
+      retry = undefined;
+      void push();
+    }, delay);
+  };
+
   const push = async () => {
+    // Whatever was owed goes up with this one
+    clearRetry();
     const result = await PgProjectSync.pushCurrent();
     // The mark now says what the server took, so the next edit has something
     // new to record
     if (result === "ok") flagged = false;
+    if (result === "unsent") {
+      owed = true;
+      scheduleRetry();
+    } else {
+      forgetRetry();
+    }
     return result;
   };
 
@@ -87,6 +136,10 @@ export const projectSync = (): Disposable => {
 
   const scheduleOnly = () => {
     if (timer) clearTimeout(timer);
+    // A new edit is an upload of its own, and a failure of that one waits
+    // from the start again
+    clearRetry();
+    attempts = 0;
     // A hidden tab records the change and leaves it there. Whatever is visible
     // owns the upload, and this tab reconciles before it pushes again.
     if (!isVisible()) return;
@@ -201,6 +254,7 @@ export const projectSync = (): Disposable => {
     PgExplorer.onDidSwitchWorkspace(() => {
       isLastViewTemporary = PgExplorer.isTemporary;
       flush();
+      forgetRetry();
       // A different project, so whatever was flagged was the last one's
       flagged = false;
       void shadow();
@@ -390,8 +444,18 @@ export const projectSync = (): Disposable => {
   );
 
   const onVisibilityChange = () => {
-    if (!isVisible()) return flush();
+    if (!isVisible()) {
+      clearRetry();
+      return flush();
+    }
     refresh("focus");
+    // Waits behind the pass on the push gate
+    if (owed) void push();
+  };
+
+  // The likeliest moment for an owed upload to land
+  const onOnline = () => {
+    if (owed && isVisible()) void push();
   };
 
   // The project already on screen. `<Effects />` mounts after a delay, by
@@ -406,13 +470,16 @@ export const projectSync = (): Disposable => {
   // the `hidden` transition above covers an ordinary tab close -- at which
   // point the document is still alive and a normal fetch completes.
   window.addEventListener("pagehide", flush);
+  window.addEventListener("online", onOnline);
 
   return {
     dispose: () => {
       if (timer) clearTimeout(timer);
+      clearRetry();
       for (const sub of subscriptions) sub.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", onOnline);
     },
   };
 };

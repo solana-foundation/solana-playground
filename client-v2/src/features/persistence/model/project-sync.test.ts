@@ -2327,7 +2327,66 @@ describe("a project over a sync limit", () => {
     ]);
   });
 
-  it("answers a 400 as refused and a 5xx as skipped", async () => {
+  // `unsent` is the one answer the editor's effect tries again on its own:
+  // the request may pass on the next attempt with nothing changed here
+  const unsent: [string, () => StubResponse][] = [
+    [
+      "it ran out of time",
+      () => {
+        throw new DOMException("signal timed out", "TimeoutError");
+      },
+    ],
+    [
+      "the connection dropped",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+    [
+      "the server failed",
+      () => ({ ok: false, status: 503, json: async () => ({}) }),
+    ],
+    [
+      "the server asked it to slow down",
+      () => ({ ok: false, status: 429, json: async () => ({}) }),
+    ],
+  ];
+  for (const [when, answer] of unsent) {
+    it(`answers unsent, recording nothing, when ${when}`, async () => {
+      await agreedOn("p1", "mine", many(2));
+      const agreed = await PgSyncMark.read("p1");
+      answering(answer);
+
+      expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+        "unsent"
+      );
+      expect(await PgSyncMark.read("p1")).toEqual(agreed);
+    });
+  }
+
+  it("answers a failure of our own as skipped, not unsent: it would only fail again", async () => {
+    await agreedOn("p1", "mine", many(2));
+    answering(() => {
+      throw new TypeError("x.json is not a function");
+    });
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "skipped"
+    );
+  });
+
+  it("answers a session the server no longer knows as skipped, not unsent", async () => {
+    // Asking again cannot help until the person signs in again, which the
+    // session effect handles
+    await agreedOn("p1", "mine", many(2));
+    answering(() => ({ ok: false, status: 401, json: async () => ({}) }));
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "skipped"
+    );
+  });
+
+  it("answers a 400 as refused and a 5xx as unsent", async () => {
     await agreedOn("p1", "mine", many(2));
     answering(() => ({
       ok: false,
@@ -2339,7 +2398,7 @@ describe("a project over a sync limit", () => {
     );
     answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
     expect(await PgProjectSync.push("p1", { files: many(4) }, "mine")).toBe(
-      "skipped"
+      "unsent"
     );
   });
 

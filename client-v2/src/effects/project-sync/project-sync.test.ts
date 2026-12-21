@@ -308,6 +308,137 @@ describe("the project-sync effect", () => {
   });
 });
 
+describe("an upload the network did not carry", () => {
+  let push: MockInstance;
+  let effect: Disposable | undefined;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    effect = undefined;
+    push = vi.spyOn(PgProjectSync, "pushCurrent");
+    vi.spyOn(PgSyncMark, "markDirty").mockResolvedValue(undefined);
+    vi.spyOn(PgSyncMark, "projectIds").mockResolvedValue([]);
+    vi.spyOn(PgExplorer, "currentWorkspaceId", "get").mockReturnValue(
+      "p1" as never
+    );
+    vi.spyOn(PgExplorer, "currentWorkspaceName", "get").mockReturnValue(
+      "one" as never
+    );
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    effect?.dispose();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** An edit, then its debounced upload, settled */
+  const editAndUpload = async () => {
+    dispatch(PgExplorer.events.ON_DID_SAVE_FILE);
+    await vi.advanceTimersByTimeAsync(3000);
+  };
+
+  it("is tried again on its own, without another edit", async () => {
+    push.mockResolvedValueOnce("unsent").mockResolvedValue("ok");
+    effect = projectSync();
+
+    await editAndUpload();
+    expect(push).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(push).toHaveBeenCalledTimes(2);
+
+    // Landed: nothing more to try
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits longer after each attempt that also fails", async () => {
+    push.mockResolvedValue("unsent");
+    effect = projectSync();
+
+    await editAndUpload();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(push).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(push).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(push).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(push).toHaveBeenCalledTimes(4);
+    // Capped: a phone left offline is asked every two minutes, no faster and
+    // no slower
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(push).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(push).toHaveBeenCalledTimes(6);
+  });
+
+  it("is tried at once when the connection comes back", async () => {
+    push.mockResolvedValueOnce("unsent").mockResolvedValue("ok");
+    effect = projectSync();
+
+    await editAndUpload();
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not try on coming back online when nothing is owed", async () => {
+    push.mockResolvedValue("ok");
+    effect = projectSync();
+
+    await editAndUpload();
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts the wait over on a new edit, which is an upload of its own", async () => {
+    push.mockResolvedValue("unsent");
+    effect = projectSync();
+
+    await editAndUpload();
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(push).toHaveBeenCalledTimes(3);
+
+    push.mockResolvedValue("ok");
+    await editAndUpload();
+    expect(push).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(push).toHaveBeenCalledTimes(4);
+  });
+
+  it("is not tried by a tab in the background", async () => {
+    push.mockResolvedValue("unsent");
+    effect = projectSync();
+
+    await editAndUpload();
+    setVisibility("hidden");
+    const flushed = push.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(push).toHaveBeenCalledTimes(flushed);
+  });
+
+  it("is not tried again for an upload sync declined on purpose", async () => {
+    push.mockResolvedValue("skipped");
+    effect = projectSync();
+
+    await editAndUpload();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a tab that is not in front", () => {
   let push: MockInstance;
   let effect: Disposable | undefined;
