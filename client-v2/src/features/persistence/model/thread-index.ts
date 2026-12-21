@@ -557,7 +557,7 @@ if (import.meta.vitest) {
     });
 
     const threadFiles = () =>
-      [...mockFiles.keys()].filter(
+      Array.from(mockFiles.keys()).filter(
         (path) =>
           path.startsWith("/.config/chats/") && !path.endsWith("index.json")
       );

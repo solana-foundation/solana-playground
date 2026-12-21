@@ -97,7 +97,7 @@ if (import.meta.vitest) {
 
         const files = await readWorkspaceFiles("alpha", PgExplorer.fs);
 
-        expect([...files].sort()).toEqual([
+        expect(Array.from(files).sort()).toEqual([
           ["/alpha/Cargo.toml", "[package]"],
           ["/alpha/src/lib.rs", "fn main() {}"],
         ]);

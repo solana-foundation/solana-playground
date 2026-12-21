@@ -305,9 +305,33 @@ describe("PgDeployHistory malformed records", () => {
     };
     const badRecords = [
       good,
-      { ...good, id: "B-1", programId: 123 }, // wrong type
-      { ...good, id: "C-1", at: "yesterday" }, // wrong type
-      { ...good, id: "D-1", cluster: undefined }, // missing field
+      // wrong type
+      {
+        id: "B-1",
+        workspace: good.workspace,
+        cluster: good.cluster,
+        programId: 123,
+        signature: good.signature,
+        at: good.at,
+      },
+      // wrong type
+      {
+        id: "C-1",
+        workspace: good.workspace,
+        cluster: good.cluster,
+        programId: good.programId,
+        signature: good.signature,
+        at: "yesterday",
+      },
+      // missing field
+      {
+        id: "D-1",
+        workspace: good.workspace,
+        cluster: undefined,
+        programId: good.programId,
+        signature: good.signature,
+        at: good.at,
+      },
       "just a string",
       null,
     ];

@@ -92,7 +92,15 @@ const stubAccount = async (page: Page) => {
 
     const found = [TUTORIAL, PROJECT].find((p) => p.id === id);
     return found
-      ? json(r, { project: { ...found, snapshot: SNAPSHOTS[found.id] } })
+      ? json(r, {
+          project: {
+            id: found.id,
+            name: found.name,
+            kind: found.kind,
+            updatedAt: found.updatedAt,
+            snapshot: SNAPSHOTS[found.id],
+          },
+        })
       : r.fulfill({ status: 404, contentType: "application/json", body: "{}" });
   });
 };
@@ -218,7 +226,15 @@ test("reloading a project the account already has writes nothing", async ({
     };
     const id = new URL(r.request().url()).searchParams.get("id");
     if (id) {
-      return json(r, { project: { ...shared, snapshot: stored?.snapshot } });
+      return json(r, {
+        project: {
+          id: shared.id,
+          name: shared.name,
+          kind: shared.kind,
+          updatedAt: shared.updatedAt,
+          snapshot: stored?.snapshot,
+        },
+      });
     }
     return json(r, { projects: stored ? [shared] : [] });
   });
@@ -294,7 +310,15 @@ test("the other device's change arrives without asking", async ({ page }) => {
     };
     const id = new URL(r.request().url()).searchParams.get("id");
     if (id) {
-      return json(r, { project: { ...shared, snapshot: stored?.snapshot } });
+      return json(r, {
+        project: {
+          id: shared.id,
+          name: shared.name,
+          kind: shared.kind,
+          updatedAt: shared.updatedAt,
+          snapshot: stored?.snapshot,
+        },
+      });
     }
     return json(r, { projects: stored ? [shared] : [] });
   });
@@ -493,7 +517,7 @@ test("client-v2-layout: A rename reaches the account", async ({ page }) => {
       });
     }
     return json(r, {
-      projects: [...rows].map(([rowId, row]) => ({
+      projects: Array.from(rows).map(([rowId, row]) => ({
         id: rowId,
         name: row.name,
         kind: "project",
@@ -565,7 +589,15 @@ test("the other device can change it twice without ever asking", async ({
     };
     const id = new URL(r.request().url()).searchParams.get("id");
     if (id) {
-      return json(r, { project: { ...shared, snapshot: stored?.snapshot } });
+      return json(r, {
+        project: {
+          id: shared.id,
+          name: shared.name,
+          kind: shared.kind,
+          updatedAt: shared.updatedAt,
+          snapshot: stored?.snapshot,
+        },
+      });
     }
     return json(r, { projects: stored ? [shared] : [] });
   });
@@ -671,7 +703,7 @@ test("a divergent project asks about the overlap, and keeping this version uploa
       return json(r, { updatedAt: "2026-04-01T00:00:00.000Z" });
     }
 
-    const listed = [...rows].map(([id, row]) => ({
+    const listed = Array.from(rows).map(([id, row]) => ({
       id,
       name: "Contested",
       kind: "project",
@@ -680,10 +712,14 @@ test("a divergent project asks about the overlap, and keeping this version uploa
     const id = new URL(r.request().url()).searchParams.get("id");
     if (!id) return json(r, { projects: listed });
     const row = rows.get(id);
+    const listedRow = listed.find((p) => p.id === id);
     return row
       ? json(r, {
           project: {
-            ...listed.find((p) => p.id === id),
+            id: listedRow?.id,
+            name: listedRow?.name,
+            kind: listedRow?.kind,
+            updatedAt: listedRow?.updatedAt,
             snapshot: row.snapshot,
           },
         })
@@ -792,7 +828,15 @@ test("a divergent project can take the other version instead", async ({
     };
     const id = new URL(r.request().url()).searchParams.get("id");
     return id
-      ? json(r, { project: { ...shared, snapshot: stored.snapshot } })
+      ? json(r, {
+          project: {
+            id: shared.id,
+            name: shared.name,
+            kind: shared.kind,
+            updatedAt: shared.updatedAt,
+            snapshot: stored.snapshot,
+          },
+        })
       : json(r, { projects: [shared] });
   });
 
@@ -965,7 +1009,15 @@ test("typing folded into the other device's copy still merges with its next chan
     const id = new URL(r.request().url()).searchParams.get("id");
     if (!id) return json(r, { projects: row.snapshot ? [listed] : [] });
     if (holdRead) await holdRead;
-    return json(r, { project: { ...listed, snapshot: row.snapshot } });
+    return json(r, {
+      project: {
+        id: listed.id,
+        name: listed.name,
+        kind: listed.kind,
+        updatedAt: listed.updatedAt,
+        snapshot: row.snapshot,
+      },
+    });
   });
 
   // Hand it over, so both sides agree to begin with

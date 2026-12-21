@@ -12,7 +12,7 @@ import { LogoLockup, LogoLockupMark, LogoMark, LogoPlay } from "./logo";
 
 /** The subpaths of every path an svg draws, each from its `M` */
 const subpaths = (svg: Element) =>
-  [...svg.querySelectorAll("path")].flatMap((p) =>
+  Array.from(svg.querySelectorAll("path")).flatMap((p) =>
     (p.getAttribute("d") ?? "").split(/(?=M)/).map((s) => s.trim())
   );
 

@@ -22,7 +22,7 @@ const frames = () => {
     pending: () => queue.size,
     /** Runs every queued frame once; returns how many ran */
     flush: () => {
-      const due = [...queue.entries()];
+      const due = Array.from(queue.entries());
       queue.clear();
       due.forEach(([, cb]) => cb(0));
       return due.length;

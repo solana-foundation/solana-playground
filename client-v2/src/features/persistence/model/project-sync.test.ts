@@ -2105,7 +2105,7 @@ describe("a project over a sync limit", () => {
     vi.spyOn(PgExplorer, "currentWorkspaceId", "get").mockReturnValue("p1");
     vi.spyOn(PgExplorer, "currentWorkspaceName", "get").mockReturnValue("mine");
     vi.spyOn(PgExplorer, "workspaceNameOf").mockReturnValue("mine");
-    for (const key of [...storedFiles().keys()]) {
+    for (const key of Array.from(storedFiles().keys())) {
       if (key.startsWith("/mine/")) storedFiles().delete(key);
     }
     for (const [path, content] of Object.entries(files)) {

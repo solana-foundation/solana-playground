@@ -152,7 +152,7 @@ describe("features/program-keypair/ui/ProgramKeypair", () => {
   it("drops an import a deploy started during", async () => {
     draw();
     fireEvent.click(screen.getByRole("button", { name: "Program id" }));
-    const secret = JSON.stringify([...Keypair.generate().secretKey]);
+    const secret = JSON.stringify(Array.from(Keypair.generate().secretKey));
     const input = screen
       .getByText("Drop a program keypair here")
       .closest("label")

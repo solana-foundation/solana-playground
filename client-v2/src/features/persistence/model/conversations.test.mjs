@@ -29,10 +29,9 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
     `11111111-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
   /** The shape `appendMessages` takes: which thread, on which workspace */
-  const on = (n, extra = {}) => ({
+  const on = (n, projectId) => ({
     threadId: thread(n),
-    projectId: "p1",
-    ...extra,
+    projectId: projectId ?? "p1",
   });
 
   before(async () => {
@@ -95,12 +94,28 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
     const createdAt = new Date(1000).toISOString();
 
     /** One reply, as it stood at second `at`; no stamp is the unchanged one */
-    const replyAt = (text, at) => ({
-      id,
-      kind: "assistant",
-      createdAt,
-      text,
-      ...(at ? { updatedAt: new Date(at * 1000).toISOString() } : {}),
+    const replyAt = (text, at) => {
+      const reply = { id, kind: "assistant", createdAt, text };
+      if (at) reply.updatedAt = new Date(at * 1000).toISOString();
+      return reply;
+    };
+
+    /** A reply carrying the stamp `updatedAt` names, spelled as given */
+    const stamped = (reply, updatedAt) => ({
+      id: reply.id,
+      kind: reply.kind,
+      createdAt: reply.createdAt,
+      text: reply.text,
+      updatedAt,
+    });
+
+    /** A reply under another id, its stamp kept */
+    const withId = (reply, newId) => ({
+      id: newId,
+      kind: reply.kind,
+      createdAt: reply.createdAt,
+      text: reply.text,
+      updatedAt: reply.updatedAt,
     });
 
     const stored = async () => {
@@ -153,12 +168,12 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       // Equal instants, spelled differently: a string comparison calls the
       // second newer and rewrites the row
       await appendMessages(userId, on(1), [
-        { ...replyAt("first"), updatedAt: "2026-01-01T10:00:00.000Z" },
+        stamped(replyAt("first"), "2026-01-01T10:00:00.000Z"),
       ]);
 
       assert.equal(
         await appendMessages(userId, on(1), [
-          { ...replyAt("second"), updatedAt: "2026-01-01T11:00:00.000+01:00" },
+          stamped(replyAt("second"), "2026-01-01T11:00:00.000+01:00"),
         ]),
         0
       );
@@ -194,7 +209,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       // the raw string let both through to one row and the statement failed
       assert.equal(
         await appendMessages(userId, on(1), [
-          { ...replyAt("Do", 2), id: id.toUpperCase() },
+          withId(replyAt("Do", 2), id.toUpperCase()),
           replyAt("Done.", 5),
         ]),
         1
@@ -435,7 +450,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
     );
     const up = sql.split("-- migrate:up")[1].split("-- migrate:down")[0];
     await appendMessages(userId, on(1), [item(1), item(2)]);
-    await appendMessages(userId, on(2, { projectId: "p2" }), [item(3)]);
+    await appendMessages(userId, on(2, "p2"), [item(3)]);
     await query("update conversations set title = 'kept' where id = $1", [
       thread(1),
     ]);

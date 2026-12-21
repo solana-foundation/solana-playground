@@ -804,7 +804,7 @@ describe("BaseDeploy", () => {
       container.querySelector<HTMLElement>('[data-slot="stage-empty-actions"]')
     );
     expect(
-      [...actions.querySelectorAll("button")].map((b) => b.textContent)
+      Array.from(actions.querySelectorAll("button")).map((b) => b.textContent)
     ).toEqual(["Deploy to devnet"]);
     expect(screen.getByRole("button", { name: "Upload IDL" })).toBeTruthy();
     expect(screen.getByRole("button", { name: GUIDE })).toBeTruthy();

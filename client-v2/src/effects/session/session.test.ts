@@ -32,13 +32,12 @@ const user = { id: "u1", name: undefined, image: undefined, login: undefined };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 const result = (over: Partial<SyncResult> = {}): SyncResult => ({
-  imported: [],
-  replaced: [],
-  removed: [],
-  pushed: [],
-  conflicts: [],
-  latest: null,
-  ...over,
+  imported: over.imported ?? [],
+  replaced: over.replaced ?? [],
+  removed: over.removed ?? [],
+  pushed: over.pushed ?? [],
+  conflicts: over.conflicts ?? [],
+  latest: over.latest ?? null,
 });
 
 describe("the session effect", () => {

@@ -50,7 +50,11 @@ describe("/api/conversations", () => {
   };
 
   /** Enough of the platform's request object for a body-less call */
-  const makeReq = (over) => ({ method: "GET", url: "/", headers: {}, ...over });
+  const makeReq = (over) => ({
+    method: over.method ?? "GET",
+    url: over.url ?? "/",
+    headers: over.headers ?? {},
+  });
 
   it("503s while the sync kill switch is off", async () => {
     const mod = await load();
@@ -423,16 +427,39 @@ describe("/api/conversations", () => {
       kind: "user",
     };
 
+    /** `item` with one field replaced; the others are carried over by name */
+    const withId = (id) => ({
+      id,
+      createdAt: item.createdAt,
+      kind: item.kind,
+    });
+    const withCreatedAt = (createdAt) => ({
+      id: item.id,
+      createdAt,
+      kind: item.kind,
+    });
+    const withKind = (kind) => ({
+      id: item.id,
+      createdAt: item.createdAt,
+      kind,
+    });
+    const withUpdatedAt = (updatedAt) => ({
+      id: item.id,
+      createdAt: item.createdAt,
+      kind: item.kind,
+      updatedAt,
+    });
+
     it("accepts what the client actually stores", async () => {
       const mod = await load();
       assert.equal(mod.isValidItem(item), true);
       assert.equal(
-        mod.isValidItem({ ...item, id: crypto.randomUUID() }),
+        mod.isValidItem(withId(crypto.randomUUID())),
         true,
         "an id straight from crypto.randomUUID"
       );
       assert.equal(
-        mod.isValidItem({ ...item, id: item.id.toUpperCase() }),
+        mod.isValidItem(withId(item.id.toUpperCase())),
         true,
         "Postgres reads a uuid case-insensitively, so this must too"
       );
@@ -443,10 +470,10 @@ describe("/api/conversations", () => {
       // the user can edit, and `isStoredItem` accepts any string for an id.
       // Unchecked, `v.id::uuid` makes this a 500 rather than the 400 it is.
       const mod = await load();
-      assert.equal(mod.isValidItem({ ...item, id: "msg-17" }), false);
-      assert.equal(mod.isValidItem({ ...item, id: "" }), false);
+      assert.equal(mod.isValidItem(withId("msg-17")), false);
+      assert.equal(mod.isValidItem(withId("")), false);
       assert.equal(
-        mod.isValidItem({ ...item, id: `${item.id}-extra` }),
+        mod.isValidItem(withId(`${item.id}-extra`)),
         false,
         "anchored, so a uuid with a tail is not one"
       );
@@ -454,31 +481,25 @@ describe("/api/conversations", () => {
 
     it("rejects a createdAt no timestamptz cast would take", async () => {
       const mod = await load();
-      assert.equal(mod.isValidItem({ ...item, createdAt: "yesterday" }), false);
-      assert.equal(mod.isValidItem({ ...item, createdAt: "" }), false);
-      assert.equal(
-        mod.isValidItem({ ...item, createdAt: 1758535200000 }),
-        false
-      );
+      assert.equal(mod.isValidItem(withCreatedAt("yesterday")), false);
+      assert.equal(mod.isValidItem(withCreatedAt("")), false);
+      assert.equal(mod.isValidItem(withCreatedAt(1758535200000)), false);
     });
 
     it("rejects an updatedAt no timestamptz cast would take", async () => {
       // The upsert casts it to decide which copy is newer, so an unparseable
       // one would be a 500 from the driver rather than a 400 from here
       const mod = await load();
-      assert.equal(mod.isValidItem({ ...item, updatedAt: "later" }), false);
-      assert.equal(mod.isValidItem({ ...item, updatedAt: "" }), false);
-      assert.equal(
-        mod.isValidItem({ ...item, updatedAt: 1758535200000 }),
-        false
-      );
-      assert.equal(mod.isValidItem({ ...item, updatedAt: null }), false);
+      assert.equal(mod.isValidItem(withUpdatedAt("later")), false);
+      assert.equal(mod.isValidItem(withUpdatedAt("")), false);
+      assert.equal(mod.isValidItem(withUpdatedAt(1758535200000)), false);
+      assert.equal(mod.isValidItem(withUpdatedAt(null)), false);
     });
 
     it("accepts an item with or without a valid updatedAt", async () => {
       const mod = await load();
       assert.equal(
-        mod.isValidItem({ ...item, updatedAt: "2026-09-22T10:00:05.000Z" }),
+        mod.isValidItem(withUpdatedAt("2026-09-22T10:00:05.000Z")),
         true
       );
       assert.equal(mod.isValidItem(item), true, "old data has none");
@@ -486,7 +507,7 @@ describe("/api/conversations", () => {
 
     it("still rejects an unknown kind and a missing item", async () => {
       const mod = await load();
-      assert.equal(mod.isValidItem({ ...item, kind: "system" }), false);
+      assert.equal(mod.isValidItem(withKind("system")), false);
       assert.equal(mod.isValidItem(null), false);
     });
   });

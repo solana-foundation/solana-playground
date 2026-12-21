@@ -364,7 +364,8 @@ if (import.meta.vitest) {
     describe("encodeItem", () => {
       it("shrinks a patch approval to its changed region", () => {
         const item: ChatItem = {
-          ...base,
+          id: base.id,
+          createdAt: base.createdAt,
           kind: "approval",
           status: "allowed",
           request: {
@@ -412,7 +413,8 @@ if (import.meta.vitest) {
 
       it("stores a pending approval as unanswered, since it can never resume", () => {
         const item: ChatItem = {
-          ...base,
+          id: base.id,
+          createdAt: base.createdAt,
           kind: "approval",
           status: "pending",
           request: {
@@ -434,7 +436,8 @@ if (import.meta.vitest) {
           "failed",
         ] as const) {
           const item: ChatItem = {
-            ...base,
+            id: base.id,
+            createdAt: base.createdAt,
             kind: "approval",
             status,
             request: { type: "command", name: "build", effect: "x" },
@@ -450,7 +453,8 @@ if (import.meta.vitest) {
           effect: "Spends SOL",
         };
         const item: ChatItem = {
-          ...base,
+          id: base.id,
+          createdAt: base.createdAt,
           kind: "approval",
           status: "allowed",
           request,
@@ -460,20 +464,27 @@ if (import.meta.vitest) {
       });
 
       it("leaves non-approval items untouched", () => {
-        const item: ChatItem = { ...base, kind: "user", text: "hi" };
+        const item: ChatItem = {
+          id: base.id,
+          createdAt: base.createdAt,
+          kind: "user",
+          text: "hi",
+        };
         expect(encodeItem(item)).toEqual(item);
       });
 
       it("keeps an item's version, which the server and a pull decide on", () => {
         const updatedAt = "2026-01-01T00:00:05.000Z";
         const reply: ChatItem = {
-          ...base,
+          id: base.id,
+          createdAt: base.createdAt,
           kind: "assistant",
           text: "done",
           updatedAt,
         };
         const approval: ChatItem = {
-          ...base,
+          id: base.id,
+          createdAt: base.createdAt,
           kind: "approval",
           status: "allowed",
           request: { type: "command", name: "build", effect: "x" },
@@ -483,7 +494,14 @@ if (import.meta.vitest) {
         expect(encodeItem(reply)).toMatchObject({ updatedAt });
         expect(encodeItem(approval)).toMatchObject({ updatedAt });
         expect(
-          encodeItem({ ...approval, status: "pending" } as ChatItem)
+          encodeItem({
+            id: approval.id,
+            createdAt: approval.createdAt,
+            kind: "approval",
+            status: "pending",
+            request: { type: "command", name: "build", effect: "x" },
+            updatedAt,
+          })
         ).toMatchObject({ status: "unanswered", updatedAt });
         expect(decodeItem(encodeItem(reply))).toMatchObject({ updatedAt });
       });
@@ -572,9 +590,9 @@ if (import.meta.vitest) {
     describe("decodeThread", () => {
       it("round-trips text items", () => {
         const items: ChatItem[] = [
-          { ...base, kind: "user", text: "hi" },
+          { id: base.id, createdAt: base.createdAt, kind: "user", text: "hi" },
           {
-            ...base,
+            createdAt: base.createdAt,
             id: "22222222-2222-4222-8222-222222222222",
             kind: "assistant",
             text: "hello",
@@ -586,13 +604,34 @@ if (import.meta.vitest) {
 
       it("round-trips every kind", () => {
         const items: ChatItem[] = [
-          { ...base, kind: "user", text: "u" },
-          { ...base, kind: "assistant", text: "a" },
-          { ...base, kind: "tool", label: "read src/lib.rs" },
-          { ...base, kind: "error", text: "boom" },
-          { ...base, kind: "notice", text: "stopped" },
+          { id: base.id, createdAt: base.createdAt, kind: "user", text: "u" },
           {
-            ...base,
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "assistant",
+            text: "a",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "tool",
+            label: "read src/lib.rs",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "error",
+            text: "boom",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "notice",
+            text: "stopped",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
             kind: "approval",
             status: "allowed",
             request: { type: "command", name: "build", effect: "x" },
@@ -701,13 +740,25 @@ if (import.meta.vitest) {
       });
 
       it("keeps the good items in a partly corrupt thread", () => {
-        const good = { ...base, kind: "user" as const, text: "hi" };
+        const good = {
+          id: base.id,
+          createdAt: base.createdAt,
+          kind: "user" as const,
+          text: "hi",
+        };
 
         expect(decodeThread([good, null, { kind: "user" }])).toEqual([good]);
       });
 
       it("rejects an unknown kind, which would render as nothing", () => {
-        expect(decodeItem({ ...base, kind: "wat", text: "x" })).toBeNull();
+        expect(
+          decodeItem({
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "wat",
+            text: "x",
+          })
+        ).toBeNull();
       });
 
       it("requires an id and a timestamp, which ordering depends on", () => {

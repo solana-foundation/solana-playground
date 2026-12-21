@@ -63,6 +63,19 @@ const server = new Map<string, StoredProject>();
 const serverRow = (id: string) =>
   requireFor(`the server row for ${id}`)(server.get(id));
 
+/** `existing` with a new snapshot, and a new `updatedAt` or `deleted` if given */
+const rowWith = (
+  existing: StoredProject,
+  changes: { snapshot: unknown; updatedAt?: string; deleted?: boolean }
+): StoredProject => ({
+  id: existing.id,
+  name: existing.name,
+  kind: existing.kind,
+  snapshot: changes.snapshot,
+  updatedAt: changes.updatedAt ?? existing.updatedAt,
+  deleted: changes.deleted ?? existing.deleted,
+});
+
 /** Monotonic, because two writes in the same millisecond would tie */
 let clock = 0;
 const tick = () => `2026-01-01T00:00:${String(++clock).padStart(2, "0")}.000Z`;
@@ -133,8 +146,10 @@ const fakeFetch = async (url: string, init?: RequestInit) => {
     const held =
       (live?.snapshot as { files: Record<string, string> } | null)?.files ?? {};
     const files: Record<string, string> = body.files
-      ? { ...body.files }
-      : { ...held, ...(body.changed ?? {}) };
+      ? Object.fromEntries(Object.entries(body.files))
+      : Object.fromEntries(
+          Object.entries(held).concat(Object.entries(body.changed ?? {}))
+        );
     for (const path of body.removed ?? []) delete files[path];
 
     // Refused as a bad request, as `api/projects.mjs` does
@@ -171,7 +186,7 @@ const fakeFetch = async (url: string, init?: RequestInit) => {
   }
 
   const id = new URL(url, "https://x").searchParams.get("id");
-  const live = [...server.values()].filter((p) => !p.deleted);
+  const live = Array.from(server.values()).filter((p) => !p.deleted);
   if (id) {
     const project = server.get(id);
     return project && !project.deleted
@@ -237,7 +252,7 @@ const asDevice = (
     if (!workspaces[0]) return {};
     const prefix = `/${workspaces[0].name}/`;
     return Object.fromEntries(
-      [...storedFiles()]
+      Array.from(storedFiles())
         .filter(([path]) => path.startsWith(prefix))
         .map(([path, fileContent]) => [path, { content: fileContent }])
     );
@@ -280,23 +295,25 @@ const setUp = () => {
  */
 const otherDeviceWrote = (id: string, content: string) => {
   const existing = serverRow(id);
-  server.set(id, {
-    ...existing,
-    snapshot: { files: { "src/lib.rs": content } },
-    updatedAt: tick(),
-  });
+  server.set(
+    id,
+    rowWith(existing, {
+      snapshot: { files: { "src/lib.rs": content } },
+      updatedAt: tick(),
+    })
+  );
 };
 
 /** The other browser wrote these files, and only these */
 const otherDeviceWroteFiles = (id: string, files: Record<string, string>) => {
   const existing = serverRow(id);
-  server.set(id, { ...existing, snapshot: { files }, updatedAt: tick() });
+  server.set(id, rowWith(existing, { snapshot: { files }, updatedAt: tick() }));
 };
 
 /** Replace what the store holds for a workspace with exactly these files */
 const writeStored = (name: string, files: Record<string, string>) => {
   const stored = storedFiles();
-  for (const path of [...stored.keys()]) {
+  for (const path of Array.from(stored.keys())) {
     if (path.startsWith(`/${name}/`)) stored.delete(path);
   }
   for (const [path, content] of Object.entries(files)) {
@@ -371,7 +388,7 @@ const editorHolds = (buffers: Record<string, string>) => {
 /** The other browser deleted it, so the row is tombstoned */
 const otherDeviceDeleted = (id: string) => {
   const existing = serverRow(id);
-  server.set(id, { ...existing, deleted: true, snapshot: null });
+  server.set(id, rowWith(existing, { snapshot: null, deleted: true }));
 };
 
 const HELLO = { id: "tut:hello-anchor", name: "Hello Anchor" };
@@ -2196,10 +2213,7 @@ describe("a program keypair only this device holds", () => {
       expect(result.replaced).toEqual([HELLO.name]);
 
       // The account's fields, and this device's keypair
-      expect(local()).toEqual({
-        ...JSON.parse(info(null, "idl")),
-        kp: DEVICE_KP,
-      });
+      expect(local()).toEqual(JSON.parse(info(DEVICE_KP, "idl")));
       // Recorded as the server's copy, so the keypair reads as owed
       expect((await PgSyncMark.read(HELLO.id))?.files[PROGRAM_INFO]).toBe(
         await sha256(info(null, "idl"))
@@ -2213,10 +2227,7 @@ describe("a program keypair only this device holds", () => {
       vi.useRealTimers();
     }
 
-    expect(onServer()).toEqual({
-      ...JSON.parse(info(null, "idl")),
-      kp: DEVICE_KP,
-    });
+    expect(onServer()).toEqual(JSON.parse(info(DEVICE_KP, "idl")));
 
     // The other device last agreed on the account's keypair-less copy, and
     // has none of its own: it now takes this device's
@@ -2257,7 +2268,7 @@ describe("a program keypair only this device holds", () => {
     const result = await reconcile();
 
     expect(result.conflicts).toEqual([]);
-    const expected = { ...JSON.parse(info(null, "theirs")), kp: DEVICE_KP };
+    const expected = JSON.parse(info(DEVICE_KP, "theirs"));
     expect(local()).toEqual(expected);
     expect(onServer()).toEqual(expected);
     expect(
@@ -2354,7 +2365,7 @@ describe("the exchange after typing was folded into a rewrite", () => {
       localFilesAre(
         HELLO.name,
         Object.fromEntries(
-          [...storedFiles()]
+          Array.from(storedFiles())
             .filter(([full]) => full.startsWith(prefix))
             .map(([full, content]) => [full.slice(prefix.length), content])
             .filter(([rel]) => !rel.startsWith("."))
@@ -2671,7 +2682,7 @@ describe("a project renamed on one device", () => {
     const entry = requireFor(`a workspace named ${from}`)(
       workspaces.find((w) => w.name === from)
     );
-    for (const [path, content] of [...storedFiles().entries()]) {
+    for (const [path, content] of Array.from(storedFiles().entries())) {
       if (!path.startsWith(`/${from}/`)) continue;
       storedFiles().delete(path);
       storedFiles().set(`/${to}${path.slice(from.length + 1)}`, content);
