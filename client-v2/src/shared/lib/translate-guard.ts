@@ -30,9 +30,11 @@ let uninstall: (() => void) | undefined;
  * re-renders, and an insertion before it appends instead, so the new node
  * may sit out of order. Every other call goes to the browser unchanged.
  *
- * Each kind of mismatch (the call, on a translated page or not) is reported
- * once per page with the nodes involved, never their text: a mismatch on an
- * untranslated page points at an extension or a bug of ours.
+ * Each kind of mismatch (the call, on a translated page or not) is logged
+ * once per page with the nodes involved, never their text. On a translated
+ * page the mismatch is expected and harmless, so it stays a breadcrumb; on an
+ * untranslated one it points at an extension or a bug of ours and is reported
+ * (HOO-3110).
  *
  * Based on the workaround in React issue 11538
  * (https://github.com/facebook/react/issues/11538#issuecomment-417504600),
@@ -62,7 +64,7 @@ export const installTranslateGuard = () => {
     if (reported.has(kind)) return;
     reported.add(kind);
     log.warn(`${call} skipped a node React no longer owns`, {
-      report: true,
+      report: !translated,
       context: {
         translated,
         parent: parent.nodeName,
