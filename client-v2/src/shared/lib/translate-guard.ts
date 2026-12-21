@@ -2,9 +2,17 @@ import { createLogger } from "@/shared/lib/logger";
 
 const log = createLogger("dom:translate-guard");
 
-/** Chrome marks a page it translated with `translated-ltr`/`translated-rtl` on `<html>`; extensions may not */
-const isTranslated = () =>
-  document.documentElement.className.includes("translated");
+/**
+ * Chrome marks a page it translated with `translated-ltr`/`translated-rtl` on
+ * `<html>`. Only those two count, since other classes may merely contain the
+ * word; a translator that leaves no mark is reported like any other mismatch.
+ */
+const isTranslated = () => {
+  const { classList } = document.documentElement;
+  return (
+    classList.contains("translated-ltr") || classList.contains("translated-rtl")
+  );
+};
 
 /**
  * Whether `child` is a node page translation took from under `parent`: not
@@ -32,9 +40,9 @@ let uninstall: (() => void) | undefined;
  *
  * Each kind of mismatch (the call, on a translated page or not) is logged
  * once per page with the nodes involved, never their text. On a translated
- * page the mismatch is expected and harmless, so it stays a breadcrumb; on an
- * untranslated one it points at an extension or a bug of ours and is reported
- * (HOO-3110).
+ * page the mismatch is expected and tolerated, so it stays a breadcrumb and
+ * translation does not drown real reports; on an untranslated one it points at
+ * an extension or a bug of ours and is reported.
  *
  * Based on the workaround in React issue 11538
  * (https://github.com/facebook/react/issues/11538#issuecomment-417504600),

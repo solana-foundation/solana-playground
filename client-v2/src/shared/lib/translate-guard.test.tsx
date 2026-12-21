@@ -122,54 +122,77 @@ describe("shared/lib/translate-guard", () => {
     parent.removeChild(text);
     document.documentElement.classList.remove("translated-ltr");
 
-    expect(memory.entries.map((entry) => entry.context?.translated)).toEqual([
-      false,
-      true,
+    expect(
+      memory.entries.map((entry) => [entry.context?.translated, entry.report])
+    ).toEqual([
+      [false, true],
+      [true, false],
     ]);
   });
 
-  describe("on a page the browser translated", () => {
-    beforeEach(() => {
-      document.documentElement.classList.add("translated-ltr");
-    });
+  it("reports a page whose classes only mention translation", () => {
+    uninstall = installTranslateGuard();
+    const parent = document.createElement("div");
+    document.documentElement.classList.add("untranslated");
 
-    afterEach(() => {
-      document.documentElement.classList.remove("translated-ltr");
-    });
+    parent.removeChild(document.createTextNode("x"));
+    document.documentElement.classList.remove("untranslated");
 
-    it("leaves a breadcrumb and reports nothing to Sentry", () => {
-      uninstall = installTranslateGuard();
-
-      renderTranslatedThenChange();
-
-      const entries = memory.entries.filter(
-        (entry) => entry.ns === "dom:translate-guard"
-      );
-      expect(entries.map((entry) => entry.message)).toEqual([
-        "removeChild skipped a node React no longer owns",
-        "insertBefore skipped a node React no longer owns",
-      ]);
-      for (const entry of entries) {
-        expect(entry).toMatchObject({
-          level: "warn",
-          report: false,
-          context: { translated: true },
-        });
-      }
-    });
-
-    it("logs each kind once per page", () => {
-      uninstall = installTranslateGuard();
-
-      renderTranslatedThenChange();
-      act(() => root.render(<Label on={false} />));
-      act(() => root.render(<Label on />));
-
-      expect(
-        memory.entries.filter((entry) => entry.ns === "dom:translate-guard")
-      ).toHaveLength(2);
+    expect(memory.entries[0]).toMatchObject({
+      report: true,
+      context: { translated: false },
     });
   });
+
+  describe.each(["translated-ltr", "translated-rtl"])(
+    "on a page the browser translated (%s)",
+    (marker) => {
+      beforeEach(() => {
+        document.documentElement.classList.add(marker);
+      });
+
+      afterEach(() => {
+        document.documentElement.classList.remove(marker);
+      });
+
+      it("leaves a breadcrumb and reports nothing to Sentry", () => {
+        uninstall = installTranslateGuard();
+
+        renderTranslatedThenChange();
+
+        const entries = memory.entries.filter(
+          (entry) => entry.ns === "dom:translate-guard"
+        );
+        expect(entries.map((entry) => entry.message)).toEqual([
+          "removeChild skipped a node React no longer owns",
+          "insertBefore skipped a node React no longer owns",
+        ]);
+        for (const entry of entries) {
+          expect(entry).toMatchObject({
+            level: "warn",
+            report: false,
+            context: { translated: true },
+          });
+        }
+      });
+
+      it("logs each kind once per page", () => {
+        uninstall = installTranslateGuard();
+        const parent = document.createElement("div");
+        const stale = document.createTextNode("x");
+
+        for (let i = 0; i < 3; i++) {
+          parent.removeChild(stale);
+          parent.insertBefore(document.createElement("i"), stale);
+        }
+
+        expect(memory.entries.map((entry) => entry.message)).toEqual([
+          "removeChild skipped a node React no longer owns",
+          "insertBefore skipped a node React no longer owns",
+        ]);
+      });
+    }
+  );
 
   it("throws for an element that moved to another parent", () => {
     uninstall = installTranslateGuard();
