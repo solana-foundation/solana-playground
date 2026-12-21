@@ -457,23 +457,19 @@ is the head branch of an open PR into `master`, from any fork, read at the PR's 
 this repository; a fork's PR whose head branch shares its name with a branch here is refused as ambiguous. A
 dispatch from any branch but `master` fails at once and migrates nothing.
 
-The `plan` job, without any Google identity, fails when the branch lacks or changes one of `master`'s migrations, or
-adds one whose name is not `<digits>_<letters, digits, _ . ->.sql`, that is not a regular file, or whose version does
-not sort after `master`'s newest as dbmate sorts them, as strings; it lists the migrations the branch adds, with a
-link to the commit, in the run's summary. The `migrate` job waits for a reviewer of the `production-db` environment,
-then signs in as `github-migrate-production` through Workload Identity Federation, starts the Cloud SQL Auth Proxy
-and lists what is pending on `solpg`. It reads the versions production holds from `schema_migrations`, since dbmate
-sees only the branch's files, and fails when production holds one the branch lacks (another PR's, migrated and not
-yet merged), or when a pending migration does not sort after every applied one. It names any migration the branch
-adds that production already holds, since an edit made after it ran is never applied. A pending migration the plan
-did not show, one of `master`'s merged without being migrated, fails a run for any branch but `master`; a run for
-`master` applies it with a warning. Then it applies them with `dbmate migrate --strict` under the production user's
-role, and writes production's status after the run, a failed one included, to the log and the summary.
-`migrate-production-db` applies with `dbmate migrate` and makes none of these checks. A dry run stops before
-applying and warns that production is not migrated. A failure that reaches the proxy, a refused sign-in or a missing
-role, prints the proxy's own log. Nothing secret is stored in GitHub: every value
-below is an identifier. The scripts are `.github/scripts/production-db-plan.sh` and
-`.github/scripts/production-db-migrate.sh`, always run from `master`'s checkout.
+The `plan` job, without any Google identity, checks that the branch's migrations extend `master`'s and lists the ones
+the branch adds, with a link to the commit, in the run's summary for the reviewer. The `migrate` job waits for a
+reviewer of the `production-db` environment, signs in as `github-migrate-production` through Workload Identity
+Federation, starts the Cloud SQL Auth Proxy, checks the branch against what `solpg` holds, applies with
+`dbmate migrate --strict` under the production user's role, and writes production's status before and after the run,
+a failed one included, to the log and the summary. The checks, and why each exists, are in the header comments of
+`.github/scripts/production-db-plan.sh` and `.github/scripts/production-db-migrate.sh`, always run from `master`'s
+checkout; the scenarios of the `client-v2-production-database` spec say what each refusal does. A refusal names the
+migration and the fix: rebase onto `master` (the branch lacks one of `master`'s migrations, or production holds
+another PR's that has not merged yet), give the migration a later version, or run the workflow for `master` first.
+`migrate-production-db` makes none of these checks. A dry run stops before applying and warns that production is not
+migrated. A failure that reaches the proxy, a refused sign-in or a missing role, prints the proxy's own log. Nothing
+secret is stored in GitHub: every value below is an identifier.
 
 Two gates keep a branch's code, its own copy of the workflow included, away from this identity, each enforced by a
 different party:
@@ -504,8 +500,8 @@ GitHub's token carries `sub` = `repo:<REPO>:environment:production-db` unless th
 organisation customised the claim. `gh api repos/$REPO/actions/oidc/customization/sub` answers
 `"use_default": true` when it did not; otherwise the subject in the binding below must follow the custom template.
 
-**b. The service account**, bound to that subject alone, with the two Cloud SQL roles on `solpg` only (`grant` is
-the helper from step 4):
+**b. The service account**, bound to that subject alone, with the Cloud SQL roles `grant` binds, on `solpg` only
+(`grant` is the helper from step 4):
 
 ```sh
 gcloud iam service-accounts create github-migrate-production --display-name="GitHub Actions, production migrations"
@@ -524,8 +520,8 @@ GRANT "vercel-production@<project id>.iam" TO "github-migrate-production@<projec
 
 **d. The GitHub environment.** On `REPO`, as an admin: Settings → Environments → `production-db` (New
 environment, when it does not exist). Under Deployment protection rules, Required reviewers names the people who
-may approve a production migration (up to six; "Prevent self-review" makes a second person approve what the first
-started). Under Deployment branches and tags, Selected branches and tags holds the one rule `master`. Then its
+may approve a production migration (GitHub caps how many it may name; "Prevent self-review" makes a second person
+approve what the first started). Under Deployment branches and tags, Selected branches and tags holds the one rule `master`. Then its
 variables, and the provider the workflow shares with the previews (`GCP_CI_WORKLOAD_IDENTITY_PROVIDER` is already
 set where the previews run; never reuse `GCP_CI_SERVICE_ACCOUNT`, which every workflow of the repository can
 impersonate, nor `GCP_WORKLOAD_IDENTITY_PROVIDER`, the App Engine deploy's own pool):
@@ -554,7 +550,7 @@ that one when a newer dispatch arrives. A branch whose migration has been applie
 change that migration afterwards; a fix is a new migration, and the run names an applied migration the branch adds
 so the reviewer can check it did not change.
 Removing the path reverses the steps: delete the environment, `gcloud iam service-accounts delete "$MIGRATE_SA"`,
-`gcloud sql users delete "$MIGRATE_DB_USER" --instance=solpg`, and remove its two conditioned project bindings.
+`gcloud sql users delete "$MIGRATE_DB_USER" --instance=solpg`, and remove the conditioned project bindings `grant` added for it.
 
 ## Checks
 

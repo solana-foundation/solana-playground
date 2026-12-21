@@ -140,19 +140,19 @@ describe("production-db-plan.sh", () => {
     it("reusing a version master has", () =>
       refused(
         (b) => writeFileSync(join(b, "20261123120000_drafts.sql"), "x"),
-        /version 20261123120000, which master's 20261123120000_b\.sql already has/
+        /adds 20261123120000_drafts\.sql with version 20261123120000, which master's 20261123120000_b\.sql already has/
       ));
 
     it("adding two migrations with one version", () =>
       refused((b) => {
         writeFileSync(join(b, "20261201000000_x.sql"), "x");
         writeFileSync(join(b, "20261201000000_y.sql"), "y");
-      }, /with the same version 20261201000000/));
+      }, /adds (20261201000000_x\.sql and 20261201000000_y\.sql|20261201000000_y\.sql and 20261201000000_x\.sql) with the same version 20261201000000/));
 
     it("adding a version that sorts before master's newest", () =>
       refused(
         (b) => writeFileSync(join(b, "20261110000000_old.sql"), "x"),
-        /version 20261110000000 does not sort after master's newest, 20261123120000/
+        /adds 20261110000000_old\.sql, whose version 20261110000000 does not sort after master's newest, 20261123120000/
       ));
   });
 });

@@ -228,10 +228,11 @@ database `postgres`, one built-in user `postgres`.
   scripts in `.github/scripts/` do the work. A `plan` job, without any Google
   identity, compares versions as strings, as dbmate orders them, not file
   names: it fails when the branch lacks or changes one of `master`'s
-  migrations, or adds one with a name outside `<digits>_[A-Za-z0-9_.-]+.sql`,
-  a file that is not regular, or a version that does not sort after
-  `master`'s newest, and lists the added migrations in the run's summary for
-  the reviewer; the name rule keeps a name from hiding SQL in the summary.
+  migrations, or adds one whose name the scenario "A branch behind master is
+  refused" does not allow, a file that is not regular, or a version that does
+  not sort after `master`'s newest, and lists the added migrations in the
+  run's summary for the reviewer; the name rule keeps a name from hiding SQL
+  in the summary.
   The `migrate` job reads the commit the plan read, lists what is pending on
   `solpg`, and reads the versions applied from `schema_migrations`, since
   dbmate's own `--strict` sees only the branch's files. It refuses a version

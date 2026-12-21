@@ -221,11 +221,10 @@ jobs:
       - name: Install the Cloud SQL Auth Proxy
         run: bash .github/scripts/install-cloud-sql-proxy.sh
 
-      # Same version as every other workflow that installs dbmate (preview.yml,
-      # preview-shared-db.yml, reusable-client-v2.yml); only this job checks
-      # the SHA-256 GitHub records for the release asset, since it runs dbmate
-      # with production's identity. A bump changes all of them and the hash
-      # here.
+      # Same version as every other workflow that installs dbmate (search
+      # .github/workflows for `dbmate/releases`); only this job checks the
+      # SHA-256 GitHub records for the release asset, since it runs dbmate with
+      # production's identity. A bump changes all of them and the hash here.
       - name: Install dbmate
         run: |
           curl -fsSL -o /usr/local/bin/dbmate \

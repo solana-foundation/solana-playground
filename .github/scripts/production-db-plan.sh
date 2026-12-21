@@ -15,8 +15,7 @@
 # holds would never run, and one that sorts first would run out of order.
 #
 # Every name reaches the summary, the step's outputs and the log, so a `.sql`
-# entry must be a regular file named `<digits>_<letters, digits, _ . ->.sql`:
-# a newline, a backtick or a `<` in a name could hide another migration's SQL
+# entry must be a regular file whose name NAME matches: a newline, a backtick or a `<` in a name could hide another migration's SQL
 # from the reviewer, and a symlink could show the plan other text than dbmate
 # reads.
 set -euo pipefail
