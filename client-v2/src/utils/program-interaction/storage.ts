@@ -1,6 +1,10 @@
+import { createLogger } from "../../shared/lib/logger";
+import { isRefusedWrite } from "../../shared/lib/storage-fallback";
 import { PgCommon } from "../common";
 import type { GeneratableInstruction } from "./generator";
 import type { IdlAccount, IdlInstruction } from "./idl-types";
+
+const log = createLogger("program-interaction:storage");
 
 /**
  * Get the instruction from the configured {@link storage}.
@@ -137,14 +141,43 @@ const isRetiredGenerator = (value: unknown) =>
  * @param ixs instructions to save to storage
  */
 const saveAllInstructions = (ixs: SavedInstructions) => {
-  storage.setItem(STORAGE_KEY, JSON.stringify(ixs));
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(ixs));
+  } catch (e) {
+    // A browser that blocks site data refuses every write
+    // (`shared/lib/storage-fallback`): the form keeps its values for this page
+    if (!isRefusedWrite(e)) throw e;
+    log.warn("instructions not saved: storage refused the write", {
+      context: { e },
+    });
+  }
 };
 
 if (import.meta.vitest) {
-  const { describe, it, expect, afterEach } = import.meta.vitest;
+  const { describe, it, expect, afterEach, vi } = import.meta.vitest;
 
   describe("utils/program-interaction/storage", () => {
-    afterEach(() => storage.removeItem(STORAGE_KEY));
+    afterEach(() => {
+      vi.restoreAllMocks();
+      storage.removeItem(STORAGE_KEY);
+    });
+
+    it("reads no instructions where the storage refuses writes", () => {
+      // What `shared/lib/storage-fallback` puts in place of a blocked storage
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+
+      expect(getAllInstructions()).toEqual({});
+    });
+
+    it("throws a write that fails for any other reason", () => {
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new TypeError("not a refusal");
+      });
+
+      expect(() => getAllInstructions()).toThrow(TypeError);
+    });
 
     it("reads a retired generator, nested in a seed too, as an empty custom value", () => {
       const pyth = { type: "Pyth", name: "Crypto.SOL/USD" };
