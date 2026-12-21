@@ -1,3 +1,5 @@
+import type { DeployPath } from "@/features/deploy/model/path";
+
 import type { Cluster, Disposable } from "../../utils";
 
 /** A step of a deploy run, in the order the run takes them */
@@ -38,8 +40,8 @@ export interface DeployResult {
    */
   cost: number | undefined;
   upgraded: boolean;
-  /** Who paid; absent on the own-SOL path, which never said */
-  path?: "kora" | "own_sol";
+  /** Who paid */
+  path: DeployPath;
   /**
    * The network the run deployed to, read from the endpoint of the
    * connection it used: the user may select another one while it runs.

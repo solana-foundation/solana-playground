@@ -10,8 +10,9 @@ const log = createLogger("deploy:kora");
 const REQUEST_TIMEOUT_MS = 60_000;
 
 /**
- * The deployer's two calls. The fetch transport posts them to the Kora node;
- * a later transport posts them to a route of ours with the same shape.
+ * The deployer's two calls. The browser posts them to the Kora node, which is
+ * public by the Solana Foundation's decision; the interface lets tests pass a
+ * fake.
  */
 export interface KoraTransport {
   /** The paymaster's address: the fee payer, and the authority of what a deploy creates */
@@ -24,8 +25,16 @@ export interface KoraTransport {
   signAndSend(txBase64: string, userId: string): Promise<string>;
 }
 
-/** What the deployer's answer or silence meant */
-export type KoraRefusalKind = "usage-limit" | "rejected" | "unreachable";
+/**
+ * What the deployer's answer or silence meant. A `rate-limit` passes: the
+ * writer slows down and sends again. The others end the deploy, except
+ * `unreachable`, which the writer also sends again.
+ */
+export type KoraRefusalKind =
+  | "usage-limit"
+  | "rate-limit"
+  | "rejected"
+  | "unreachable";
 
 /**
  * A call the deployer refused or did not answer. `message` is the sentence a
@@ -45,6 +54,9 @@ export class KoraRefusedError extends Error {
 export const USAGE_LIMIT_SENTENCE =
   "The Kora paymaster's limit for your account is reached. Try again later, or deploy with your own SOL.";
 
+export const RATE_LIMIT_SENTENCE =
+  "The Kora paymaster is busy. Try again in a minute, or deploy with your own SOL.";
+
 export const UNREACHABLE_SENTENCE =
   "The Kora paymaster did not answer. Try again, or deploy with your own SOL.";
 
@@ -59,16 +71,18 @@ const USAGE_LIMIT_CODE = -32031;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const getRateLimited = (cause: unknown) =>
+  new KoraRefusedError("rate-limit", { message: RATE_LIMIT_SENTENCE, cause });
+
 /** The refusal for a JSON-RPC `error` member */
 const getRefusalOfAnswer = (error: Record<string, unknown>) => {
-  const isLimit =
-    error.code === USAGE_LIMIT_CODE || error.code === RATE_LIMIT_CODE;
-  if (isLimit) {
+  if (error.code === USAGE_LIMIT_CODE) {
     return new KoraRefusedError("usage-limit", {
       message: USAGE_LIMIT_SENTENCE,
       cause: error,
     });
   }
+  if (error.code === RATE_LIMIT_CODE) return getRateLimited(error);
   const message = typeof error.message === "string" ? error.message : "";
   return new KoraRefusedError("rejected", {
     message: getRejectedSentence(message || "no reason given"),
@@ -106,13 +120,12 @@ const callWith =
       answer = await response.json();
     } catch (e) {
       // A gateway's page, or an empty body: the node itself said nothing
-      if (response.status === 429) {
-        throw new KoraRefusedError("usage-limit", {
-          message: USAGE_LIMIT_SENTENCE,
-          cause: e,
-        });
-      }
-      throw getUnreachable(e);
+      const status = response.status;
+      log.warn("the Kora deployer answered no JSON", {
+        context: { method: body.method, status, error: String(e) },
+      });
+      if (status === 429) throw getRateLimited({ status, error: e });
+      throw getUnreachable({ status, error: e });
     }
 
     if (isRecord(answer) && isRecord(answer.error)) {
@@ -129,13 +142,13 @@ const callWith =
       throw getRefusalOfAnswer(answer.error);
     }
     if (response.status === 429) {
-      throw new KoraRefusedError("usage-limit", {
-        message: USAGE_LIMIT_SENTENCE,
-        cause: answer,
-      });
+      throw getRateLimited({ status: response.status, answer });
     }
     if (!response.ok || !isRecord(answer) || !("result" in answer)) {
-      throw getUnreachable(answer);
+      log.warn("the Kora deployer answered no result", {
+        context: { method: body.method, status: response.status, answer },
+      });
+      throw getUnreachable({ status: response.status, answer });
     }
     return answer.result;
   };

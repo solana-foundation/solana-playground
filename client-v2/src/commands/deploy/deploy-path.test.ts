@@ -4,8 +4,12 @@ import { Keypair } from "@solana/web3.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Endpoint } from "@/entities/cluster";
+import { PgSession } from "@/features/auth";
 import { deployPathPicks } from "@/features/deploy";
 import { fakeChainFor } from "@/features/deploy/model/kora/__fixtures__/fake-chain";
+
+import * as checks from "../checks";
+import * as koraCommand from "./deploy-kora";
 
 // The first test loads the whole command graph, which is slow on a busy machine
 vi.setConfig({ testTimeout: 30_000 });
@@ -26,25 +30,19 @@ const env = vi.hoisted(() => ({
   lines: [] as string[],
 }));
 
-vi.mock("../../features/auth", () => ({
-  PgSession: {
-    get: () => (env.isSignedIn ? { id: "u1" } : undefined),
-  },
-}));
-vi.mock("../checks", () => ({ checkWallet: vi.fn() }));
-vi.mock("./deploy-kora", () => ({
-  processKoraDeploy: async () => {
-    env.koraRuns += 1;
-    return {
-      signature: "kora-sig",
-      cost: 0,
-      upgraded: false,
-      cluster: "devnet",
-    };
-  },
-}));
+// The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
 vi.mock("../../utils", () => ({
-  PgCommand: { build: { execute: vi.fn() } },
+  PgCommand: {
+    build: { execute: vi.fn() },
+    // The assistant's bridge runs the command through the same terminal path
+    deploy: {
+      execute: async (...flags: string[]) => {
+        const ended = await runTerminal(["deploy"].concat(flags));
+        if (ended) throw new Error(ended);
+        return { signature: "kora-sig" };
+      },
+    },
+  },
   PgCommon: { formatSeconds: String },
   PgConnection: {
     get cluster() {
@@ -59,12 +57,16 @@ vi.mock("../../utils", () => ({
   },
   PgExplorer: {
     currentWorkspaceId: "id-a",
+    onDidDeleteItem: vi.fn(),
+    onDidMoveItem: vi.fn(),
     get currentWorkspaceName() {
       return env.workspace;
     },
   },
   PgGlobal: { deployState: "ready", update: vi.fn() },
+  PgBlockExplorer: {},
   PgProgramInfo: {
+    getPkStr: () => undefined,
     uuid: "built",
     lastBuildFailed: false,
     importedProgram: undefined,
@@ -164,6 +166,22 @@ const seedOwnSol = () => {
 };
 
 beforeEach(() => {
+  vi.spyOn(PgSession, "get").mockImplementation(
+    () =>
+      (env.isSignedIn ? { id: "u1" } : undefined) as ReturnType<
+        typeof PgSession.get
+      >
+  );
+  vi.spyOn(checks, "checkWallet").mockResolvedValue(undefined);
+  vi.spyOn(koraCommand, "processKoraDeploy").mockImplementation(async () => {
+    env.koraRuns += 1;
+    return {
+      signature: "kora-sig",
+      cost: 0,
+      upgraded: false,
+      cluster: "devnet",
+    } as Awaited<ReturnType<typeof koraCommand.processKoraDeploy>>;
+  });
   vi.stubEnv("REACT_APP_KORA_DEPLOY", "true");
   vi.stubGlobal("navigator", { onLine: true });
   // The mainnet check times its network read with `window.setTimeout`
@@ -196,6 +214,18 @@ afterEach(() => {
 });
 
 describe("The terminal picks the path with flags", () => {
+  describe("client-v2-kora-deploy: Kora flag on testnet", () => {
+    it("prints the devnet-only sentence and sends nothing", async () => {
+      env.cluster = "testnet";
+
+      const ended = await runTerminal(["deploy", "--kora"]);
+
+      expect(ended).toBe("Kora deploys run on devnet only.");
+      expect(env.koraRuns).toBe(0);
+      expect(deployerCalls).toEqual([]);
+    });
+  });
+
   describe("client-v2-kora-deploy: Both flags", () => {
     it("prints the pick-one sentence and sends nothing", async () => {
       const ended = await runTerminal(["deploy", "--kora", "--own-sol"]);
@@ -254,7 +284,10 @@ describe("A new devnet program defaults to the Kora path", () => {
     it("takes own SOL and offers no Kora choice on testnet", async () => {
       env.cluster = "testnet";
       const { resolveDeployPath } = await import("./deploy-path");
-      const { getDeployPathView } = await import("@/features/deploy");
+      // The stage's view is the slice's own; the command shares its rule
+      const { getDeployPathView } = await import(
+        "@/features/deploy/model/path-view"
+      );
 
       expect((await resolveDeployPath(undefined)).path).toBe("own_sol");
       expect(deployerCalls).toEqual([]);
@@ -272,17 +305,17 @@ describe("A new devnet program defaults to the Kora path", () => {
   });
 });
 
-describe("The assistant and the tutorial take the default path", () => {
+describe("The assistant takes the default path", () => {
   describe("client-v2-kora-deploy: Assistant deploy on devnet", () => {
     it("takes Kora for a new program when signed in, whatever the stage picked", async () => {
       deployPathPicks.set("counter", "own_sol");
-      const { isDefaultPathKora, withDefaultDeployPath, resolveDeployPath } =
-        await import("./deploy-path");
+      const { realBridge } = await import(
+        "@/views/sidebar/assistant/bridge/playground-bridge"
+      );
 
-      expect(await isDefaultPathKora()).toBe(true);
-      expect(
-        (await withDefaultDeployPath(() => resolveDeployPath(undefined))).path
-      ).toBe("kora");
+      await realBridge.deploy();
+
+      expect(env.koraRuns).toBe(1);
     });
 
     it("reads the stage's pick again once the assistant's deploy is over", async () => {
@@ -312,9 +345,12 @@ describe("The assistant and the tutorial take the default path", () => {
 
     it("runs the deploy command on Kora", async () => {
       deployPathPicks.set("counter", "own_sol");
-      const { withDefaultDeployPath } = await import("./deploy-path");
+      const { getPathFlag, resolveDefaultDeployPath } = await import(
+        "./deploy-path"
+      );
+      const { path } = await resolveDefaultDeployPath(undefined);
 
-      const ended = await withDefaultDeployPath(() => runTerminal(["deploy"]));
+      const ended = await runTerminal(["deploy", getPathFlag(path)]);
 
       expect(ended).toBeUndefined();
       expect(env.koraRuns).toBe(1);
@@ -398,6 +434,26 @@ describe("A closed program says so", () => {
 
         expect(await runTerminal(tokens)).toBe(CLOSED);
         expect(env.koraRuns).toBe(0);
+      }
+    );
+  });
+});
+
+describe("An id holding another account says so", () => {
+  describe("client-v2-kora-deploy: Buffer at the program id", () => {
+    it.each([[["deploy"]], [["deploy", "--kora"]], [["deploy", "--own-sol"]]])(
+      "ends %j with the foreign sentence before processDeploy runs",
+      async (tokens) => {
+        (env.chain as unknown as ReturnType<typeof fakeChainFor>).seedBuffer(
+          programKeypair.publicKey
+        );
+        env.onChain = { deployed: true, upgradable: true };
+
+        expect(await runTerminal(tokens)).toBe(
+          "This program id holds an account that is not an upgradeable program, so nothing can deploy to it. Create a new program id to deploy."
+        );
+        expect(env.koraRuns).toBe(0);
+        expect(deployerCalls).toEqual([]);
       }
     );
   });

@@ -10,7 +10,7 @@ import {
   DeployFundingError,
   PgDeployRun,
 } from "@/commands/deploy/run";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, toError } from "@/shared/lib/logger";
 import {
   markUnavailableHere,
   reportButtonFailure,
@@ -20,7 +20,7 @@ import { isStopped } from "@/utils/stopped";
 
 import { answerBackup, isBackupAnswered } from "./backup";
 import { KoraQuotaRefusedError } from "./kora/quota-refused";
-import type { DeployTelemetryPath } from "./telemetry";
+import type { DeployPath } from "./path";
 import { deployTelemetry } from "./telemetry";
 
 const log = createLogger("deploy:stage");
@@ -185,8 +185,9 @@ export class PgStageDeploy {
       // A step recorded by an earlier run says nothing about this one, which
       // may fail before it reaches the deploy command
       let reachedRun = false;
-      // Who pays, as the command will take it; own SOL until it is known
-      let path: DeployTelemetryPath = "own_sol";
+      // Who pays, as the command will take it; `undefined` for a deploy the
+      // command will refuse before its path is known, which is no attempt
+      let path: DeployPath | undefined;
       let result: Awaited<ReturnType<typeof PgCommand.deploy.execute>>;
       try {
         // First, as the command's own pre-check: a mainnet deploy creates no
@@ -204,20 +205,19 @@ export class PgStageDeploy {
           });
         });
         // The command's own resolution, so the event and the run agree. A
-        // refusal or an unread network is the command's to report; the
-        // event says own SOL for it.
-        path = await resolveDeployPath(undefined)
-          .then((resolved) => resolved.path)
-          .catch((error: unknown) => {
+        // refusal or an unread network is the command's to report, and no
+        // deploy attempt: no event goes out for it.
+        path = await resolveDeployPath(undefined).then(
+          (resolved) => resolved.path,
+          (error: unknown) => {
             log.info(
               "path unresolved before the deploy; the command refuses it",
-              {
-                context: { error: String(error) },
-              }
+              { context: { error: toError(error).message } }
             );
-            return "own_sol" as const;
-          });
-        if (cluster) {
+            return undefined;
+          }
+        );
+        if (cluster && path) {
           deployTelemetry.track("deploy_started", { cluster, redeploy, path });
         }
         await ensurePlaygroundWallet(PgWallet);
@@ -280,7 +280,7 @@ export class PgStageDeploy {
           deployTelemetry.track("deploy_succeeded", {
             cluster: result.cluster,
             redeploy,
-            path,
+            path: result.path,
           });
         }
         if (backupFor) deployTelemetry.track("deploy_backup_shown", {});
@@ -350,7 +350,8 @@ export class PgStageDeploy {
       cluster: Cluster | undefined;
       workspace: string | undefined;
       reachedRun: boolean;
-      path: DeployTelemetryPath;
+      /** `undefined` when the path was refused before the run: no event */
+      path: DeployPath | undefined;
       onFailed?: (error: unknown) => void;
     }
   ) {
@@ -370,22 +371,26 @@ export class PgStageDeploy {
           cluster,
           reason: error.detail.reason,
         });
-        deployTelemetry.track("deploy_failed", {
-          cluster,
-          step: "funding",
-          path: run.path,
-        });
+        if (run.path) {
+          deployTelemetry.track("deploy_failed", {
+            cluster,
+            step: "funding",
+            path: run.path,
+          });
+        }
       }
       return;
     }
     // A mainnet refusal is the beta's rule, not a failed deploy
-    if (cluster && !(error instanceof MainnetDeployRefusedError)) {
+    // A refused path is no attempt either
+    const path = run.path;
+    if (cluster && path && !(error instanceof MainnetDeployRefusedError)) {
       // The quota refuses before the run's first step
       const step =
         error instanceof KoraQuotaRefusedError
           ? "quota"
           : (run.reachedRun && PgDeployRun.lastStep) || "checks";
-      deployTelemetry.track("deploy_failed", { cluster, step, path: run.path });
+      deployTelemetry.track("deploy_failed", { cluster, step, path });
     }
     // The stage asks for the build in place, so no toast
     if (error instanceof RebuildNeededError) {

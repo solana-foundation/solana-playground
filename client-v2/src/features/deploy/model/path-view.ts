@@ -1,6 +1,4 @@
 // @vitest-environment node -- web3's public keys reject jsdom's Uint8Array
-import { PublicKey } from "@solana/web3.js";
-
 import { isDevnet } from "@/entities/cluster";
 
 import type { DeployPath, DeployPathInput } from "./path";
@@ -23,20 +21,25 @@ export interface DeployPathView {
 
 /**
  * The stage's view of the path, from the same inputs as `deployPathFor`, and
- * `undefined` where the Kora path is not offered: flag off, another network,
- * or a closed program (the deploy refuses that with its own sentence).
- * A pick the authority contradicts is ignored here; the deploy refuses it.
+ * `undefined` where the Kora path is not offered (flag off, another network),
+ * where the deploy refuses with its own sentence (a closed program, an id
+ * holding something else), and while the payer of an existing program is not
+ * known, since its path cannot be told then. A pick the authority contradicts
+ * is ignored here; the deploy refuses it.
  */
 export const getDeployPathView = (
   input: DeployPathInput
 ): DeployPathView | undefined => {
   if (!input.isFlagOn || !isDevnet(input.cluster)) return undefined;
-  if (input.state.kind === "closed") return undefined;
+  const state = input.state;
+  if (state.kind === "closed" || state.kind === "foreign") return undefined;
+  if (state.kind === "deployed" && input.payer === undefined) return undefined;
 
-  const redeploy = input.state.kind === "deployed";
+  const redeploy = state.kind === "deployed";
   const isKora =
-    input.state.kind === "deployed" &&
-    input.state.authority?.equals(input.payer) === true;
+    state.kind === "deployed" &&
+    input.payer !== undefined &&
+    state.authority?.equals(input.payer) === true;
   let locked: DeployPath | undefined;
   if (redeploy) locked = isKora ? "own_sol" : "kora";
 
@@ -71,30 +74,38 @@ export const pickDeployPathFor =
   };
 
 if (import.meta.vitest) {
-  const { describe, it, expect } = import.meta.vitest;
+  const { describe, it, expect, beforeAll } = import.meta.vitest;
 
-  const PAYER = new PublicKey("4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi");
-  const WALLET = new PublicKey("GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq");
-
-  const inputFor = (
-    state: DeployPathInput["state"],
-    pick: DeployPath | undefined
-  ): DeployPathInput => ({
-    isFlagOn: true,
-    cluster: "devnet",
-    isSignedIn: true,
-    state,
-    payer: PAYER,
-    pick,
-  });
-  const absent = { kind: "absent" } as const;
-  const authoredBy = (authority: PublicKey): DeployPathInput["state"] => ({
-    kind: "deployed",
-    authority,
-    programDataLen: 10,
-  });
+  type Key = import("@solana/web3.js").PublicKey;
 
   describe("features/deploy/model/path-view", () => {
+    let PAYER: Key;
+    let WALLET: Key;
+
+    beforeAll(async () => {
+      const { PublicKey } = await import("@solana/web3.js");
+      PAYER = new PublicKey("4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi");
+      WALLET = new PublicKey("GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq");
+    });
+
+    const inputFor = (
+      state: DeployPathInput["state"],
+      pick: DeployPath | undefined
+    ): DeployPathInput => ({
+      isFlagOn: true,
+      cluster: "devnet",
+      isSignedIn: true,
+      state,
+      payer: PAYER,
+      pick,
+    });
+    const absent = { kind: "absent" } as const;
+    const authoredBy = (authority: Key): DeployPathInput["state"] => ({
+      kind: "deployed",
+      authority,
+      programDataLen: 10,
+    });
+
     it("offers nothing with the flag off or off devnet", () => {
       const off = inputFor(absent, undefined);
       expect(
@@ -119,9 +130,26 @@ if (import.meta.vitest) {
       ).toBeUndefined();
     });
 
-    it("offers nothing for a closed program", () => {
+    it("offers nothing for a closed program or an id holding another account", () => {
       expect(
         getDeployPathView(inputFor({ kind: "closed" }, undefined))
+      ).toBeUndefined();
+      expect(
+        getDeployPathView(inputFor({ kind: "foreign" }, undefined))
+      ).toBeUndefined();
+    });
+
+    it("claims no path for an existing program while the payer is not known", () => {
+      const input = inputFor(authoredBy(PAYER), undefined);
+      expect(
+        getDeployPathView({
+          isFlagOn: input.isFlagOn,
+          cluster: input.cluster,
+          isSignedIn: input.isSignedIn,
+          state: input.state,
+          payer: undefined,
+          pick: input.pick,
+        })
       ).toBeUndefined();
     });
 

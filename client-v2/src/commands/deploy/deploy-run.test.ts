@@ -234,6 +234,7 @@ describe("deploy run", () => {
       signature: "sig-deploy",
       cost: 1_000_000_000,
       upgraded: false,
+      path: "own_sol",
       cluster: "devnet",
     });
     expect(PgDeployRun.state.step).toBeNull();
@@ -251,6 +252,7 @@ describe("deploy run", () => {
       signature: "sig-deploy",
       cost: undefined,
       upgraded: false,
+      path: "own_sol",
       cluster: "devnet",
     });
   });

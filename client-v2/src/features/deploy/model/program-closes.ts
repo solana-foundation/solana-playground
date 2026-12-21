@@ -1,17 +1,15 @@
 import { fetchPayer } from "@/commands/deploy/deploy-path";
 import { isDevnet } from "@/entities/cluster";
-import {
-  fetchClosingDateWith,
-  fetchProgramStateWith,
-  getKoraConfig,
-} from "@/features/deploy";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, toError } from "@/shared/lib/logger";
+import type { Disposable } from "@/utils";
+import { PgCommand, PgConnection, PgProgramInfo } from "@/utils";
+import { PgCallHistory } from "@/views/flow/state/call-history";
 
-import type { Disposable } from "../../../utils";
-import { PgCommand, PgConnection, PgProgramInfo } from "../../../utils";
-import { PgCallHistory } from "./call-history";
+import { fetchClosingDateWith } from "./closes";
+import { getKoraConfig } from "./kora/config";
+import { fetchProgramStateWith } from "./path";
 
-const log = createLogger("flow:program-closes");
+const log = createLogger("deploy:program-closes");
 
 interface ClosingDate {
   programId: string;
@@ -20,7 +18,7 @@ interface ClosingDate {
 }
 
 /**
- * When the open project's Kora program closes (design D7), read from its
+ * When the open project's Kora program closes, read from its
  * latest transaction: when the stage opens on it, after a deploy and after a
  * call the Interact stage sends, never on a timer. Held only for a program on
  * devnet whose upgrade authority is the deployer's payer.
@@ -40,13 +38,14 @@ export class PgProgramCloses {
   /** Read the date again; a read overtaken by a newer one is dropped */
   static async refresh(): Promise<void> {
     if (!getKoraConfig().isEnabled) return;
+    // Every refresh overtakes the reads before it, the cleared ones too
+    const read = ++PgProgramCloses._read;
     const program = PgProgramInfo.pk;
     if (!isDevnet(PgConnection.cluster ?? undefined) || !program) {
       PgProgramCloses._set(undefined);
       return;
     }
     const programId = program.toBase58();
-    const read = ++PgProgramCloses._read;
     try {
       const connection = PgConnection.current;
       const state = await fetchProgramStateWith(connection)(program);
@@ -62,7 +61,7 @@ export class PgProgramCloses {
       );
     } catch (e) {
       log.warn("could not read the program's closing date", {
-        context: { error: String(e) },
+        context: { error: toError(e).message },
       });
     }
   }

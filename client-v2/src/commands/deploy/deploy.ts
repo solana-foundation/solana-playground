@@ -982,6 +982,7 @@ const processDeploy = async (
     signature: signature ?? undefined,
     cost,
     upgraded: programExists,
+    path: "own_sol",
     cluster,
   };
 

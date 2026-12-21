@@ -50,8 +50,9 @@ See [proposal.md](proposal.md) for why. What shapes the approach:
 
 **Goals:**
 
-- The Kora flow reuses today's pacing helpers and progress, and changes
-  neither `processDeploy` nor `BpfLoaderUpgradeable.loadBuffer`.
+- The Kora flow reuses today's pacing helpers and progress, and leaves
+  `BpfLoaderUpgradeable.loadBuffer` as it is. `processDeploy` changes only to
+  share the binary checks and to drop its extend where SIMD-0433 is active.
 - The deployer's calls go through one object, so a new address or transport
   changes one place.
 - Every rule in `client-v2-kora-deploy` is testable without the network,

@@ -17,18 +17,15 @@ import type { DeployResult } from "./run";
 export const processKoraDeploy = async (
   signal: AbortSignal
 ): Promise<DeployResult> => {
-  if (!PgProgramInfo.importedProgram && !PgProgramInfo.uuid) {
-    throw new Error("The program is not built.");
-  }
+  const imported = PgProgramInfo.importedProgram?.bytes;
+  const { uuid } = PgProgramInfo;
+  const source = imported ? { imported } : uuid ? { uuid } : undefined;
+  if (!source) throw new Error("The program is not built.");
   // The run keeps the connection it starts with, as `processDeploy` does, and
   // the binary is checked on it: a refused binary stops here, before the
   // paymaster pays for a buffer
   const connection = PgConnection.current;
-  const imported = PgProgramInfo.importedProgram?.bytes;
-  const bytes = await fetchDeployableBytesFor(
-    connection,
-    imported ? { imported } : { uuid: PgProgramInfo.uuid! }
-  );
+  const bytes = await fetchDeployableBytesFor(connection, source);
   const programKeypair = PgProgramInfo.kp;
   if (!programKeypair) {
     throw new Error(
@@ -38,7 +35,7 @@ export const processKoraDeploy = async (
   const wallet = PgWallet.current;
   if (!wallet) throw new Error("Connect a wallet to deploy.");
 
-  const result = await runKoraDeployWithQuotaWith({
+  return runKoraDeployWithQuotaWith({
     transport: getBuildTransport(),
     connection,
     bufferConnection: PgConnection.getReadBufferConnection(connection),
@@ -47,5 +44,4 @@ export const processKoraDeploy = async (
       PgTerminal.println(line);
     },
   })({ programKeypair, bytes, signal });
-  return { ...result, path: "kora" };
 };

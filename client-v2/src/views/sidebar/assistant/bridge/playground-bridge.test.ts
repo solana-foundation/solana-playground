@@ -33,22 +33,11 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   wallet: undefined as undefined | { isPg?: boolean },
   isKora: false,
-  /** Whether `execute` ran inside `withDefaultDeployPath` */
-  ranWithDefaultPath: false,
+  /** What the path of no pick answers: a path, or a refusal */
+  defaultPath: { path: "kora" } as { path: "kora" | "own_sol" } | Error,
 }));
 
-vi.mock("../../../../commands/deploy/deploy-path", () => ({
-  isDefaultPathKora: async () => mocks.isKora,
-  withDefaultDeployPath: async (run: () => Promise<unknown>) => {
-    mocks.ranWithDefaultPath = true;
-    try {
-      return await run();
-    } finally {
-      mocks.ranWithDefaultPath = false;
-    }
-  },
-}));
-
+// The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
 vi.mock("../../../../utils", () => ({
   PgBlockExplorer: {},
   PgCommand: { deploy: { execute: mocks.execute } },
@@ -70,15 +59,31 @@ vi.mock("../../../../utils", () => ({
     },
   },
 }));
-vi.mock("../../../../commands/deploy/estimate", () => ({
-  estimateDeployCostWithin: async () => 1_420_000_000,
-}));
-vi.mock("./build-output", () => ({
-  PgBuildOutput: {},
-  stripKnownNoise: (s: string) => s,
-}));
-
+import * as deployPath from "../../../../commands/deploy/deploy-path";
+import * as estimate from "../../../../commands/deploy/estimate";
 import { realBridge } from "./playground-bridge";
+
+beforeEach(() => {
+  vi.spyOn(deployPath, "isDefaultPathKora").mockImplementation(
+    async () => mocks.isKora
+  );
+  vi.spyOn(deployPath, "resolveDefaultDeployPath").mockImplementation(
+    async () => {
+      if (mocks.defaultPath instanceof Error) throw mocks.defaultPath;
+      return {
+        path: mocks.defaultPath.path,
+        state: { kind: "absent" },
+      };
+    }
+  );
+  vi.spyOn(estimate, "estimateDeployCostWithin").mockResolvedValue(
+    1_420_000_000
+  );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("realBridge", () => {
   /** What the explorer holds, which autosave updates about 500 ms after typing */
@@ -214,17 +219,23 @@ describe("realBridge.deploy", () => {
     mocks.execute.mockReset();
   });
 
-  it("runs the deploy command with the path of no pick", async () => {
-    let ranWithDefaultPath = false;
-    mocks.execute.mockImplementation(async () => {
-      ranWithDefaultPath = mocks.ranWithDefaultPath;
-      return { signature: "sig" };
-    });
+  it("runs the deploy command forced onto the path of no pick", async () => {
+    mocks.defaultPath = { path: "kora" };
+    mocks.execute.mockResolvedValue({ signature: "sig" });
 
     // The program id read after the run is not the case's concern
     await realBridge.deploy().catch(() => {});
 
-    expect(ranWithDefaultPath).toBe(true);
+    expect(mocks.execute).toHaveBeenCalledWith("--kora");
+  });
+
+  it("runs the bare command on a refused path, so the command prints the refusal", async () => {
+    mocks.defaultPath = new Error("refused");
+    mocks.execute.mockResolvedValue({ signature: "sig" });
+
+    await realBridge.deploy().catch(() => {});
+
+    expect(mocks.execute).toHaveBeenCalledWith();
   });
 
   it("refuses while another deploy runs, without pausing it", async () => {

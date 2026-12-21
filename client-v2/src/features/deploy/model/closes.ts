@@ -30,8 +30,8 @@ export type ClosingDateConnection = Pick<Connection, "getSignaturesForAddress">;
 
 /**
  * When a Kora program closes, in epoch milliseconds: the `blockTime` of its
- * latest transaction plus 7 days, the reading the deployer's reaper makes
- * (design D7). `undefined` while the program has no transaction or the
+ * latest transaction plus 7 days, the reading the deployer's reaper makes.
+ * `undefined` while the program has no transaction or the
  * cluster gave the latest none a time. Read at `confirmed`, so a deploy or a
  * call that just landed moves the date without waiting to be finalized.
  *
@@ -72,9 +72,6 @@ export const trackClosingWarnedFor = (programId: string) => {
   warnedPrograms.add(programId);
   deployTelemetry.track("deploy_closing_warned", {});
 };
-
-/** The session's memory of warnings, cleared by tests */
-export const resetClosingWarnings = () => warnedPrograms.clear();
 
 if (import.meta.vitest) {
   const { describe, it, expect, vi } = import.meta.vitest;

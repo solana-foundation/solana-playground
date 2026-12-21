@@ -22,6 +22,14 @@ import BaseDeploy from "./BaseDeploy";
 import type { DeployView } from "./deploy-view";
 import { IDLE_VIEW } from "./deploy-view";
 
+// `utils/settings.ts` reads this boot-time global as the `utils` barrel loads,
+// which `@/features/deploy` reaches through its connected stage modules
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
+
 const GUIDE = "Build the IDL locally";
 
 // eslint-disable-next-line unicorn/no-null -- a stored record writes an absent signature as null

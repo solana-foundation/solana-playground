@@ -5,6 +5,7 @@ import {
 } from "@/commands/deploy/pacing";
 import { createLogger, toError } from "@/shared/lib/logger";
 
+import { BUFFER_METADATA_LEN } from "./instructions";
 import { KoraRefusedError } from "./transport";
 
 const log = createLogger("deploy:kora-writer");
@@ -65,9 +66,6 @@ const MAX_STALLED_ROUNDS = 5;
 const MAX_BUFFER_READS = 30;
 const BUFFER_READ_INTERVAL_MS = 1000;
 
-/** `UpgradeableLoaderState::size_of_buffer_metadata()`: where a buffer's program bytes start */
-const METADATA_LEN = 37;
-
 /** What the writer needs of the world; the flow binds them to a transport and a connection */
 export interface BufferWriterDeps {
   /** Send the write of `bytes` at `offset`, and answer its signature once the deployer sent it */
@@ -83,10 +81,12 @@ export interface BufferWriterDeps {
 
 /**
  * A deployer answer that retrying cannot change: a rejected transaction or a
- * usage limit. A deployer that did not answer is worth another try.
+ * usage limit. A rate limit and a deployer that did not answer are worth
+ * another try, slower.
  */
 const isFinal = (e: unknown): e is KoraRefusedError =>
-  e instanceof KoraRefusedError && e.kind !== "unreachable";
+  e instanceof KoraRefusedError &&
+  (e.kind === "rejected" || e.kind === "usage-limit");
 
 /**
  * Write `bytes` into the buffer through the deployer: plain `Write`s, paced as
@@ -214,8 +214,8 @@ export const writeBufferWith =
           (i) =>
             !sliceAt(i).equals(
               onChain.subarray(
-                METADATA_LEN + i * KORA_WRITE_CHUNK_SIZE,
-                METADATA_LEN + (i + 1) * KORA_WRITE_CHUNK_SIZE
+                BUFFER_METADATA_LEN + i * KORA_WRITE_CHUNK_SIZE,
+                BUFFER_METADATA_LEN + (i + 1) * KORA_WRITE_CHUNK_SIZE
               )
             )
         );

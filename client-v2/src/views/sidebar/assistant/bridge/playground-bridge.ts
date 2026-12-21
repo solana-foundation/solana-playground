@@ -6,7 +6,7 @@ import {
 import { type Cluster, getKnownCluster } from "@/entities/cluster";
 import { networkInSentence } from "@/features/deploy";
 import { merge3 } from "@/features/persistence/model/merge";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, toError } from "@/shared/lib/logger";
 
 import { estimateDeployCostWithin } from "../../../../commands/deploy/estimate";
 import {
@@ -373,13 +373,21 @@ export const realBridge: PlaygroundBridge = {
     // The command pauses or resumes a deploy that is already running and
     // returns nothing; that press deployed nothing, so it is not a success
     if (PgGlobal.deployState !== "ready") throw new Error(DEPLOY_BUSY);
-    // The path the stage would take with no pick, the one the card named
-    const { withDefaultDeployPath } = await import(
+    // The path the stage would take with no pick, the one the card named,
+    // forced by its flag. A refusal runs the bare command, which prints it.
+    const { getPathFlag, resolveDefaultDeployPath } = await import(
       "../../../../commands/deploy/deploy-path"
     );
-    const result = await withDefaultDeployPath(() =>
-      PgCommand.deploy.execute()
+    const flags = await resolveDefaultDeployPath(undefined).then(
+      ({ path }) => [getPathFlag(path)],
+      (e: unknown) => {
+        log.info("the default path was refused; the command reports it", {
+          context: { error: toError(e).message },
+        });
+        return [];
+      }
     );
+    const result = await PgCommand.deploy.execute(...flags);
     if (!result) throw new Error(DEPLOY_BUSY);
 
     // The program address is the stable thing to link to: an upgrade keeps

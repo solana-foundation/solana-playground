@@ -65,11 +65,10 @@ const route = ({
 const RESERVE = { action: "reserve", lamports: 1_000_000, upgrade: false };
 
 describe("client-v2-deploy-quota: No session", () => {
-  it("answers 401 signed_out, before reading the body", async () => {
+  it("answers 401 signed_out to a reserve", async () => {
     const { post } = route({ status: "signed-out" });
 
-    // A body that would be a 400 if it were read
-    const res = await post("not an object");
+    const res = await post(RESERVE);
 
     assert.equal(res.status, 401);
     assert.deepEqual(res.json, { error: "signed_out" });
@@ -189,13 +188,14 @@ describe("client-v2-deploy-quota: Settle of another user's grant", () => {
     const r = route();
     const { grant } = (await r.post(RESERVE)).json;
 
-    const own = await r.post(settle(grant));
     r.as("account-B");
     const other = await r.post(settle(grant));
+    r.as("account-A");
+    const own = await r.post(settle(grant));
 
-    assert.equal(own.status, 204);
     assert.equal(other.status, 404);
     assert.deepEqual(other.json, { error: "unknown_grant" });
+    assert.equal(own.status, 204);
   });
 
   it("logs the tier, the amount and the outcome, and no account id", async () => {

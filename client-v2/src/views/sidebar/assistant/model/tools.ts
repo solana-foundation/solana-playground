@@ -220,15 +220,15 @@ const projectTools = (bridge: PlaygroundBridge): ToolDefinition[] => [
   bindToolFor("deploy")(async () => {
     const hasConnectionChanged = bridge.watchConnection();
     const quote = await bridge.quoteDeploy();
-    const cost = quote.isKora
-      ? " It's free, paid by Kora."
-      : quote.cost === null
-      ? ""
-      : ` It costs about ${formatSol(quote.cost)} ${solOn(
-          quote.network
-        )} from ${
-          quote.playground ? "your Playground wallet" : "your wallet"
-        }.`;
+    let cost = "";
+    if (quote.isKora) {
+      cost = " It's free, paid by Kora.";
+    } else if (quote.cost !== null) {
+      const payer = quote.playground ? "your Playground wallet" : "your wallet";
+      cost = ` It costs about ${formatSol(quote.cost)} ${solOn(
+        quote.network
+      )} from ${payer}.`;
+    }
     const { id: approvalId, allowed } = await PgAssistant.requestApproval({
       type: "command",
       name: "deploy",

@@ -6,8 +6,9 @@
  * stable `userId` the Kora deployer counts its limits by, when the user's tier
  * allows the amount. `POST { action: "settle", grant, lamports, outcome }`
  * records what the deploy spent. The grant is a signed token, so no table
- * holds it; the check is advisory while the browser calls the deployer
- * directly. The account id never leaves here: the deployer sees only an HMAC.
+ * holds it. The check is advisory by design: the browser calls the public
+ * deployer directly, and the Solana Foundation protects it from abuse. The
+ * account id never leaves here: the deployer sees only an HMAC.
  *
  * Signed-in callers only, from our own site. The tier follows the GitHub
  * account's age, by the rule `/api/agent` applies.

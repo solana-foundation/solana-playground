@@ -2,17 +2,20 @@ import { lazy, Suspense, useEffect, useState } from "react";
 
 import { NETWORKS } from "@/constants";
 import { payingAccountName } from "@/entities/wallet";
-import { isSignInFailure, PgSession } from "@/features/auth";
+import { isSignInFailure, PgSession, useSignedIn } from "@/features/auth";
 import type { GuideFrom } from "@/features/cli-deploy";
 import { CliDeployGuide } from "@/features/cli-deploy";
 import {
   formatClosingDate,
   formatSol,
   isClosingSoonWith,
+  PgProgramCloses,
   PgStageDeploy,
   pickDeployPathFor,
   trackClosingWarnedFor,
+  useDeployPath,
   useDeployRun,
+  useProgramCloses,
   useStageDeploy,
 } from "@/features/deploy";
 import { fundFor } from "@/features/fund-wallet";
@@ -42,10 +45,8 @@ import {
 } from "../../../utils";
 import type { DeployRecord } from "../state/deploy-history";
 import { PgDeployHistory } from "../state/deploy-history";
-import { PgProgramCloses } from "../state/program-closes";
 import type { FlowState } from "../state/stage";
 import { PgFlow } from "../state/stage";
-import { useProgramCloses } from "../state/use-program-closes";
 import type { DeployDetails, DeployPayer } from "./BaseDeploy";
 import BaseDeploy from "./BaseDeploy";
 import { deployViewFor } from "./deploy-view";
@@ -56,7 +57,6 @@ import IdlActions, {
 } from "./IdlActions";
 import { loadKeyPanelWith } from "./lazy-key-panel";
 import { markIfToldByStage } from "./stage-failure";
-import { useDeployPath } from "./use-deploy-path";
 
 const log = createLogger("flow:deploy");
 
@@ -129,7 +129,7 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
   const deployState = useRenderOnChange(PgGlobal.onDidChangeDeployState);
   const networkHold = useNetworkHold();
   useRenderOnChange(PgConnection.onDidChangeCluster);
-  const deployPath = useDeployPath();
+  const deployPath = useDeployPath(useSignedIn() === true);
   const [ownCost, setOwnCost] = useState<string>();
 
   useEffect(() => {

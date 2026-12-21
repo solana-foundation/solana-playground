@@ -30,12 +30,12 @@ export const KORA_REGISTRY_PROGRAM_ID = new PublicKey(
 );
 
 /** `UpgradeableLoaderState::size_of_buffer_metadata()` */
-const BUFFER_METADATA_LEN = 37;
+export const BUFFER_METADATA_LEN = 37;
 
-/** `UpgradeableLoaderState::size_of_program()` */
-const PROGRAM_ACCOUNT_LEN = 36;
+/** `UpgradeableLoaderState::size_of_program()`: tag (4), program-data address (32) */
+export const PROGRAM_ACCOUNT_LEN = 36;
 
-/** `UpgradeableLoaderState::size_of_programdata_metadata()` */
+/** `UpgradeableLoaderState::size_of_programdata_metadata()`: tag (4), slot (8), authority option (1 + 32) */
 export const PROGRAM_DATA_METADATA_LEN = 45;
 
 /** `UpgradeableLoaderInstruction` variants, in declaration order (bincode: a little-endian `u32`) */

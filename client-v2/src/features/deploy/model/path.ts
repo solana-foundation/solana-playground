@@ -8,7 +8,11 @@ import { isDevnet } from "@/entities/cluster";
 import { createLogger } from "@/shared/lib/logger";
 import type { Disposable } from "@/utils";
 
-import { BPF_LOADER_UPGRADEABLE_ID } from "./kora/instructions";
+import {
+  BPF_LOADER_UPGRADEABLE_ID,
+  PROGRAM_ACCOUNT_LEN,
+  PROGRAM_DATA_METADATA_LEN,
+} from "./kora/instructions";
 
 const log = createLogger("deploy:path");
 
@@ -25,25 +29,32 @@ export type DeployPath = "kora" | "own_sol";
  *   account as it was (Agave `programs/bpf_loader/src/lib.rs`,
  *   `UpgradeableLoaderInstruction::Close` on a `ProgramData` account), so the
  *   id cannot be created again and cannot be deployed to.
- * - `deployed`: `authority` is the upgrade authority, `undefined` for an
- *   immutable program and for one no upgradeable loader owns;
- *   `programDataLen` is the length of its program-data account, `undefined`
- *   when it is not known.
+ * - `foreign`: the id holds an account that is no upgradeable program (another
+ *   owner, a buffer, or program data that does not read as such), so nothing
+ *   deploys to it.
+ * - `deployed`: an upgradeable program. `authority` is its upgrade authority,
+ *   `undefined` only for an immutable program; `programDataLen` is the length
+ *   of its program-data account.
  */
 export type ProgramState =
   | { kind: "absent" }
   | { kind: "closed" }
+  | { kind: "foreign" }
   | {
       kind: "deployed";
       authority: PublicKey | undefined;
-      programDataLen: number | undefined;
+      programDataLen: number;
     };
 
-/** The program-data account's header: tag (4), slot (8), authority option (1 + 32) */
-const PROGRAM_DATA_HEADER_LEN = 45;
+/** `UpgradeableLoaderState` tags, the first u32 of a loader v3 account */
+const PROGRAM_TAG = 2;
+const PROGRAM_DATA_TAG = 3;
 
-/** A program account: tag (4), program-data address (32) */
-const PROGRAM_ACCOUNT_LEN = 36;
+const readTag = (data: Uint8Array) =>
+  new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(
+    0,
+    true
+  );
 
 /** Where the authority option's flag sits in the program-data header */
 const AUTHORITY_FLAG_AT = 12;
@@ -80,30 +91,37 @@ export const fetchProgramStateWith =
     const account = await connection.getAccountInfo(program);
     if (!account) return { kind: "absent" };
 
-    const isLoaderV3 = account.owner.equals(BPF_LOADER_UPGRADEABLE_ID);
-    if (!isLoaderV3 || account.data.length < PROGRAM_ACCOUNT_LEN) {
-      return {
-        kind: "deployed",
-        authority: undefined,
-        programDataLen: undefined,
-      };
-    }
+    const isProgram =
+      account.owner.equals(BPF_LOADER_UPGRADEABLE_ID) &&
+      account.data.length >= PROGRAM_ACCOUNT_LEN &&
+      readTag(account.data) === PROGRAM_TAG;
+    if (!isProgram) return { kind: "foreign" };
 
-    const programData = new PublicKey(account.data.slice(4, 36));
+    const programData = new PublicKey(
+      account.data.slice(4, PROGRAM_ACCOUNT_LEN)
+    );
     const header = await connection.getAccountInfo(programData, {
-      dataSlice: { offset: 0, length: PROGRAM_DATA_HEADER_LEN },
+      dataSlice: { offset: 0, length: PROGRAM_DATA_METADATA_LEN },
     });
     if (!header) return { kind: "closed" };
+
+    const isProgramData =
+      header.owner.equals(BPF_LOADER_UPGRADEABLE_ID) &&
+      header.data.length >= PROGRAM_DATA_METADATA_LEN &&
+      readTag(header.data) === PROGRAM_DATA_TAG;
+    if (!isProgramData) return { kind: "foreign" };
 
     const programDataLen = await fetchProgramDataLenWith(connection)(
       programData,
       header
     );
+    // The program data went between the two reads
+    if (programDataLen === undefined) return { kind: "closed" };
     const hasAuthority = header.data[AUTHORITY_FLAG_AT] === 1;
     return {
       kind: "deployed",
       authority: hasAuthority
-        ? new PublicKey(header.data.slice(13, PROGRAM_DATA_HEADER_LEN))
+        ? new PublicKey(header.data.slice(13, PROGRAM_DATA_METADATA_LEN))
         : undefined,
       programDataLen,
     };
@@ -118,8 +136,12 @@ export interface DeployPathInput {
   /** Each caller says it: `features/deploy` may not import `features/auth` */
   isSignedIn: boolean;
   state: ProgramState;
-  /** The deployer's payer, from `getPayerSigner` */
-  payer: PublicKey;
+  /**
+   * The deployer's payer, from `getPayerSigner`; `undefined` when it did not
+   * answer, which a caller passes only for a program the wallet is the
+   * authority of
+   */
+  payer: PublicKey | undefined;
   /** The stage's pick for this project, `undefined` when it made none */
   pick: DeployPath | undefined;
 }
@@ -138,6 +160,9 @@ export const OWN_AUTHORITY_SENTENCE =
 export const CLOSED_PROGRAM_SENTENCE =
   "This program was closed, and its id cannot be used again. Create a new program id to deploy.";
 
+export const FOREIGN_ACCOUNT_SENTENCE =
+  "This program id holds an account that is not an upgradeable program, so nothing can deploy to it. Create a new program id to deploy.";
+
 const takes = (path: DeployPath): DeployPathAnswer => ({ kind: "path", path });
 
 const refuses = (sentence: string): DeployPathAnswer => ({
@@ -146,20 +171,25 @@ const refuses = (sentence: string): DeployPathAnswer => ({
 });
 
 /**
- * The one rule for a deploy's path (design D5). Own SOL unless the flag is on
- * and the cluster is devnet. Then a closed program is refused on either path;
- * an existing program follows its upgrade authority (the payer means Kora,
- * anything else own SOL) and a pick for the other path is refused; a new one
- * takes the pick, else Kora when signed in and own SOL when signed out.
+ * The one rule for a deploy's path. Own SOL unless the flag is on and the
+ * cluster is devnet. Then a closed program and an id holding something else
+ * are refused on either path; an existing program follows its upgrade
+ * authority (the payer means Kora, anything else own SOL) and a pick for the
+ * other path is refused; a new one takes the pick, else Kora when signed in
+ * and own SOL when signed out.
  */
 export const deployPathFor = (input: DeployPathInput): DeployPathAnswer => {
   if (!input.isFlagOn || !isDevnet(input.cluster)) return takes("own_sol");
 
   const state = input.state;
   if (state.kind === "closed") return refuses(CLOSED_PROGRAM_SENTENCE);
+  if (state.kind === "foreign") return refuses(FOREIGN_ACCOUNT_SENTENCE);
 
   if (state.kind === "deployed") {
-    const isKora = state.authority?.equals(input.payer) === true;
+    // An unknown payer comes only with the wallet as the authority (`resolveDeployPath`)
+    const isKora =
+      input.payer !== undefined &&
+      state.authority?.equals(input.payer) === true;
     if (isKora) {
       return input.pick === "own_sol"
         ? refuses(KORA_AUTHORITY_SENTENCE)
@@ -176,7 +206,7 @@ export const deployPathFor = (input: DeployPathInput): DeployPathAnswer => {
 
 /**
  * The stage's pick of a path per project, kept in memory for the session and
- * not persisted (design D5). A hook follows it through `onDidChange`.
+ * not persisted. A hook follows it through `onDidChange`.
  */
 const createPathPicks = () => {
   const picks = new Map<string, DeployPath>();
@@ -232,185 +262,200 @@ if (import.meta.vitest) {
     pick,
   });
 
-  describe("A build flag turns Kora deploys on", () => {
-    it("takes own SOL for a new program when the flag is off", () => {
-      const input = baseInput(absent);
-      expect(
-        deployPathFor({
-          isFlagOn: false,
-          cluster: input.cluster,
-          isSignedIn: true,
-          state: input.state,
-          payer: PAYER,
-          pick: "kora",
-        })
-      ).toEqual({ kind: "path", path: "own_sol" });
-    });
-
-    it("takes own SOL for a Kora program when the flag is off, with no refusal", () => {
-      expect(
-        deployPathFor({
-          isFlagOn: false,
-          cluster: "devnet",
-          isSignedIn: true,
-          state: authoredBy(PAYER),
-          payer: PAYER,
-          pick: undefined,
-        })
-      ).toEqual({ kind: "path", path: "own_sol" });
-    });
-
-    it("lets a closed program through to the own-SOL path when the flag is off", () => {
-      expect(
-        deployPathFor({
-          isFlagOn: false,
-          cluster: "devnet",
-          isSignedIn: true,
-          state: closed,
-          payer: PAYER,
-          pick: undefined,
-        })
-      ).toEqual({ kind: "path", path: "own_sol" });
-    });
-  });
-
-  describe("A new devnet program defaults to the Kora path", () => {
-    describe("First deploy on devnet", () => {
-      it("takes Kora when signed in and nothing was picked", () => {
-        expect(deployPathFor(baseInput(absent))).toEqual({
-          kind: "path",
-          path: "kora",
-        });
-      });
-
-      it("takes own SOL when the user picked it", () => {
-        expect(deployPathFor(picked(baseInput(absent), "own_sol"))).toEqual({
-          kind: "path",
-          path: "own_sol",
-        });
-      });
-    });
-
-    describe("Signed out", () => {
-      const signedOut = (pick: DeployPath | undefined): DeployPathInput => ({
-        isFlagOn: true,
-        cluster: "devnet",
-        isSignedIn: false,
-        state: absent,
-        payer: PAYER,
-        pick,
-      });
-
-      it("takes own SOL with no pick", () => {
-        expect(deployPathFor(signedOut(undefined))).toEqual({
-          kind: "path",
-          path: "own_sol",
-        });
-      });
-
-      it("takes Kora when the user picked it", () => {
-        expect(deployPathFor(signedOut("kora"))).toEqual({
-          kind: "path",
-          path: "kora",
-        });
-      });
-    });
-
-    describe("Testnet", () => {
-      it.each<[string, Cluster | undefined]>([
-        ["testnet", "testnet"],
-        ["mainnet", "mainnet"],
-        ["localnet", "localnet"],
-        ["a network of its own", undefined],
-      ])("takes own SOL on %s, whatever the pick", (_name, cluster) => {
-        for (const pick of ["kora", "own_sol", undefined] as const) {
-          expect(
-            deployPathFor({
-              isFlagOn: true,
-              cluster,
-              isSignedIn: true,
-              state: absent,
-              payer: PAYER,
-              pick,
-            })
-          ).toEqual({ kind: "path", path: "own_sol" });
-        }
-      });
-    });
-  });
-
-  describe("An upgrade keeps the path of the first deploy", () => {
-    describe("Upgrade of a Kora program", () => {
-      it("refuses a pick of own SOL with the paymaster sentence", () => {
+  describe("features/deploy/model/path", () => {
+    describe("A build flag turns Kora deploys on", () => {
+      it("takes own SOL for a new program when the flag is off", () => {
+        const input = baseInput(absent);
         expect(
-          deployPathFor(picked(baseInput(authoredBy(PAYER)), "own_sol"))
-        ).toEqual({
-          kind: "refused",
-          sentence:
-            "This program's upgrade authority is the Kora paymaster, so it upgrades through Kora. To pay with your own SOL, deploy it as a new program.",
-        });
+          deployPathFor({
+            isFlagOn: false,
+            cluster: input.cluster,
+            isSignedIn: true,
+            state: input.state,
+            payer: PAYER,
+            pick: "kora",
+          })
+        ).toEqual({ kind: "path", path: "own_sol" });
       });
 
-      it("takes Kora with no pick or a pick of Kora, signed out too", () => {
-        for (const pick of ["kora", undefined] as const) {
-          const input = baseInput(authoredBy(PAYER));
-          expect(
-            deployPathFor({
-              isFlagOn: true,
-              cluster: "devnet",
-              isSignedIn: false,
-              state: input.state,
-              payer: PAYER,
-              pick,
-            })
-          ).toEqual({ kind: "path", path: "kora" });
-        }
-      });
-    });
-
-    describe("Upgrade of an own-SOL program", () => {
-      it("refuses a pick of Kora with the wallet sentence", () => {
+      it("takes own SOL for a Kora program when the flag is off, with no refusal", () => {
         expect(
-          deployPathFor(picked(baseInput(authoredBy(WALLET)), "kora"))
-        ).toEqual({
-          kind: "refused",
-          sentence:
-            "This program's upgrade authority is your wallet, so it upgrades with your own SOL.",
+          deployPathFor({
+            isFlagOn: false,
+            cluster: "devnet",
+            isSignedIn: true,
+            state: authoredBy(PAYER),
+            payer: PAYER,
+            pick: undefined,
+          })
+        ).toEqual({ kind: "path", path: "own_sol" });
+      });
+
+      it("lets a closed program through to the own-SOL path when the flag is off", () => {
+        expect(
+          deployPathFor({
+            isFlagOn: false,
+            cluster: "devnet",
+            isSignedIn: true,
+            state: closed,
+            payer: PAYER,
+            pick: undefined,
+          })
+        ).toEqual({ kind: "path", path: "own_sol" });
+      });
+    });
+
+    describe("A new devnet program defaults to the Kora path", () => {
+      describe("First deploy on devnet", () => {
+        it("takes Kora when signed in and nothing was picked", () => {
+          expect(deployPathFor(baseInput(absent))).toEqual({
+            kind: "path",
+            path: "kora",
+          });
+        });
+
+        it("takes own SOL when the user picked it", () => {
+          expect(deployPathFor(picked(baseInput(absent), "own_sol"))).toEqual({
+            kind: "path",
+            path: "own_sol",
+          });
         });
       });
 
-      it("takes own SOL with no pick, signed in or not", () => {
-        expect(deployPathFor(baseInput(authoredBy(WALLET)))).toEqual({
-          kind: "path",
-          path: "own_sol",
+      describe("Signed out", () => {
+        const signedOut = (pick: DeployPath | undefined): DeployPathInput => ({
+          isFlagOn: true,
+          cluster: "devnet",
+          isSignedIn: false,
+          state: absent,
+          payer: PAYER,
+          pick,
+        });
+
+        it("takes own SOL with no pick", () => {
+          expect(deployPathFor(signedOut(undefined))).toEqual({
+            kind: "path",
+            path: "own_sol",
+          });
+        });
+
+        it("takes Kora when the user picked it", () => {
+          expect(deployPathFor(signedOut("kora"))).toEqual({
+            kind: "path",
+            path: "kora",
+          });
         });
       });
 
-      it("takes own SOL for an immutable program", () => {
-        expect(deployPathFor(baseInput(authoredBy(undefined)))).toEqual({
-          kind: "path",
-          path: "own_sol",
+      describe("Testnet", () => {
+        it.each<[string, Cluster | undefined]>([
+          ["testnet", "testnet"],
+          ["mainnet", "mainnet"],
+          ["localnet", "localnet"],
+          ["a network of its own", undefined],
+        ])("takes own SOL on %s, whatever the pick", (_name, cluster) => {
+          for (const pick of ["kora", "own_sol", undefined] as const) {
+            expect(
+              deployPathFor({
+                isFlagOn: true,
+                cluster,
+                isSignedIn: true,
+                state: absent,
+                payer: PAYER,
+                pick,
+              })
+            ).toEqual({ kind: "path", path: "own_sol" });
+          }
         });
       });
     });
-  });
 
-  describe("A closed program says so", () => {
-    describe("Reaped program", () => {
-      it.each<DeployPath | undefined>(["kora", "own_sol", undefined])(
-        "refuses with the closed sentence when the pick is %s",
-        (pick) => {
-          expect(deployPathFor(picked(baseInput(closed), pick))).toEqual({
+    describe("An upgrade keeps the path of the first deploy", () => {
+      describe("Upgrade of a Kora program", () => {
+        it("refuses a pick of own SOL with the paymaster sentence", () => {
+          expect(
+            deployPathFor(picked(baseInput(authoredBy(PAYER)), "own_sol"))
+          ).toEqual({
             kind: "refused",
             sentence:
-              "This program was closed, and its id cannot be used again. Create a new program id to deploy.",
+              "This program's upgrade authority is the Kora paymaster, so it upgrades through Kora. To pay with your own SOL, deploy it as a new program.",
+          });
+        });
+
+        it("takes Kora with no pick or a pick of Kora, signed out too", () => {
+          for (const pick of ["kora", undefined] as const) {
+            const input = baseInput(authoredBy(PAYER));
+            expect(
+              deployPathFor({
+                isFlagOn: true,
+                cluster: "devnet",
+                isSignedIn: false,
+                state: input.state,
+                payer: PAYER,
+                pick,
+              })
+            ).toEqual({ kind: "path", path: "kora" });
+          }
+        });
+      });
+
+      describe("Upgrade of an own-SOL program", () => {
+        it("refuses a pick of Kora with the wallet sentence", () => {
+          expect(
+            deployPathFor(picked(baseInput(authoredBy(WALLET)), "kora"))
+          ).toEqual({
+            kind: "refused",
+            sentence:
+              "This program's upgrade authority is your wallet, so it upgrades with your own SOL.",
+          });
+        });
+
+        it("takes own SOL with no pick, signed in or not", () => {
+          expect(deployPathFor(baseInput(authoredBy(WALLET)))).toEqual({
+            kind: "path",
+            path: "own_sol",
+          });
+        });
+
+        it("takes own SOL for an immutable program", () => {
+          expect(deployPathFor(baseInput(authoredBy(undefined)))).toEqual({
+            kind: "path",
+            path: "own_sol",
+          });
+        });
+      });
+    });
+
+    describe("A closed program says so", () => {
+      describe("Reaped program", () => {
+        it.each<DeployPath | undefined>(["kora", "own_sol", undefined])(
+          "refuses with the closed sentence when the pick is %s",
+          (pick) => {
+            expect(deployPathFor(picked(baseInput(closed), pick))).toEqual({
+              kind: "refused",
+              sentence:
+                "This program was closed, and its id cannot be used again. Create a new program id to deploy.",
+            });
+          }
+        );
+      });
+    });
+
+    describe("An id holding another account says so", () => {
+      it.each<DeployPath | undefined>(["kora", "own_sol", undefined])(
+        "refuses with the foreign sentence when the pick is %s",
+        (pick) => {
+          expect(
+            deployPathFor(picked(baseInput({ kind: "foreign" }), pick))
+          ).toEqual({
+            kind: "refused",
+            sentence:
+              "This program id holds an account that is not an upgradeable program, so nothing can deploy to it. Create a new program id to deploy.",
           });
         }
       );
     });
-  });
 
-  describe("features/deploy/model/path", () => {
     describe("fetchProgramStateWith", () => {
       const LOADER = BPF_LOADER_UPGRADEABLE_ID;
       const PROGRAM = new PublicKey(
@@ -538,7 +583,7 @@ if (import.meta.vitest) {
         );
       });
 
-      it("reads an account no upgradeable loader owns as deployed with no authority", async () => {
+      it("reads an account no upgradeable loader owns as foreign", async () => {
         const { connection } = holding(
           {
             [PROGRAM.toBase58()]: {
@@ -549,9 +594,52 @@ if (import.meta.vitest) {
           undefined
         );
         expect(await fetchProgramStateWith(connection)(PROGRAM)).toEqual({
-          kind: "deployed",
-          authority: undefined,
-          programDataLen: undefined,
+          kind: "foreign",
+        });
+      });
+
+      it("reads a loader buffer at the program id as foreign, by its tag", async () => {
+        // A buffer of 36 bytes or more has a program's length; its tag is 1
+        const buffer = new Uint8Array(64);
+        buffer[0] = 1;
+        const { connection, reads } = holding(
+          { [PROGRAM.toBase58()]: { owner: LOADER, data: buffer } },
+          undefined
+        );
+        expect(await fetchProgramStateWith(connection)(PROGRAM)).toEqual({
+          kind: "foreign",
+        });
+        expect(reads).toEqual([PROGRAM.toBase58()]);
+      });
+
+      it("reads a program whose program data does not carry its tag as foreign", async () => {
+        const notProgramData = header(PAYER);
+        notProgramData[0] = 1;
+        const { connection } = holding(
+          {
+            [PROGRAM.toBase58()]: programAccount(),
+            [PROGRAM_DATA.toBase58()]: { owner: LOADER, data: notProgramData },
+          },
+          100
+        );
+        expect(await fetchProgramStateWith(connection)(PROGRAM)).toEqual({
+          kind: "foreign",
+        });
+      });
+
+      it("reads a program whose program data another program owns as foreign", async () => {
+        const { connection } = holding(
+          {
+            [PROGRAM.toBase58()]: programAccount(),
+            [PROGRAM_DATA.toBase58()]: {
+              owner: new PublicKey("11111111111111111111111111111111"),
+              data: header(PAYER),
+            },
+          },
+          100
+        );
+        expect(await fetchProgramStateWith(connection)(PROGRAM)).toEqual({
+          kind: "foreign",
         });
       });
     });

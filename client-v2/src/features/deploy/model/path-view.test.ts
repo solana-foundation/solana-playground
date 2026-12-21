@@ -10,7 +10,7 @@ import {
 import { deployPathPicks } from "./path";
 import { pickDeployPathFor } from "./path-view";
 
-describe("client-v2-deploy: Pick events", () => {
+describe("pickDeployPathFor", () => {
   let sent: ReturnType<typeof memoryProvider>;
   beforeEach(() => {
     sent = memoryProvider();

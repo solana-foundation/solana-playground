@@ -1,11 +1,10 @@
 import type { NoParams } from "@/shared/lib/telemetry";
 import { createTracker } from "@/shared/lib/telemetry";
 
+import type { DeployPath } from "./path";
+
 /** The network a deploy went to, as `PgConnection.cluster` names it */
 export type DeployCluster = "mainnet" | "devnet" | "testnet" | "localnet";
-
-/** Who pays for a deploy: the Kora paymaster, or the user's own SOL */
-export type DeployTelemetryPath = "kora" | "own_sol";
 
 /** The step a deploy stopped at; `checks` is before anything was sent, `quota` is the Kora quota refusing it */
 export type DeployFailedStep =
@@ -24,25 +23,29 @@ type DeployEvents = {
   deploy_started: {
     cluster: DeployCluster;
     redeploy: boolean;
-    path: DeployTelemetryPath;
+    path: DeployPath;
   };
   /** A deploy started from the stage finished on `cluster`, paid by `path`. */
   deploy_succeeded: {
     cluster: DeployCluster;
     redeploy: boolean;
-    path: DeployTelemetryPath;
+    path: DeployPath;
   };
-  /** A deploy started from the stage stopped with an error at `step`, paid by `path`. */
+  /**
+   * A deploy started from the stage stopped with an error at `step`, paid by
+   * `path`. A deploy refused before its path is known sends none, as it sends
+   * no `deploy_started`.
+   */
   deploy_failed: {
     cluster: DeployCluster;
     step: DeployFailedStep;
-    path: DeployTelemetryPath;
+    path: DeployPath;
   };
   /**
-   * The user picked a path in the stage's "Change" menu (task 4.4 fires it);
-   * `redeploy` when the program is already on the cluster.
+   * The user picked a path in the stage's "Change" menu; `redeploy` when the
+   * program is already on the cluster.
    */
-  deploy_path_picked: { path: DeployTelemetryPath; redeploy: boolean };
+  deploy_path_picked: { path: DeployPath; redeploy: boolean };
   /**
    * The quota route refused a Kora deploy before any request to the deployer:
    * `signed_out` when there was no session, `over_allowance` when the rent
@@ -54,8 +57,8 @@ type DeployEvents = {
     tier: "newcomer" | "established" | "unknown";
   };
   /**
-   * The stage's warning that a Kora program closes soon showed (task 4.6
-   * fires it).
+   * The stage's warning that a Kora program closes soon showed, once per
+   * program and session.
    */
   deploy_closing_warned: NoParams;
   /**

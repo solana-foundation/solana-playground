@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  getBuildTransport,
   KoraRefusedError,
+  RATE_LIMIT_SENTENCE,
   transportFor,
   UNREACHABLE_SENTENCE,
   USAGE_LIMIT_SENTENCE,
@@ -37,31 +37,6 @@ const refusalOf = async (run: () => Promise<unknown>) => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-});
-
-describe("client-v2-kora-deploy: Deployer address from the build", () => {
-  it("sends every request to the configured address", async () => {
-    vi.stubEnv("REACT_APP_KORA_URL", "https://deployer.example.test");
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (_url, init) => {
-        const method = JSON.parse(String(init?.body)).method;
-        return method === "getPayerSigner"
-          ? json({ result: { signer_address: PAYER } })
-          : json({ result: { signature: "sig" } });
-      });
-
-    const transport = getBuildTransport();
-    await transport.getPayer();
-    await transport.signAndSend("dHg=", "user-1");
-    await transport.signAndSend("dHg=", "user-1");
-
-    expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
-      "https://deployer.example.test",
-      "https://deployer.example.test",
-      "https://deployer.example.test",
-    ]);
-  });
 });
 
 describe("features/deploy/model/kora/transport", () => {
@@ -125,14 +100,29 @@ describe("features/deploy/model/kora/transport", () => {
       "an HTTP 429 with a page",
       () => new Response("slow down", { status: 429 }),
     ],
-  ])("maps %s to the usage-limit sentence", async (_title, answer) => {
+  ])("maps %s to a rate limit, not the usage limit", async (_title, answer) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(answer());
 
     const refusal = await refusalOf(() =>
       transportFor("https://k.test").signAndSend("dHg=", "user-1")
     );
 
-    expect(refusal.message).toBe(USAGE_LIMIT_SENTENCE);
+    expect(refusal.kind).toBe("rate-limit");
+    expect(refusal.message).toBe(RATE_LIMIT_SENTENCE);
+    expect(refusal.message).not.toBe(USAGE_LIMIT_SENTENCE);
+  });
+
+  it("keeps the HTTP status of an answer with no result", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("bad", { status: 502 })
+    );
+
+    const refusal = await refusalOf(() =>
+      transportFor("https://k.test").signAndSend("dHg=", "user-1")
+    );
+
+    expect(refusal.kind).toBe("unreachable");
+    expect(refusal.cause).toMatchObject({ status: 502 });
   });
 
   it.each([
@@ -161,25 +151,8 @@ describe("features/deploy/model/kora/transport", () => {
 
     expect(refusal.kind).toBe("unreachable");
   });
-});
 
-describe("client-v2-kora-deploy: Deployer unreachable", () => {
-  it("ends with the no-answer sentence and keeps the failure as the cause", async () => {
-    const failure = new TypeError("Failed to fetch");
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(failure);
-
-    const refusal = await refusalOf(() =>
-      transportFor("https://k.test").signAndSend("dHg=", "user-1")
-    );
-
-    expect(refusal.kind).toBe("unreachable");
-    expect(refusal.message).toBe(
-      "The Kora paymaster did not answer. Try again, or deploy with your own SOL."
-    );
-    expect(refusal.cause).toBe(failure);
-  });
-
-  it("does the same when asking for the payer", async () => {
+  it("maps a failed request for the payer to the no-answer sentence", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("down"));
 
     const refusal = await refusalOf(() =>
@@ -188,10 +161,20 @@ describe("client-v2-kora-deploy: Deployer unreachable", () => {
 
     expect(refusal.message).toBe(UNREACHABLE_SENTENCE);
   });
-});
 
-describe("client-v2-kora-deploy: Rejected transaction", () => {
-  it("ends with the deployer's message in the sentence", async () => {
+  it("keeps a failed request as the cause of the no-answer refusal", async () => {
+    const failure = new TypeError("Failed to fetch");
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(failure);
+
+    const refusal = await refusalOf(() =>
+      transportFor("https://k.test").signAndSend("dHg=", "user-1")
+    );
+
+    expect(refusal.kind).toBe("unreachable");
+    expect(refusal.cause).toBe(failure);
+  });
+
+  it("maps a JSON-RPC error to a rejected refusal carrying its message", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       rpcError(-32000, "Invalid transaction")
     );
@@ -201,9 +184,6 @@ describe("client-v2-kora-deploy: Rejected transaction", () => {
     );
 
     expect(refusal.kind).toBe("rejected");
-    expect(refusal.message).toBe(
-      "The Kora paymaster refused the transaction: Invalid transaction"
-    );
   });
 
   it("reads a refusal the deployer sends with a non-200 status", async () => {

@@ -1,11 +1,19 @@
 import { createLogger, toError } from "@/shared/lib/logger";
 
 import type { ProgramState } from "../path";
-import { CLOSED_PROGRAM_SENTENCE, fetchProgramStateWith } from "../path";
+import {
+  CLOSED_PROGRAM_SENTENCE,
+  fetchProgramStateWith,
+  FOREIGN_ACCOUNT_SENTENCE,
+} from "../path";
 import { deployTelemetry } from "../telemetry";
 import type { KoraConnection, KoraDeployDeps, KoraDeployInput } from "./flow";
-import { runKoraDeployWith } from "./flow";
-import { PROGRAM_DATA_METADATA_LEN } from "./instructions";
+import { KoraUnconfirmedError, runKoraDeployWith } from "./flow";
+import {
+  BUFFER_METADATA_LEN,
+  PROGRAM_ACCOUNT_LEN,
+  PROGRAM_DATA_METADATA_LEN,
+} from "./instructions";
 import { KoraQuotaRefusedError } from "./quota-refused";
 
 const log = createLogger("deploy:kora-quota");
@@ -149,13 +157,12 @@ export const estimateKoraRentWith =
   async (input: { bytesLen: number; state: ProgramState }) => {
     const rent = (size: number) =>
       connection.getMinimumBalanceForRentExemption(size);
-    const buffer = await rent(37 + input.bytesLen);
+    const buffer = await rent(BUFFER_METADATA_LEN + input.bytesLen);
 
     if (input.state.kind === "deployed") {
       const programDataLen = input.state.programDataLen;
       const newLen = PROGRAM_DATA_METADATA_LEN + input.bytesLen;
-      // An unread length counts no growth
-      if (programDataLen === undefined || newLen <= programDataLen) {
+      if (newLen <= programDataLen) {
         return { reserved: buffer, kept: 0 };
       }
       const [grown, current] = await Promise.all([
@@ -166,8 +173,8 @@ export const estimateKoraRentWith =
     }
 
     const [programData, program] = await Promise.all([
-      rent(45 + input.bytesLen),
-      rent(36),
+      rent(PROGRAM_DATA_METADATA_LEN + input.bytesLen),
+      rent(PROGRAM_ACCOUNT_LEN),
     ]);
     return {
       reserved: buffer + programData + program,
@@ -190,6 +197,7 @@ export const runKoraDeployWithQuotaWith =
       input.programKeypair.publicKey
     );
     if (state.kind === "closed") throw new Error(CLOSED_PROGRAM_SENTENCE);
+    if (state.kind === "foreign") throw new Error(FOREIGN_ACCOUNT_SENTENCE);
 
     const rent = await estimateKoraRentWith(deps.connection)({
       bytesLen: input.bytes.length,
@@ -212,10 +220,12 @@ export const runKoraDeployWithQuotaWith =
       });
       return result;
     } catch (e) {
+      // A final transaction that may still land is counted as if it did
+      const mayHaveLanded = e instanceof KoraUnconfirmedError;
       await settleQuota({
         grant: quota.grant,
-        lamports: 0,
-        outcome: "failed",
+        lamports: mayHaveLanded ? rent.kept : 0,
+        outcome: mayHaveLanded ? "succeeded" : "failed",
       });
       throw e;
     }

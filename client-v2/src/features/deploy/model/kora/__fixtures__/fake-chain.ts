@@ -24,6 +24,10 @@ export const fakeChainFor = (endpoint: string) => {
   /** The loader instruction variant of each applied instruction, in order (`Write` is 1) */
   const variants: number[] = [];
   let slot = 0;
+  /** The block height `getBlockHeight` answers; past 1, every blockhash handed out has expired */
+  let blockHeight = 0;
+  /** Signatures devnet tells nothing of, as of a transaction lost on its way */
+  const unknownSignatures = new Set<string>();
 
   const hold = (address: PublicKey, held: Held) =>
     accounts.set(address.toBase58(), held);
@@ -181,9 +185,15 @@ export const fakeChainFor = (endpoint: string) => {
       lastValidBlockHeight: 1,
     })) as unknown as KoraConnection["getLatestBlockhash"],
     getMinimumBalanceForRentExemption: async (length: number) => length * 10,
-    getSignatureStatuses: (async () => ({
-      value: [{ confirmationStatus: "confirmed", err: undefined }],
+    getSignatureStatuses: (async (signatures: string[]) => ({
+      value: signatures.map((signature) =>
+        unknownSignatures.has(signature)
+          ? // eslint-disable-next-line unicorn/no-null -- the RPC answers `null` for a signature it does not know
+            null
+          : { confirmationStatus: "confirmed", err: undefined }
+      ),
     })) as unknown as KoraConnection["getSignatureStatuses"],
+    getBlockHeight: async () => blockHeight,
   };
 
   return {
@@ -222,7 +232,19 @@ export const fakeChainFor = (endpoint: string) => {
       programAccount.set(getProgramDataAddress(program).toBytes(), 4);
       hold(program, { owner: BPF_LOADER_UPGRADEABLE_ID, data: programAccount });
     },
+    /** A loader buffer at `address`: a program's owner, longer than a program account, with a buffer's tag */
+    seedBuffer: (address: PublicKey) => {
+      const buffer = new Uint8Array(37 + 64);
+      buffer[0] = 1;
+      hold(address, { owner: BPF_LOADER_UPGRADEABLE_ID, data: buffer });
+    },
     has: (address: PublicKey) => accounts.has(address.toBase58()),
+    /** Devnet tells nothing of `signature`, as of a transaction that never reached it */
+    forget: (signature: string) => unknownSignatures.add(signature),
+    /** Move the block height past every blockhash handed out, so a send devnet does not know has expired */
+    expireBlockhashes: () => {
+      blockHeight = 2;
+    },
     getProgramBinary: (program: PublicKey) =>
       heldAt(getProgramDataAddress(program))?.data.slice(45),
   };

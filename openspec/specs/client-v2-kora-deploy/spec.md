@@ -56,12 +56,17 @@ For a program that exists on devnet, the path SHALL follow its upgrade authority
 
 ### Requirement: The Kora path runs on devnet only
 
-The Kora deploy SHALL check the cluster of the connection it sends on before its first request and SHALL refuse any cluster but devnet with "Kora deploys run on devnet only.", sending nothing. The mainnet refusal of `mainnet-deploy-warning` SHALL still come first on mainnet.
+The Kora deploy SHALL check the cluster of the connection it sends on before its first request and SHALL refuse any cluster but devnet with "Kora deploys run on devnet only.", sending nothing. A custom RPC whose network cannot be read SHALL be refused with "Could not tell which network {endpoint} serves, so nothing was sent to the Kora paymaster. Check the RPC, or deploy with your own SOL.", sending nothing. The mainnet refusal of `mainnet-deploy-warning` SHALL still come first on mainnet.
 
 #### Scenario: Called on testnet
 
 - **WHEN** the Kora deploy starts on a connection whose cluster is testnet
 - **THEN** it ends with "Kora deploys run on devnet only." and no request reaches the deployer
+
+#### Scenario: Network not read
+
+- **WHEN** the Kora deploy starts on a custom RPC whose genesis hash cannot be read
+- **THEN** it ends with the sentence naming that RPC and no request reaches the deployer
 
 ### Requirement: A Kora deploy checks the binary before it spends the paymaster's SOL
 
@@ -130,16 +135,38 @@ Every `signAndSendTransaction` request of a Kora deploy SHALL carry, as `user_id
 
 ### Requirement: A failed Kora deploy returns the buffer's rent
 
-When a Kora deploy fails or is stopped after its buffer exists and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success.
+When a Kora deploy fails or is stopped after its buffer may exist (from the send of the buffer's create on) and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success. A buffer that does not exist is not closed. A close that fails SHALL be reported to the team, with the buffer's address.
+
+A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed.
 
 #### Scenario: Stopped while writing
 
 - **WHEN** the user stops a Kora deploy during the writes
 - **THEN** the buffer is closed through the paymaster and the terminal prints "Closed the unfinished buffer."
 
+#### Scenario: Create answer lost
+
+- **WHEN** the deployer's answer to the buffer's create is lost after the create landed, and the deploy fails
+- **THEN** the buffer is closed through the paymaster
+
+#### Scenario: Expired final transaction
+
+- **WHEN** the final deploy's blockhash expires before it lands, and the second send lands
+- **THEN** the deploy succeeds with the second send's signature
+
+#### Scenario: Unconfirmed final transaction
+
+- **WHEN** devnet tells nothing of the final deploy before the wait ends
+- **THEN** the deploy ends with the sentence naming its signature and the buffer is not closed
+
 ### Requirement: The deployer's refusals read as sentences
 
-A Kora deploy SHALL end on a refusal from the deployer with one sentence: for a usage limit, "The Kora paymaster's limit for your account is reached. Try again later, or deploy with your own SOL."; for a rejected transaction, "The Kora paymaster refused the transaction: {message}"; for no answer or a network failure, "The Kora paymaster did not answer. Try again, or deploy with your own SOL."
+A Kora deploy SHALL end on a refusal from the deployer with one sentence: for a usage limit, "The Kora paymaster's limit for your account is reached. Try again later, or deploy with your own SOL."; for a rejected transaction, "The Kora paymaster refused the transaction: {message}"; for no answer or a network failure, "The Kora paymaster did not answer. Try again, or deploy with your own SOL." A rate limit (the deployer's code -32030, or HTTP 429) SHALL NOT read as the usage limit: a buffer write it refuses SHALL be sent again, slower, and a step it ends SHALL end with "The Kora paymaster is busy. Try again in a minute, or deploy with your own SOL."
+
+#### Scenario: Rate-limited write
+
+- **WHEN** the deployer answers a buffer write with its rate-limit code
+- **THEN** the write is sent again and the deploy goes on
 
 #### Scenario: Deployer unreachable
 
@@ -158,6 +185,15 @@ With the flag on and the cluster devnet, a deploy whose program id belongs to a 
 #### Scenario: Reaped program
 
 - **WHEN** a deploy on devnet targets a program id whose program account the loader marks closed
+- **THEN** the deploy ends with that sentence and nothing is sent
+
+### Requirement: An id holding another account says so
+
+With the flag on and the cluster devnet, a deploy whose program id holds an account that is no upgradeable program (another owner, a buffer, or program data that does not read as such) SHALL end before any transaction, on either path, with "This program id holds an account that is not an upgradeable program, so nothing can deploy to it. Create a new program id to deploy." The account's type is read from its tag, never from its length alone.
+
+#### Scenario: Buffer at the program id
+
+- **WHEN** a deploy on devnet targets a program id that holds a loader buffer
 - **THEN** the deploy ends with that sentence and nothing is sent
 
 ### Requirement: A Kora program shows when it closes
@@ -185,12 +221,17 @@ From 2 days before the closing date, the stage bar's label SHALL read as a warni
 
 ### Requirement: The terminal picks the path with flags
 
-The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its path under the rules above; both together SHALL be refused with "Pick one of --kora and --own-sol.". Without either, the command SHALL take the stage's current pick, else the default path.
+The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its path under the rules above; `--kora` off devnet with the flag on SHALL be refused with "Kora deploys run on devnet only.", never fall back to own SOL; both together SHALL be refused with "Pick one of --kora and --own-sol.". Without either, the command SHALL take the stage's current pick, else the default path.
 
 #### Scenario: Both flags
 
 - **WHEN** the user runs `deploy --kora --own-sol`
 - **THEN** the terminal prints "Pick one of --kora and --own-sol." and nothing is sent
+
+#### Scenario: Kora flag on testnet
+
+- **WHEN** the flag is on and the user runs `deploy --kora` on testnet
+- **THEN** the terminal prints "Kora deploys run on devnet only." and nothing is sent
 
 ### Requirement: The assistant takes the default path
 

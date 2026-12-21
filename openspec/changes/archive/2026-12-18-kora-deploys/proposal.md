@@ -91,7 +91,9 @@ devnet with an empty wallet.
   - a new program id chosen automatically after the deployer closes an idle
     program (HOO-1786); this change only detects the closed program and says
     so;
-  - the own-SOL deploy flow (`processDeploy`), which does not change;
+  - reworking the own-SOL deploy flow (`processDeploy`): it changes only to
+    share the binary checks with the Kora path and to drop its extend step
+    where SIMD-0433 makes `Upgrade` resize the program data;
   - production: the flag stays off there until the product owners pick the
     default way.
 - Linear: HOO-3053 and its children HOO-1780, HOO-1781, HOO-1783, HOO-1786,

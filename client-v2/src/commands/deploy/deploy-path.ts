@@ -1,10 +1,11 @@
-import { PublicKey } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
 
 import { isDevnet } from "@/entities/cluster";
 import type { DeployPath, ProgramState } from "@/features/deploy";
 import {
   deployPathFor,
   deployPathPicks,
+  DEVNET_ONLY_SENTENCE,
   fetchProgramStateWith,
   getBuildTransport,
   getKoraConfig,
@@ -43,41 +44,6 @@ export const getFlaggedPath = (tokens: readonly string[] | undefined) => {
   return undefined;
 };
 
-/** Set while a caller deploys with no pick: see `withDefaultDeployPath` */
-let isPickIgnored = false;
-
-/**
- * Run `run`, a `deploy` command execution, with the path the stage would take
- * with no pick: the stage's pick for the project is not read, and the same
- * rules apply otherwise. The assistant and the tutorial deploy this way; the
- * terminal takes the pick.
- */
-export const withDefaultDeployPath = async <T>(run: () => Promise<T>) => {
-  isPickIgnored = true;
-  try {
-    return await run();
-  } finally {
-    isPickIgnored = false;
-  }
-};
-
-/**
- * Whether a deploy with no pick would take the Kora path, for a question put
- * to the user before it starts. A refusal answers `false`: the deploy ends
- * with its sentence, and a card promising Kora would be wrong.
- */
-export const isDefaultPathKora = async () => {
-  try {
-    const { path } = await withDefaultDeployPath(() =>
-      resolveDeployPath(undefined)
-    );
-    return path === "kora";
-  } catch (e) {
-    if (e instanceof TerminalLineError) return false;
-    throw e;
-  }
-};
-
 /** The paymaster's address, read once per session: it does not change */
 let cachedPayer: PublicKey | undefined;
 
@@ -88,63 +54,91 @@ export const fetchPayer = async () => {
 
 /**
  * The deploy's path, by the one rule of `deployPathFor`, read from the
- * program info, the connection and the session. Nothing is read from the
- * network when the flag is off or the cluster is not devnet.
+ * program info, the connection and the session, with the pick `pickOf`
+ * answers when the command forces none. Nothing is read from the network when
+ * the flag is off or the cluster is not devnet.
  *
- * @param command the path the command's flag forces, `undefined` for none;
- * without one the stage's pick for the project applies
+ * @param command the path the command's flag forces, `undefined` for none
  * @throws {TerminalLineError} with the sentence of a refusal: the flag is
- * off, a flag contradicts the authority, the program is closed
+ * off, `--kora` off devnet, a flag contradicts the authority, the id holds a
+ * closed program or another account
  */
-export const resolveDeployPath = async (
-  command: DeployPath | undefined
-): Promise<ResolvedDeployPath> => {
-  const absent: ProgramState = { kind: "absent" };
-  const isFlagOn = getKoraConfig().isEnabled;
-  if (!isFlagOn && command === "kora") {
-    throw new TerminalLineError(KORA_DISABLED_SENTENCE);
-  }
-
-  const cluster = PgConnection.cluster ?? undefined;
-  if (!isFlagOn || !isDevnet(cluster)) {
-    return { path: "own_sol", state: absent };
-  }
-
-  // A program with no keypair yet is not built, so devnet holds nothing of it
-  const program = PgProgramInfo.pk;
-  const state = program
-    ? await fetchProgramStateWith(PgConnection.current)(program)
-    : absent;
-
-  // The payer is asked only for a program that exists. A deployer that is
-  // down must not stop an upgrade the wallet is the authority of.
-  let payer = PublicKey.default;
-  if (state.kind === "deployed") {
-    try {
-      payer = await fetchPayer();
-    } catch (e) {
-      const wallet = PgWallet.current?.publicKey;
-      const isOwnAuthority =
-        wallet !== undefined && state.authority?.equals(wallet) === true;
-      if (!isOwnAuthority) throw e;
-      log.info("the paymaster did not answer; the wallet is the authority", {
-        context: { error: toError(e).message },
-      });
+const resolveDeployPathWith =
+  (pickOf: () => DeployPath | undefined) =>
+  async (command: DeployPath | undefined): Promise<ResolvedDeployPath> => {
+    const absent: ProgramState = { kind: "absent" };
+    const isFlagOn = getKoraConfig().isEnabled;
+    if (!isFlagOn && command === "kora") {
+      throw new TerminalLineError(KORA_DISABLED_SENTENCE);
     }
-  }
 
-  const answer = deployPathFor({
-    isFlagOn,
-    cluster,
-    isSignedIn: Boolean(PgSession.get()),
-    state,
-    payer,
-    pick:
-      command ??
-      (isPickIgnored
-        ? undefined
-        : deployPathPicks.get(PgExplorer.currentWorkspaceName ?? "")),
-  });
-  if (answer.kind === "refused") throw new TerminalLineError(answer.sentence);
-  return { path: answer.path, state };
+    const cluster = PgConnection.cluster ?? undefined;
+    if (isFlagOn && command === "kora" && !isDevnet(cluster)) {
+      throw new TerminalLineError(DEVNET_ONLY_SENTENCE);
+    }
+    if (!isFlagOn || !isDevnet(cluster)) {
+      return { path: "own_sol", state: absent };
+    }
+
+    // A program with no keypair yet is not built, so devnet holds nothing of it
+    const program = PgProgramInfo.pk;
+    const state = program
+      ? await fetchProgramStateWith(PgConnection.current)(program)
+      : absent;
+
+    // The payer is asked only for a program that exists. A deployer that is
+    // down must not stop an upgrade the wallet is the authority of; a
+    // read-only call before the checks is allowed (assignee, 2026-12-19).
+    let payer: PublicKey | undefined;
+    if (state.kind === "deployed") {
+      try {
+        payer = await fetchPayer();
+      } catch (e) {
+        const wallet = PgWallet.current?.publicKey;
+        const isOwnAuthority =
+          wallet !== undefined && state.authority?.equals(wallet) === true;
+        if (!isOwnAuthority) throw e;
+        log.info("the paymaster did not answer; the wallet is the authority", {
+          context: { error: toError(e).message },
+        });
+      }
+    }
+
+    const answer = deployPathFor({
+      isFlagOn,
+      cluster,
+      isSignedIn: Boolean(PgSession.get()),
+      state,
+      payer,
+      pick: command ?? pickOf(),
+    });
+    if (answer.kind === "refused") throw new TerminalLineError(answer.sentence);
+    return { path: answer.path, state };
+  };
+
+/** The path a deploy takes, with the stage's pick for the project when the command forces none */
+export const resolveDeployPath = resolveDeployPathWith(() =>
+  deployPathPicks.get(PgExplorer.currentWorkspaceName ?? "")
+);
+
+/** The path the stage would take with no pick: the assistant deploys this way */
+export const resolveDefaultDeployPath = resolveDeployPathWith(() => undefined);
+
+/** The `deploy` flag that forces `path` */
+export const getPathFlag = (path: DeployPath) =>
+  path === "kora" ? "--kora" : "--own-sol";
+
+/**
+ * Whether a deploy with no pick would take the Kora path, for a question put
+ * to the user before it starts. A refusal answers `false`: the deploy ends
+ * with its sentence, and a card promising Kora would be wrong.
+ */
+export const isDefaultPathKora = async () => {
+  try {
+    const { path } = await resolveDefaultDeployPath(undefined);
+    return path === "kora";
+  } catch (e) {
+    if (e instanceof TerminalLineError) return false;
+    throw e;
+  }
 };

@@ -13,6 +13,14 @@ import type { BaseDeployProps } from "./BaseDeploy";
 import BaseDeploy from "./BaseDeploy";
 import { IDLE_VIEW } from "./deploy-view";
 
+// `utils/settings.ts` reads this boot-time global as the `utils` barrel loads,
+// which `@/features/deploy` reaches through its connected stage modules
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
+
 const IDLE_RUN: DeployRunState = {
   // eslint-disable-next-line unicorn/no-null -- `DeployRunState.step` is `null` while no deploy runs
   step: null,

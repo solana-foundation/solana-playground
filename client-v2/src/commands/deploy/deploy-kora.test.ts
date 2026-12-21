@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as deploySlice from "@/features/deploy";
 
 import { PgProgramInfo, PgServer } from "../../utils";
 import { PgServerError } from "../../utils/server-error";
@@ -16,18 +18,11 @@ const sbpf = (version: number) => {
 
 /** What reached the Kora run: the grant's reserve and every request come after this */
 const kora = vi.hoisted(() => ({
-  run: vi.fn(async () => ({ signature: "sig", lamports: 1 })),
+  run: vi.fn(),
   deps: vi.fn(),
 }));
 
-vi.mock("@/features/deploy", () => ({
-  getBuildTransport: () => ({}),
-  runKoraDeployWithQuotaWith: (deps: unknown) => {
-    kora.deps(deps);
-    return kora.run;
-  },
-}));
-
+// The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
 vi.mock("../../utils", () => {
   // SIMD-0500's feature account: active (an `Option<u64>` that is `Some`)
   const connection = {
@@ -52,10 +47,28 @@ vi.mock("../../utils", () => {
 
 const signal = new AbortController().signal;
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("A Kora deploy checks the binary before it spends the paymaster's SOL", () => {
   beforeEach(() => {
-    kora.run.mockClear();
-    kora.deps.mockClear();
+    kora.run.mockResolvedValue({
+      signature: "sig",
+      cost: 0,
+      upgraded: false,
+      path: "kora",
+      cluster: "devnet",
+    });
+    vi.spyOn(deploySlice, "getBuildTransport").mockReturnValue(
+      {} as ReturnType<typeof deploySlice.getBuildTransport>
+    );
+    vi.spyOn(deploySlice, "runKoraDeployWithQuotaWith").mockImplementation(
+      (deps) => {
+        kora.deps(deps);
+        return kora.run;
+      }
+    );
     PgProgramInfo.uuid = "build-1";
     // eslint-disable-next-line unicorn/no-null -- `PgProgramInfo.importedProgram` is `null` without an import
     PgProgramInfo.importedProgram = null;
@@ -99,7 +112,9 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
       const error = await processKoraDeploy(signal).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(TerminalLineError);
       expect(error).not.toBeInstanceOf(RebuildNeededError);
-      expect((error as Error).message).toContain("`cargo build-sbf`");
+      expect((error as Error).message).toContain(
+        "`.so` that `cargo build-sbf` writes"
+      );
       expect(kora.run).not.toHaveBeenCalled();
     });
   });
@@ -111,6 +126,6 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
     expect(kora.run).toHaveBeenCalledWith(
       expect.objectContaining({ bytes, signal })
     );
-    expect(result.path).toBe("kora");
+    expect(result.signature).toBe("sig");
   });
 });

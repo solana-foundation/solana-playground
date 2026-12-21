@@ -85,6 +85,35 @@ describe("features/deploy/model/kora/writer", () => {
     );
   });
 
+  it("sends a rate-limited chunk again instead of ending the deploy", async () => {
+    const bytes = Uint8Array.from({ length: 1000 }, (_, i) => i % 5);
+    const buffer = bufferOf(bytes.length);
+    let sends = 0;
+
+    await writeBufferWith({
+      send: async (chunk) => {
+        sends++;
+        if (sends === 1) {
+          throw new KoraRefusedError("rate-limit", {
+            message: "busy",
+            cause: undefined,
+          });
+        }
+        buffer.write(chunk);
+        return "sig";
+      },
+      confirm: async () => undefined,
+      fetchBufferData: async () => buffer.data,
+      onProgress: noop,
+      signal: new AbortController().signal,
+    })(bytes);
+
+    expect(sends).toBeGreaterThan(1);
+    expect(Buffer.from(buffer.data.subarray(METADATA_LEN))).toEqual(
+      Buffer.from(bytes)
+    );
+  });
+
   it("ends with the deployer's refusal when retrying cannot help", async () => {
     const refusal = new KoraRefusedError("usage-limit", {
       message: "limit",
