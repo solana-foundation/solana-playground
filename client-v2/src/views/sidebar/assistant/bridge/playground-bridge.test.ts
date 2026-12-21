@@ -8,9 +8,6 @@ const { model, explorer } = vi.hoisted(() => {
     uri: { path: "/project/src/lib.rs" },
     text: "",
     getValue: () => buffer.text,
-    setValue: (text: string) => {
-      buffer.text = text;
-    },
   };
   const pgExplorer = {
     convertToFullPath: (path: string) => path,
@@ -21,16 +18,14 @@ const { model, explorer } = vi.hoisted(() => {
     editorBuffers: {
       read: (path: string) =>
         path === "/project/src/lib.rs" ? buffer.text : undefined,
-      write: () => {},
+      write: vi.fn((path: string, content: string) => {
+        if (path === "/project/src/lib.rs") buffer.text = content;
+      }),
       discard: () => {},
     },
   };
   return { model: buffer, explorer: pgExplorer };
 });
-
-vi.mock("monaco-editor", () => ({
-  editor: { getModels: () => [model] },
-}));
 
 const mocks = vi.hoisted(() => ({
   cluster: "devnet" as string | undefined,
@@ -112,6 +107,27 @@ describe("realBridge", () => {
       await realBridge.applyPatch({ path: PATH, content: "patched" });
 
       expect(model.text).toBe("patched");
+    });
+
+    // Edits, not `setValue` (HOO-3223, see `shrink-under-viewport.test.ts`)
+    it("writes the editor through its buffers", async () => {
+      explorer.createItem.mockResolvedValue(undefined);
+
+      await realBridge.applyPatch({ path: PATH, content: "patched" });
+
+      expect(explorer.editorBuffers.write).toHaveBeenCalledExactlyOnceWith(
+        PATH,
+        "patched"
+      );
+    });
+
+    it("leaves the editor alone when it already holds the patch", async () => {
+      model.text = "patched";
+      explorer.createItem.mockResolvedValue(undefined);
+
+      await realBridge.applyPatch({ path: PATH, content: "patched" });
+
+      expect(explorer.editorBuffers.write).not.toHaveBeenCalled();
     });
 
     it("folds in a line typed during the write", async () => {

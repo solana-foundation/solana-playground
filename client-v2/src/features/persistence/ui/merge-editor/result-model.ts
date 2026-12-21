@@ -129,16 +129,22 @@ export class MergeResult {
         ],
         () => null
       );
-      model.pushStackElement();
       // The file's text is the truth, and the edit came from it, so the
       // model can only disagree by more than its own line breaks if the two
-      // had drifted apart: then it is set whole, which costs the undo stack.
+      // had drifted apart: then the whole text is replaced, in the same step.
       // Line breaks alone are expected: the model holds one kind, and a
       // file whose copies mix them is asked about whole (`mixesLineBreaks`),
-      // where the file keeps each side's bytes for Apply.
+      // where the file keeps each side's bytes for Apply. An edit, not
+      // `setValue` (HOO-3223, see `shrink-under-viewport.test.ts`)
       if (!this._holds(this._file.result)) {
-        model.setValue(this._file.result);
+        model.pushEditOperations(
+          [],
+          [{ range: model.getFullModelRange(), text: this._file.result }],
+          // eslint-disable-next-line unicorn/no-null -- Monaco's "no selection to restore"
+          () => null
+        );
       }
+      model.pushStackElement();
     } finally {
       this._applying = false;
     }
@@ -241,6 +247,29 @@ if (import.meta.vitest) {
       );
       return { model, result, changes, hunk: () => file.hunks[0].hunk };
     };
+
+    describe("MergeResult write", () => {
+      // Never `setValue` on the pane's model (HOO-3223, see `shrink-under-viewport.test.ts`)
+      it("puts the file's text back with an edit when the model has drifted from it", async () => {
+        const file = conflict();
+        const model = monaco.editor.createModel(
+          `drifted\n${file.result}`,
+          undefined,
+          monaco.Uri.from({ scheme: "pg-merge", path: "result/drifted" })
+        );
+        models.push(model);
+        const result = new MergeResult(file, model, () => {});
+        const setValue = vi.spyOn(model, "setValue");
+
+        expect(result.decide(0, "right", "take")).toBe(true);
+
+        expect(setValue).not.toHaveBeenCalled();
+        expect(model.getValue()).toBe("a\ntheirs\nc");
+        // One step of undo, back to what the model held
+        await undo(model);
+        expect(model.getValue()).toBe("drifted\na\nb\nc");
+      });
+    });
 
     describe("MergeResult undo", () => {
       it("undoes a take alone when a dismissal that changed no text came before it", async () => {

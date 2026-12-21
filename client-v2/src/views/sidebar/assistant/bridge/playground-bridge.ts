@@ -326,19 +326,17 @@ export const realBridge: PlaygroundBridge = {
      * old text. So a patch applied to the file the user is looking at would be
      * saved correctly and stay invisible until a reload.
      *
-     * Setting the model's value also gives the user a normal editor undo.
+     * Through the editor's buffers, which write it as one undo step of edits,
+     * not `setValue` (HOO-3223, see `shrink-under-viewport.test.ts`).
      */
-    const monaco = await import("monaco-editor");
-    const model = monaco.editor
-      .getModels()
-      .find((m) => m.uri.path === fullPath);
-    if (!model) return;
-    const live = model.getValue();
+    const buffers = PgExplorer.editorBuffers;
+    const live = buffers?.read(fullPath);
+    if (live === undefined) return;
     const text =
       buffered === undefined || live === buffered
         ? content
         : foldTyping({ base: buffered, typed: live, content });
-    if (live !== text) model.setValue(text);
+    if (live !== text) buffers?.write(fullPath, text);
   },
 
   async deleteFile(path) {
