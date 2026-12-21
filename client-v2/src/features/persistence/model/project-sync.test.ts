@@ -2364,6 +2364,33 @@ describe("a project over a sync limit", () => {
     });
   }
 
+  it("reports a server failure once, until an upload is accepted, however often it is tried", async () => {
+    // The editor tries an `unsent` upload again every two minutes, and an
+    // outage reported every time would be one event per tab per attempt
+    await agreedOn("p1", "mine", many(2));
+    clearFailures();
+    answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
+    for (const count of [3, 4, 5]) {
+      expect(
+        await PgProjectSync.push("p1", { files: many(count) }, "mine")
+      ).toBe("unsent");
+    }
+    expect(getFailures().map(({ what }) => what)).toEqual([
+      "push project p1: HTTP 503",
+    ]);
+
+    answering(() => ({ ok: true, json: async () => ({ updatedAt: "t2" }) }));
+    expect(await PgProjectSync.push("p1", { files: many(6) }, "mine")).toBe(
+      "ok"
+    );
+    answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
+    await PgProjectSync.push("p1", { files: many(7) }, "mine");
+    expect(getFailures().map(({ what }) => what)).toEqual([
+      "push project p1: HTTP 503",
+      "push project p1: HTTP 503",
+    ]);
+  });
+
   it("answers a failure of our own as skipped, not unsent: it would only fail again", async () => {
     await agreedOn("p1", "mine", many(2));
     answering(() => {

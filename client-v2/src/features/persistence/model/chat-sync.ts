@@ -2151,7 +2151,7 @@ if (import.meta.vitest) {
         ]);
       });
 
-      it("keeps a thread whose read is still out at its time limit, and reports it", async () => {
+      it("keeps a thread whose read is still out at its time limit, and records it", async () => {
         await signedIn();
         await PgChatStorage.write(threadId, [item(1)]);
         // The limit in the test's hands: `AbortSignal.timeout` keeps real time

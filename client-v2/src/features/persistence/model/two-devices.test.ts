@@ -607,6 +607,31 @@ describe("an upload that ran out of time", () => {
     expect(await syncMarkerOf(HELLO.id, HELLO.name)).toBeUndefined();
   });
 
+  it("is owed, not settled, when the merge a refusal starts cannot upload what it merged", async () => {
+    await inSyncThenEdited();
+    otherDeviceWroteFiles(HELLO.id, {
+      "src/lib.rs": "a\nb\nc\n",
+      "tests/t.rs": "theirs",
+    });
+    captureWrites();
+    // The editor's push is refused; the merge's own upload then times out
+    const fetchMock = global.fetch as Mock;
+    let puts = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT" && ++puts === 2) throw timedOut();
+      return fakeFetch(url, init);
+    });
+
+    // Tried again by the editor, which a merged-and-done answer would stop
+    expect(await PgProjectSync.pushCurrent()).toBe("unsent");
+
+    expect(await PgProjectSync.pushCurrent()).toBe("ok");
+    expect(serverRow(HELLO.id).snapshot).toEqual({
+      files: { "src/lib.rs": "a\nmine\nc\n", "tests/t.rs": "theirs" },
+    });
+    expect(PgProjectSync.conflictFor(HELLO.id)).toBeNull();
+  });
+
   it("settles without a question when the server wrote it after the browser gave up", async () => {
     await inSyncThenEdited();
     nextPutTimesOut({ landed: true });

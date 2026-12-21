@@ -9,16 +9,20 @@
  * So failures are recorded here and reported through the logger at `error`,
  * which reaches the console and error tracking in production too: this fires
  * when data the user created failed to be stored, retrieved or synced. Two
- * failures are recorded and warned of, never reported. A request whose
- * connection dropped (`isNetworkFailure`) or ran out of time (`TimeoutError`)
- * is also counted (`sync_request_dropped`, by `cause`): the next push, pull or
- * reconcile asks again, and each one reached Sentry as noise
- * (SOLANA-PLAYGROUND-E, SOLANA-PLAYGROUND-53). The browser's
- * storage not opening in time (`isOpenTimeout`) is a slow device or a stalled
- * WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store keeps that open for
- * its next request (`limitOpenWith`). An `AbortError` is still reported:
- * here it is as likely an aborted IndexedDB write, or a timeout of ours on an
- * engine that drops the signal's reason, as a request the browser let go.
+ * kinds of failure are recorded and warned of, never reported:
+ *
+ * - a request that did not come back (`transportCause`): its connection
+ *   dropped, or it ran out of our time limit. Also counted
+ *   (`sync_request_dropped`, by `cause`): the next push, pull or reconcile
+ *   asks again, and each one reached Sentry as noise (SOLANA-PLAYGROUND-E,
+ *   SOLANA-PLAYGROUND-53).
+ * - the browser's storage not opening in time (`isOpenTimeout`): a slow
+ *   device or a stalled WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store
+ *   keeps that open for its next request (`limitOpenWith`).
+ *
+ * An `AbortError` is still reported: here it is as likely an aborted IndexedDB
+ * write as a request the browser let go. A known gap: an engine that drops the
+ * signal's reason turns our timeout into one, which is then reported.
  *
  * While diagnosing, the whole list is one command away in the browser console:
  *
@@ -29,7 +33,7 @@ import { isOpenTimeout } from "@/shared/lib/indexeddb-retry";
 import { isMissing } from "@/shared/lib/is-missing";
 import { createLogger } from "@/shared/lib/logger";
 
-import type { DroppedOpParam } from "./telemetry";
+import type { DroppedCauseParam, DroppedOpParam } from "./telemetry";
 import { DROPPED_OPS, persistenceTelemetry } from "./telemetry";
 
 /** The first word of an operation, as `sync_request_dropped` counts it */
@@ -61,42 +65,46 @@ const MAX = 20;
 const failures: Failure[] = [];
 
 /**
- * Whether a request failed on the way, not in our code: the connection
- * dropped, or it ran out of time. Asking again may well succeed.
+ * Why a request did not come back, when it is something asking again may fix:
+ * the connection dropped, or it ran out of our time limit. `undefined` for
+ * anything else. Also decides whether an upload is tried again (`unsent` in
+ * `project-sync`), so the retry and the count cannot disagree.
  */
-export const isTransportFailure = (error: unknown) =>
-  isNetworkFailure(error) || nameOf(error) === "TimeoutError";
+export const transportCause = (
+  error: unknown
+): DroppedCauseParam | undefined => {
+  if (isNetworkFailure(error)) return "connection";
+  if (nameOf(error) === "TimeoutError") return "timeout";
+  return undefined;
+};
 
 export const report = (what: string, error: unknown) => {
   failures.push({ what, error, at: new Date().toISOString() });
   if (failures.length > MAX) failures.shift();
   const context = { what: `${what} failed` };
-  if (isNetworkFailure(error)) {
-    log.warn(`${what} failed: the connection dropped`, { context });
+  // A slow or dropped connection: the next push, pull or reconcile asks
+  // again, and the editor retries its own upload on a timer. Each reached
+  // Sentry as noise (SOLANA-PLAYGROUND-E, SOLANA-PLAYGROUND-53). Counted by
+  // cause, so a route of ours that stalls for everyone still shows, as a rise
+  // in timeouts. A timeout is named by what timed out: the bare DOMException
+  // says only "signal timed out" (SOLANA-PLAYGROUND-3K).
+  const cause = transportCause(error);
+  if (cause) {
+    log.warn(
+      cause === "timeout"
+        ? `${what} timed out`
+        : `${what} failed: the connection dropped`,
+      { context }
+    );
     persistenceTelemetry.track("sync_request_dropped", {
       op: opOf(what),
-      cause: "connection",
+      cause,
     });
     return;
   }
   if (isOpenTimeout(error)) {
     log.warn(`${what} failed: the browser's storage did not open in time`, {
       context,
-    });
-    return;
-  }
-  // A slow connection, as a dropped one is: the next push, pull or reconcile
-  // asks again, and the editor's effect retries an upload on its own. Two
-  // people on a phone network and a VPN reached Sentry as a failure
-  // (SOLANA-PLAYGROUND-53). Counted with its own cause, so a route of ours
-  // that hangs for everyone still shows, as a rise in timeouts. Named by what
-  // timed out: the bare DOMException says only "signal timed out"
-  // (SOLANA-PLAYGROUND-3K).
-  if (nameOf(error) === "TimeoutError") {
-    log.warn(`${what} timed out`, { context });
-    persistenceTelemetry.track("sync_request_dropped", {
-      op: opOf(what),
-      cause: "timeout",
     });
     return;
   }

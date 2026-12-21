@@ -26,10 +26,10 @@ import type { Disposable } from "../../utils/types";
 const DEBOUNCE_MS = 3000;
 
 /**
- * The waits before trying again an upload the network did not carry, the last
- * repeated. A phone on a poor connection or a VPN can lose one request in an
- * afternoon of good ones (SOLANA-PLAYGROUND-53), and without a retry the edit
- * waited for the next keystroke, switch or reload to go up.
+ * The waits before an upload that did not get through (`unsent`) is tried
+ * again: then every two minutes until it lands, the project is left or the tab
+ * goes to the background. Without them the edit waited for the next keystroke,
+ * switch or reload (SOLANA-PLAYGROUND-53).
  */
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
 
@@ -61,13 +61,16 @@ export const projectSync = (): Disposable => {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   /**
-   * An upload the network did not carry (`unsent`), owed until one lands.
-   * Only the open project's: a switch hands the one left to reconcile, which
-   * finds its mark dirty.
+   * An upload that did not get through (`unsent`), owed until one lands. Only
+   * the open project's: a switch hands the one left to reconcile, which finds
+   * its mark dirty. `epoch` moves on a switch and on dispose, so a push still
+   * in flight across either does not take up a debt that is not its own.
    */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let owed = false;
   let attempts = 0;
+  let epoch = 0;
+  let disposed = false;
   const clearRetry = () => {
     if (retry) clearTimeout(retry);
     retry = undefined;
@@ -83,7 +86,7 @@ export const projectSync = (): Disposable => {
    */
   const scheduleRetry = () => {
     clearRetry();
-    if (!isVisible()) return;
+    if (disposed || !isVisible()) return;
     const delay =
       RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length - 1)];
     attempts++;
@@ -96,7 +99,19 @@ export const projectSync = (): Disposable => {
   const push = async () => {
     // Whatever was owed goes up with this one
     clearRetry();
-    const result = await PgProjectSync.pushCurrent();
+    const started = epoch;
+    let result: Awaited<ReturnType<typeof PgProjectSync.pushCurrent>>;
+    try {
+      result = await PgProjectSync.pushCurrent();
+    } catch (e) {
+      // Thrown before any request (the lock, the store): ours, and asking
+      // again on a timer would only report it again. The mark stays dirty.
+      report("push current project", e);
+      if (started === epoch) forgetRetry();
+      return "skipped";
+    }
+    // Pushed for a project since left, or by an effect since disposed
+    if (started !== epoch) return result;
     // The mark now says what the server took, so the next edit has something
     // new to record
     if (result === "ok") flagged = false;
@@ -254,6 +269,7 @@ export const projectSync = (): Disposable => {
     PgExplorer.onDidSwitchWorkspace(() => {
       isLastViewTemporary = PgExplorer.isTemporary;
       flush();
+      epoch++;
       forgetRetry();
       // A different project, so whatever was flagged was the last one's
       flagged = false;
@@ -475,6 +491,8 @@ export const projectSync = (): Disposable => {
   return {
     dispose: () => {
       if (timer) clearTimeout(timer);
+      disposed = true;
+      epoch++;
       clearRetry();
       for (const sub of subscriptions) sub.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);

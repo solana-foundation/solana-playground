@@ -428,6 +428,121 @@ describe("an upload the network did not carry", () => {
     expect(push).toHaveBeenCalledTimes(flushed);
   });
 
+  it("is tried again when the tab comes back to the front", async () => {
+    // The pass a refocus starts holds pushes; the retry waits behind it
+    const pass = vi.spyOn(restore, "reconcile").mockResolvedValue({} as never);
+    // Still no connection when the tab is hidden, and the flush fails too
+    push.mockResolvedValue("unsent");
+    effect = projectSync();
+
+    await editAndUpload();
+    setVisibility("hidden");
+    // The flush on hiding is its own upload; nothing after it
+    const flushed = push.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(push).toHaveBeenCalledTimes(flushed);
+
+    push.mockResolvedValue("ok");
+    setVisibility("visible");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(pass).toHaveBeenCalled();
+    expect(push).toHaveBeenCalledTimes(flushed + 1);
+  });
+
+  it("is not tried by a tab in the background when the connection comes back", async () => {
+    push.mockResolvedValue("unsent");
+    effect = projectSync();
+
+    await editAndUpload();
+    setVisibility("hidden");
+    const flushed = push.mock.calls.length;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(push).toHaveBeenCalledTimes(flushed);
+  });
+
+  it("is dropped when the user opens another project", async () => {
+    vi.spyOn(restore, "reconcile").mockResolvedValue({} as never);
+    push.mockResolvedValue("unsent");
+    effect = projectSync();
+
+    await editAndUpload();
+    dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
+    // The flush on leaving is the project's last upload here
+    const flushed = push.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    // Nothing for the project opened since: the one left owes its upload to
+    // reconcile, through its dirty mark
+    expect(push).toHaveBeenCalledTimes(flushed);
+  });
+
+  it("is not taken up by the project opened while the upload was in flight", async () => {
+    vi.spyOn(restore, "reconcile").mockResolvedValue({} as never);
+    let answer: (result: string) => void = () => {};
+    push.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    );
+    push.mockResolvedValue("ok");
+    effect = projectSync();
+
+    dispatch(PgExplorer.events.ON_DID_SAVE_FILE);
+    await vi.advanceTimersByTimeAsync(3000);
+    dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
+    const flushed = push.mock.calls.length;
+    answer("unsent");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(push).toHaveBeenCalledTimes(flushed);
+  });
+
+  it("is not tried after the effect is gone, even by an upload still in flight", async () => {
+    let answer: (result: string) => void = () => {};
+    push.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    );
+    push.mockResolvedValue("unsent");
+    effect = projectSync();
+
+    dispatch(PgExplorer.events.ON_DID_SAVE_FILE);
+    await vi.advanceTimersByTimeAsync(3000);
+    effect.dispose();
+    effect = undefined;
+    answer("unsent");
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops once a retry is declined, and owes nothing on coming back online", async () => {
+    push.mockResolvedValueOnce("unsent").mockResolvedValue("skipped");
+    effect = projectSync();
+
+    await editAndUpload();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(push).toHaveBeenCalledTimes(2);
+
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops, and says so, when the upload throws before any request", async () => {
+    push.mockResolvedValueOnce("unsent").mockRejectedValue(new Error("lock"));
+    effect = projectSync();
+
+    await editAndUpload();
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+
   it("is not tried again for an upload sync declined on purpose", async () => {
     push.mockResolvedValue("skipped");
     effect = projectSync();

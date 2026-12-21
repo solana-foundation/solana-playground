@@ -5,6 +5,7 @@ import type { Conflict, ServerProject } from "./project-sync";
 import {
   freeName,
   isCleanAgainst,
+  isMerged,
   isUsableSnapshot,
   PgProjectSync,
 } from "./project-sync";
@@ -534,7 +535,9 @@ const settleDivergence = async (
   // not overlap: all of it settles without a question. What is left is raised
   // with the files it concerns.
   const outcome = await PgProjectSync.mergeWithServer(projectId, local);
-  if (outcome === "merged") {
+  // Merged but not uploaded is still merged here: the mark stays dirty, and
+  // the next pass or the editor's retry sends it
+  if (isMerged(outcome)) {
     result.replaced.push(local);
     return null;
   }

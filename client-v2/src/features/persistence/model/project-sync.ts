@@ -16,7 +16,7 @@ import { PgExplorer } from "../../../utils/explorer/explorer";
 import { PgFs } from "../../../utils/explorer/fs";
 import type { Disposable } from "../../../utils/types";
 import { DELETED_REASON } from "./deleted.mjs";
-import { isMissing, isTransportFailure, report } from "./diagnostics";
+import { isMissing, report, transportCause } from "./diagnostics";
 import type { FileConflict, MergePlan, ResolvedFiles } from "./merge";
 import {
   baseAfterMerge,
@@ -44,19 +44,20 @@ import { PgThreadIndex } from "./thread-index";
 import { PgWorkspaceRegistry } from "./workspace-registry";
 
 /**
- * How a push ended. `unchanged`: the server already holds these files under
- * this name, so there was nothing to send. `refused`: the server answered
- * the body with a 400, which sending it again cannot change; reported
- * already.
- * `skipped`: not sent for any other reason, offline among them. `unchanged` and `skipped` are kept apart
- * because "Try again" settles the question on `unchanged` and puts it back on
- * `skipped`.
- */
-/**
- * What one upload came to. `unsent` is the one worth trying again unchanged:
- * the request did not come back (a dropped connection, our time limit) or the
- * server could not take it just then (a 5xx, a 429). `skipped` is sync
- * declining on purpose, or a refusal asking again cannot change (a 401).
+ * How a push ended.
+ * - `unchanged`: the server already holds these files under this name, so
+ *   there was nothing to send.
+ * - `refused`: the server answered the body with a 400, which sending it again
+ *   cannot change; reported already.
+ * - `unsent`: worth trying again unchanged. The request did not come back (a
+ *   dropped connection, our time limit) or the server could not take it just
+ *   then (a 5xx, a 429). The editor's effect tries it again on its own.
+ * - `skipped`: not sent, and trying again unchanged would not help: sync
+ *   declining on purpose, an error of ours, or any other refusal (a 401
+ *   re-reads the session through `PgSession.fetchAuthed`).
+ *
+ * "Try again" settles the question on `ok` or `unchanged`, and puts it back on
+ * any other answer.
  */
 type PushResult =
   | "ok"
@@ -65,6 +66,17 @@ type PushResult =
   | "refused"
   | "skipped"
   | "unsent";
+
+/**
+ * How a merge with the server's copy ended. `merged-unsent`: merged here, and
+ * its upload did not get through (`unsent`), so the merged copy is still owed
+ * to the server. Read with `isMerged` wherever only the merge itself matters.
+ */
+type MergeOutcome = "merged" | "merged-unsent" | "conflict" | "failed";
+
+/** Whether a merge settled this device's copy, whether or not it uploaded */
+export const isMerged = (outcome: MergeOutcome) =>
+  outcome === "merged" || outcome === "merged-unsent";
 
 /** `push`'s options -- see there */
 type PushOptions = {
@@ -752,6 +764,9 @@ export class PgProjectSync {
               local
             );
             if (outcome === "merged") return "ok";
+            // Merged, but the merged copy did not get through: owed, and
+            // tried again like any upload the network did not carry
+            if (outcome === "merged-unsent") return "unsent";
             if (outcome === "conflict") return "conflict";
             // A merge that could not read the server -- offline since the
             // refusal -- raised nothing, and returning without raising would
@@ -795,19 +810,25 @@ export class PgProjectSync {
           );
         }
         const said = refusal?.error;
-        report(
-          `push project ${projectId}: HTTP ${response.status}` +
-            (typeof said === "string" ? ` (${said})` : ""),
-          // eslint-disable-next-line unicorn/no-null -- `report` records `null` for a failure with no exception; `undefined` would change the reported message
-          null
-        );
-        // A 400 is this body's and comes back for it every time. A 5xx or a
-        // 429 may pass on its own, so it is tried again; a 401 waits for the
-        // person to sign in again, which the session effect asks for.
-        if (response.status === 400) return "refused";
-        return response.status >= 500 || response.status === 429
-          ? "unsent"
-          : "skipped";
+        // A 5xx or a 429 may pass on its own, so it is tried again, and
+        // reported once until an upload is accepted. A 400 is this body's and
+        // comes back for it every time. A 401 has had the session re-read
+        // (`PgSession.fetchAuthed`); asking again before that settles would
+        // only be refused again.
+        const passing = response.status >= 500 || response.status === 429;
+        if (!passing || !PgProjectSync._serverFailing.has(projectId)) {
+          report(
+            `push project ${projectId}: HTTP ${response.status}` +
+              (typeof said === "string" ? ` (${said})` : ""),
+            // eslint-disable-next-line unicorn/no-null -- `report` records `null` for a failure with no exception; `undefined` would change the reported message
+            null
+          );
+        }
+        if (passing) {
+          PgProjectSync._serverFailing.add(projectId);
+          return "unsent";
+        }
+        return response.status === 400 ? "refused" : "skipped";
       }
 
       const accepted = await response.json();
@@ -824,6 +845,7 @@ export class PgProjectSync {
         projectId === PgExplorer.currentWorkspaceId
       );
       PgProjectSync._clear(projectId);
+      PgProjectSync._serverFailing.delete(projectId);
       // Not awaited: a listener pushes conversations, which must not hold
       // up this push or the queue behind it
       for (const cb of PgProjectSync._acceptListeners) cb(projectId);
@@ -835,7 +857,7 @@ export class PgProjectSync {
       // with itself, asking nothing.
       report(`push project ${projectId}`, e);
       // Anything else thrown is ours, and would only fail again
-      return isTransportFailure(e) ? "unsent" : "skipped";
+      return transportCause(e) ? "unsent" : "skipped";
     }
   }
 
@@ -1289,7 +1311,7 @@ export class PgProjectSync {
     localName: string,
     prefer?: "local" | "server" | ResolvedFiles,
     asked?: readonly string[]
-  ): Promise<"merged" | "conflict" | "failed"> {
+  ): Promise<MergeOutcome> {
     // Lock, then queue -- see `adopt`
     return withSyncLock(() =>
       PgProjectSync._exclusive(projectId, () =>
@@ -1303,7 +1325,7 @@ export class PgProjectSync {
     localName: string,
     prefer?: "local" | "server" | ResolvedFiles,
     asked?: readonly string[]
-  ): Promise<"merged" | "conflict" | "failed"> {
+  ): Promise<MergeOutcome> {
     await PgProjectSync._catchUpWithDisk(projectId);
     // Held for the whole merge, re-open included. Counted, so a reconcile
     // that starts or finishes meanwhile can neither open it early nor have
@@ -1481,10 +1503,10 @@ export class PgProjectSync {
           localName,
           { immediate: true, merging: true }
         );
-        // "unchanged" is nothing left to send, "unsent" no network or a
-        // server that could not take it just then, "skipped" sync declining;
-        // all leave a state the next reconcile continues from. A
-        // refused upload merged nothing into the account's copy, and no
+        // "unchanged" is nothing left to send, "unsent" an upload that did not
+        // get through (said, so the editor's push that led here tries again),
+        // "skipped" one sync declined or could not make; all leave a mark the
+        // next reconcile continues from. A refused upload merged nothing into the account's copy, and no
         // question was up for it: the push cleared it above. Ask, or the
         // project stops syncing with nothing on screen.
         if (result === "refused") {
@@ -1493,6 +1515,7 @@ export class PgProjectSync {
           PgProjectSync._raise({ projectId, kind: "divergent" });
           return "conflict";
         }
+        if (result === "unsent") return "merged-unsent";
         if (result !== "conflict") return "merged";
 
         // A refusal that is not about versions is the user's to clear: a
@@ -1737,7 +1760,7 @@ export class PgProjectSync {
           resolution.files,
           PgProjectSync._askedPaths(projectId)
         );
-        return outcome === "merged";
+        return isMerged(outcome);
       }
 
       switch (resolution) {
@@ -1755,7 +1778,7 @@ export class PgProjectSync {
             resolution === "keep-local" ? "local" : "server",
             PgProjectSync._askedPaths(projectId)
           );
-          return outcome === "merged";
+          return isMerged(outcome);
         }
 
         case "delete-local": {
@@ -2010,6 +2033,7 @@ export class PgProjectSync {
     PgProjectSync._tails.clear();
     PgProjectSync._generations.clear();
     PgProjectSync._disowned.clear();
+    PgProjectSync._serverFailing.clear();
     // Every hold at once: a reset is the one place that is allowed to
     PgProjectSync._holds = 0;
     PgProjectSync._openGate();
@@ -2056,6 +2080,13 @@ export class PgProjectSync {
   private static readonly _generations = new Map<string, number>();
   /** `<case>:<projectId>` already reported -- see `reportDisowned` */
   private static readonly _disowned = new Set<string>();
+  /**
+   * Projects whose upload a server failure (a 5xx, a 429) has already
+   * reported, until one is accepted. The editor tries such an upload again
+   * every two minutes, and an outage would otherwise send one event per tab
+   * per attempt.
+   */
+  private static readonly _serverFailing = new Set<string>();
 
   private static _openGate() {
     PgProjectSync._release?.();

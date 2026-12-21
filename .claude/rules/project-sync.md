@@ -320,16 +320,17 @@ when a session reads a file matching the `paths` in the frontmatter.
   write must not take the panel down. Every failure still goes through
   `model/diagnostics.ts`, which logs each one under `persistence:diagnostics`
   with `report: true`, so the failure reaches Sentry once a DSN is configured.
-  Two exceptions are recorded and warned of, never reported: a request whose
-  connection dropped (`isNetworkFailure`: Safari's "Load failed", Chrome's
-  "Failed to fetch"), which is also counted (`sync_request_dropped`) and asked
-  again by the next push, pull or reconcile; and an IndexedDB open that did not
+  Two exceptions are recorded and warned of, never reported: a request that
+  did not come back (`transportCause`: a dropped connection, Safari's "Load
+  failed" or Chrome's "Failed to fetch", or our own time limit, a
+  `TimeoutError`), which is also counted (`sync_request_dropped`, by `cause`)
+  and asked again by the next push, pull or reconcile -- the editor's own
+  upload is retried on a timer too (`effects/project-sync`); and an IndexedDB open that did not
   answer in time (`isOpenTimeout`), which the store keeps and its next request
   takes. The Home start's watchdog (`useStartView`) warns the same way of a
   start held by a files-database open the browser has not answered
   (`isFilesOpenPending`), unless the files lock may be held by another tab.
-  A request that ran out of time (`TimeoutError`) is still reported, but
-  as an error named by what timed out, with the bare DOMException as its
-  `cause`: bare, every sync timeout shared one Sentry issue. In the browser
+  A timeout's warning is named by what timed out: the bare DOMException
+  says only "signal timed out" (SOLANA-PLAYGROUND-3K). In the browser
   console, `__pgSyncDiagnostics.failures()` lists them. A
   missing file is not a failure and is deliberately silent.
