@@ -352,6 +352,8 @@ describe("an upload the network did not carry", () => {
     await vi.advanceTimersByTimeAsync(3000);
   };
 
+  // Titled as the spec scenario it checks: the scenario-coverage check
+  // (`yarn gates:check`) finds its test by that title
   it("client-v2-account: A timed-out upload lands on its own", async () => {
     push.mockResolvedValueOnce("unsent").mockResolvedValue("ok");
     effect = projectSync();
@@ -489,6 +491,8 @@ describe("an upload the network did not carry", () => {
     expect(push.mock.calls.length).toBeGreaterThan(reopened);
   });
 
+  // Titled as the spec scenario it checks: the scenario-coverage check
+  // (`yarn gates:check`) finds its test by that title
   it("client-v2-account: Leaving the project drops the retry", async () => {
     vi.spyOn(restore, "reconcile").mockResolvedValue({} as never);
     push.mockResolvedValue("unsent");

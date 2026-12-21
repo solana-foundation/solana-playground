@@ -162,12 +162,12 @@ the row's actions while the row is hovered or focused, as the pin does.
 
 ### Requirement: An upload that did not get through is tried again
 
-The editor SHALL try again an upload of the open project that did not get through (`unsent`): one whose request timed out or lost its connection, one the server answered with a 5xx or 429, or the upload of a merge a 409 started. It SHALL wait 5, 15 and 45 seconds, then every 120 seconds, and SHALL try at once when the connection comes back (`online`) or the tab returns to the front. It SHALL stop when the upload lands or is declined for another reason, when the person opens another project (whose dirty mark reconcile then reads), when the tab goes to the background, and when the effect is disposed. Until the upload lands the project SHALL read "Not synced". A 5xx or 429 SHALL be reported once per project until an upload of it is accepted, not on every try.
+The editor SHALL try again an upload of the open project that did not get through (`unsent`): one whose request timed out or lost its connection, one the server answered with a 5xx or 429, or the upload of a merge a 409 started. It SHALL wait 5, 15 and 45 seconds, then every 120 seconds, and SHALL try at once when the connection comes back (`online`) or the tab returns to the front. It SHALL stop when the upload lands, is declined for another reason or fails before any request is sent, when the person opens another project (whose dirty mark reconcile then reads), when the tab goes to the background, and when the effect is disposed. Until the upload lands the project SHALL read "Not synced". A 5xx or 429 SHALL be reported once per project until an upload of it is accepted, not on every try.
 
 #### Scenario: A timed-out upload lands on its own
 
-- **WHEN** the upload after an edit times out and the network recovers
-- **THEN** the editor sends it again within 5 seconds with no keystroke, and "Not synced" clears once it lands
+- **WHEN** the upload after an edit times out
+- **THEN** the editor sends it again 5 seconds later (at once if the connection comes back) with no keystroke, and "Not synced" clears once it lands
 
 #### Scenario: An outage is reported once
 

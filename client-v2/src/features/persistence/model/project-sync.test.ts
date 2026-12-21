@@ -2404,6 +2404,8 @@ describe("a project over a sync limit", () => {
     ]);
   });
 
+  // Titled as the spec scenario it checks: the scenario-coverage check
+  // (`yarn gates:check`) finds its test by that title
   it("client-v2-account: An outage is reported once", async () => {
     // The editor tries an `unsent` upload again every two minutes, and an
     // outage reported every time would be one event per tab per attempt
