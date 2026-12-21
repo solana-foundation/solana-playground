@@ -16,7 +16,7 @@ export type { DeployPath, ProgramState } from "./model/path";
 export { getKoraConfig } from "./model/kora/config";
 export { runKoraDeployWithQuotaWith } from "./model/kora/quota";
 export { DEVNET_ONLY_SENTENCE } from "./model/kora/flow";
-export { getBuildTransport } from "./model/kora/transport";
+export { fetchPayer, getBuildTransport } from "./model/kora/transport";
 export { useDeployRun } from "./model/use-deploy-run";
 export { PgStageDeploy, useStageDeploy } from "./model/stage-deploy";
 export type { StageDeployState, StageStop } from "./model/stage-deploy";

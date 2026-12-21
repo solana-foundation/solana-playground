@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Endpoint } from "@/entities/cluster";
 
 import { fakeChainFor } from "./kora/__fixtures__/fake-chain";
+import * as transport from "./kora/transport";
 
 const env = vi.hoisted(() => ({
   cluster: "devnet" as string | undefined,
@@ -31,9 +32,6 @@ vi.mock("@/utils", () => ({
     },
   },
   PgCommand: {},
-}));
-vi.mock("@/commands/deploy/deploy-path", () => ({
-  fetchPayer: async () => env.payer,
 }));
 vi.mock("@/views/flow/state/call-history", () => ({ PgCallHistory: {} }));
 
@@ -61,9 +59,11 @@ describe("features/deploy/model/program-closes", () => {
     env.cluster = "devnet";
     env.program = program;
     env.payer = payer;
+    vi.spyOn(transport, "fetchPayer").mockImplementation(async () => payer);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   const seedAuthority = (authority: PublicKey) =>

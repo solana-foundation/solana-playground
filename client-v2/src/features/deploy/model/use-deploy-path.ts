@@ -1,13 +1,13 @@
 import type { PublicKey } from "@solana/web3.js";
 import { useEffect, useReducer, useState } from "react";
 
-import { fetchPayer } from "@/commands/deploy/deploy-path";
 import { isDevnet } from "@/entities/cluster";
 import { useProgramInfo } from "@/hooks";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { PgConnection, PgExplorer } from "@/utils";
 
 import { getKoraConfig } from "./kora/config";
+import { fetchPayer } from "./kora/transport";
 import type { ProgramState } from "./path";
 import { deployPathPicks, fetchProgramStateWith } from "./path";
 import type { DeployPathView } from "./path-view";

@@ -1,4 +1,3 @@
-import { fetchPayer } from "@/commands/deploy/deploy-path";
 import { isDevnet } from "@/entities/cluster";
 import { createLogger, toError } from "@/shared/lib/logger";
 import type { Disposable } from "@/utils";
@@ -7,6 +6,7 @@ import { PgCallHistory } from "@/views/flow/state/call-history";
 
 import { fetchClosingDateWith } from "./closes";
 import { getKoraConfig } from "./kora/config";
+import { fetchPayer } from "./kora/transport";
 import { fetchProgramStateWith } from "./path";
 
 const log = createLogger("deploy:program-closes");

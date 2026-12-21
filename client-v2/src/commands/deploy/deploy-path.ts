@@ -6,8 +6,8 @@ import {
   deployPathFor,
   deployPathPicks,
   DEVNET_ONLY_SENTENCE,
+  fetchPayer,
   fetchProgramStateWith,
-  getBuildTransport,
   getKoraConfig,
 } from "@/features/deploy";
 import { createLogger, toError } from "@/shared/lib/logger";
@@ -42,14 +42,6 @@ export const getFlaggedPath = (tokens: readonly string[] | undefined) => {
   if (isKora) return "kora";
   if (isOwnSol) return "own_sol";
   return undefined;
-};
-
-/** The paymaster's address, read once per session: it does not change */
-let cachedPayer: PublicKey | undefined;
-
-export const fetchPayer = async () => {
-  cachedPayer ??= await getBuildTransport().getPayer();
-  return cachedPayer;
 };
 
 /**

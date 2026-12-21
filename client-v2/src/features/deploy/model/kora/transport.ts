@@ -181,3 +181,12 @@ export const transportFor = (url: string): KoraTransport => {
 
 /** The transport for the deployer this build names (`REACT_APP_KORA_URL`) */
 export const getBuildTransport = () => transportFor(getKoraConfig().url);
+
+/** The paymaster's address, read once per session: it does not change */
+let cachedPayer: PublicKey | undefined;
+
+/** The build's paymaster, read from its deployer once per session */
+export const fetchPayer = async () => {
+  cachedPayer ??= await getBuildTransport().getPayer();
+  return cachedPayer;
+};
