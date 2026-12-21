@@ -633,6 +633,7 @@ describe("runTurn", () => {
     it("reports a failure whose message cannot be read as a placeholder", async () => {
       const results = await resultsOf(
         toolReturning(() => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- the case under test: a thrown value whose message cannot be read
           throw Object.defineProperty({}, "message", {
             get() {
               throw new Error("no message");

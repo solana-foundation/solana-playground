@@ -78,7 +78,9 @@ const isByteList = (value: unknown): value is number[] =>
 
 /** Whether a value is a hex string: pairs of hex digits, no `0x` */
 const isHex = (value: unknown): value is string =>
-  typeof value === "string" && /^(?:[\da-f]{2})*$/i.test(value);
+  typeof value === "string" &&
+  value.length % 2 === 0 &&
+  /^[\da-f]*$/i.test(value);
 
 /**
  * The message project code asked to sign, as bytes the page accepts: a

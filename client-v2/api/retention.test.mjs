@@ -122,7 +122,7 @@ describe("/api/retention", () => {
   it("answers 503, not 401, to a GET without the header while CRON_SECRET is unset", () =>
     answers503Unconfigured({ method: "GET" }));
 
-  for (const [title, authorization] of [
+  [
     ["no Authorization header", undefined],
     [
       "a wrong secret of the same length",
@@ -130,7 +130,7 @@ describe("/api/retention", () => {
     ],
     ["a wrong secret of another length", "Bearer short"],
     ["the secret without the scheme", SECRET],
-  ]) {
+  ].forEach(([title, authorization]) => {
     it(`answers 401 and runs nothing for ${title}`, async () => {
       let ran = 0;
       const step = async () => ++ran;
@@ -145,7 +145,7 @@ describe("/api/retention", () => {
         [{ level: "warn", report: false }]
       );
     });
-  }
+  });
 
   it("answers the counts and keeps going when one step fails", async () => {
     const handler = handleWith({
