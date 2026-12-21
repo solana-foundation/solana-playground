@@ -1,5 +1,6 @@
 import { report } from "@/features/persistence";
 import { createLogger } from "@/shared/lib/logger";
+import { PgWorkspace } from "@/utils/explorer/workspace";
 
 import type { PlaygroundBridge } from "./bridge/playground-bridge";
 import { realBridge } from "./bridge/playground-bridge";
@@ -10,6 +11,12 @@ import { undoStrandedOutcome, wroteOutcome } from "./store";
 type ApprovalItem = Extract<ChatItem, { kind: "approval" }>;
 
 const log = createLogger("assistant:patch-undo");
+
+/** Whether reading a file failed only because no project is open */
+const isNoProjectOpen = (error: unknown) =>
+  error instanceof Error &&
+  (error.message === PgWorkspace.errors.CURRENT_NOT_FOUND ||
+    error.message === PgWorkspace.errors.NOT_FOUND);
 
 /**
  * What a press of Undo patch did: put the file back, found it edited since
@@ -34,8 +41,11 @@ const written = new Map<string, PatchApproval>();
  */
 const stranded = new Map<string, PatchApproval>();
 
-/** Cards whose file `can` cannot read now: reported once per outage, not per render */
+/** Cards whose file `can` cannot read for a reason other than no project open: reported once per outage, not per render */
 const unreadable = new Set<string>();
+
+/** Cards whose file `can` cannot read because no project is open: warned of once per outage */
+const unopened = new Set<string>();
 
 const DECLARE_ID = /declare_id!\("[^"]*"\)/;
 
@@ -234,16 +244,37 @@ export class PgPatchUndo {
         now = bridge.readFile(request.path);
       } catch (error) {
         // Called while rendering: a throw here would take the panel down. No
-        // project open (mid-switch, the last one deleted) is the known cause;
-        // Undo comes back on the next render that can read the file
-        if (!unreadable.has(item.id)) {
-          unreadable.add(item.id);
-          report(`undo ${request.path}: read the file to offer Undo`, error);
+        // project open (mid-switch, the last one deleted) is the known cause
+        // and a state, not a fault, so it is logged; anything else is
+        // reported. Undo comes back on the next render that can read the file
+        // The warning and the report each have their own once-per-outage
+        // set, so a warning about no project open never keeps a later fault
+        // from being reported.
+        const [said, say] = isNoProjectOpen(error)
+          ? [
+              unopened,
+              () =>
+                log.warn("no project open to offer Undo in", {
+                  context: { path: request.path, error },
+                }),
+            ]
+          : [
+              unreadable,
+              () =>
+                report(
+                  `undo ${request.path}: read the file to offer Undo`,
+                  error
+                ),
+            ];
+        if (!said.has(item.id)) {
+          said.add(item.id);
+          say();
         }
         return false;
       }
-      // Readable again: the next outage is reported afresh
+      // Readable again: the next outage is warned of or reported again
       unreadable.delete(item.id);
+      unopened.delete(item.id);
       // A stranded attempt whose write did land: the press finishes it
       return (
         (now !== null && holdsPatch(now, request.after)) ||
