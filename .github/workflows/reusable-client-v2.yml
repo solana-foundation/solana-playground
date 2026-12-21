@@ -477,18 +477,26 @@ jobs:
       # (SF#130, 2026-11-12) its seven shards held about 139 minutes of tests,
       # 15.6 to 23.2 minutes each, and the seventh hit `globalTimeout` at 25
       # with 4 tests unrun, while Chromium's slowest job took 18. Ten Firefox
-      # shards bring the average near 14 minutes. `exclude` drops Chromium's
-      # 9 and 10; `include` adds N to the entries of its browser, and lists
+      # shards brought the average near 14 minutes. On run 50862095671
+      # (SF#290, 2026-12-21) ten shards took 14 to 27 minutes, and the fourth
+      # hit `globalTimeout` with 82 passed and 3 unrun: 35 tests of
+      # `client-v2-program-idl-commands` at about 39 seconds each held half
+      # its time. So Firefox runs on twelve. `exclude` drops Chromium's 9 to
+      # 12; `include` adds N to the entries of its browser, and lists
       # Firefox only when Firefox runs, or it would add an entry of its own.
       matrix:
         browser: ${{ fromJSON(inputs.firefox && '["chromium","firefox"]' || '["chromium"]') }}
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
         exclude:
           - browser: chromium
             shard: 9
           - browser: chromium
             shard: 10
-        include: ${{ fromJSON(inputs.firefox && '[{"browser":"chromium","shards":8},{"browser":"firefox","shards":10}]' || '[{"browser":"chromium","shards":8}]') }}
+          - browser: chromium
+            shard: 11
+          - browser: chromium
+            shard: 12
+        include: ${{ fromJSON(inputs.firefox && '[{"browser":"chromium","shards":8},{"browser":"firefox","shards":12}]' || '[{"browser":"chromium","shards":8}]') }}
 
     defaults:
       run:
