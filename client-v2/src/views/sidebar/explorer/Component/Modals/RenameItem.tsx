@@ -1,11 +1,11 @@
 import type { FC } from "react";
 import { useEffect, useRef, useState } from "react";
 
+import { FormError } from "@/shared/ds/form-error";
+import { NameField } from "@/shared/ds/name-field";
 import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgCommon, PgExplorer } from "../../../../../utils";
-import { LimitError } from "./LimitError";
-import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 interface RenameItemProps {
@@ -45,7 +45,7 @@ export const RenameItem: FC<React.PropsWithChildren<RenameItemProps>> = ({
       }}
     >
       <div className="flex flex-col gap-md">
-        <LimitError>{limitError}</LimitError>
+        <FormError data-testid="explorer-limit-error">{limitError}</FormError>
         <NameField
           ref={inputRef}
           autoFocus

@@ -66,6 +66,22 @@ describe("resolveColor", () => {
     expect(resolveColor("var(--no-such-token)")).toBe(TRANSPARENT);
   });
 
+  it("adds nothing to the page after the first colour", () => {
+    resolveColor("var(--primary)");
+    const count = document.querySelectorAll("*").length;
+    const append = vi.spyOn(Node.prototype, "appendChild");
+    resolveColor("var(--primary)");
+    resolveColor("var(--no-such-token)");
+
+    expect(append).not.toHaveBeenCalled();
+    expect(document.querySelectorAll("*")).toHaveLength(count);
+  });
+
+  it("does not answer a value the parser refuses with the last colour", () => {
+    resolveColor("var(--primary)");
+    expect(resolveColor("not a colour")).toBe(TRANSPARENT);
+  });
+
   it("warns once per unresolved value, however often it is resolved", () => {
     warn.mockClear();
     resolveColor("var(--twice-missing)");

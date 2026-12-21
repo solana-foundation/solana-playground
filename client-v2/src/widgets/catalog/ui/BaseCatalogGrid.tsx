@@ -3,10 +3,10 @@ import { Button } from "@solana/ui/button";
 import { Card } from "@solana/ui/card";
 import type { ReactElement } from "react";
 
+import { CARD_TITLE_BUTTON } from "@/shared/ds/stretched-title";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import BaseNoMatch from "./BaseNoMatch";
-import { STRETCHED_TITLE } from "./stretched-title";
 
 /** One fact on a card's eyebrow: a level, a framework, a category */
 export interface CatalogTag {
@@ -125,7 +125,7 @@ const BaseCatalogGrid = ({
                 onClick={() =>
                   onOpen(c.id).catch(reportButtonFailure(`open ${c.title}`))
                 }
-                className={`${STRETCHED_TITLE} line-clamp-1`}
+                className={`${CARD_TITLE_BUTTON} line-clamp-1`}
               >
                 {c.title}
               </button>

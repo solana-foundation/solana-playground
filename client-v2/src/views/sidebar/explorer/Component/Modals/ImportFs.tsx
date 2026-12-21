@@ -4,6 +4,8 @@ import type { FC } from "react";
 import { useState } from "react";
 
 import { trackImport, trackImportFailure } from "@/features/project-files";
+import { FormError } from "@/shared/ds/form-error";
+import { NameField } from "@/shared/ds/name-field";
 import { DsModalFrame } from "@/widgets/overlays";
 
 import UploadArea from "../../../../../components/UploadArea";
@@ -11,8 +13,6 @@ import { useMounted } from "../../../../../hooks";
 import type { ImportedFile, TupleFiles } from "../../../../../utils";
 import { PgExplorer, PgFramework, PgView } from "../../../../../utils";
 import { IMPORTED } from "./imported";
-import { LimitError } from "./LimitError";
-import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 interface ImportFsProps {
@@ -88,7 +88,7 @@ export const ImportFs: FC<React.PropsWithChildren<ImportFsProps>> = (props) => {
       }}
     >
       <div className="flex flex-col justify-center gap-lg">
-        <LimitError>{limitError}</LimitError>
+        <FormError data-testid="explorer-limit-error">{limitError}</FormError>
         <NameField
           autoFocus
           label="Project name"

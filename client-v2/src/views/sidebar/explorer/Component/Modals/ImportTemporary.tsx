@@ -1,11 +1,11 @@
 import { useState } from "react";
 
 import { trackImport } from "@/features/project-files";
+import { FormError } from "@/shared/ds/form-error";
+import { NameField } from "@/shared/ds/name-field";
 import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgExplorer } from "../../../../../utils";
-import { LimitError } from "./LimitError";
-import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 export const ImportTemporary = () => {
@@ -31,7 +31,7 @@ export const ImportTemporary = () => {
       }}
     >
       <div className="flex flex-col gap-md">
-        <LimitError>{limitError}</LimitError>
+        <FormError data-testid="explorer-limit-error">{limitError}</FormError>
         <NameField
           autoFocus
           label="Project name"

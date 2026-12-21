@@ -245,10 +245,11 @@ describe("BaseAssistantHead", () => {
   it("gives focus back to More when the menu is dismissed", async () => {
     const { user, focusPicked } = setup();
     await user.click(more());
+    await screen.findByRole("menu");
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(focusPicked).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(more());
+    await waitFor(() => expect(document.activeElement).toBe(more()));
   });
 
   it("has no letter shortcuts: S and K pick nothing, open or closed", async () => {

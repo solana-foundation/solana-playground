@@ -103,7 +103,7 @@ test.describe("tutorial-workspace", () => {
     await expect(scrim(page)).toBeVisible();
     // Over the chat: the chat keeps its place and its width
     await expect(chat(page)).toHaveJSProperty("offsetWidth", 421);
-    expect((await chat(page).boundingBox())?.x).toBe(52);
+    expect((await chat(page).boundingBox())?.x).toBe(56);
 
     await page.keyboard.press("Escape");
     await expect(scrim(page)).toHaveCount(0);

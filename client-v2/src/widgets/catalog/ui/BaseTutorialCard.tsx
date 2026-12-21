@@ -3,10 +3,10 @@ import { Card } from "@solana/ui/card";
 
 import type { TutorialProgress } from "@/entities/tutorial";
 import { TutorialThumb } from "@/entities/tutorial";
+import { CARD_TITLE_BUTTON } from "@/shared/ds/stretched-title";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import type { CardOpen } from "./BaseCatalogGrid";
-import { STRETCHED_TITLE } from "./stretched-title";
 
 export interface BaseTutorialCardProps {
   title: string;
@@ -85,7 +85,7 @@ const BaseTutorialCard = ({
         aria-label={label(title, progress)}
         disabled={busy}
         onClick={() => onOpen().catch(reportButtonFailure(`open ${title}`))}
-        className={`static ${STRETCHED_TITLE}`}
+        className={`static ${CARD_TITLE_BUTTON}`}
       >
         <span
           data-card-corner

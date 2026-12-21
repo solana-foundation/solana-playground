@@ -262,8 +262,9 @@ test.describe("client-v2-stages", () => {
     // CI has no build server: the request is answered here
     await page.route("**/build", (route) => json(route, FAILED));
     await page.setViewportSize(PHONE);
-    await page.getByRole("radio", { name: "Chat" }).click();
-    await expect(page.getByRole("radio", { name: "Chat" })).toBeChecked();
+    const chat = page.getByRole("button", { name: "Chat", exact: true });
+    await chat.click();
+    await expect(chat).toHaveAttribute("aria-pressed", "true");
 
     await openPhonePreview(page);
     const panel = page.locator("#flow-stage-panel-build");
@@ -272,7 +273,9 @@ test.describe("client-v2-stages", () => {
     await expect(diagnostic).toHaveCount(1, LONG);
     await diagnostic.getByRole("button", { name: "Open in editor" }).click();
 
-    await expect(page.getByRole("radio", { name: "Code" })).toBeChecked();
+    await expect(
+      page.getByRole("button", { name: "Code", exact: true })
+    ).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".monaco-editor")).toBeInViewport();
   });
 

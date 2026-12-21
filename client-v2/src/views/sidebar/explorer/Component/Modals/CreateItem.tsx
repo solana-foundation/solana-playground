@@ -2,6 +2,7 @@ import type { FC } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 
+import { FormError } from "@/shared/ds/form-error";
 import { ValidatedInput } from "@/shared/ds/validated-input";
 import { createLogger } from "@/shared/lib/logger";
 
@@ -19,7 +20,6 @@ import {
   PgView,
 } from "../../../../../utils";
 import { PgFlow } from "../../../../flow/state/stage";
-import { LimitError } from "./LimitError";
 
 const log = createLogger("explorer:create-item");
 
@@ -168,7 +168,7 @@ const CreateItemInput: FC<React.PropsWithChildren<CreateItemInputProps>> = ({
       </div>
       {refusal && (
         <div className="mx-2xs mb-xs px-sm">
-          <LimitError>{refusal}</LimitError>
+          <FormError data-testid="explorer-limit-error">{refusal}</FormError>
         </div>
       )}
     </>

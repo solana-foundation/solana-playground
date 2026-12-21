@@ -64,6 +64,26 @@ export const isTransparent = (computed: string) =>
  */
 const SENTINEL = "rgb(1, 2, 3)";
 
+/** The element colours are computed on; its parent carries `SENTINEL` */
+let sharedProbe: HTMLElement | undefined;
+
+/**
+ * The probe, made once and left on `<html>`: adding or removing an element
+ * makes the browser recompute the whole page's styles, about 10 ms on a doc
+ * page, and one theme asks for hundreds of colours.
+ */
+const connectedProbe = () => {
+  if (sharedProbe?.isConnected) return sharedProbe;
+  const parent = document.createElement("span");
+  parent.style.display = "none";
+  parent.style.color = SENTINEL;
+  const probe = document.createElement("span");
+  parent.appendChild(probe);
+  document.documentElement.appendChild(parent);
+  sharedProbe = probe;
+  return probe;
+};
+
 /** Values already reported as unresolved */
 const warned = new Set<string>();
 
@@ -74,15 +94,11 @@ const warned = new Set<string>();
  * after the theme's class is on `<html>`.
  */
 export const resolveColor = (value: string): string => {
-  const parent = document.createElement("span");
-  parent.style.display = "none";
-  parent.style.color = SENTINEL;
-  const probe = document.createElement("span");
+  const probe = connectedProbe();
+  // Cleared first: a value the parser refuses would leave the last one in place
+  probe.style.color = "";
   probe.style.color = value;
-  parent.appendChild(probe);
-  document.documentElement.appendChild(parent);
   const computed = getComputedStyle(probe).color;
-  parent.remove();
 
   const resolved = computed === SENTINEL ? null : toHex(computed);
   if (resolved) return resolved;

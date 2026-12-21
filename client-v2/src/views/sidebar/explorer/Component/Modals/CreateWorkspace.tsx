@@ -1,14 +1,14 @@
 import type { FC } from "react";
 import { useState } from "react";
 
+import { FormError } from "@/shared/ds/form-error";
+import { NameField } from "@/shared/ds/name-field";
 import { cn } from "@/shared/lib/utils";
 import { DsModalFrame } from "@/widgets/overlays";
 
 import Img from "../../../../../components/Img";
 import type { Fn, Framework as FrameworkType } from "../../../../../utils";
 import { PgExplorer, PgFramework } from "../../../../../utils";
-import { LimitError } from "./LimitError";
-import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 export const CreateWorkspace = () => {
@@ -33,7 +33,7 @@ export const CreateWorkspace = () => {
       }}
     >
       <div className="flex flex-col justify-center gap-lg">
-        <LimitError>{limitError}</LimitError>
+        <FormError data-testid="explorer-limit-error">{limitError}</FormError>
         <NameField
           autoFocus
           label="Project name"

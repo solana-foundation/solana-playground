@@ -18,6 +18,8 @@ import { useState } from "react";
 import { importGist, isGistUrl } from "@/features/gist";
 import { trackImport } from "@/features/project-files";
 import { AsyncButton } from "@/shared/ds/async-button";
+import { FormError } from "@/shared/ds/form-error";
+import { NameField } from "@/shared/ds/name-field";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
 import { DsModalFrame, SubmitCancelled, useModalId } from "@/widgets/overlays";
@@ -33,8 +35,6 @@ import {
   PgView,
 } from "../../../../../utils";
 import { IMPORTED } from "./imported";
-import { LimitError } from "./LimitError";
-import { NameField } from "./name-field";
 import { useLimitRefusal } from "./useLimitRefusal";
 
 const ImportIcon = icon(RiFolderDownloadLine, RiFolderDownloadFill);
@@ -72,7 +72,7 @@ export const ImportGithub = () => {
       }}
     >
       <div className="flex flex-col gap-lg">
-        <LimitError>{limitError}</LimitError>
+        <FormError data-testid="explorer-limit-error">{limitError}</FormError>
         <NameField
           autoFocus
           label="GitHub or gist URL"

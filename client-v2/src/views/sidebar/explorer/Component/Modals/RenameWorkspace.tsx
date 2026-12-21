@@ -1,10 +1,10 @@
 import type { FC } from "react";
 import { useEffect, useRef, useState } from "react";
 
+import { NameField } from "@/shared/ds/name-field";
 import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgCommon, PgExplorer, PgView } from "../../../../../utils";
-import { NameField } from "./name-field";
 
 interface RenameWorkspaceProps {
   /** Which workspace to rename; defaults to the one the user is in */
