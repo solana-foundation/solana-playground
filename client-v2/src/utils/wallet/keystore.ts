@@ -348,11 +348,15 @@ if (import.meta.vitest) {
     let FakeFactory: Fake["IDBFactory"];
     let FakeObjectStore: Fake["IDBObjectStore"];
     let FakeDatabase: Fake["IDBDatabase"];
+    let storageFallback: typeof import("../../shared/lib/storage-fallback").storageFallback;
+    let isOpenRefused: typeof import("../../shared/lib/indexeddb-retry").isOpenRefused;
 
     beforeAll(async () => {
       ({ initLogger, memoryProvider, resetLogger } = await import(
         "../../shared/lib/logger"
       ));
+      ({ storageFallback } = await import("../../shared/lib/storage-fallback"));
+      ({ isOpenRefused } = await import("../../shared/lib/indexeddb-retry"));
       ({
         IDBFactory: FakeFactory,
         IDBObjectStore: FakeObjectStore,
@@ -844,12 +848,6 @@ if (import.meta.vitest) {
     });
 
     it("rejects a read as a refused open where site data is blocked, opening nothing", async () => {
-      const { storageFallback } = await import(
-        "../../shared/lib/storage-fallback"
-      );
-      const { isOpenRefused } = await import(
-        "../../shared/lib/indexeddb-retry"
-      );
       const open = vi.fn();
       vi.stubGlobal("indexedDB", { open });
       storageFallback.denied.push("localStorage");
@@ -867,9 +865,6 @@ if (import.meta.vitest) {
     });
 
     it("runs the task without asking for the lock where site data is blocked, reporting nothing", async () => {
-      const { storageFallback } = await import(
-        "../../shared/lib/storage-fallback"
-      );
       const request = vi.fn(() =>
         Promise.reject(
           Object.assign(new Error("denied"), { name: "SecurityError" })

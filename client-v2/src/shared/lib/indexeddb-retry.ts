@@ -175,9 +175,15 @@ export const limitOpenWith =
     });
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi, afterEach } = import.meta.vitest;
+  const { describe, it, expect, vi, afterEach, beforeAll } = import.meta.vitest;
 
   describe("shared/lib/indexeddb-retry", () => {
+    let storageFallback: typeof import("./storage-fallback").storageFallback;
+
+    beforeAll(async () => {
+      ({ storageFallback } = await import("./storage-fallback"));
+    });
+
     it("reads a closed, aborted or cleared connection as lost", () => {
       for (const name of [
         "InvalidStateError",
@@ -271,7 +277,6 @@ if (import.meta.vitest) {
       });
 
       it("refuses without opening where the browser blocks site data", async () => {
-        const { storageFallback } = await import("./storage-fallback");
         const open = vi.fn();
         vi.stubGlobal("indexedDB", { open });
         storageFallback.denied.push("localStorage");

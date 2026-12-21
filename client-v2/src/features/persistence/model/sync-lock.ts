@@ -78,9 +78,15 @@ const acquire = (locks: LockManager) =>
 export const LOCKED_REQUEST_MS = 15_000;
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi, afterEach } = import.meta.vitest;
+  const { describe, it, expect, vi, afterEach, beforeAll } = import.meta.vitest;
 
   describe("features/persistence/model/sync-lock", () => {
+    let storageFallback: typeof import("@/shared/lib/storage-fallback").storageFallback;
+
+    beforeAll(async () => {
+      ({ storageFallback } = await import("@/shared/lib/storage-fallback"));
+    });
+
     const setLocks = (locks: unknown) =>
       Object.defineProperty(navigator, "locks", {
         value: locks,
@@ -96,9 +102,6 @@ if (import.meta.vitest) {
       });
 
       it("runs directly where the browser blocks site data, which refuses the lock", async () => {
-        const { storageFallback } = await import(
-          "@/shared/lib/storage-fallback"
-        );
         const request = vi.fn(() =>
           Promise.reject(new DOMException("denied", "SecurityError"))
         );
