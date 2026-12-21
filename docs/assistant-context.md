@@ -69,11 +69,12 @@ runs the deployment configures its bypass secret on the server.
   user supplies. Never an open unlimited endpoint.
 - **Traceability.** A record of what the assistant did and on what basis.
 - **Open by default.** The client and any service integrated into it stay public.
-- **No backend changes.** The build server, crate list and deploy mechanics
-  are out of scope. Conversation and project sync is the exception, and it is
-  additive: new `api/*` routes and a Postgres of our own. The build server
-  holds no database and serves no share routes; projects are shared as GitHub
-  gists.
+- **Sync stays additive.** Conversation and project sync are new `api/*`
+  routes and a Postgres of our own; the build server holds no database and
+  serves no share routes, and projects are shared as GitHub gists. The build
+  server itself is ours: we run our own instance, and its toolchain, crate list
+  and deploy mechanics are ours to change. Upstream Rust we have not changed
+  stays as upstream ships it.
 
 ## How it works, technically
 
