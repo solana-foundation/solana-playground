@@ -54,17 +54,18 @@ const nameOf = (reason: object) =>
  * a chunk failure, and `panic` names it as an object that could not be read.
  * A check that threw here would lose the report.
  */
-const readably = (check: (reason: unknown) => boolean) => (reason: unknown) => {
-  try {
-    return check(reason);
-  } catch {
-    return false;
-  }
-};
+const checkSafelyWith =
+  (check: (reason: unknown) => boolean) => (reason: unknown) => {
+    try {
+      return check(reason);
+    } catch {
+      return false;
+    }
+  };
 
 // Read at the call, not at import: a test that mocks a module may leave one out
-const isLostStorage = readably((reason) => isStorageLost(reason));
-const isChunkFailure = readably((reason) => isChunkLoadError(reason));
+const isLostStorage = checkSafelyWith((reason) => isStorageLost(reason));
+const isChunkFailure = checkSafelyWith((reason) => isChunkLoadError(reason));
 
 /** The current wording, and the one older Chromium builds still send */
 const RESIZE_OBSERVER_LOOP_NOTICES = [
