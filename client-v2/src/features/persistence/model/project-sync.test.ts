@@ -2352,6 +2352,7 @@ describe("a project over a sync limit", () => {
     ],
   ];
   for (const [when, answer] of unsent) {
+    // eslint-disable-next-line jest/valid-title -- a table test: one case per way the request does not get through
     it(`answers unsent, recording nothing, when ${when}`, async () => {
       await agreedOn("p1", "mine", many(2));
       const agreed = await PgSyncMark.read("p1");

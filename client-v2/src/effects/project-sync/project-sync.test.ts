@@ -2,6 +2,10 @@ import type { MockInstance } from "vitest";
 
 import { PgSession } from "../../features/auth";
 import { PgAccountList } from "../../features/persistence/model/account-list";
+import {
+  clearFailures,
+  getFailures,
+} from "../../features/persistence/model/diagnostics";
 import * as restore from "../../features/persistence/model/project-restore";
 import { PgProjectSync } from "../../features/persistence/model/project-sync";
 import * as snapshot from "../../features/persistence/model/snapshot";
@@ -536,11 +540,16 @@ describe("an upload the network did not carry", () => {
     push.mockResolvedValueOnce("unsent").mockRejectedValue(new Error("lock"));
     effect = projectSync();
 
+    clearFailures();
+
     await editAndUpload();
     await vi.advanceTimersByTimeAsync(5000);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
 
     expect(push).toHaveBeenCalledTimes(2);
+    expect(getFailures().map(({ what }) => what)).toEqual([
+      "push current project",
+    ]);
   });
 
   it("is not tried again for an upload sync declined on purpose", async () => {
