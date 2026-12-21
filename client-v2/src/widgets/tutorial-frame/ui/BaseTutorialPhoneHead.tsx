@@ -1,9 +1,11 @@
 /* eslint-disable unicorn/no-null -- the live step is null before Start, as the conversation hands it */
-import { ChevronLeft, Code, MessageSquare } from "lucide-react";
-import type { CSSProperties } from "react";
+import { RiArrowLeftLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Toggle } from "@solana/ui/toggle";
+import { ToggleGroup } from "@solana/ui/toggle-group";
 import { useState } from "react";
 
-import { Button } from "@/shared/ui/button";
+import { PHONE_PANE_TAB, PhoneBar } from "@/shared/ds/phone-bar";
 
 import type { TutorialSpace } from "../model/telemetry";
 import type { PhoneStep } from "./BaseStepsSheet";
@@ -47,19 +49,6 @@ export interface BaseTutorialPhoneHeadProps {
   onSheetOpenChange: (open: boolean) => void;
 }
 
-/** The brand's progress fill: it starts purple and lands on green */
-const PROGRESS_GRADIENT = "var(--gradient-product-flat)";
-
-/**
- * One gradient laid across all the segments: each shows its own share, so the
- * gaps break a single bar instead of a colour a step
- */
-const shareOf = (index: number, count: number): CSSProperties => ({
-  backgroundImage: PROGRESS_GRADIENT,
-  backgroundSize: `${count * 100}% 100%`,
-  backgroundPosition: `${count > 1 ? (index / (count - 1)) * 100 : 0}% 0`,
-});
-
 /** Line 2 under the name: the size before Start, the step, or the finish */
 const whereOf = ({
   steps,
@@ -94,16 +83,12 @@ const litOf = ({
   return finished ? count : live + 1;
 };
 
-const toggleLabel = (onCode: boolean, dot: boolean) => {
-  if (onCode) return "Back to the chat";
-  return dot ? "Show the code, new lines written" : "Show the code";
-};
-
 /**
- * The phone's tutorial header, 76 px (Almaz's `StepScreen`): back to the
- * tutorials, the name and where the learner is as one button that opens the
- * steps, the Chat | Code toggle with Code's dot, and the step track along the
- * bottom edge, which stands in for the header's rule. It draws the steps
+ * The phone's tutorial header: the shared phone bar (`PhoneBar`, 60 px, one
+ * muted hairline) with back to the tutorials, the name over where the learner
+ * is as one button that opens the steps, and the outlined Chat | Code control
+ * the project workspace shows, with Code's dot. Under it, once started, the
+ * step track, drawn as the design system's Progress is. It draws the steps
  * sheet its caller opens, and owns Start over's question.
  */
 const BaseTutorialPhoneHead = ({
@@ -125,7 +110,6 @@ const BaseTutorialPhoneHead = ({
 }: BaseTutorialPhoneHeadProps) => {
   const [startOver, setStartOver] = useState(false);
   const where = whereOf({ steps, live, started, finished, minutes });
-  const onCode = space === "code";
   const lit = litOf({
     live: started ? live : null,
     finished,
@@ -133,62 +117,73 @@ const BaseTutorialPhoneHead = ({
   });
 
   return (
-    <header className="relative flex h-[4.75rem] shrink-0 items-center gap-1 pr-4 pb-4 pl-1">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="size-11 shrink-0"
-        aria-label="Back to tutorials"
-        onClick={() => {
-          setSheet(false);
-          setStartOver(false);
-          onBack();
-        }}
-      >
-        <ChevronLeft className="size-6" aria-hidden />
-      </Button>
-      <button
-        type="button"
-        onClick={() => setSheet(true)}
-        aria-label={
-          where
-            ? `${name}, ${where}. Show the steps`
-            : `${name}. Show the steps`
-        }
-        className="flex h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-lg px-1.5 text-left outline-none active:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand-purple"
-      >
-        <span className="max-w-full truncate font-heading text-[0.9375rem] leading-5 font-medium text-foreground">
-          {name}
-        </span>
-        <span className="max-w-full truncate text-caption leading-[1.125rem] text-muted-foreground">
-          {where}
-        </span>
-      </button>
-      {/* 36 px to the eye, 44 to the finger from the layer round it */}
-      <Button
-        variant="ghost"
-        aria-label={toggleLabel(onCode, dot)}
-        onClick={() => onSpace(onCode ? "chat" : "code", "toggle")}
-        className="relative h-9 shrink-0 gap-1.5 rounded-[10px] border-0 bg-foreground/10 px-3 text-[0.875rem] font-act text-foreground/90 shadow-none after:absolute after:-inset-1 after:content-[''] hover:bg-foreground/15 hover:text-foreground"
-      >
-        {onCode ? (
-          <MessageSquare className="size-4" aria-hidden />
-        ) : (
-          <Code className="size-4" aria-hidden />
-        )}
-        {onCode ? "Chat" : "Code"}
-        {dot && (
-          <span
-            aria-hidden
-            data-dot
-            className="absolute top-1.5 right-1.5 size-1.5 animate-pulse-dot rounded-full bg-brand-purple [animation-iteration-count:2]"
-          />
-        )}
-      </Button>
-      {started ? (
+    <header data-ds className="shrink-0">
+      <PhoneBar>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon={<RiArrowLeftLine />}
+          aria-label="Back to tutorials"
+          // 28 px to the eye, 48 to the finger; the left margin puts the arrow
+          // where the other pages' menu icon sits
+          className="mr-1 ml-1.5 shrink-0 before:absolute before:-inset-2"
+          onClick={() => {
+            setSheet(false);
+            setStartOver(false);
+            onBack();
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => setSheet(true)}
+          aria-label={
+            where
+              ? `${name}, ${where}. Show the steps`
+              : `${name}. Show the steps`
+          }
+          className="flex h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-control-sm px-1.5 text-left outline-none focus-visible:focus-ring-inset active:bg-emphasized-hover"
+        >
+          <span className="max-w-full truncate type-body-sm text-strong">
+            {name}
+          </span>
+          <span className="max-w-full truncate type-body-xs text-subtle">
+            {where}
+          </span>
+        </button>
+        <ToggleGroup
+          data-ds
+          track="outlined"
+          size="sm"
+          aria-label="Show"
+          className="shrink-0"
+          value={[space]}
+          onValueChange={([next]) => {
+            if (next === "chat" || next === "code") onSpace(next, "toggle");
+          }}
+        >
+          <Toggle value="chat" className={PHONE_PANE_TAB}>
+            Chat
+          </Toggle>
+          <Toggle
+            value="code"
+            className={PHONE_PANE_TAB}
+            aria-label={dot ? "Code, new lines written" : undefined}
+          >
+            Code
+            {dot && (
+              <span
+                aria-hidden
+                data-dot
+                className="absolute top-1 right-1 size-1.5 animate-pulse-dot rounded-full bg-primary [animation-iteration-count:2]"
+              />
+            )}
+          </Toggle>
+        </ToggleGroup>
+      </PhoneBar>
+      {started && (
         <span
           aria-hidden
-          className="absolute inset-x-4 bottom-2 grid gap-1"
+          className="grid gap-0.5 px-lg pt-md pb-md"
           style={{
             gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))`,
           }}
@@ -198,25 +193,18 @@ const BaseTutorialPhoneHead = ({
               key={step.id}
               data-segment
               data-lit={index < lit}
-              className="relative block h-1 w-full overflow-hidden rounded-[4px] bg-foreground/[0.12]"
+              className="relative block h-1 w-full overflow-hidden rounded-full bg-track"
             >
               <span
                 style={{
-                  ...shareOf(index, steps.length),
                   clipPath:
                     index < lit ? "inset(0 0 0 0)" : "inset(0 100% 0 0)",
                 }}
-                className="absolute inset-0 transition-[clip-path] duration-(--duration-slow) ease-out motion-reduce:transition-none"
+                className="absolute inset-0 bg-primary transition-[clip-path] duration-[620ms] ease-(--easing-out) motion-reduce:transition-none"
               />
             </span>
           ))}
         </span>
-      ) : (
-        <span
-          aria-hidden
-          data-hairline
-          className="absolute inset-x-0 bottom-0 h-px bg-border"
-        />
       )}
       <BaseStepsSheet
         open={sheet}

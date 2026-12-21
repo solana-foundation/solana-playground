@@ -1,21 +1,15 @@
-import { CheckIcon } from "lucide-react";
+import { RiCheckLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { ChatEvent } from "@solana/ui/chat-event";
+import { Message } from "@solana/ui/message";
 
 import { isToolCallRecord } from "@/features/persistence";
-import { Bubble, BubbleContent } from "@/shared/ui/bubble";
-import { Button } from "@/shared/ui/button";
-import {
-  Callout,
-  CalloutAction,
-  CalloutActions,
-  CalloutDescription,
-} from "@/shared/ui/callout";
-import { Marker, MarkerContent, MarkerIcon } from "@/shared/ui/marker";
-import { Message, MessageContent, MessageFooter } from "@/shared/ui/message";
+import { Markdown } from "@/shared/ds/markdown";
 
-import Markdown from "../../../components/Markdown";
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
 import type { ApprovalAnswer } from "./BaseApprovalCard";
 import { BaseApprovalCard } from "./BaseApprovalCard";
+import { Notice } from "./Notice";
 
 /**
  * The moves offered on a finished reply. Each is present only on the reply
@@ -45,9 +39,9 @@ const CUT_OFF = "This reply was cut off.";
 /** Sends the last message again, under a stopped or cut-off reply */
 const TryAgain = ({ onClick }: { onClick: () => void }) => (
   <Button
-    variant="outline"
+    variant="tertiary"
     size="sm"
-    className="h-11 shrink-0 md:h-8"
+    className="shrink-0 max-md:h-11"
     onClick={onClick}
   >
     Try again
@@ -79,41 +73,39 @@ export const BaseThreadItem = ({
   switch (item.kind) {
     case "user":
       return (
-        <Message align="end">
-          <MessageContent>
-            <Bubble variant="default" align="end">
-              <BubbleContent className="whitespace-pre-wrap">
-                {/* Alignment and colour say who spoke; a screen reader
-                    reading the log needs it said */}
-                <span className="sr-only">You: </span>
-                {item.text}
-              </BubbleContent>
-            </Bubble>
-          </MessageContent>
-        </Message>
+        <Message.Group side="outgoing">
+          <Message.Stack>
+            <Message.Bubble>
+              {/* Alignment and colour say who spoke; a screen reader
+                  reading the log needs it said */}
+              <span className="sr-only">You: </span>
+              {item.text}
+            </Message.Bubble>
+          </Message.Stack>
+        </Message.Group>
       );
 
     case "assistant":
       // Nothing streamed yet: the thread's working marker stands in
       if (!item.text) return null;
       return (
-        <Message>
-          <MessageContent>
-            <Bubble variant="ghost" className="w-full">
-              <BubbleContent className="w-full">
-                <span className="sr-only">Assistant: </span>
-                <Markdown codeFontOnly>{item.text}</Markdown>
-              </BubbleContent>
-            </Bubble>
+        <Message.Group variant="plain">
+          <Message.Stack className="gap-xs">
+            {/* The reply as text on the panel, as a plain run's: not a
+                Bubble, whose own prose rules would fight the Markdown's */}
+            <div className="w-full min-w-0">
+              <span className="sr-only">Assistant: </span>
+              <Markdown>{item.text}</Markdown>
+            </div>
             {cutOff && (
-              <MessageFooter className="flex-wrap items-center gap-2 px-0">
-                <span className="text-sm text-muted-foreground">{CUT_OFF}</span>
+              <Message.Footer className="h-auto flex-wrap gap-xs whitespace-normal">
+                <span className="type-body-sm text-subtle">{CUT_OFF}</span>
                 {onRetry && <TryAgain onClick={onRetry} />}
-              </MessageFooter>
+              </Message.Footer>
             )}
             {actions && <ReplyFooter actions={actions} />}
-          </MessageContent>
-        </Message>
+          </Message.Stack>
+        </Message.Group>
       );
 
     case "tool":
@@ -122,61 +114,80 @@ export const BaseThreadItem = ({
       // eslint-disable-next-line unicorn/no-null -- a component that renders nothing
       if (isToolCallRecord(item)) return null;
       return (
-        <Marker>
-          <MarkerIcon>
-            <CheckIcon className="text-success" />
-          </MarkerIcon>
-          <MarkerContent>{item.label}</MarkerContent>
-        </Marker>
+        // The line starts at the thread's edge, as the old marker did
+        <ChatEvent.Root className="justify-start px-0 text-start type-body-sm">
+          <RiCheckLine aria-hidden className="text-success" />
+          <ChatEvent.Text>{item.label}</ChatEvent.Text>
+        </ChatEvent.Root>
       );
 
     case "error":
       return (
-        <Callout variant="error" role="alert">
-          <CalloutDescription className="break-words">
-            {item.text}
-          </CalloutDescription>
-          {(actions?.changeKey || actions?.useHosted || onRetry) && (
-            // Spec 08 (state AI-05) offers Open settings and Use hosted model.
-            // Settings here can only delete a key; Connect a model is where a
-            // key is entered, so Change key opens that (DES-196). The
-            // callout's own actions take its tone, where a Button would sit
-            // on the red as a grey patch
-            <CalloutActions>
-              {actions?.changeKey && (
-                <CalloutAction
-                  id="assistant-enter-key"
-                  onClick={actions.changeKey}
-                >
-                  Change key
-                </CalloutAction>
-              )}
-              {actions?.useHosted && (
-                <CalloutAction
-                  id="assistant-use-hosted"
-                  onClick={actions.useHosted}
-                >
-                  Use hosted model
-                </CalloutAction>
-              )}
-              {onRetry && (
-                <CalloutAction onClick={onRetry}>Try again</CalloutAction>
-              )}
-            </CalloutActions>
-          )}
-        </Callout>
+        <Notice
+          tone="danger"
+          role="alert"
+          descriptionClassName="break-words"
+          actions={
+            (actions?.changeKey || actions?.useHosted || onRetry) && (
+              // Spec 08 (state AI-05) offers Open settings and Use hosted model.
+              // Settings here can only delete a key; Connect a model is where a
+              // key is entered, so Change key opens that (DES-196)
+              <>
+                {actions?.changeKey && (
+                  <Button
+                    id="assistant-enter-key"
+                    variant="raised"
+                    size="sm"
+                    onClick={actions.changeKey}
+                  >
+                    Change key
+                  </Button>
+                )}
+                {actions?.useHosted && (
+                  <Button
+                    id="assistant-use-hosted"
+                    variant={actions.changeKey ? "ghost" : "raised"}
+                    size="sm"
+                    onClick={actions.useHosted}
+                  >
+                    Use hosted model
+                  </Button>
+                )}
+                {onRetry && (
+                  <Button
+                    variant={
+                      actions?.changeKey || actions?.useHosted
+                        ? "ghost"
+                        : "raised"
+                    }
+                    size="sm"
+                    onClick={onRetry}
+                  >
+                    Try again
+                  </Button>
+                )}
+              </>
+            )
+          }
+        >
+          {item.text}
+        </Notice>
       );
 
     case "notice":
       return (
-        <Callout role="status">
-          <CalloutDescription>{item.text}</CalloutDescription>
-          {onRetry && (
-            <CalloutActions>
-              <CalloutAction onClick={onRetry}>Try again</CalloutAction>
-            </CalloutActions>
-          )}
-        </Callout>
+        <Notice
+          role="status"
+          actions={
+            onRetry && (
+              <Button variant="raised" size="sm" onClick={onRetry}>
+                Try again
+              </Button>
+            )
+          }
+        >
+          {item.text}
+        </Notice>
       );
 
     case "approval":
@@ -196,15 +207,15 @@ const ReplyFooter = ({ actions }: { actions: ReplyActions }) => {
   if (!makeChange) return null;
 
   return (
-    <MessageFooter className="flex-wrap gap-2 px-0">
+    <Message.Footer className="h-auto flex-wrap gap-xs">
       <Button
         size="sm"
-        variant="outline"
+        variant="tertiary"
         title="Ask the assistant to write this change, for you to review"
         onClick={makeChange.onClick}
       >
         Make this change
       </Button>
-    </MessageFooter>
+    </Message.Footer>
   );
 };

@@ -1,5 +1,15 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import { ChevronDown, CircleCheck, CircleX, Clock, LogIn } from "lucide-react";
+import {
+  RiArrowDownSLine,
+  RiCheckboxCircleFill,
+  RiCheckboxCircleLine,
+  RiCloseCircleFill,
+  RiCloseCircleLine,
+  RiLoginBoxLine,
+  RiTimeLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
 import { useEffect, useState } from "react";
 
 import type { Text } from "@/entities/tutorial";
@@ -7,18 +17,26 @@ import type {
   AccountOnCard,
   RunResult,
 } from "@/features/tutorial-conversation";
+import { AsyncButton } from "@/shared/ds/async-button";
+import { Kbd } from "@/shared/ds/kbd";
 import { busyBuildTitle, busyWaitLeft } from "@/shared/lib/busy-wait";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import { Kbd } from "@/shared/ui/kbd";
 
 import BaseStoppedCard, { STOPPED_TITLE } from "./BaseStoppedCard";
 import BaseTxResultCard from "./BaseTxResultCard";
-import { ACTION, ACTION_FILL, ACTION_SOFT, PHONE_CTA } from "./card-action";
+import {
+  ACTION,
+  ACTION_FILL,
+  ACTION_SIZE,
+  ACTION_SOFT,
+  PHONE_CTA,
+} from "./card-action";
 import { phoneCtaWidth, usePhone } from "./phone";
 import { formatSeconds, Prose, READ } from "./Prose";
+
+const CircleCheck = icon(RiCheckboxCircleLine, RiCheckboxCircleFill);
+const CircleX = icon(RiCloseCircleLine, RiCloseCircleFill);
 
 export interface BaseResultCardProps {
   result: RunResult;
@@ -132,8 +150,8 @@ const headOf = (
 const iconOf = (result: RunResult) => {
   if (result.ok) return CircleCheck;
   if (result.act !== "build") return CircleX;
-  if (result.reason === "signed_out") return LogIn;
-  if (result.reason === "busy") return Clock;
+  if (result.reason === "signed_out") return RiLoginBoxLine;
+  if (result.reason === "busy") return RiTimeLine;
   return CircleX;
 };
 
@@ -178,7 +196,7 @@ const useBusyWaitLeft = (seconds: number, refusedAt: number | undefined) => {
 /** The icon's colour: a refusal for sign-in or a busy server is not a failure */
 const iconTone = (ok: boolean, isRefused: boolean) => {
   if (ok) return "text-success";
-  return isRefused ? "text-muted-foreground" : "text-error";
+  return isRefused ? "text-subtle" : "text-danger";
 };
 
 /**
@@ -256,14 +274,10 @@ const BaseResultCard = ({
     ? { title: busyBuildTitle(busyLeft), meta: "" }
     : headOf(result, expanded);
   // The one action of a build that never ran, and its key: ⌘↵ presses it
-  const primary = cn(
-    ACTION,
-    ACTION_FILL,
-    PHONE_CTA,
-    phoneCtaWidth(layout) ?? "w-fit"
-  );
+  const primary = cn(ACTION, PHONE_CTA, phoneCtaWidth(layout) ?? "w-fit");
+  // On the primary fill: a translucent well, the fill's own text colour
   const keyHint = !phone && (
-    <Kbd aria-hidden="true" className="bg-white/15 text-primary-foreground/80">
+    <Kbd aria-hidden="true" className="bg-glass text-on-primary">
       ⌘↵
     </Kbd>
   );
@@ -272,18 +286,16 @@ const BaseResultCard = ({
       <Icon
         aria-hidden="true"
         className={cn(
-          "size-4 shrink-0",
+          "size-icon-sm shrink-0",
           iconTone(result.ok, signedOut || isBusy)
         )}
       />
       {/* One line: the meta beside it gives way, truncated */}
-      <span className="shrink-0 text-[0.8125rem] font-label whitespace-nowrap text-foreground">
+      <span className="shrink-0 type-label-sm whitespace-nowrap text-strong">
         {title}
       </span>
       {meta && (
-        <span className="truncate text-caption text-muted-foreground">
-          {meta}
-        </span>
+        <span className="truncate type-body-xs text-subtle">{meta}</span>
       )}
     </>
   );
@@ -292,33 +304,40 @@ const BaseResultCard = ({
     <div
       role="status"
       className={cn(
-        "overflow-hidden rounded-control border bg-surface-panel",
-        result.ok || signedOut || isBusy ? "border-border" : "border-error/40"
+        "overflow-hidden rounded-control border bg-elevated",
+        result.ok || signedOut || isBusy ? "border-default" : "border-danger"
       )}
     >
       {foldable ? (
-        <Button
-          variant="ghost"
+        // The head as a row, as the other result cards' heads: a full-width
+        // hover, not a button's box
+        <button
+          type="button"
           aria-expanded={reopened}
           onClick={() => setReopened(!reopened)}
-          className="h-9 w-full justify-start gap-2 rounded-none px-3 font-normal"
+          className="flex h-9 w-full items-center justify-start gap-xs px-md text-start transition-colors hover:bg-elevated-hover focus-visible:focus-ring-inset"
         >
           {headParts}
-          <ChevronDown
+          <RiArrowDownSLine
             aria-hidden="true"
             className={cn(
-              "ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform",
+              "ms-auto size-3.5 shrink-0 text-subtle transition-transform motion-reduce:transition-none",
               reopened && "rotate-180"
             )}
           />
-        </Button>
+        </button>
       ) : (
-        <div className="flex h-9 items-center gap-2 px-3">{headParts}</div>
+        <div className="flex h-9 items-center gap-xs px-md">{headParts}</div>
       )}
       {open && unreachable && (
-        <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
+        <div className="flex flex-col gap-md border-t border-separator p-md">
           <p className={READ}>{UNREACHABLE}</p>
-          <Button className={primary} onClick={onRetry}>
+          <Button
+            size={ACTION_SIZE}
+            variant={ACTION_FILL}
+            className={primary}
+            onClick={onRetry}
+          >
             Try again
             {keyHint}
           </Button>
@@ -337,15 +356,22 @@ const BaseResultCard = ({
         </div>
       )}
       {open && signedOut && (
-        <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
+        <div className="flex flex-col gap-md border-t border-separator p-md">
           <p className={READ}>{SIGN_IN_LINE}</p>
           {signedIn ? (
-            <Button className={primary} onClick={onRetry}>
+            <Button
+              size={ACTION_SIZE}
+              variant={ACTION_FILL}
+              className={primary}
+              onClick={onRetry}
+            >
               Build
               {keyHint}
             </Button>
           ) : (
             <AsyncButton
+              size={ACTION_SIZE}
+              variant={ACTION_FILL}
               className={primary}
               onClick={() => onSignIn()}
               onError={reportButtonFailure("sign in")}
@@ -357,30 +383,30 @@ const BaseResultCard = ({
         </div>
       )}
       {expanded && failedBuild && !hasNotRun && (
-        <div className="flex flex-col gap-3 border-t border-error/20 px-3 py-3">
+        <div className="flex flex-col gap-md border-t border-separator p-md">
           {/* The compiler's words on a red rule, a quote of its output with
               no well (the prototype's ResultCard, f7d42bf2e) */}
           {error && (
-            <div className="border-l-2 border-error/40 pl-3 font-mono text-[0.8125rem] leading-[1.6]">
-              <p className="break-words text-foreground/90">{error.message}</p>
+            <div className="border-s-2 border-danger ps-md type-mono-code">
+              <p className="break-words text-strong">{error.message}</p>
               {error.file && error.line !== null && (
-                <Button
-                  variant="link"
-                  size="xs"
+                // A link in the quote's own face, dotted: it opens the line
+                <button
+                  type="button"
                   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the guard above narrows both; a closure loses it
                   onClick={() => onShowLine(error.file!, error.line!)}
-                  className="h-auto w-fit px-0 font-mono text-[0.8125rem] text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
+                  className="w-fit rounded-item text-start type-mono-code text-subtle underline decoration-dotted underline-offset-4 transition-colors hover:text-strong focus-visible:focus-ring"
                 >
                   {`--> ${error.file}:${error.line}${
                     error.column !== null ? `:${error.column}` : ""
                   }`}
-                </Button>
+                </button>
               )}
             </div>
           )}
           {/* No line to link: the log is all the learner has to go on */}
           {!(error?.file && error.line !== null) && failedBuild.log && (
-            <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[0.75rem] text-muted-foreground">
+            <pre className="max-h-40 overflow-auto whitespace-pre-wrap type-mono-xs text-subtle">
               {failedBuild.log}
             </pre>
           )}
@@ -397,18 +423,15 @@ const BaseResultCard = ({
             // presses Explain
             <div
               className={cn(
-                "grid gap-2",
+                "grid gap-2xs",
                 !phone && "md:w-fit md:auto-cols-fr md:grid-flow-col",
                 layout.tablet && "w-fit"
               )}
             >
               <Button
-                className={cn(
-                  ACTION,
-                  ACTION_FILL,
-                  PHONE_CTA,
-                  phoneCtaWidth(layout)
-                )}
+                size={ACTION_SIZE}
+                variant={ACTION_FILL}
+                className={cn(ACTION, PHONE_CTA, phoneCtaWidth(layout))}
                 onClick={onExplain}
               >
                 Explain the error
@@ -417,8 +440,9 @@ const BaseResultCard = ({
                   Explain leads to the lines instead (the prototype's) */}
               {!phone && (
                 <Button
-                  variant="ghost"
-                  className={cn(ACTION, ACTION_SOFT)}
+                  size={ACTION_SIZE}
+                  variant={ACTION_SOFT}
+                  className={ACTION}
                   onClick={onFixMyself}
                 >
                   I&apos;ll fix it myself

@@ -1,6 +1,9 @@
+import { Dialog } from "@solana/ui/dialog";
 import type { ReactNode } from "react";
 
+import { CopyButton } from "@/shared/ds/copy-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+// TODO(B1): the design system's CodeBlock; the old kit's draws until it lands
 import {
   CodeBlock,
   CodeBlockActions,
@@ -9,14 +12,6 @@ import {
   CodeBlockLine,
   CodeBlockTitle,
 } from "@/shared/ui/code-block";
-import { CopyButton } from "@/shared/ui/copy-button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
 
 import type { CliCluster, CliTool, IdlCommandKind } from "../model/commands";
@@ -149,8 +144,8 @@ const Commands = (p: {
 
 /** A numbered step of the guide */
 const Step = ({ title, children }: { title: string; children: ReactNode }) => (
-  <li className="flex flex-col gap-2">
-    <h3 className="text-caption font-act text-foreground">{title}</h3>
+  <li className="flex flex-col gap-xs">
+    <h3 className="type-body-xs-strong text-strong">{title}</h3>
     {children}
   </li>
 );
@@ -169,143 +164,157 @@ const BaseCliDeployGuide = (p: BaseCliDeployGuideProps) => {
     programId: p.programId,
   });
   return (
-    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      {/* Anchor's commands make the guide taller than a short window: the
-          dialog stops at the window's edge and only the steps scroll, so
-          the title and the toggles stay in view (HOO-2701) */}
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Deploy from your machine</DialogTitle>
-          <DialogDescription>
-            Deploy the program Playground built with your own tools. Your
-            wallet&apos;s key stays on your machine.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-wrap gap-2">
-          <Segmented
-            aria-label="Tool"
-            value={p.tool}
-            onValueChange={(v) => p.onToolChange(v as CliTool)}
-          >
-            {(Object.keys(TOOLS) as CliTool[]).map((t) => (
-              <SegmentedItem key={t} value={t}>
-                {TOOLS[t]}
-              </SegmentedItem>
-            ))}
-          </Segmented>
-          <Segmented
-            aria-label="Cluster"
-            value={p.cluster}
-            onValueChange={(v) => p.onClusterChange(v as CliCluster)}
-          >
-            {(Object.keys(CLUSTERS) as CliCluster[]).map((c) => (
-              <SegmentedItem key={c} value={c}>
-                {CLUSTERS[c]}
-              </SegmentedItem>
-            ))}
-          </Segmented>
-        </div>
-        {/* `-m-1 p-1` keeps the copy buttons' focus rings clear of the
-            scroll clip on every side */}
-        <ol className="-m-1 flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-1">
-          <Step title="1. Download the program">
-            {/* The IDL can be loaded without a build, so its download does
-                not wait for one; step 3.1 names the file it saves */}
-            <div className="flex flex-wrap items-center gap-2">
-              {p.built && p.download}
-              {p.downloadIdl}
-            </div>
-            {!p.built && (
-              <p className="text-caption text-muted-foreground">
-                Build successfully first to download the program.
-              </p>
-            )}
-          </Step>
-          <Step title="2. Use the program keypair">
-            <p className="text-caption text-muted-foreground">
-              Deploying with this project&apos;s program keypair,{" "}
-              <code className="font-mono">{p.name}-keypair.json</code>, keeps
-              the program id
-              {p.programId && (
-                <>
-                  {" "}
-                  <code className="font-mono break-all">{p.programId}</code>
-                </>
-              )}
-              . {NO_KEYPAIR[p.tool](p.name)}
-            </p>
-          </Step>
-          <Step title="3. Run the deploy">
-            <Commands
-              title={`${TOOLS[p.tool]} · ${CLUSTERS[p.cluster]}`}
-              copyLabel="Copy the deploy command"
-              failure="copy the deploy command"
-              lines={commands}
-              onCopy={() => p.onCopy("deploy")}
-            />
-            {p.tool === "anchor" && (
-              <p className="text-caption text-muted-foreground">
-                Run it in an Anchor workspace whose program is named{" "}
-                <code className="font-mono">{p.name}</code>.
-              </p>
-            )}
-            <p className="text-caption text-muted-foreground">
-              {PAYER[p.cluster]}
-            </p>
-          </Step>
-          <Step title="3.1 Upload the IDL">
-            {p.hasIdl ? (
-              <>
-                {uploads.map((c) => (
-                  <Commands
-                    key={c.kind}
-                    title={IDL_COMMANDS[c.kind].title}
-                    copyLabel={IDL_COMMANDS[c.kind].copy}
-                    failure={IDL_COMMANDS[c.kind].failure}
-                    lines={c.lines}
-                    onCopy={() => p.onCopy("idl")}
-                  />
+    <Dialog.Root open={p.open} onOpenChange={(open) => p.onOpenChange(open)}>
+      <Dialog.Portal>
+        <Dialog.Backdrop />
+        {/* Anchor's commands make the guide taller than a short window: the
+            dialog stops at the window's edge and only the steps scroll, so
+            the title and the toggles stay in view (HOO-2701) */}
+        <Dialog.Popup size="md">
+          {/* The popup's content scrolls as one by default; here only the
+              steps do (`!`: the popup sets its child's overflow) */}
+          <div className="overflow-hidden!">
+            <Dialog.Header>
+              <Dialog.Title>Deploy from your machine</Dialog.Title>
+              <Dialog.Description>
+                Deploy the program Playground built with your own tools. Your
+                wallet&apos;s key stays on your machine.
+              </Dialog.Description>
+            </Dialog.Header>
+            <div className="flex flex-wrap gap-2xs">
+              {/* Left on the old kit: the tool and the cluster are radio
+                  groups that pick on arrow-key focus and cannot be cleared,
+                  which the specs that drive them by radio pin; the DS's
+                  toggle group moves focus only and can be turned off */}
+              <Segmented
+                aria-label="Tool"
+                value={p.tool}
+                onValueChange={(v) => p.onToolChange(v as CliTool)}
+              >
+                {(Object.keys(TOOLS) as CliTool[]).map((t) => (
+                  <SegmentedItem key={t} value={t}>
+                    {TOOLS[t]}
+                  </SegmentedItem>
                 ))}
-                <p className="text-caption text-muted-foreground">
-                  Run it beside <code className="font-mono">{p.name}.json</code>{" "}
-                  once the deploy finished, with the wallet that deployed:
-                  Explorer then names the program&apos;s instructions.
-                  {p.tool === "anchor" && (
+              </Segmented>
+              <Segmented
+                aria-label="Cluster"
+                value={p.cluster}
+                onValueChange={(v) => p.onClusterChange(v as CliCluster)}
+              >
+                {(Object.keys(CLUSTERS) as CliCluster[]).map((c) => (
+                  <SegmentedItem key={c} value={c}>
+                    {CLUSTERS[c]}
+                  </SegmentedItem>
+                ))}
+              </Segmented>
+            </div>
+            {/* `-m-1 p-1` keeps the copy buttons' focus rings clear of the
+                scroll clip on every side */}
+            <ol className="-m-1 flex min-h-0 min-w-0 flex-col gap-lg overflow-y-auto p-1">
+              <Step title="1. Download the program">
+                {/* The IDL can be loaded without a build, so its download does
+                not wait for one; step 3.1 names the file it saves */}
+                <div className="flex flex-wrap items-center gap-2xs">
+                  {p.built && p.download}
+                  {p.downloadIdl}
+                </div>
+                {!p.built && (
+                  <p className="type-body-xs text-subtle">
+                    Build successfully first to download the program.
+                  </p>
+                )}
+              </Step>
+              <Step title="2. Use the program keypair">
+                <p className="type-body-xs text-subtle">
+                  Deploying with this project&apos;s program keypair,{" "}
+                  <code className="type-mono-xs">{p.name}-keypair.json</code>,
+                  keeps the program id
+                  {p.programId && (
                     <>
                       {" "}
-                      <code className="font-mono">anchor idl init</code> signs
-                      with the wallet in Anchor.toml; on Anchor 1.0 and later it
-                      writes the same Program Metadata account, so the first
-                      command is enough.
-                    </>
-                  )}
-                  {p.programId ? (
-                    <>
-                      {" "}
-                      After a deploy without the project&apos;s keypair, use the
-                      program id it printed instead of this one.
-                    </>
-                  ) : (
-                    <>
-                      {" "}
-                      Put the program id the deploy printed in place of{" "}
-                      <code className="font-mono">
-                        {PROGRAM_ID_PLACEHOLDER}
+                      <code className="type-mono-xs break-all">
+                        {p.programId}
                       </code>
-                      .
                     </>
                   )}
+                  . {NO_KEYPAIR[p.tool](p.name)}
                 </p>
-              </>
-            ) : (
-              <p id={p.noIdlId} className="text-caption text-muted-foreground">
-                This program has no IDL to upload.
-              </p>
-            )}
-          </Step>
-        </ol>
-      </DialogContent>
-    </Dialog>
+              </Step>
+              <Step title="3. Run the deploy">
+                <Commands
+                  title={`${TOOLS[p.tool]} · ${CLUSTERS[p.cluster]}`}
+                  copyLabel="Copy the deploy command"
+                  failure="copy the deploy command"
+                  lines={commands}
+                  onCopy={() => p.onCopy("deploy")}
+                />
+                {p.tool === "anchor" && (
+                  <p className="type-body-xs text-subtle">
+                    Run it in an Anchor workspace whose program is named{" "}
+                    <code className="type-mono-xs">{p.name}</code>.
+                  </p>
+                )}
+                <p className="type-body-xs text-subtle">{PAYER[p.cluster]}</p>
+              </Step>
+              <Step title="3.1 Upload the IDL">
+                {p.hasIdl ? (
+                  <>
+                    {uploads.map((c) => (
+                      <Commands
+                        key={c.kind}
+                        title={IDL_COMMANDS[c.kind].title}
+                        copyLabel={IDL_COMMANDS[c.kind].copy}
+                        failure={IDL_COMMANDS[c.kind].failure}
+                        lines={c.lines}
+                        onCopy={() => p.onCopy("idl")}
+                      />
+                    ))}
+                    <p className="type-body-xs text-subtle">
+                      Run it beside{" "}
+                      <code className="type-mono-xs">{p.name}.json</code> once
+                      the deploy finished, with the wallet that deployed:
+                      Explorer then names the program&apos;s instructions.
+                      {p.tool === "anchor" && (
+                        <>
+                          {" "}
+                          <code className="type-mono-xs">
+                            anchor idl init
+                          </code>{" "}
+                          signs with the wallet in Anchor.toml; on Anchor 1.0
+                          and later it writes the same Program Metadata account,
+                          so the first command is enough.
+                        </>
+                      )}
+                      {p.programId ? (
+                        <>
+                          {" "}
+                          After a deploy without the project&apos;s keypair, use
+                          the program id it printed instead of this one.
+                        </>
+                      ) : (
+                        <>
+                          {" "}
+                          Put the program id the deploy printed in place of{" "}
+                          <code className="type-mono-xs">
+                            {PROGRAM_ID_PLACEHOLDER}
+                          </code>
+                          .
+                        </>
+                      )}
+                    </p>
+                  </>
+                ) : (
+                  <p id={p.noIdlId} className="type-body-xs text-subtle">
+                    This program has no IDL to upload.
+                  </p>
+                )}
+              </Step>
+            </ol>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 };
 

@@ -1,5 +1,5 @@
 // The question before a link's first Run, drawn from props alone
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { BaseRunConfirmProps } from "./BaseRunConfirm";
@@ -41,9 +41,12 @@ describe("BaseRunConfirm", () => {
     ).toBeTruthy();
   });
 
-  it("focuses Cancel, so Enter runs nothing", () => {
+  it("focuses Cancel, so Enter runs nothing", async () => {
     confirm();
-    expect(document.activeElement?.textContent).toBe("Cancel");
+    // The DS dialog (Base UI) moves focus in once it has opened
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Cancel")
+    );
   });
 
   it("runs on Run and runs nothing on Cancel", () => {

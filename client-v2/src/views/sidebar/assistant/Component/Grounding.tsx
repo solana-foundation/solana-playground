@@ -1,3 +1,10 @@
+import { Button } from "@solana/ui/button";
+import { Checkbox } from "@solana/ui/checkbox";
+import { Collapsible } from "@solana/ui/collapsible";
+import { Fieldset } from "@solana/ui/fieldset";
+import { Link } from "@solana/ui/link";
+import { Textarea } from "@solana/ui/textarea";
+import type { ReactNode } from "react";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 
 import type { McpServerEntry } from "@/features/mcp";
@@ -6,24 +13,8 @@ import {
   parseServers,
   serializeServers,
 } from "@/features/mcp";
-import { cn } from "@/shared/lib/utils";
-import { Checkbox } from "@/shared/ui/checkbox";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/shared/ui/field";
-import { HelpTip } from "@/shared/ui/help-tip";
+import { HelpTip } from "@/shared/ds/help-tip";
+import { SETTINGS_CARD, SETTINGS_CARD_TITLE } from "@/shared/ds/settings-card";
 
 import { useRenderOnChange } from "../../../../hooks";
 import type { SkillEntry } from "../grounding";
@@ -43,10 +34,30 @@ const ENTRY_FORMAT_DOC = {
   skill: `${ENTRY_FORMAT_DOC_URL}#skill-entries`,
 };
 
-const MUTED = "text-[0.7rem] text-[var(--text-secondary)]";
+/** A line of state under a list: no server, a shadowed entry, a credential to enter again */
+const MUTED = "type-body-xs text-subtle";
 
-const ACTION =
-  "cursor-pointer rounded-panel border border-border bg-transparent px-2.5 py-[0.3125rem] text-[0.7rem] text-[var(--text-secondary)] hover:enabled:bg-surface-hover hover:enabled:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-45";
+/** A section's line of explanation, under its legend */
+const DESCRIPTION = "type-body-sm text-subtle";
+
+/** A link inside a line of explanation, to the docs */
+const DocLink = ({ href, children }: { href: string; children: string }) => (
+  <Link href={href} target="_blank" rel="noreferrer">
+    {children}
+  </Link>
+);
+
+/** A row of checkboxes: one source each */
+const ROWS = "flex flex-col gap-md";
+
+/** A row of the Settings card, as the setting rows are */
+const ROW = "px-lg py-5";
+
+/** A fold's title on the Settings page: 13px Regular, as the row titles */
+const FOLD_LABEL = "type-label-sm-strong [--type-label-sm-strong-weight:400]";
+
+/** The chevron at the end of the row: for a fold that is a row of its own */
+const FOLD_TITLE = `w-full justify-between ${FOLD_LABEL}`;
 
 const EMPTY_LIST = "[]";
 
@@ -69,21 +80,29 @@ const SourceLabel = ({
   htmlFor,
   name,
   note,
+  compact,
 }: {
   htmlFor: string;
   name: string;
   note: string;
+  /** On the Settings page: 13px, as the setting rows' titles */
+  compact: boolean;
 }) => (
-  <FieldLabel htmlFor={htmlFor} className="flex-col items-start gap-0.5">
-    <span id={`${htmlFor}-name`}>{name}</span>
-    {/* FieldDescription's look on a span: its <p> is not allowed inside a <label> */}
+  <label
+    htmlFor={htmlFor}
+    className="flex cursor-pointer flex-col items-start gap-0.5"
+  >
     <span
-      id={`${htmlFor}-note`}
-      className="text-sm leading-normal font-normal text-muted-foreground"
+      id={`${htmlFor}-name`}
+      className={`text-strong ${compact ? "type-label-sm" : "type-label-md"}`}
     >
+      {name}
+    </span>
+    {/* A description's look on a span: a <p> is not allowed inside a <label> */}
+    <span id={`${htmlFor}-note`} className="type-body-xs text-subtle">
       {note}
     </span>
-  </FieldLabel>
+  </label>
 );
 
 /** A credential by its key in the entry format */
@@ -108,16 +127,22 @@ const SkillRow = ({
   skill,
   checked,
   scope,
+  embedded,
 }: {
   skill: SkillEntry;
   checked: boolean;
   /** The view's own prefix, so two views on screen never share an id */
   scope: string;
+  embedded: boolean;
 }) => {
   const id = `${scope}skill-${skill.id}`;
   return (
-    <Field orientation="horizontal">
-      <Checkbox
+    <div
+      data-slot="source-row"
+      className={`flex items-start gap-xs ${embedded ? ROW : ""}`}
+    >
+      <Checkbox.Root
+        size={embedded ? "sm" : undefined}
         id={id}
         aria-labelledby={`${id}-name`}
         aria-describedby={
@@ -129,24 +154,31 @@ const SkillRow = ({
         onCheckedChange={(value) =>
           PgAssistant.setSkillEnabled(skill.id, value === true)
         }
-      />
-      {/* FieldContent switches the row to top alignment, so the box sits by the name, as in the server rows */}
-      <FieldContent>
-        <SourceLabel htmlFor={id} name={skill.name} note={skillNote(skill)} />
+        className="mt-0.5"
+      >
+        <Checkbox.Indicator />
+      </Checkbox.Root>
+      {/* Top aligned, so the box sits by the name, as in the server rows */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <SourceLabel
+          htmlFor={id}
+          name={skill.name}
+          note={skillNote(skill)}
+          compact={embedded}
+        />
         {isCommunity(skill) && (
           // The tip's content exists only while open, so the checkbox reads this copy
           <span id={`${id}-about`} className="sr-only">
             {skill.description}
           </span>
         )}
-      </FieldContent>
+      </div>
       {isCommunity(skill) && (
-        <HelpTip label={`About ${skill.name}`} className="mt-0.5 shrink-0">
-          {/* One block: the tooltip lays out its children as flex items */}
-          <p className="leading-relaxed">{skill.description}</p>
+        <HelpTip label={`About ${skill.name}`} className="shrink-0">
+          <p>{skill.description}</p>
         </HelpTip>
       )}
-    </Field>
+    </div>
   );
 };
 
@@ -230,267 +262,345 @@ const Grounding = ({ embedded = false }: GroundingProps) => {
     setError(null);
   };
 
+  // One line high, so the tip beside "Skills" does not push its line down
+  const legendClass = embedded ? `${SETTINGS_CARD_TITLE} h-[18px]` : "";
+  const rowClass = embedded ? ROW : "";
+  const introClass = embedded
+    ? "px-1 pb-xs type-body-xs text-subtle"
+    : DESCRIPTION;
+  // The panel stacks a source's rows plainly; the page puts them on a card
+  // Rows sit straight in the card so each gets its hairline; the panel
+  // keeps its group
+  const group = (children: ReactNode) =>
+    embedded ? (
+      children
+    ) : (
+      <div data-slot="checkbox-group" className={ROWS}>
+        {children}
+      </div>
+    );
+  const foldTitle = embedded ? FOLD_TITLE : "";
+  // A server's own fold keeps its chevron beside the title
+  const toolTitle = embedded ? FOLD_LABEL : "";
+  const inCard = (children: ReactNode) =>
+    embedded ? <div className={SETTINGS_CARD}>{children}</div> : children;
   return (
+    // On the design system (`docs/design-system.md`), in the panel and on
+    // the Settings page alike
     <div
-      className={cn(
-        "flex flex-col gap-7 px-4 py-5",
-        !embedded && "min-h-0 grow overflow-y-auto"
-      )}
+      data-ds
+      className={`flex flex-col gap-2xl ${
+        embedded ? "" : "min-h-0 grow overflow-y-auto px-lg py-xl"
+      }`}
     >
       {!takesTools && (
-        <FieldSet>
-          <FieldLegend>Skills and MCP servers</FieldLegend>
-          <FieldDescription>
+        <Fieldset.Root className="gap-xs">
+          <Fieldset.Legend className={legendClass}>
+            Skills and MCP servers
+          </Fieldset.Legend>
+          <p className={introClass}>
             The connected model, {providerName ?? providerId}, takes no tools,
             so no skill or MCP server is offered to it.
-          </FieldDescription>
-        </FieldSet>
+          </p>
+        </Fieldset.Root>
       )}
 
       {takesTools && (
-        <FieldSet>
-          <FieldLegend className="flex items-center gap-2">
-            Skills
+        <Fieldset.Root className={embedded ? "gap-xs" : "gap-md"}>
+          <Fieldset.Legend className={`flex items-center gap-1 ${legendClass}`}>
+            <span className="cap-trim">Skills</span>
             <HelpTip label="About the skill entry format">
-              {/* One block: the tooltip lays out its children as flex items */}
-              <p className="leading-relaxed">
+              <p>
                 A skill is a SKILL.md document and the reference files it names.
                 Each entry needs an id, a name, a one-line description, and
                 where its files come from. Entry format lists every field.
               </p>
             </HelpTip>
-          </FieldLegend>
-          <FieldDescription>
+          </Fieldset.Legend>
+          <p className={introClass}>
             Reference documents the assistant loads when it decides it needs
             them. Only the names and descriptions of checked skills sit in the
             prompt.{" "}
-            <a href={ENTRY_FORMAT_DOC.skill} target="_blank" rel="noreferrer">
-              Entry format ↗
-            </a>
-          </FieldDescription>
+            <DocLink href={ENTRY_FORMAT_DOC.skill}>Entry format ↗</DocLink>
+          </p>
 
           {PgAssistant.skills.length === 0 && (
-            <div
-              role="status"
-              className={cn(MUTED, "pb-[0.4375rem] leading-[1.6]")}
-            >
+            <div role="status" className={MUTED}>
               The server reported no skills, so the assistant has none to load.
             </div>
           )}
 
-          <FieldGroup data-slot="checkbox-group">
-            {foundationSkills.map((skill) => (
-              <SkillRow
-                key={skill.id}
-                skill={skill}
-                checked={enabledSkills.includes(skill.id)}
-                scope={scope}
-              />
-            ))}
-          </FieldGroup>
-
-          {communitySkills.length > 0 && (
-            <Collapsible>
-              <CollapsibleHeading className="text-sm font-medium">
-                <CollapsibleChevron />
-                Community skills{" "}
-                <span className="font-normal text-muted-foreground">
-                  · {communityOn} of {communitySkills.length} on
-                </span>
-              </CollapsibleHeading>
-              <CollapsibleContent className="pt-3">
-                <FieldDescription className="pb-3">
-                  Written by third parties and listed on{" "}
-                  <a
-                    href="https://solana.com/skills"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    solana.com/skills ↗
-                  </a>
-                  . Each one is read from a fixed commit of its repository, and
-                  reaches the assistant only once checked.
-                </FieldDescription>
-                <FieldGroup data-slot="checkbox-group">
-                  {communitySkills.map((skill) => (
+          {inCard(
+            <>
+              {group(
+                <>
+                  {foundationSkills.map((skill) => (
                     <SkillRow
                       key={skill.id}
                       skill={skill}
                       checked={enabledSkills.includes(skill.id)}
                       scope={scope}
+                      embedded={embedded}
                     />
                   ))}
-                </FieldGroup>
-              </CollapsibleContent>
-            </Collapsible>
+                </>
+              )}
+
+              {communitySkills.length > 0 && (
+                <Collapsible.Root>
+                  <div className={rowClass}>
+                    <Collapsible.Trigger className={foldTitle}>
+                      <span>
+                        Community skills{" "}
+                        <span
+                          className={`${
+                            embedded ? "type-label-sm" : "type-label-md"
+                          } text-subtle`}
+                        >
+                          · {communityOn} of {communitySkills.length} on
+                        </span>
+                      </span>
+                    </Collapsible.Trigger>
+                  </div>
+                  <Collapsible.Panel>
+                    <p
+                      className={`${introClass} ${
+                        embedded ? "px-lg pb-md" : "pt-md pb-md"
+                      }`}
+                    >
+                      Written by third parties and listed on{" "}
+                      <DocLink href="https://solana.com/skills">
+                        solana.com/skills ↗
+                      </DocLink>
+                      . Each one is read from a fixed commit of its repository,
+                      and reaches the assistant only once checked.
+                    </p>
+                    <div data-slot="checkbox-group" className={ROWS}>
+                      {communitySkills.map((skill) => (
+                        <SkillRow
+                          key={skill.id}
+                          skill={skill}
+                          checked={enabledSkills.includes(skill.id)}
+                          scope={scope}
+                          embedded={embedded}
+                        />
+                      ))}
+                    </div>
+                  </Collapsible.Panel>
+                </Collapsible.Root>
+              )}
+            </>
           )}
-        </FieldSet>
+        </Fieldset.Root>
       )}
 
       {takesTools && (
-        <FieldSet>
-          <FieldLegend>MCP servers</FieldLegend>
-          <FieldDescription>
+        <Fieldset.Root className={embedded ? "gap-xs" : "gap-md"}>
+          <Fieldset.Legend className={legendClass}>MCP servers</Fieldset.Legend>
+          <p className={introClass}>
             Tools from remote servers, available to whichever backend is
             connected. This page calls each one itself, directly or through the
-            gateway at <code>/api/mcp</code> for a host that refuses the
-            browser.
-          </FieldDescription>
+            gateway at <code className="type-mono-inline">/api/mcp</code> for a
+            host that refuses the browser.
+          </p>
 
-          <FieldGroup data-slot="checkbox-group">
-            {servers.map((server) => {
-              const id = `${scope}mcp-server-${server.id}`;
-              return (
-                <Field key={server.id} orientation="horizontal">
-                  <Checkbox
-                    id={id}
-                    aria-labelledby={`${id}-name`}
-                    aria-describedby={`${id}-note`}
-                    checked={server.enabled}
-                    onCheckedChange={(checked) =>
-                      toggle(server, checked === true)
-                    }
-                  />
-                  <FieldContent>
-                    <SourceLabel
-                      htmlFor={id}
-                      name={server.name || server.id}
-                      note={
-                        PgAssistant.gatewayMcpServers.some(
-                          (s) => s.id === server.id
-                        )
-                          ? "served by the gateway"
-                          : "added below"
+          {inCard(
+            <>
+              {group(
+                servers.map((server) => {
+                  // A server and its tool console are one entry: the card's
+                  // hairline falls after the pair, not between them
+                  const Wrap = embedded ? "div" : Fragment;
+                  const id = `${scope}mcp-server-${server.id}`;
+                  const tool = server.enabled && (
+                    <Collapsible.Root
+                      className={
+                        embedded ? "px-lg pb-5 ps-[2.625rem]" : "pt-xs"
                       }
-                    />
-                    {server.enabled && (
-                      <Collapsible className="pt-1 text-sm">
-                        <CollapsibleHeading className="font-medium">
-                          <CollapsibleChevron />
-                          Call a tool
-                        </CollapsibleHeading>
-                        <CollapsibleContent className="pt-2">
+                    >
+                      <Collapsible.Trigger className={toolTitle}>
+                        Call a tool
+                      </Collapsible.Trigger>
+                      <Collapsible.Panel>
+                        <div className="pt-xs">
                           <ServerConsole
                             server={server}
                             providerName={providerName}
                             scope={scope}
                           />
-                        </CollapsibleContent>
-                      </Collapsible>
-                    )}
-                  </FieldContent>
-                </Field>
-              );
-            })}
-          </FieldGroup>
+                        </div>
+                      </Collapsible.Panel>
+                    </Collapsible.Root>
+                  );
+                  return (
+                    <Wrap key={server.id}>
+                      <div
+                        data-slot="source-row"
+                        className={`flex items-start gap-xs ${
+                          embedded && server.enabled
+                            ? "px-lg pt-5 pb-xs"
+                            : rowClass
+                        }`}
+                      >
+                        <Checkbox.Root
+                          size={embedded ? "sm" : undefined}
+                          id={id}
+                          aria-labelledby={`${id}-name`}
+                          aria-describedby={`${id}-note`}
+                          checked={server.enabled}
+                          onCheckedChange={(checked) =>
+                            toggle(server, checked === true)
+                          }
+                          className="mt-0.5"
+                        >
+                          <Checkbox.Indicator />
+                        </Checkbox.Root>
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <SourceLabel
+                            htmlFor={id}
+                            name={server.name || server.id}
+                            note={
+                              PgAssistant.gatewayMcpServers.some(
+                                (s) => s.id === server.id
+                              )
+                                ? "served by the gateway"
+                                : "added below"
+                            }
+                            compact={embedded}
+                          />
+                          {!embedded && tool}
+                        </div>
+                      </div>
+                      {embedded && tool}
+                    </Wrap>
+                  );
+                })
+              )}
 
-          {servers.length === 0 && (
-            <div className={cn(MUTED, "pb-[0.4375rem] leading-[1.6]")}>
-              No servers. The gateway reports which ones it serves, so an empty
-              list means it is not running (use <code>yarn dev</code>) or has
-              none configured.
-            </div>
-          )}
-
-          <Collapsible
-            open={additionalOpen || hasAdditional}
-            onOpenChange={setAdditionalOpen}
-            className="pt-2"
-          >
-            <div className="flex items-center gap-2 pb-2">
-              {/* Disabled while it holds entries: an entry the user added is never hidden from them */}
-              <CollapsibleHeading
-                disabled={hasAdditional}
-                className="text-sm font-medium disabled:cursor-default"
-              >
-                <CollapsibleChevron />
-                Additional servers
-              </CollapsibleHeading>
-              <HelpTip label="About the server entry format">
-                {/* One block: the tooltip lays out its children as flex items */}
-                <p className="leading-relaxed">
-                  A JSON array of servers. Each needs an id and a url; the other
-                  fields are optional. Entry format lists every field with
-                  examples.
-                </p>
-              </HelpTip>
-            </div>
-            <CollapsibleContent>
-              <FieldDescription className="pb-2">
-                Servers you add here, called from this browser. The
-                deployment&apos;s servers are not edited here.{" "}
-                <a
-                  href={ENTRY_FORMAT_DOC.mcpServer}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Entry format ↗
-                </a>
-              </FieldDescription>
-
-              {PgAssistant.shadowedMcpServers.map((server) => (
-                <div
-                  key={server.id}
-                  role="status"
-                  className={cn(MUTED, "pb-[0.4375rem] leading-[1.6]")}
-                >
-                  Not used: the gateway serves a server with the id{" "}
-                  <code>{server.id}</code>, which replaces this entry. Rename
-                  the entry to use both.
-                </div>
-              ))}
-
-              {local.map((server) => {
-                const fields = PgAssistant.missingMcpCredentials.get(server.id);
-                return (
-                  fields && (
-                    <div
-                      key={server.id}
-                      role="status"
-                      className={cn(MUTED, "pb-[0.4375rem] leading-[1.6]")}
-                    >
-                      Enter again for <code>{server.id}</code>:{" "}
-                      {fields.map((field, index) => (
-                        <Fragment key={field}>
-                          {index > 0 && ", "}
-                          <CredentialName field={field} />
-                        </Fragment>
-                      ))}
-                      . Credentials aren&apos;t saved, so a reload clears them.
-                    </div>
-                  )
-                );
-              })}
-
-              <textarea
-                className="w-full resize-y rounded-panel border border-border bg-surface-base px-2.5 py-2 font-pg-code text-[0.75rem] leading-normal text-[var(--text-primary)] [tab-size:2] focus-visible:-outline-offset-1 focus-visible:outline-1 focus-visible:outline-primary"
-                value={draft}
-                onChange={(ev) => setDraft(ev.target.value)}
-                spellCheck={false}
-                rows={editorRows(draft)}
-                aria-label="MCP server configuration"
-              />
-
-              {error && (
-                <div
-                  role="alert"
-                  className="pt-[0.4375rem] text-[0.7rem] leading-normal text-error"
-                >
-                  {error}
+              {servers.length === 0 && (
+                <div className={`${MUTED} ${rowClass}`}>
+                  No servers. The gateway reports which ones it serves, so an
+                  empty list means it is not running (use{" "}
+                  <code className="type-mono-inline">yarn dev</code>) or has
+                  none configured.
                 </div>
               )}
 
-              <div className="flex gap-1.5 pt-2.5">
-                <button className={ACTION} onClick={apply} disabled={!dirty}>
-                  {dirty ? "Apply" : "Applied"}
-                </button>
-                <button className={ACTION} onClick={reset}>
-                  Reset to defaults
-                </button>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </FieldSet>
+              <Collapsible.Root
+                open={additionalOpen || hasAdditional}
+                onOpenChange={(open) => setAdditionalOpen(open)}
+                className={embedded ? "" : "pt-xs"}
+              >
+                <div
+                  className={`flex items-center gap-1 ${
+                    embedded ? ROW : "pb-xs"
+                  }`}
+                >
+                  {/* Disabled while it holds entries: an entry the user added is never hidden from them */}
+                  <Collapsible.Trigger
+                    disabled={hasAdditional}
+                    className={`data-disabled:cursor-default data-disabled:text-strong ${foldTitle}`}
+                  >
+                    Additional servers
+                  </Collapsible.Trigger>
+                  <HelpTip label="About the server entry format">
+                    <p>
+                      A JSON array of servers. Each needs an id and a url; the
+                      other fields are optional. Entry format lists every field
+                      with examples.
+                    </p>
+                  </HelpTip>
+                </div>
+                <Collapsible.Panel>
+                  <div className={embedded ? "px-lg pb-5" : ""}>
+                    <p className={`${introClass} pb-xs`}>
+                      Servers you add here, called from this browser. The
+                      deployment&apos;s servers are not edited here.{" "}
+                      <DocLink href={ENTRY_FORMAT_DOC.mcpServer}>
+                        Entry format ↗
+                      </DocLink>
+                    </p>
+
+                    {PgAssistant.shadowedMcpServers.map((server) => (
+                      <div
+                        key={server.id}
+                        role="status"
+                        className={`${MUTED} pb-xs`}
+                      >
+                        Not used: the gateway serves a server with the id{" "}
+                        <code className="type-mono-inline">{server.id}</code>,
+                        which replaces this entry. Rename the entry to use both.
+                      </div>
+                    ))}
+
+                    {local.map((server) => {
+                      const fields = PgAssistant.missingMcpCredentials.get(
+                        server.id
+                      );
+                      return (
+                        fields && (
+                          <div
+                            key={server.id}
+                            role="status"
+                            className={`${MUTED} pb-xs`}
+                          >
+                            Enter again for{" "}
+                            <code className="type-mono-inline">
+                              {server.id}
+                            </code>
+                            :{" "}
+                            {fields.map((field, index) => (
+                              <Fragment key={field}>
+                                {index > 0 && ", "}
+                                <CredentialName field={field} />
+                              </Fragment>
+                            ))}
+                            . Credentials aren&apos;t saved, so a reload clears
+                            them.
+                          </div>
+                        )
+                      );
+                    })}
+
+                    <Textarea
+                      variant="outlined"
+                      size="sm"
+                      className="resize-y type-mono-sm [tab-size:2]"
+                      value={draft}
+                      onChange={(ev) => setDraft(ev.target.value)}
+                      spellCheck={false}
+                      rows={editorRows(draft)}
+                      aria-label="MCP server configuration"
+                    />
+
+                    {error && (
+                      <div
+                        role="alert"
+                        className="pt-xs type-body-xs text-danger"
+                      >
+                        {error}
+                      </div>
+                    )}
+
+                    <div className="flex gap-2xs pt-sm">
+                      <Button
+                        variant="tertiary"
+                        size="xs"
+                        onClick={apply}
+                        disabled={!dirty}
+                      >
+                        {dirty ? "Apply" : "Applied"}
+                      </Button>
+                      <Button variant="tertiary" size="xs" onClick={reset}>
+                        Reset to defaults
+                      </Button>
+                    </div>
+                  </div>
+                </Collapsible.Panel>
+              </Collapsible.Root>
+            </>
+          )}
+        </Fieldset.Root>
       )}
     </div>
   );

@@ -18,6 +18,41 @@ if (!globalThis.TextEncoder) {
   Object.assign(globalThis, { TextEncoder, TextDecoder });
 }
 
+// And `ResizeObserver`, which the design system's message composer and chat
+// parts observe their boxes with: a no-op, since jsdom lays nothing out. A
+// test that needs its callbacks stubs its own (`vi.stubGlobal`).
+const noopObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+if (typeof window !== "undefined" && !("ResizeObserver" in globalThis)) {
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    value: noopObserver,
+    configurable: true,
+    writable: true,
+  });
+}
+// Not `IntersectionObserver`: code that reads its absence as "cannot tell"
+// (the tutorial feed's pill) is tested that way. A test that renders the DS's
+// thinking mark, which watches its own visibility, stubs one of its own.
+
+// And `Element.animate`, which the DS's thinking mark runs its dots with: a
+// finished animation that does nothing
+if (typeof Element !== "undefined" && !Element.prototype.animate) {
+  Element.prototype.animate = function animate() {
+    return {
+      cancel() {},
+      finish() {},
+      pause() {},
+      play() {},
+      finished: Promise.resolve(),
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as Animation;
+  };
+}
+
 // Same again for `matchMedia`, which `useViewport` reads: absent, every
 // component that asks for the width class (a dialog's frame, the tab row)
 // failed to render. Nothing matches, so the window reads as wide; a test of

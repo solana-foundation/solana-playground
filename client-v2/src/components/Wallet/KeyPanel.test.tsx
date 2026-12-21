@@ -68,7 +68,9 @@ describe("components/Wallet/KeyPanel", () => {
     );
     expect(frame.getAttribute("scrolling")).toBe("no");
     // The hidden button holds the layout and is out of the tab order
-    const placeholder = container.querySelector("[data-slot=button]");
+    const placeholder = container.querySelector(
+      "[data-slot=key-panel] > button"
+    );
     expect(placeholder?.getAttribute("tabindex")).toBe("-1");
     expect(placeholder?.getAttribute("aria-hidden")).toBe("true");
     await waitFor(() => expect(srcs).toHaveLength(1));
@@ -330,24 +332,20 @@ describe("components/Wallet/KeyPanel", () => {
           onError={() => {}}
         />
       );
-      const found = container.querySelector(
-        "[data-slot=callout-action], [data-slot=button]"
-      );
-      const slot = found?.getAttribute("data-slot");
+      // The probe is the hidden design-system button the panel copies
+      const found = container.querySelector("button[aria-hidden]");
       const variant = found?.getAttribute("data-variant") ?? undefined;
       const hidden = found?.getAttribute("aria-hidden");
       unmount();
-      return { slot, variant, hidden };
+      return { variant, hidden };
     };
 
     expect(placeholderFor("callout")).toEqual({
-      slot: "callout-action",
-      variant: undefined,
+      variant: "raised",
       hidden: "true",
     });
     expect(placeholderFor("primary")).toEqual({
-      slot: "button",
-      variant: "default",
+      variant: "primary",
       hidden: "true",
     });
   });
@@ -366,11 +364,14 @@ describe("components/Wallet/KeyPanel", () => {
         onError={() => {}}
       />
     );
-    const probes = container.querySelectorAll("[data-slot=callout-action]");
-    const hover = probes[probes.length - 1].className.split(" ");
+    // The hover probe holds the raised button's hover fill alone
+    const probes = [...container.querySelectorAll("span[aria-hidden]")];
+    const hover = probes
+      .map((probe) => probe.className.split(" "))
+      .find((classes) => classes.includes("bg-raised-hover"));
 
-    expect(hover).toContain("bg-(--action-hover)");
-    expect(hover).not.toContain("bg-(--action-rest)");
+    expect(hover).toBeDefined();
+    expect(hover).not.toContain("bg-raised");
   });
 
   it("sends no border colour for a button with no edge", () => {

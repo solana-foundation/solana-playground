@@ -9,7 +9,7 @@ import { useSyncExternalStore } from "react";
  * value until the designers settle the breakpoints (HOO-2208).
  */
 export const LAYOUT_BREAKPOINTS = {
-  compact: 1024,
+  compact: 1180,
   phone: 768,
 } as const;
 

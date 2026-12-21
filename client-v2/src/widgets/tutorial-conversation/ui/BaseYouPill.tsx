@@ -16,10 +16,8 @@ export interface BaseYouPillProps {
 const BaseYouPill = ({ text, code }: BaseYouPillProps) => (
   <p
     className={cn(
-      "ml-auto w-fit max-w-[85%] rounded-panel bg-surface-raised px-3 py-2 text-foreground",
-      code
-        ? "font-mono text-[14px] leading-6 break-words"
-        : "text-[1rem] leading-[1.5rem]"
+      "ms-auto w-fit max-w-[85%] rounded-card bg-emphasized px-md py-xs text-strong",
+      code ? "type-mono-sm [line-height:1.5rem] break-words" : "type-body-md"
     )}
   >
     {code ? text : <Prose text={text} />}

@@ -1,20 +1,22 @@
-import { CircleAlert, CircleCheck, CircleX, History } from "lucide-react";
+import {
+  RiCheckboxCircleFill,
+  RiCheckboxCircleLine,
+  RiCloseCircleFill,
+  RiCloseCircleLine,
+  RiErrorWarningFill,
+  RiErrorWarningLine,
+  RiHistoryFill,
+  RiHistoryLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Collapsible } from "@solana/ui/collapsible";
+import { icon as dsIcon } from "@solana/ui/icon";
+import { Link } from "@solana/ui/link";
+import { Spinner } from "@solana/ui/spinner";
 import type { FocusEvent, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { busyBuildTitle } from "@/shared/lib/busy-wait";
-import { useElapsed } from "@/shared/lib/hooks/use-elapsed";
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { BrandButton, BrandButtonIcon } from "@/shared/ui/brand-button";
-import { Button } from "@/shared/ui/button";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/shared/ui/collapsible";
+import { AsyncButton } from "@/shared/ds/async-button";
 import {
   Diagnostic,
   DiagnosticCode,
@@ -24,7 +26,7 @@ import {
   DiagnosticLine,
   DiagnosticSource,
   DiagnosticTitle,
-} from "@/shared/ui/diagnostic";
+} from "@/shared/ds/diagnostic";
 import {
   StageEmpty,
   StageEmptyActions,
@@ -33,7 +35,11 @@ import {
   StageEmptyMeta,
   StageEmptyProgress,
   StageEmptyTitle,
-} from "@/shared/ui/stage-empty";
+} from "@/shared/ds/stage-empty";
+import { busyBuildTitle } from "@/shared/lib/busy-wait";
+import { useElapsed } from "@/shared/lib/hooks/use-elapsed";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+import { cn } from "@/shared/lib/utils";
 
 import {
   EMPTY_SOURCE_HINT,
@@ -45,6 +51,7 @@ import type { BuildSurface } from "./build-surface";
 import type { DiagnosticView, FailedView } from "./build-view";
 import { errorMeta, msLabel, warningCount } from "./build-view";
 import {
+  STAGE_ACTION,
   STAGE_BODY,
   STAGE_FOOT,
   STAGE_FRAME,
@@ -108,6 +115,18 @@ type SurfaceEnd =
     }
   | { run?: never; actions?: ReactNode };
 
+const SucceededIcon = dsIcon(RiCheckboxCircleLine, RiCheckboxCircleFill);
+const FailedIcon = dsIcon(RiCloseCircleLine, RiCloseCircleFill);
+const RestoredIcon = dsIcon(RiHistoryLine, RiHistoryFill);
+const ErrorIcon = dsIcon(RiErrorWarningLine, RiErrorWarningFill);
+
+/**
+ * The stage's one brand action, the design system's primary `Button`. Its
+ * `data-slot` is the old `BrandButton`'s, which the tests count: a view
+ * shows one.
+ */
+const BRAND = { "data-slot": "brand-button" } as const;
+
 /** Marks the control focus goes to when a surface swap drops it; one per surface */
 const FOCUS_HERE = { "data-stage-focus": "" } as const;
 
@@ -145,7 +164,12 @@ const Surface = ({
 } & SurfaceEnd) => {
   const actions = end.run ? (
     <>
-      <Button variant="outline" {...FOCUS_HERE} onClick={end.run.onStop}>
+      <Button
+        variant="tertiary"
+        size={STAGE_ACTION}
+        {...FOCUS_HERE}
+        onClick={end.run.onStop}
+      >
         Stop
       </Button>
       <LogLink onShowLog={end.run.onShowLog} />
@@ -154,7 +178,7 @@ const Surface = ({
     end.actions
   );
   return (
-    <div className={STAGE_FRAME}>
+    <div data-ds className={STAGE_FRAME}>
       <StageEmpty
         className={cn(
           STAGE_BODY,
@@ -164,7 +188,7 @@ const Surface = ({
           !actions && "max-md:[&>:last-child]:mb-auto"
         )}
       >
-        {icon && <StageEmptyMedia>{icon}</StageEmptyMedia>}
+        {icon && <StageEmptyMedia aria-hidden="true">{icon}</StageEmptyMedia>}
         {/* Focusable from code only: where focus lands when the surface
             that held it is replaced. No ring: the heading is not a control,
             and a screen reader reads it out */}
@@ -196,9 +220,9 @@ const Surface = ({
  */
 const LogLink = ({ onShowLog }: Pick<BaseBuildProps, "onShowLog">) => (
   <div className="flex w-full justify-center">
-    <Button variant="link" onClick={onShowLog}>
+    <Link render={<button type="button" />} onClick={onShowLog}>
       Show full log
-    </Button>
+    </Link>
   </div>
 );
 
@@ -209,7 +233,7 @@ const LogLink = ({ onShowLog }: Pick<BaseBuildProps, "onShowLog">) => (
  * centred stage and the action row stays where the click found it.
  */
 const SlowLine = ({ slow }: { slow: boolean }) => (
-  <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+  <p role="status" className="type-body-sm text-subtle empty:sr-only">
     {slow
       ? "This build is taking longer than usual. The server may be busy. It keeps running."
       : ""}
@@ -224,13 +248,16 @@ const BuildButton = ({
 }: {
   p: BaseBuildProps;
   label: string;
-  variant?: "outline";
+  variant?: "tertiary";
 }) => (
   <AsyncButton
-    variant={variant}
+    variant={variant ?? "primary"}
+    size={STAGE_ACTION}
     loading={p.building}
-    loadingText="Building…"
     disabled={p.offline}
+    // The busy button shows its spinner alone in the label's own width, and
+    // a screen reader hears that it is building
+    loadingText={<span className="sr-only">Building…</span>}
     onClick={p.onBuild}
     onError={reportButtonFailure("build")}
   >
@@ -239,35 +266,40 @@ const BuildButton = ({
 );
 
 const ContinueButton = ({ p }: { p: BaseBuildProps }) => (
-  <BrandButton onClick={p.onContinue}>Continue to Deploy</BrandButton>
+  <Button {...BRAND} size={STAGE_ACTION} onClick={p.onContinue}>
+    Continue to Deploy
+  </Button>
 );
 
 /** Continue to Deploy once the build on screen is older than the code */
 const OutlineContinueButton = ({ p }: { p: BaseBuildProps }) => (
-  <Button variant="outline" onClick={p.onContinue}>
+  <Button variant="tertiary" size={STAGE_ACTION} onClick={p.onContinue}>
     Continue to Deploy
   </Button>
 );
 
 /**
- * The pill's label and "Building…" in one grid cell, the one not shown
- * `invisible` and `aria-hidden`, as `AsyncButton` keeps its two: the pill is
- * as wide busy as idle, so neither the pill nor anything centred with it
- * moves while the build runs (HOO-2795)
+ * The pill's label and a spinner in one grid cell, the one not shown
+ * `invisible` and `aria-hidden`: the pill is as wide busy as idle, and no
+ * wider than its label, so neither the pill nor anything centred with it
+ * moves while the build runs (HOO-2795). "Building…" is for screen readers
  */
+const LABEL_LAYER = "col-start-1 row-start-1 cap-trim px-control-slot";
+
 const BusyLabel = ({ busy, label }: { busy: boolean; label: string }) => (
-  <span className="inline-grid justify-items-center">
+  <span className="inline-grid items-center justify-items-center">
     <span
       aria-hidden={busy || undefined}
-      className={cn("col-start-1 row-start-1", busy && "invisible")}
+      className={cn(LABEL_LAYER, busy && "invisible")}
     >
       {label}
     </span>
     <span
       aria-hidden={!busy || undefined}
-      className={cn("col-start-1 row-start-1", !busy && "invisible")}
+      className={cn(LABEL_LAYER, !busy && "invisible")}
     >
-      Building…
+      <Spinner />
+      <span className="sr-only">Building…</span>
     </span>
   </span>
 );
@@ -276,20 +308,20 @@ const BusyLabel = ({ busy, label }: { busy: boolean; label: string }) => (
  * Build as the surface's brand pill: the first build, with the play mark,
  * Try again after a build that never reached the compiler, which is that
  * surface's main action as Continue to Deploy is the success's, and Build again
- * once the code changed after a success. A
- * `BrandButton` rather than `AsyncButton`, which is a `Button` and has no
- * brand look, so the busy state and the failure report are kept here.
+ * once the code changed after a success. A plain primary `Button` rather
+ * than `AsyncButton`: the pill waits on the stage's own `building`, not on
+ * its click, so the busy state and the failure report are kept here.
  */
 const BrandBuildButton = ({
   p,
   label,
-  icon = false,
 }: {
   p: BaseBuildProps;
   label: string;
-  icon?: boolean;
 }) => (
-  <BrandButton
+  <Button
+    {...BRAND}
+    size={STAGE_ACTION}
     disabled={p.building || p.offline}
     aria-busy={p.building || undefined}
     onClick={() => {
@@ -298,8 +330,7 @@ const BrandBuildButton = ({
     }}
   >
     <BusyLabel busy={p.building} label={label} />
-    {icon && !p.building && <BrandButtonIcon />}
-  </BrandButton>
+  </Button>
 );
 
 /**
@@ -335,7 +366,7 @@ const Empty = (p: BaseBuildProps) => (
     // "Building…" only repeated the title
     {...(p.building
       ? { run: { onStop: p.onStop, onShowLog: p.onShowLog } }
-      : { actions: <BrandBuildButton p={p} label="Build" icon /> })}
+      : { actions: <BrandBuildButton p={p} label="Build" /> })}
   />
 );
 
@@ -360,7 +391,7 @@ const Unreached = (p: BaseBuildProps & { failure: BuildFailure | null }) => {
     // reason is the description, as on every other surface: the red icon
     // already says it failed, so a red box under it would say it twice
     <Surface
-      icon={<CircleX className="text-error" />}
+      icon={<FailedIcon className="text-danger" />}
       title={noAnswer ? "Build did not start" : "Could not build"}
       announce="alert"
       description={
@@ -396,10 +427,14 @@ const EmptySource = (p: BaseBuildProps & { file: string }) => {
       description={EMPTY_SOURCE_HINT}
       actions={
         <>
-          <BrandButton onClick={() => p.onOpenFile(p.file)}>
+          <Button
+            {...BRAND}
+            size={STAGE_ACTION}
+            onClick={() => p.onOpenFile(p.file)}
+          >
             Open {name}
-          </BrandButton>
-          <BuildButton p={p} label="Build" variant="outline" />
+          </Button>
+          <BuildButton p={p} label="Build" variant="tertiary" />
         </>
       }
       progress={p}
@@ -417,7 +452,9 @@ const SignedOut = (p: BaseBuildProps) => (
     title="Sign in with GitHub to build"
     description="Builds run on Playground's build server, which needs a GitHub sign-in. Your code stays in this browser."
     actions={
-      <BrandButton
+      <Button
+        {...BRAND}
+        size={STAGE_ACTION}
         onClick={() =>
           Promise.resolve()
             .then(p.onSignIn)
@@ -425,7 +462,7 @@ const SignedOut = (p: BaseBuildProps) => (
         }
       >
         Sign in with GitHub
-      </BrandButton>
+      </Button>
     }
     progress={p}
   />
@@ -459,6 +496,10 @@ const Busy = (
   );
 };
 
+/** The raw text behind a fold: the server's error, the compiler's output */
+const RAW_TEXT =
+  "overflow-x-auto rounded-control border border-default bg-sunken p-md text-start type-mono-xs whitespace-pre-wrap text-subtle";
+
 /** What BUILD-04 keeps out of its first line: the server and the raw error */
 const Details = ({
   serverUrl,
@@ -469,26 +510,29 @@ const Details = ({
 }) => {
   const [open, setOpen] = useState(false);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="w-full">
-      <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm">
-          <CollapsibleChevron data-icon="inline-start" />
-          {open ? "Hide" : "Show"} details
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <pre className="mt-2 overflow-x-auto rounded-lg border border-border bg-surface-well p-3 text-left font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
-          {`Build server: ${serverUrl}`}
-          {failure && `\n${failure}`}
-        </pre>
-      </CollapsibleContent>
-    </Collapsible>
+    <Collapsible.Root
+      open={open}
+      onOpenChange={setOpen}
+      className="w-full items-center"
+    >
+      <Collapsible.Trigger>
+        {open ? "Hide" : "Show"} details
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="w-full">
+        <div className="pt-xs">
+          <pre className={RAW_TEXT}>
+            {`Build server: ${serverUrl}`}
+            {failure && `\n${failure}`}
+          </pre>
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 };
 
 const Restored = (p: BaseBuildProps & { failed: boolean }) => (
   <Surface
-    icon={<History />}
+    icon={<RestoredIcon />}
     title={p.failed ? "Last build failed" : "Built earlier"}
     description="This project was built before the page was reloaded, so the compiler's report is no longer here. Build again to see it."
     actions={
@@ -515,7 +559,7 @@ const successLine = ({ sourceChanged, hasIdl }: BaseBuildProps) => {
 
 const Succeeded = (p: BaseBuildProps) => (
   <Surface
-    icon={<CircleCheck className="text-success" />}
+    icon={<SucceededIcon className="text-success" />}
     title="Build succeeded"
     meta={p.ms === null ? undefined : `Built in ${msLabel(p.ms)}`}
     description={successLine(p)}
@@ -532,13 +576,13 @@ const Succeeded = (p: BaseBuildProps) => (
         ) : (
           <>
             <ContinueButton p={p} />
-            <BuildButton p={p} label="Build again" variant="outline" />
+            <BuildButton p={p} label="Build again" variant="tertiary" />
           </>
         )}
         {/* The stage's downloads, as links under the pills like
             Unreached's Show full log. Download IDL draws itself only while
             the app holds an IDL; without one, the guide takes its place */}
-        <div className="flex w-full flex-wrap justify-center gap-2">
+        <div className="flex w-full flex-wrap justify-center gap-2xs">
           {p.idlActions}
           {/* One place in the tree, moved by order: a guide that moved in the
               tree when its own drop loaded an IDL would remount and close */}
@@ -554,7 +598,7 @@ const Succeeded = (p: BaseBuildProps) => (
 
 /**
  * One compiler error, with Spec 04's Explain and Fix. Every card's are the
- * same outline buttons (Slava, 3 Nov): a brand Explain on the first card read
+ * same tertiary buttons (Slava, 3 Nov): a brand Explain on the first card read
  * as that error mattering more. Neither moves focus: the answer arrives in the
  * side panel.
  */
@@ -571,7 +615,7 @@ const ErrorCard = ({
   return (
     <Diagnostic>
       <DiagnosticHeader>
-        <CircleAlert />
+        <ErrorIcon aria-hidden />
         <DiagnosticTitle>{view.title}</DiagnosticTitle>
         {view.code && <DiagnosticCode>{view.code}</DiagnosticCode>}
       </DiagnosticHeader>
@@ -598,14 +642,14 @@ const ErrorCard = ({
       <DiagnosticFooter>
         <Button
           size="sm"
-          variant="outline"
+          variant="tertiary"
           onClick={() => onAsk(view.prompts.explain)}
         >
           Explain
         </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="tertiary"
           onClick={() => onAsk(view.prompts.fix)}
         >
           Fix
@@ -625,20 +669,20 @@ const CompilerOutput = ({ raw }: { raw: string }) => {
   const [open, setOpen] = useState(false);
   const warnings = warningCount(raw);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="w-full">
-      <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm">
-          <CollapsibleChevron data-icon="inline-start" />
-          {open ? "Hide" : "Show"} compiler output
-          {warnings > 0 && ` · ${warnings} warning${warnings === 1 ? "" : "s"}`}
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <pre className="mt-2 overflow-x-auto rounded-lg border border-border bg-surface-well p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
-          {raw}
-        </pre>
-      </CollapsibleContent>
-    </Collapsible>
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="w-full">
+      <Collapsible.Trigger>
+        {`${open ? "Hide" : "Show"} compiler output${
+          warnings > 0
+            ? ` · ${warnings} warning${warnings === 1 ? "" : "s"}`
+            : ""
+        }`}
+      </Collapsible.Trigger>
+      <Collapsible.Panel>
+        <div className="pt-xs">
+          <pre className={RAW_TEXT}>{raw}</pre>
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 };
 
@@ -667,14 +711,14 @@ const Failed = (p: BaseBuildProps & FailedView) => {
   };
   return (
     <Surface
-      icon={<CircleX className="text-error" />}
+      icon={<FailedIcon className="text-danger" />}
       title="Build failed"
       meta={errorMeta(p.errorCount, p.ms, p.host)}
-      actions={<BuildButton p={p} label="Try again" variant="outline" />}
+      actions={<BuildButton p={p} label="Try again" variant="tertiary" />}
       progress={p}
       report
     >
-      <div className="flex w-full flex-col gap-3.5">
+      <div className="flex w-full flex-col gap-md">
         {p.diagnostics.map((view, i) => (
           <ErrorCard
             key={i}

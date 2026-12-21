@@ -1,14 +1,9 @@
-import { TriangleAlertIcon, XIcon } from "lucide-react";
+import { RiAlertFill, RiCloseLine } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
 
+import { AsyncButton } from "@/shared/ds/async-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import {
-  Callout,
-  CalloutAction,
-  CalloutActions,
-  CalloutDescription,
-} from "@/shared/ui/callout";
 
 import type { StageNoticeView } from "../model/notice";
 
@@ -24,10 +19,10 @@ export interface BaseStageNoticeProps {
 
 /**
  * The line over the stage that says why work waits (Spec 08 NET-01, NET-02).
- * A warning callout, so it is announced as an alert; it clears by itself
- * when its condition ends. It can also be put away: on a phone it takes
- * three lines of the code for as long as the condition lasts, and the status
- * chip and row keep saying it meanwhile.
+ * A warning alert, announced as one; it clears by itself when its condition
+ * ends. It can also be put away: on a phone it takes three lines of the code
+ * for as long as the condition lasts, and the status chip and row keep
+ * saying it meanwhile.
  */
 const BaseStageNotice = ({
   notice,
@@ -35,36 +30,21 @@ const BaseStageNotice = ({
   onChangeNetwork,
   onDismiss,
 }: BaseStageNoticeProps) => {
+  // eslint-disable-next-line unicorn/no-null -- a component renders nothing with null: this React version's JSX types reject undefined
   if (!notice) return null;
   return (
-    <div className="shrink-0 px-4 py-3" data-testid="stage-notice">
-      {/* A third column holds the close at the end of the first line, where
-          a toast has its own */}
-      <Callout
-        variant="warning"
-        className="has-[>svg]:grid-cols-[auto_1fr_auto]"
-      >
-        <TriangleAlertIcon />
-        <CalloutDescription className="min-w-0 opacity-100">
-          <p className="m-0 text-pretty text-foreground">{notice.text}</p>
-        </CalloutDescription>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Dismiss"
-          // Pulled into the padding so it lines up with the first line and
-          // does not make the callout taller; a fingertip on a touch screen
-          className="-my-1 -mr-1.5 pointer-coarse:-my-2.5 pointer-coarse:-mr-2 pointer-coarse:size-11"
-          onClick={onDismiss}
-        >
-          <XIcon />
-        </Button>
-        {/* Under the text, as the sync banner's */}
-        {notice.kind === "cluster-down" && (
-          <CalloutActions>
-            <CalloutAction asChild>
+    <div data-ds className="shrink-0 px-lg py-md" data-testid="stage-notice">
+      <Alert.Root tone="warning" role="alert">
+        <RiAlertFill aria-hidden />
+        <div className="flex min-w-0 flex-1 flex-col gap-md">
+          <Alert.Description className="type-body-sm text-pretty text-strong">
+            {notice.text}
+          </Alert.Description>
+          {/* Under the text, as the sync banner's */}
+          {notice.kind === "cluster-down" && (
+            <div className="flex flex-wrap gap-2xs">
               <AsyncButton
-                variant="ghost"
+                variant="raised"
                 size="sm"
                 loadingText="Trying…"
                 onClick={onRetry}
@@ -72,13 +52,23 @@ const BaseStageNotice = ({
               >
                 Try again
               </AsyncButton>
-            </CalloutAction>
-            <CalloutAction onClick={onChangeNetwork}>
-              Change network
-            </CalloutAction>
-          </CalloutActions>
-        )}
-      </Callout>
+              <Button variant="ghost" size="sm" onClick={onChangeNetwork}>
+                Change network
+              </Button>
+            </div>
+          )}
+        </div>
+        {/* At the end of the first line, where a toast has its own; pulled
+            into the padding so it does not make the alert taller */}
+        <Button
+          variant="ghost"
+          size="xs"
+          icon={<RiCloseLine />}
+          aria-label="Dismiss"
+          className="-my-1 -me-1.5 shrink-0 pointer-coarse:-my-2.5 pointer-coarse:size-11"
+          onClick={onDismiss}
+        />
+      </Alert.Root>
     </div>
   );
 };

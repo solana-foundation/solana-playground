@@ -1,6 +1,7 @@
+import { Button } from "@solana/ui/button";
+
 import type { Quote, Text } from "@/entities/tutorial";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
 
 import { Prose, READ } from "./Prose";
 
@@ -44,17 +45,15 @@ const BaseSay = ({
         <Prose text={text} />
       </p>
       {quote && (
-        <figure className="overflow-hidden rounded-control border border-border bg-surface-well">
-          <figcaption className="flex h-7 items-center gap-2 border-b border-border px-3 text-[0.75rem]">
-            <span className="font-mono text-muted-foreground">
-              {quote.file}
-            </span>
+        <figure className="overflow-hidden rounded-control border border-default bg-sunken">
+          <figcaption className="flex h-control-xs items-center gap-xs border-b border-separator px-md type-body-xs">
+            <span className="type-mono-xs text-subtle">{quote.file}</span>
             {onShowQuote && (
               <Button
                 variant="ghost"
                 size="xs"
                 onClick={() => onShowQuote(quote)}
-                className="ml-auto h-6 gap-1 text-[0.75rem] text-muted-foreground"
+                className="ms-auto text-subtle"
               >
                 Show in {baseName(quote.file)}
               </Button>
@@ -62,20 +61,20 @@ const BaseSay = ({
           </figcaption>
           <pre
             className={cn(
-              "overflow-x-auto border-l-2 px-3 py-1.5 font-mono text-[0.75rem] leading-5 text-foreground",
+              "overflow-x-auto border-s-2 px-md py-2xs type-mono-code text-strong",
               error
-                ? "border-error bg-error/10"
-                : "border-primary bg-primary/10"
+                ? "border-danger bg-danger-muted"
+                : "border-brand bg-brand-subtle"
             )}
           >
-            <span className="mr-3 text-subtle tabular-nums">{quote.line}</span>
+            <span className="me-md text-subtle tabular-nums">{quote.line}</span>
             {quoted ?? ""}
           </pre>
         </figure>
       )}
       {fix && (
         <Button
-          variant="outline"
+          variant="tertiary"
           size="sm"
           className="w-fit"
           disabled={fix.done}

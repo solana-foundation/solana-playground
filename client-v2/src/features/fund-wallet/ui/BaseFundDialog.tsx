@@ -1,37 +1,27 @@
-import { ExternalLink, Minus, Plus } from "lucide-react";
+import {
+  RiAddLine,
+  RiAlertFill,
+  RiErrorWarningFill,
+  RiExternalLinkLine,
+  RiSubtractLine,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
+import { Dialog } from "@solana/ui/dialog";
+import { Field } from "@solana/ui/field";
+import { Link } from "@solana/ui/link";
 import type { KeyboardEvent } from "react";
 import { useState } from "react";
 
 import { networkInSentence } from "@/constants";
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Badge } from "@/shared/ui/badge";
-import { BrandButton } from "@/shared/ui/brand-button";
-import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription, CalloutTitle } from "@/shared/ui/callout";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/shared/ui/field";
+import { AsyncButton } from "@/shared/ds/async-button";
 import {
   InputGroup,
-  InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
-} from "@/shared/ui/input-group";
-import { Spinner } from "@/shared/ui/spinner";
+} from "@/shared/ds/input-group";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import type { Receiver, SendCheck } from "../model/fund";
 import {
@@ -110,29 +100,19 @@ const shortAddress = (address: string) =>
 /** A short address, linked to the explorer in a new tab where it can open it */
 const AddressLink = ({ address, url }: { address: string; url?: string }) =>
   url ? (
-    <a
+    <Link
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-0.5 font-mono text-primary-ink underline-offset-4 hover:underline"
+      color="brand"
+      className="inline-flex items-center gap-0.5 type-mono-sm no-underline hover:underline"
     >
       {shortAddress(address)}
-      <ExternalLink aria-hidden="true" className="size-3" />
-    </a>
+      <RiExternalLinkLine aria-hidden="true" className="size-icon-xs" />
+    </Link>
   ) : (
-    <span className="font-mono">{shortAddress(address)}</span>
+    <span className="type-mono-sm">{shortAddress(address)}</span>
   );
-
-/**
- * Cancel and Send as `BaseModalFrame` draws a brand submit: a ghost Cancel at
- * the brand button's 40 px on a desk; on a phone no Cancel (the dialog's close
- * button is enough) and Send across the foot in the flat accent. Copied rather than
- * built on that frame, which is a widget this feature cannot import.
- */
-const DESK_CANCEL =
-  "h-10 rounded-full px-4 font-heading text-[0.9375rem] font-act";
-const DESK_SEND = "px-5";
-const PHONE_SEND = "h-12 w-full rounded-xl text-control";
 
 /** The line under the amount field: a problem, or where the SOL goes */
 const amountNoteFor =
@@ -251,8 +231,8 @@ const BaseFundDialog = ({
     onAmountChange(stepAmountWith(event.key === "ArrowUp" ? 1 : -1)(amount));
   };
 
-  // BrandButton has no wait of its own, so Send keeps one: a second press
-  // while the wallet asks would start a second transfer
+  // Send keeps its own wait, shown with the button's `loading`: a second
+  // press while the wallet asks would start a second transfer
   const handleSend = () => {
     setIsSending(true);
     Promise.resolve()
@@ -262,156 +242,178 @@ const BaseFundDialog = ({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Fund your Playground wallet</DialogTitle>
-          <DialogDescription>
-            Sends SOL from your wallet to <strong>{receiver.name}</strong>{" "}
-            <AddressLink
-              address={receiver.address}
-              url={addressUrl?.(receiver.address)}
-            />
-            , the account that deploys.
-          </DialogDescription>
-        </DialogHeader>
-
-        {wallets.length === 0 && (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop />
+        <Dialog.Popup size="sm">
           <div>
-            <p className="font-medium">{NO_EXTENSION.title}</p>
-            <p className="text-muted-foreground text-sm">{NO_EXTENSION.hint}</p>
-          </div>
-        )}
-
-        {wallets.length > 0 && !payer && (
-          <div className="flex flex-col gap-2">
-            {wallets.map((wallet) => (
-              <AsyncButton
-                key={wallet.name}
-                variant="outline"
-                className="justify-start"
-                loadingText={`Waiting for ${wallet.name}…`}
-                onClick={() => onConnect(wallet.name)}
-                onError={reportButtonFailure(`connect ${wallet.name}`)}
-              >
-                <img src={wallet.icon} alt="" className="size-4" />
-                Connect {wallet.name}
-              </AsyncButton>
-            ))}
-          </div>
-        )}
-
-        {payer && note && (
-          <>
-            <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
-              From
-              <Badge variant="secondary">
-                <img src={payer.icon} alt="" className="size-3" />
-                {payer.name}
-              </Badge>
-              <AddressLink
-                address={payer.address}
-                url={addressUrl?.(payer.address)}
-              />
-              {" · "}
-              {typeof payer.balance === "number"
-                ? formatSol(payer.balance)
-                : "…"}
-            </p>
-            <Field data-invalid={note.error || undefined}>
-              <FieldLabel htmlFor={AMOUNT_ID}>Amount (SOL)</FieldLabel>
-              <InputGroup>
-                <InputGroupInput
-                  id={AMOUNT_ID}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={amount}
-                  aria-invalid={note.error || undefined}
-                  onChange={(event) => onAmountChange(event.target.value)}
-                  onKeyDown={handleAmountKey}
+            <Dialog.Header>
+              <Dialog.Title>Fund your Playground wallet</Dialog.Title>
+              <Dialog.Description>
+                Sends SOL from your wallet to{" "}
+                <strong className="type-body-sm-strong">{receiver.name}</strong>{" "}
+                <AddressLink
+                  address={receiver.address}
+                  url={addressUrl?.(receiver.address)}
                 />
-                <InputGroupAddon align="inline-end">
-                  <InputGroupButton
-                    size="icon-xs"
-                    aria-label="Less by 0.1 SOL"
-                    disabled={!canLower}
-                    onClick={() => onAmountChange(lower)}
-                  >
-                    <Minus />
-                  </InputGroupButton>
-                  <InputGroupButton
-                    size="icon-xs"
-                    aria-label="More by 0.1 SOL"
-                    onClick={() => onAmountChange(stepAmountWith(1)(amount))}
-                  >
-                    <Plus />
-                  </InputGroupButton>
-                  <InputGroupButton
-                    disabled={max === undefined}
-                    onClick={() => max && onAmountChange(max)}
-                  >
-                    Max
-                  </InputGroupButton>
-                </InputGroupAddon>
-              </InputGroup>
-              {note.error ? (
-                <FieldError>{note.text}</FieldError>
-              ) : (
-                <FieldDescription>{note.text}</FieldDescription>
+                , the account that deploys.
+              </Dialog.Description>
+            </Dialog.Header>
+
+            <div className="flex flex-col gap-lg">
+              {wallets.length === 0 && (
+                <div>
+                  <p className="type-body-sm-strong">{NO_EXTENSION.title}</p>
+                  <p className="type-body-sm text-subtle">
+                    {NO_EXTENSION.hint}
+                  </p>
+                </div>
               )}
-            </Field>
-          </>
-        )}
 
-        {payer && cluster === "mainnet" && (
-          <Callout variant="warning">
-            <CalloutTitle>Mainnet uses real SOL</CalloutTitle>
-            <CalloutDescription>
-              The Playground wallet's key is kept in this browser, where a
-              malicious script could read it. Send only what a deploy needs.
-            </CalloutDescription>
-          </Callout>
-        )}
+              {wallets.length > 0 && !payer && (
+                <div className="flex flex-col gap-xs">
+                  {wallets.map((wallet) => (
+                    <AsyncButton
+                      key={wallet.name}
+                      variant="tertiary"
+                      className="justify-start"
+                      startIcon={
+                        <img
+                          src={wallet.icon}
+                          alt=""
+                          className="size-icon-sm"
+                        />
+                      }
+                      loadingText={`Waiting for ${wallet.name}…`}
+                      onClick={() => onConnect(wallet.name)}
+                      onError={reportButtonFailure(`connect ${wallet.name}`)}
+                    >
+                      Connect {wallet.name}
+                    </AsyncButton>
+                  ))}
+                </div>
+              )}
 
-        {shown && (
-          <Callout variant="error">
-            <CalloutTitle>{shown.title}</CalloutTitle>
-            {shown.detail && (
-              <CalloutDescription>{shown.detail}</CalloutDescription>
-            )}
-          </Callout>
-        )}
+              {payer && note && (
+                <>
+                  <p className="flex flex-wrap items-center gap-x-2xs type-body-sm">
+                    From
+                    <Badge
+                      data-slot="badge"
+                      icon={
+                        <img
+                          src={payer.icon}
+                          alt=""
+                          className="size-icon-xs shrink-0"
+                        />
+                      }
+                    >
+                      {payer.name}
+                    </Badge>
+                    <AddressLink
+                      address={payer.address}
+                      url={addressUrl?.(payer.address)}
+                    />
+                    {" · "}
+                    {typeof payer.balance === "number"
+                      ? formatSol(payer.balance)
+                      : "…"}
+                  </p>
+                  <Field.Root invalid={note.error}>
+                    <Field.Label htmlFor={AMOUNT_ID}>Amount (SOL)</Field.Label>
+                    <InputGroup>
+                      <InputGroupInput
+                        id={AMOUNT_ID}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={amount}
+                        aria-invalid={note.error || undefined}
+                        onChange={(event) => onAmountChange(event.target.value)}
+                        onKeyDown={handleAmountKey}
+                      />
+                      <InputGroupButton
+                        icon={<RiSubtractLine aria-hidden />}
+                        aria-label="Less by 0.1 SOL"
+                        disabled={!canLower}
+                        onClick={() => onAmountChange(lower)}
+                      />
+                      <InputGroupButton
+                        icon={<RiAddLine aria-hidden />}
+                        aria-label="More by 0.1 SOL"
+                        onClick={() =>
+                          onAmountChange(stepAmountWith(1)(amount))
+                        }
+                      />
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={max === undefined}
+                        onClick={() => max && onAmountChange(max)}
+                      >
+                        Max
+                      </Button>
+                    </InputGroup>
+                    {note.error ? (
+                      <Field.Error match>{note.text}</Field.Error>
+                    ) : (
+                      <Field.Description>{note.text}</Field.Description>
+                    )}
+                  </Field.Root>
+                </>
+              )}
 
-        {/* With no payer the foot holds nothing the cross does not do */}
-        {payer && (
-          <DialogFooter>
-            {!isPhone && (
-              <DialogClose asChild>
-                <Button variant="ghost" className={DESK_CANCEL}>
+              {payer && cluster === "mainnet" && (
+                <Alert.Root tone="warning">
+                  <RiAlertFill aria-hidden />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <Alert.Title>Mainnet uses real SOL</Alert.Title>
+                    <Alert.Description>
+                      The Playground wallet's key is kept in this browser, where
+                      a malicious script could read it. Send only what a deploy
+                      needs.
+                    </Alert.Description>
+                  </div>
+                </Alert.Root>
+              )}
+
+              {shown && (
+                <Alert.Root tone="danger" role="alert">
+                  <RiErrorWarningFill aria-hidden />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <Alert.Title>{shown.title}</Alert.Title>
+                    {shown.detail && (
+                      <Alert.Description>{shown.detail}</Alert.Description>
+                    )}
+                  </div>
+                </Alert.Root>
+              )}
+            </div>
+          </div>
+
+          {/* With no payer the foot holds nothing the cross does not do */}
+          {payer && (
+            <Dialog.Footer layout="end">
+              {!isPhone && (
+                <Dialog.Close render={<Button variant="secondary" />}>
                   Cancel
-                </Button>
-              </DialogClose>
-            )}
-            {payer && (
-              <BrandButton
-                variant={isPhone ? "accent" : "ring"}
-                // Busy is not unavailable: it keeps its colour, as AsyncButton does
-                className={cn(
-                  isPhone ? PHONE_SEND : DESK_SEND,
-                  isSending && "disabled:opacity-100"
-                )}
-                disabled={!note?.ok || unconfirmed || isSending}
-                aria-busy={isSending || undefined}
+                </Dialog.Close>
+              )}
+              <Button
+                variant="primary"
+                // On a phone, Send across the foot
+                className={isPhone ? "w-full" : undefined}
+                // Busy is not unavailable: `loading` keeps its colour
+                loading={isSending}
+                disabled={!note?.ok || unconfirmed}
                 onClick={handleSend}
               >
-                {isSending && <Spinner aria-hidden="true" />}
                 {sendLabel(amount)}
-              </BrandButton>
-            )}
-          </DialogFooter>
-        )}
-      </DialogContent>
-    </Dialog>
+              </Button>
+            </Dialog.Footer>
+          )}
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 };
 

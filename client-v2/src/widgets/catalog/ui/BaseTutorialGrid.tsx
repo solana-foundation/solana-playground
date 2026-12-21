@@ -1,4 +1,4 @@
-import { Button } from "@/shared/ui/button";
+import { Button } from "@solana/ui/button";
 
 import { flatEyebrow } from "../lib/tutorial-eyebrow";
 import type { TutorialItem } from "../model/use-tutorial-list";
@@ -36,25 +36,23 @@ const BaseTutorialGrid = ({
 }: BaseTutorialGridProps) => {
   if (items.state === "failed") {
     return (
-      <div role="alert" className="flex items-center gap-3 text-control">
-        <span className="text-error">{items.message}</span>
-        <Button variant="outline" onClick={items.onRetry}>
+      <div role="alert" className="flex items-center gap-md type-body-sm">
+        <span className="text-danger">{items.message}</span>
+        <Button variant="tertiary" onClick={items.onRetry}>
           Try again
         </Button>
       </div>
     );
   }
   if (items.state === "loading") {
-    return (
-      <p className="text-control text-muted-foreground">Loading tutorials…</p>
-    );
+    return <p className="type-body-sm text-subtle">Loading tutorials…</p>;
   }
   if (items.cards.length === 0) {
     return <BaseNoMatch label="tutorials" query={query} onClear={onClear} />;
   }
 
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-xs">
       {items.cards.map((t) => (
         <BaseTutorialCard
           key={t.id}

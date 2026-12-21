@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/shared/ui/tooltip";
+import { findPopupText, queryPopupText } from "@/test-utils/tooltip";
 
 import type { ModelOption, ModelShown } from "../model/choice";
 import { BaseModelMenu } from "./BaseModelMenu";
@@ -71,29 +72,35 @@ describe("BaseModelMenu", () => {
   it("lists the options and the connect entry when opened", async () => {
     const { user } = setup(shownDefault);
     await user.click(screen.getByRole("button", { name: /GLM 5.3 Flash/ }));
-    expect(screen.getByText("Model")).toBeTruthy();
+    expect(await screen.findByText("Model")).toBeTruthy();
     expect(
-      screen.getByRole("menuitemradio", { name: /Sonnet 5.5/ })
+      await screen.findByRole("menuitemradio", { name: /Sonnet 5.5/ })
     ).toBeTruthy();
     expect(
-      screen.getByRole("menuitem", { name: "Connect with a key…" })
+      await screen.findByRole("menuitem", { name: "Connect with a key…" })
     ).toBeTruthy();
   });
 
   it("marks only the hosted default with a no-key hint", async () => {
     const { user } = setup(shownDefault);
     await user.click(screen.getByRole("button", { name: /GLM 5.3 Flash/ }));
-    expect(screen.getAllByText("no key needed").length).toBe(1);
-    const item = screen.getByRole("menuitemradio", { name: /GLM 5.3 Flash/ });
+    expect((await screen.findAllByText("no key needed")).length).toBe(1);
+    const item = await screen.findByRole("menuitemradio", {
+      name: /GLM 5.3 Flash/,
+    });
     expect(item.textContent).toContain("no key needed");
-    const sonnet = screen.getByRole("menuitemradio", { name: /Sonnet 5.5/ });
+    const sonnet = await screen.findByRole("menuitemradio", {
+      name: /Sonnet 5.5/,
+    });
     expect(sonnet.textContent).not.toContain("no key needed");
   });
 
   it("checks the default option when the default is shown", async () => {
     const { user } = setup(shownDefault);
     await user.click(screen.getByRole("button", { name: /GLM 5.3 Flash/ }));
-    const checked = screen.getAllByRole("menuitemradio", { checked: true });
+    const checked = await screen.findAllByRole("menuitemradio", {
+      checked: true,
+    });
     expect(checked.length).toBe(1);
     expect(checked[0].textContent).toContain("GLM 5.3 Flash");
   });
@@ -107,7 +114,9 @@ describe("BaseModelMenu", () => {
       effort: null,
     });
     await user.click(screen.getByRole("button", { name: /Sonnet 5.5/ }));
-    const checked = screen.getAllByRole("menuitemradio", { checked: true });
+    const checked = await screen.findAllByRole("menuitemradio", {
+      checked: true,
+    });
     expect(checked.length).toBe(1);
     expect(checked[0].textContent).toContain("Sonnet 5.5");
   });
@@ -137,7 +146,7 @@ describe("BaseModelMenu", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Model" }));
-    const items = screen.getAllByRole("menuitemradio");
+    const items = await screen.findAllByRole("menuitemradio");
     expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([
       "false",
       "true",
@@ -147,7 +156,9 @@ describe("BaseModelMenu", () => {
   it("hands the picked option to onPick", async () => {
     const { user, onPick } = setup(shownDefault);
     await user.click(screen.getByRole("button", { name: /GLM 5.3 Flash/ }));
-    await user.click(screen.getByRole("menuitemradio", { name: /Sonnet 5.5/ }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: /Sonnet 5.5/ })
+    );
     expect(onPick).toHaveBeenCalledWith({
       provider: "anthropic",
       model: "claude-sonnet-5-5",
@@ -159,7 +170,7 @@ describe("BaseModelMenu", () => {
     const { user, onConnect } = setup(shownDefault);
     await user.click(screen.getByRole("button", { name: /GLM 5.3 Flash/ }));
     await user.click(
-      screen.getByRole("menuitem", { name: "Connect with a key…" })
+      await screen.findByRole("menuitem", { name: "Connect with a key…" })
     );
     expect(onConnect).toHaveBeenCalledTimes(1);
   });
@@ -207,9 +218,9 @@ describe("BaseModelMenu", () => {
     const { user } = setup(shownLong);
     cutName(true);
     await user.tab();
-    expect((await screen.findByRole("tooltip")).textContent).toBe(LONG);
+    expect(await findPopupText(LONG)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: LONG }));
-    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(await screen.findByRole("menu")).toBeTruthy();
   });
 
   it("shows no tooltip for a name that fits", async () => {
@@ -217,22 +228,27 @@ describe("BaseModelMenu", () => {
     cutName(false);
     await user.tab();
     await user.hover(screen.getByRole("button", { name: LONG }));
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(queryPopupText(LONG)).toBeUndefined();
   });
 
   it("lists a long name whole in the menu, wrapping it", async () => {
     const { user } = setup(shownDefault);
     await user.click(screen.getByRole("button", { name: /GLM 5.3 Flash/ }));
-    const sonnet = screen.getByRole("menuitemradio", { name: /Sonnet 5.5/ });
-    const label = sonnet.querySelector("[data-slot=menu-item-text]");
+    const sonnet = await screen.findByRole("menuitemradio", {
+      name: /Sonnet 5.5/,
+    });
+    const label = screen.getByText("Sonnet 5.5").parentElement;
     expect(label?.className).toContain("[overflow-wrap:anywhere]");
+    expect(sonnet.contains(label ?? null)).toBe(true);
   });
 
   it("reports the menu open on the trigger, under the tooltip's trigger", async () => {
     const { user } = setup(shownLong);
     const trigger = screen.getByRole("button", { name: LONG });
     await user.click(trigger);
+    await screen.findByRole("menu");
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(trigger.getAttribute("data-state")).toBe("open");
+    // Base UI's mark of an open popup's trigger
+    expect(trigger.hasAttribute("data-popup-open")).toBe(true);
   });
 });

@@ -1,7 +1,14 @@
-import { Pin, PinOff } from "lucide-react";
+import {
+  RiPushpinFill,
+  RiPushpinLine,
+  RiUnpinFill,
+  RiUnpinLine,
+} from "@remixicon/react";
+import { icon } from "@solana/ui/icon";
+import { Sidebar } from "@solana/ui/sidebar";
 
-import { Button } from "@/shared/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+const PinIcon = icon(RiPushpinLine, RiPushpinFill);
+const UnpinIcon = icon(RiUnpinLine, RiUnpinFill);
 
 interface BaseNavPinProps {
   pinned: boolean;
@@ -16,25 +23,20 @@ export const pinLabel = (pinned: boolean) =>
  * The pin in the navigation's open head in a tutorial: docks the overlay
  * open beside the chat until the learner leaves, and folds it back. The
  * shell reads its click as a pick that closes the overlay after it, which
- * leaves a pinned navigation pinned (`foldNav`).
+ * leaves a pinned navigation pinned (`foldNav`). An item of the navigation,
+ * so its tooltip is the sidebar's own.
  */
 const BaseNavPin = ({ pinned, onPinnedChange }: BaseNavPinProps) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-pressed={pinned}
-        aria-label={pinLabel(pinned)}
-        onClick={() => onPinnedChange(!pinned)}
-      >
-        {pinned ? <PinOff /> : <Pin />}
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent side="bottom" sideOffset={8}>
-      {pinLabel(pinned)}
-    </TooltipContent>
-  </Tooltip>
+  <Sidebar.Item
+    render={<button type="button" />}
+    // The head's own rule: what is not a trigger fills the row
+    data-sidebar-trigger=""
+    aria-pressed={pinned}
+    aria-label={pinLabel(pinned)}
+    onClick={() => onPinnedChange(!pinned)}
+  >
+    {pinned ? <UnpinIcon /> : <PinIcon />}
+  </Sidebar.Item>
 );
 
 export default BaseNavPin;

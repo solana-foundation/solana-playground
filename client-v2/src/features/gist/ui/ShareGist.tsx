@@ -274,7 +274,9 @@ export const useShareGist = (
       return false;
     }
     if (mounted.current) setCopyFailed(false);
-    PgView.setToast(LinkCopied, { options: { name: "gist-link-copied" } });
+    PgView.setToast(LinkCopied, {
+      options: { name: "gist-link-copied", tone: "success" },
+    });
     gistTelemetry.track("gist_link_copied", { copied: "playground" });
     return true;
   };

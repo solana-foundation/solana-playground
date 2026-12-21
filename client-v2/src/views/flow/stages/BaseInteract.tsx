@@ -1,19 +1,14 @@
+import { RiAlertFill, RiErrorWarningFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
+import { Select } from "@solana/ui/select";
 import type { ReactNode } from "react";
 import { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { UNKNOWN_NETWORK } from "@/constants";
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { BrandButton, BrandButtonIcon } from "@/shared/ui/brand-button";
-import {
-  Callout,
-  CalloutAction,
-  CalloutActions,
-  CalloutDescription,
-} from "@/shared/ui/callout";
-import { CopyButton } from "@/shared/ui/copy-button";
-import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
+import { AsyncButton } from "@/shared/ds/async-button";
+import { CopyButton } from "@/shared/ds/copy-button";
 import {
   StageEmpty,
   StageEmptyActions,
@@ -21,14 +16,20 @@ import {
   StageEmptyEyebrow,
   StageEmptyNotice,
   StageEmptyTitle,
-} from "@/shared/ui/stage-empty";
-import { StatusDot } from "@/shared/ui/status-dot";
+} from "@/shared/ds/stage-empty";
+import { StatusDot } from "@/shared/ds/status-dot";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import type { Stage } from "../state/stage";
 import { clusterTitle } from "./cluster-title";
 import { shortenId } from "./interact-callouts";
 import type { InteractSurface } from "./interact-surface";
-import { STAGE_BODY, STAGE_FOOT, STAGE_FRAME } from "./stage-layout";
+import {
+  STAGE_ACTION,
+  STAGE_BODY,
+  STAGE_FOOT,
+  STAGE_FRAME,
+} from "./stage-layout";
 
 /** One deployment in the toolbar's picker */
 export interface DeploymentOption {
@@ -145,28 +146,35 @@ const idlPlacement = (surface: InteractSurface): "header" | "body" =>
 const action = (p: BaseInteractProps, surface: EmptySurface): ReactNode => {
   if (surface === "no-program-id") {
     return (
-      <BrandButton onClick={() => p.onGoTo("build")}>
+      <Button
+        data-slot="brand-button"
+        variant="primary"
+        size={STAGE_ACTION}
+        onClick={() => p.onGoTo("build")}
+      >
         Go to Build
-        <BrandButtonIcon />
-      </BrandButton>
+      </Button>
     );
   }
   if (idlPlacement(surface) === "header") return undefined;
   if (isNothingToCall(surface)) {
     return (
       <>
-        <BrandButton onClick={() => p.onGoTo("deploy")}>
+        <Button
+          data-slot="brand-button"
+          variant="primary"
+          size={STAGE_ACTION}
+          onClick={() => p.onGoTo("deploy")}
+        >
           Go to Deploy
-          <BrandButtonIcon />
-        </BrandButton>
-        {/* An outline in the pill's height and shape, so the pill keeps the
-            focus, as Deploy's Upload IDL. From md up the row wraps: in a
-            narrow stage (at 1024 px, say, beside the navigation, the
-            assistant and the files) Upload IDL, the IDL's name and "Build
-            the IDL locally" are wider than the stage, and a centred row that
-            cannot wrap cuts both ends off. A phone's row stays one line, its
-            two buttons sharing the width */}
-        <div className="flex justify-center md:flex-wrap md:items-center md:gap-x-3 md:gap-y-2 [&_[data-slot=button]]:h-10 [&_[data-slot=button]]:rounded-full [&_[data-slot=button]]:px-5 max-md:[&_[data-slot=button]]:h-12 max-md:[&_[data-slot=button]]:w-full max-md:[&>div]:w-full">
+        </Button>
+        {/* Outlines after the pill, so the pill keeps the focus, as Deploy's
+            Upload IDL. From md up the row wraps: in a narrow stage (at
+            1024 px, say, beside the navigation, the assistant and the files)
+            Upload IDL, the IDL's name and "Build the IDL locally" are wider
+            than the stage, and a centred row that cannot wrap cuts both ends
+            off. On a phone the two stack, each as wide as the screen */}
+        <div className="flex justify-center gap-2xs md:flex-wrap md:items-center max-md:w-full max-md:flex-col max-md:items-stretch max-md:[&>*]:w-full max-md:[&>*>*]:w-full max-md:[&_button]:w-full">
           {p.idlLoad}
           {p.idlGuide}
         </div>
@@ -211,9 +219,12 @@ const Empty = ({
       )}
       {notice && (
         <StageEmptyNotice>
-          <Callout variant="error">
-            <CalloutDescription>{notice}</CalloutDescription>
-          </Callout>
+          <Alert.Root data-slot="callout" tone="danger" className="text-start">
+            <RiErrorWarningFill aria-hidden />
+            <Alert.Description className="type-body-sm">
+              {notice}
+            </Alert.Description>
+          </Alert.Root>
         </StageEmptyNotice>
       )}
       {act && (
@@ -228,30 +239,38 @@ const Callouts = ({ p }: { p: BaseInteractProps }) => {
   // eslint-disable-next-line unicorn/no-null -- a React component renders nothing with null
   if (!p.builtAfterDeploy && !p.solNeeded) return null;
   return (
-    <div className="flex max-w-[42rem] flex-col gap-3 px-6 pt-6">
+    <div className="flex max-w-[42rem] flex-col gap-md px-2xl pt-2xl">
       {p.builtAfterDeploy && (
-        <Callout variant="warning">
-          <CalloutDescription>
-            The deployed program is older than your code. Redeploy to call the
-            latest version.
-          </CalloutDescription>
-          <CalloutActions>
-            <CalloutAction onClick={() => p.onGoTo("deploy")}>
-              Redeploy
-            </CalloutAction>
-          </CalloutActions>
-        </Callout>
+        <Alert.Root data-slot="callout" tone="warning">
+          <RiAlertFill aria-hidden />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Alert.Description className="type-body-sm">
+              The deployed program is older than your code. Redeploy to call the
+              latest version.
+            </Alert.Description>
+            <div className="mt-xs flex flex-wrap gap-2xs">
+              <Button
+                size="sm"
+                variant="raised"
+                onClick={() => p.onGoTo("deploy")}
+              >
+                Redeploy
+              </Button>
+            </div>
+          </div>
+        </Alert.Root>
       )}
       {p.solNeeded && (
-        <Callout variant="warning">
-          <CalloutDescription>
-            {`This call needs a small fee in ${p.solNeeded.cluster} SOL. Your wallet has ${p.solNeeded.balance} SOL.`}
-          </CalloutDescription>
-          {p.solNeeded.airdrop && (
-            <CalloutActions>
-              <CalloutAction asChild>
+        <Alert.Root data-slot="callout" tone="warning">
+          <RiAlertFill aria-hidden />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Alert.Description className="type-body-sm">
+              {`This call needs a small fee in ${p.solNeeded.cluster} SOL. Your wallet has ${p.solNeeded.balance} SOL.`}
+            </Alert.Description>
+            {p.solNeeded.airdrop && (
+              <div className="mt-xs flex flex-wrap gap-2xs">
                 <AsyncButton
-                  variant="ghost"
+                  variant="raised"
                   size="sm"
                   onClick={p.solNeeded.airdrop}
                   onError={reportButtonFailure(
@@ -260,10 +279,10 @@ const Callouts = ({ p }: { p: BaseInteractProps }) => {
                 >
                   Get {p.solNeeded.cluster} SOL
                 </AsyncButton>
-              </CalloutAction>
-            </CalloutActions>
-          )}
-        </Callout>
+              </div>
+            )}
+          </div>
+        </Alert.Root>
       )}
     </div>
   );
@@ -277,9 +296,9 @@ const Program = ({
   id: string;
   cluster: string | undefined;
 }) => (
-  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+  <div className="flex flex-wrap items-center gap-xs type-body-xs text-subtle">
     <span>Program</span>
-    <code className="font-mono text-foreground" title={id}>
+    <code className="type-mono-xs text-strong" title={id}>
       {shortenId(id)}
     </code>
     <CopyButton
@@ -329,40 +348,19 @@ const BaseInteract = (props: BaseInteractProps) => {
 };
 
 const StageView = ({ p }: { p: BaseInteractProps }) => (
-  <div className="flex h-full flex-col">
-    <div className="flex flex-col items-start gap-4 border-b border-border px-6 py-3 max-md:min-h-15 max-md:justify-center max-md:py-2 max-md:pr-2 max-md:pl-5">
+  <div data-ds className="flex h-full flex-col">
+    <div className="flex flex-col items-start gap-lg border-b border-separator px-2xl py-md max-md:min-h-15 max-md:justify-center max-md:py-xs max-md:ps-xl max-md:pe-xs">
       <div className="flex flex-col gap-1 max-md:hidden">
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <h2 className="m-0 text-[1.75rem] leading-tight font-headline tracking-tight">
-            Interact
-          </h2>
-          <span className="font-mono text-sm text-muted-foreground">
-            {p.meta}
-          </span>
+        <div className="flex flex-wrap items-baseline gap-sm">
+          <h2 className="m-0 type-heading-xl text-strong">Interact</h2>
+          <span className="type-mono-sm text-subtle">{p.meta}</span>
         </div>
         {p.surface === "ready" && p.programId && (
           <Program id={p.programId} cluster={p.cluster} />
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-4 max-md:w-full max-md:flex-nowrap max-md:justify-between max-md:gap-2">
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          Deployment
-          <NativeSelect
-            className="[&_select]:font-mono [&_select]:text-xs [&_select]:tabular-nums max-md:[&_select]:h-11!"
-            value={p.selected ?? ""}
-            onChange={(ev) => p.onPick(ev.target.value)}
-            disabled={p.deployments.length === 0}
-          >
-            {p.deployments.length === 0 && (
-              <NativeSelectOption value="">None yet</NativeSelectOption>
-            )}
-            {p.deployments.map((d) => (
-              <NativeSelectOption key={d.id} value={d.id}>
-                {d.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </label>
+      <div className="flex flex-wrap items-center gap-lg max-md:w-full max-md:flex-nowrap max-md:justify-between max-md:gap-xs">
+        <DeploymentPicker p={p} />
         {idlPlacement(p.surface) === "header" && (
           <>
             {p.idlLoad}
@@ -383,5 +381,50 @@ const StageView = ({ p }: { p: BaseInteractProps }) => (
     </div>
   </div>
 );
+
+/**
+ * The toolbar's deployment picker, the DS `Select`: its label beside it, the
+ * ids in the mono face. With no deployment it is off and says "None yet".
+ */
+const DeploymentPicker = ({ p }: { p: BaseInteractProps }) => {
+  const items = p.deployments.map((d) => ({ value: d.id, label: d.label }));
+  return (
+    <Select.Root
+      items={items}
+      // eslint-disable-next-line unicorn/no-null -- Base UI's Select holds no value at `null`
+      value={p.selected ?? null}
+      onValueChange={(value) => {
+        if (typeof value === "string") p.onPick(value);
+      }}
+      disabled={p.deployments.length === 0}
+    >
+      <div className="flex items-center gap-xs">
+        <Select.Label className="type-body-sm text-subtle">
+          Deployment
+        </Select.Label>
+        <Select.Trigger size="sm" className="w-fit max-w-full type-mono-xs">
+          <Select.Value placeholder="None yet" />
+          <Select.Icon />
+        </Select.Trigger>
+      </div>
+      <Select.Portal>
+        <Select.Positioner>
+          <Select.Popup>
+            <Select.List>
+              {items.map((d) => (
+                <Select.Item key={d.value} value={d.value}>
+                  <Select.ItemText className="type-mono-xs">
+                    {d.label}
+                  </Select.ItemText>
+                  <Select.ItemIndicator />
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
+  );
+};
 
 export default BaseInteract;

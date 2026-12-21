@@ -130,7 +130,10 @@ const BaseTutorialPhone = ({
             code && "-translate-x-1/2"
           )}
         >
+          {/* `data-ds`: the chat is on the design system, as the desktop's
+              chat column (`BaseChatColumn`) opts it in */}
           <section
+            data-ds
             aria-label="Chat"
             inert={code}
             className="flex h-full w-1/2 min-w-0 flex-col"

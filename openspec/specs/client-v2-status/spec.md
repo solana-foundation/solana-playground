@@ -285,31 +285,6 @@ when its condition ends.
 - **WHEN** the user presses "Change network" on the cluster notice
 - **THEN** the settings open with the network field focused
 
-### Requirement: The setup list warns on a network that does not answer
-
-While the chosen cluster does not answer or its slot does not move, the
-"Choose a network" row of "Get set up" SHALL lose its tick and show its warn
-state, with the cluster's name as its value and "<cluster> is not responding"
-as its title and as the words read after its label. The network is still the
-one chosen, so the row SHALL still count in "n of 4"; but the list SHALL NOT
-complete while it warns: with the other three steps done it stays, sends no
-completion event and is not marked completed. It SHALL tick again when the
-cluster answers, and the list completes then if the other three are done.
-
-#### Scenario: The setup row warns while the cluster does not answer
-
-- **WHEN** the cluster stops answering
-- **THEN** the "Choose a network" row shows its warn state, titled "devnet
-  is not responding", and the list still counts it in "n of 4"
-
-#### Scenario: The setup list does not complete on a network that does not answer (manual)
-
-- **WHEN** the assistant, GitHub and the wallet are done and the cluster
-  does not answer
-- **THEN** "Get set up" stays, reading "4 of 4" with the network row warning,
-  and no completion is recorded
-- **AND** once the cluster answers, the list completes and goes
-
 ### Requirement: A change to Not ready is announced once
 
 Flow SHALL mount one visually hidden `role="status"` region. It SHALL say an indicator's name and state once ("Rust analyzer, failed", "Devnet, not responding") when the indicator's words change to a Not ready or Failed state. It SHALL say nothing on the first render, on Working to Ready, or for what the line over the stage says already: all three indicators while offline, and the network on Deploy and Interact. Where no stage shows, as on Home, nothing counts as said already. A recovery SHALL clear the region, so a second episode is announced again.

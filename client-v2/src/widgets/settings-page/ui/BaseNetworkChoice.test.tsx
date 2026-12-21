@@ -248,7 +248,7 @@ describe("BaseNetworkChoice", () => {
   it("says how a deploy works on Devnet in the card's foot, with a green dot", () => {
     render(<BaseNetworkChoice endpoint={Endpoint.DEVNET} onPick={() => {}} />);
     const foot = screen.getByText("Deploys with free devnet SOL");
-    expect(foot.querySelector(".bg-success")).toBeTruthy();
+    expect(foot.querySelector('[class*="bg-content-success"]')).toBeTruthy();
     expect(
       screen.getByRole("radiogroup", {
         name: "Network",
@@ -260,7 +260,7 @@ describe("BaseNetworkChoice", () => {
   it("says testnet SOL, not devnet SOL, in the foot on Testnet", () => {
     render(<BaseNetworkChoice endpoint={Endpoint.TESTNET} onPick={() => {}} />);
     const foot = screen.getByText("Deploys with free testnet SOL");
-    expect(foot.querySelector(".bg-success")).toBeTruthy();
+    expect(foot.querySelector('[class*="bg-content-success"]')).toBeTruthy();
     expect(screen.queryByText(/devnet SOL/)).toBeNull();
   });
 

@@ -331,6 +331,22 @@ if (import.meta.vitest) {
       expect(helpOn("testnet", wrap)).toBe("Wrap.");
     });
 
+    it("names the network's SOL in the airdrop help: testnet on Testnet, else devnet", () => {
+      const airdrop = { setting: { id: "wallet.automaticAirdrop" }, help: "" };
+      expect(helpOn("testnet", airdrop)).toBe(
+        "Top up your Playground wallet with testnet SOL when it runs low."
+      );
+      for (const cluster of ["devnet", "localnet", "mainnet", undefined])
+        expect(helpOn(cluster, airdrop)).toBe(
+          "Top up your Playground wallet with devnet SOL when it runs low."
+        );
+      expect(ROWS["wallet.automaticAirdrop"]?.help).toBe(
+        "Top up your Playground wallet with devnet SOL when it runs low."
+      );
+      const wrap = { setting: { id: "editor.wordWrap" }, help: "Wrap." };
+      expect(helpOn("testnet", wrap)).toBe("Wrap.");
+    });
+
     it("keeps every help line to one line of 70 characters", () => {
       for (const copy of Object.values(ROWS)) {
         if (copy) expect(copy.help.length).toBeLessThanOrEqual(70);

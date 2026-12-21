@@ -1,13 +1,5 @@
-import { Button } from "@/shared/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
+import { Button } from "@solana/ui/button";
+import { Dialog } from "@solana/ui/dialog";
 
 interface BaseResetStepDialogProps {
   open: boolean;
@@ -28,30 +20,33 @@ const BaseResetStepDialog = ({
   file,
   onConfirm,
 }: BaseResetStepDialogProps) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="sm:max-w-sm" showCloseButton={false}>
-      <DialogHeader>
-        <DialogTitle>Reset {file} to this step&apos;s start?</DialogTitle>
-        <DialogDescription>
-          The lines you added go, and this step plays again from its start.
-        </DialogDescription>
-      </DialogHeader>
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button variant="outline">Cancel</Button>
-        </DialogClose>
-        <Button
-          variant="destructive"
-          onClick={() => {
-            onConfirm();
-            onOpenChange(false);
-          }}
-        >
-          Reset
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+  <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Portal>
+      <Dialog.Backdrop />
+      <Dialog.Popup size="sm">
+        <Dialog.Header close={false}>
+          <Dialog.Title>Reset {file} to this step&apos;s start?</Dialog.Title>
+          <Dialog.Description>
+            The lines you added go, and this step plays again from its start.
+          </Dialog.Description>
+        </Dialog.Header>
+        <Dialog.Footer layout="end">
+          <Dialog.Close render={<Button variant="secondary" />}>
+            Cancel
+          </Dialog.Close>
+          <Button
+            variant="danger"
+            onClick={() => {
+              onConfirm();
+              onOpenChange(false);
+            }}
+          >
+            Reset
+          </Button>
+        </Dialog.Footer>
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>
 );
 
 export default BaseResetStepDialog;

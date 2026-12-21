@@ -3,7 +3,7 @@ const BaseCodeSample = ({ font }: { font: string }) => (
   <pre
     aria-hidden
     style={{ fontFamily: font }}
-    className="mx-4 mb-4 overflow-x-auto rounded-lg border border-border bg-surface-well px-3 py-2.5 text-code whitespace-pre text-muted-foreground"
+    className="mx-lg mb-lg overflow-x-auto rounded-control bg-emphasized px-md py-sm type-mono-code whitespace-pre text-subtle"
   >
     {"pub fn initialize(ctx: Context<Init>) -> Result<()> {\n"}
     {"    let count = 0; // 0O 1lI {} []"}

@@ -26,7 +26,7 @@ import { MODAL_HOST_WAIT, PgView } from "@/utils/view";
 import { PgAssistant } from "@/views/sidebar/assistant/store";
 import type { DefaultBackend } from "@/widgets/assistant";
 import { useTurn } from "@/widgets/assistant";
-import { ModalFrame, ModalHost } from "@/widgets/overlays";
+import { DsModalFrame, ModalHost } from "@/widgets/overlays";
 
 import { openConnectDialog } from "./ConnectDialog";
 
@@ -71,9 +71,9 @@ vi.mock("@/effects/chat-thread/push-thread", () => ({
 
 /** Another dialog, opened over Connect a model */
 const Other = () => (
-  <ModalFrame name="other" title="Other">
+  <DsModalFrame name="other" title="Other">
     <p>Something else</p>
-  </ModalFrame>
+  </DsModalFrame>
 );
 
 class NoopResizeObserver {
@@ -187,16 +187,15 @@ describe("ConnectDialog", () => {
     act(() => openConnectDialog("menu"));
 
     const footer = requireFor("the dialog's footer")(
-      document.querySelector<HTMLElement>('[data-slot="modal-footer"]')
+      document.querySelector<HTMLElement>('[role="dialog"] footer')
     );
     const body = requireFor("the dialog's body")(
-      document.querySelector<HTMLElement>('[data-slot="modal-body"]')
+      document.querySelector<HTMLElement>('[data-slot="modal-frame-body"]')
     );
     const connect = within(footer).getByRole("button", { name: "Connect" });
     expect(within(body).queryByRole("button", { name: "Connect" })).toBeNull();
     // A solid fill, so it reads as the call to action even while disabled
-    expect(connect.getAttribute("data-slot")).toBe("button");
-    expect(connect.getAttribute("data-variant")).toBe("default");
+    expect(connect.className).toContain("bg-primary");
     expect(connect.hasAttribute("disabled")).toBe(true);
 
     await user.type(
@@ -442,7 +441,7 @@ describe("ConnectDialog", () => {
 
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(toast.mock.calls[0][1]).toEqual({
-      options: { name: "connect-model-failed" },
+      options: { name: "connect-model-failed", tone: "danger" },
     });
   });
 
@@ -485,8 +484,8 @@ describe("ConnectDialog", () => {
     expect(screen.getByRole("combobox", { name: "Model" }).textContent).toBe(
       "Opus 5.5"
     );
-    // One column, 27rem on a desk
-    expect(screen.getByRole("dialog").getAttribute("data-size")).toBe("narrow");
+    // The default width: the design system's `md` dialog
+    expect(screen.getByRole("dialog").getAttribute("data-size")).toBe("md");
     // The dialog's title is the frame's, and the only heading
     expect(screen.queryByText("Back to chat")).toBeNull();
     expect(

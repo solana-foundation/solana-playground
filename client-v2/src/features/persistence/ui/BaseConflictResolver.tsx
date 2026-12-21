@@ -1,3 +1,5 @@
+import { Button } from "@solana/ui/button";
+import { Dialog } from "@solana/ui/dialog";
 import type { ReactNode } from "react";
 import {
   useCallback,
@@ -9,9 +11,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { usePgTheme } from "@/shared/lib/hooks/use-pg-theme";
-import { useViewport } from "@/shared/lib/hooks/use-viewport";
-import { Button } from "@/shared/ui/button";
 import {
   Merge,
   MergeCount,
@@ -35,14 +34,9 @@ import {
   MergeShowAll,
   MergeTitle,
   MergeToolbar,
-} from "@/shared/ui/merge";
-import {
-  Modal,
-  ModalContent,
-  ModalDescription,
-  ModalHeader,
-  ModalTitle,
-} from "@/shared/ui/modal";
+} from "@/shared/ds/merge";
+import { usePgTheme } from "@/shared/lib/hooks/use-pg-theme";
+import { useViewport } from "@/shared/lib/hooks/use-viewport";
 
 import type { FileConflict, ResolvedFiles } from "../model/merge";
 import type { MergeEditor, MergeLayout } from "./merge-editor/controller";
@@ -107,8 +101,8 @@ const EDITOR_WIDGETS = [
 /**
  * Whether an Escape belongs to the editor it was pressed in: one of its
  * suggest, find or parameter-hint widgets is open, and Escape closes that.
- * Radix listens for Escape on the whole document, ahead of the editor, and
- * would close the view instead. With no widget open, Escape is the view's,
+ * The dialog listens for Escape on the whole document, ahead of the editor,
+ * and would close the view instead. With no widget open, Escape is the view's,
  * so a keyboard user can leave from the result.
  */
 const isEditorEscape = (event: KeyboardEvent) => {
@@ -190,7 +184,7 @@ export const BaseConflictResolver = ({
   // Closing was asked for with work done: the footer asks to confirm
   const [confirming, setConfirming] = useState(false);
 
-  // The Modal mounts its content in a portal after this renders, so the
+  // The dialog mounts its popup in a portal after this renders, so the
   // editors are created once the hosts are there
   const [mounted, setMounted] = useState(false);
   const contentRef = useCallback(
@@ -251,14 +245,17 @@ export const BaseConflictResolver = ({
     else onCancel();
   };
 
-  /** Escape is an open editor widget's first, then backs out of the question */
+  /**
+   * Escape is an open editor widget's first, then backs out of the question;
+   * only then does it ask to close
+   */
   const onEscape = (event: KeyboardEvent) => {
-    if (isEditorEscape(event)) {
-      event.preventDefault();
-    } else if (confirming) {
-      event.preventDefault();
+    if (isEditorEscape(event)) return;
+    if (confirming) {
       setConfirming(false);
+      return;
     }
+    requestClose();
   };
 
   const act = (hunk: number, side: HunkSide, action: HunkAction) => {
@@ -411,127 +408,151 @@ export const BaseConflictResolver = ({
   };
 
   return (
-    <Modal open onOpenChange={(open) => !open && requestClose()}>
-      <ModalContent
-        size="wide"
-        className="md:h-[min(48rem,calc(100dvh-4rem))]"
-        ref={contentRef}
-        onEscapeKeyDown={onEscape}
-        // A stray click beside the view must not close it
-        onInteractOutside={(event) => event.preventDefault()}
-      >
-        <ModalHeader>
-          <ModalTitle>Resolve conflicts</ModalTitle>
-          <ModalDescription className="sr-only">
-            Both devices changed the same lines. Take each side's lines into the
-            result, or edit it, then apply.
-          </ModalDescription>
-          {changed.map((p) => (
-            <p key={p} role="status" className="text-caption text-warning">
-              <code className="font-mono">{p}</code> changed on the other
-              device.
-            </p>
-          ))}
-        </ModalHeader>
-        <Merge ref={setRoot}>
-          <MergeToolbar>
-            {merges.length > 1 && (
-              <>
-                <MergeNav
-                  to="previous-file"
-                  disabled={index === 0}
-                  onClick={() => setPath(merges[index - 1].path)}
-                />
-                <MergeNav
-                  to="next-file"
-                  disabled={index === merges.length - 1}
-                  onClick={() => setPath(merges[index + 1].path)}
-                />
-              </>
-            )}
-            {file && (
-              <MergeTitle
-                path={file.path}
-                index={index + 1}
-                total={merges.length}
-              />
-            )}
-            <MergeCount count={unresolved} />
-            <MergeNav
-              to="previous-conflict"
-              disabled={!file?.unresolved}
-              onClick={() => goTo(-1)}
-            />
-            <MergeNav
-              to="next-conflict"
-              disabled={!file?.unresolved}
-              onClick={() => goTo(1)}
-            />
-            {layout?.canFold && (
-              <MergeShowAll pressed={showAll} onPressedChange={setShowAll} />
-            )}
-          </MergeToolbar>
-          <MergePaneTabs />
-          <MergePanes>
-            {pane("left")}
-            <MergeRibbon bands={layout?.bands.left ?? []} />
-            {pane("result")}
-            <MergeRibbon bands={layout?.bands.right ?? []} />
-            {pane("right")}
-          </MergePanes>
-          <MergeFooter>
-            <MergeFooterShortcuts>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={onKeepLocal}
-              >
-                Keep this version
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={onTakeServer}
-              >
-                Take the other version
-              </Button>
-            </MergeFooterShortcuts>
-            {confirming ? (
-              <MergeFooterActions>
-                <p role="alert" className="text-caption">
-                  Discard your choices?
+    <Dialog.Root
+      open
+      // A stray click beside the view must not close it
+      disablePointerDismissal
+      onOpenChange={(open, details) => {
+        if (open || details.reason === "outside-press") return;
+        if (
+          details.reason === "escape-key" &&
+          details.event instanceof KeyboardEvent
+        ) {
+          onEscape(details.event);
+          return;
+        }
+        requestClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Backdrop data-slot="conflict-resolver-backdrop" />
+        <Dialog.Popup
+          size="xl"
+          className="md:h-[min(48rem,calc(100dvh-4rem))]"
+          ref={contentRef}
+        >
+          <div className="shrink-0">
+            <Dialog.Header close>
+              <Dialog.Title>Resolve conflicts</Dialog.Title>
+              <Dialog.Description className="sr-only">
+                Both devices changed the same lines. Take each side's lines into
+                the result, or edit it, then apply.
+              </Dialog.Description>
+              {changed.map((p) => (
+                <p key={p} role="status" className="type-body-xs text-warning">
+                  <code className="type-mono-inline">{p}</code> changed on the
+                  other device.
                 </p>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  autoFocus
-                  onClick={() => setConfirming(false)}
-                >
-                  Keep resolving
-                </Button>
-                <Button size="sm" variant="destructive" onClick={onCancel}>
-                  Discard
-                </Button>
-              </MergeFooterActions>
-            ) : (
-              <MergeFooterActions>
-                <Button size="sm" variant="ghost" onClick={requestClose}>
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={busy || unresolved > 0}
-                  onClick={() => onApply(resolvedFiles(merges))}
-                >
-                  Apply
-                </Button>
-              </MergeFooterActions>
-            )}
-          </MergeFooter>
-        </Merge>
-      </ModalContent>
-    </Modal>
+              ))}
+            </Dialog.Header>
+          </div>
+          {/* Edge to edge under the header: the view draws its own bars */}
+          <div className="flex-1 gap-0! overflow-hidden! p-0!">
+            <Merge ref={setRoot}>
+              <MergeToolbar>
+                {merges.length > 1 && (
+                  <>
+                    <MergeNav
+                      to="previous-file"
+                      disabled={index === 0}
+                      onClick={() => setPath(merges[index - 1].path)}
+                    />
+                    <MergeNav
+                      to="next-file"
+                      disabled={index === merges.length - 1}
+                      onClick={() => setPath(merges[index + 1].path)}
+                    />
+                  </>
+                )}
+                {file && (
+                  <MergeTitle
+                    path={file.path}
+                    index={index + 1}
+                    total={merges.length}
+                  />
+                )}
+                <MergeCount count={unresolved} />
+                <MergeNav
+                  to="previous-conflict"
+                  disabled={!file?.unresolved}
+                  onClick={() => goTo(-1)}
+                />
+                <MergeNav
+                  to="next-conflict"
+                  disabled={!file?.unresolved}
+                  onClick={() => goTo(1)}
+                />
+                {layout?.canFold && (
+                  <MergeShowAll
+                    pressed={showAll}
+                    onPressedChange={setShowAll}
+                  />
+                )}
+              </MergeToolbar>
+              <MergePaneTabs />
+              <MergePanes>
+                {pane("left")}
+                <MergeRibbon bands={layout?.bands.left ?? []} />
+                {pane("result")}
+                <MergeRibbon bands={layout?.bands.right ?? []} />
+                {pane("right")}
+              </MergePanes>
+              <MergeFooter>
+                <MergeFooterShortcuts>
+                  <Button
+                    size="sm"
+                    variant="tertiary"
+                    disabled={busy}
+                    onClick={onKeepLocal}
+                  >
+                    Keep this version
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="tertiary"
+                    disabled={busy}
+                    onClick={onTakeServer}
+                  >
+                    Take the other version
+                  </Button>
+                </MergeFooterShortcuts>
+                {confirming ? (
+                  <MergeFooterActions>
+                    <p role="alert" className="type-body-xs">
+                      Discard your choices?
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      autoFocus
+                      onClick={() => setConfirming(false)}
+                    >
+                      Keep resolving
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={onCancel}>
+                      Discard
+                    </Button>
+                  </MergeFooterActions>
+                ) : (
+                  <MergeFooterActions>
+                    <Button size="sm" variant="ghost" onClick={requestClose}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={busy || unresolved > 0}
+                      onClick={() => onApply(resolvedFiles(merges))}
+                    >
+                      Apply
+                    </Button>
+                  </MergeFooterActions>
+                )}
+              </MergeFooter>
+            </Merge>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 };

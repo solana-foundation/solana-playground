@@ -1,10 +1,6 @@
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
-import { Kbd } from "@/shared/ui/kbd";
+import { Dialog } from "@solana/ui/dialog";
+
+import { Kbd } from "@/shared/ds/kbd";
 
 import { SHORTCUT_GROUPS, shortcutsFor } from "../model/shortcuts";
 
@@ -27,41 +23,44 @@ interface ShortcutsDialogProps {
 const ShortcutsDialog = ({ open, onOpenChange, mac }: ShortcutsDialogProps) => {
   const shortcuts = shortcutsFor(mac);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-80!" aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
-        </DialogHeader>
-        <div className="flex flex-col gap-4">
-          {SHORTCUT_GROUPS.map((group) => (
-            <section key={group} aria-label={group}>
-              <h3 className="mb-1 text-[0.75rem] leading-4 text-subtle">
-                {group}
-              </h3>
-              <dl className="flex flex-col">
-                {shortcuts
-                  .filter((s) => s.group === group)
-                  .map((s) => (
-                    <div
-                      key={s.what}
-                      className="flex h-8 items-center justify-between gap-4"
-                    >
-                      <dt className="text-[0.875rem] leading-[1.125rem] text-foreground/80">
-                        {s.what}
-                      </dt>
-                      <dd className="flex gap-1">
-                        {s.keys.map((key) => (
-                          <Kbd key={key}>{key}</Kbd>
-                        ))}
-                      </dd>
-                    </div>
-                  ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop />
+        <Dialog.Popup size="sm" className="md:max-w-80">
+          <div>
+            <Dialog.Header>
+              <Dialog.Title>Keyboard shortcuts</Dialog.Title>
+            </Dialog.Header>
+            <div className="flex flex-col gap-lg">
+              {SHORTCUT_GROUPS.map((group) => (
+                <section key={group} aria-label={group}>
+                  <h3 className="mb-1 type-body-xs-strong text-subtle">
+                    {group}
+                  </h3>
+                  <dl className="flex flex-col">
+                    {shortcuts
+                      .filter((s) => s.group === group)
+                      .map((s) => (
+                        <div
+                          key={s.what}
+                          className="flex h-control-sm items-center justify-between gap-lg"
+                        >
+                          <dt className="type-body-sm text-strong">{s.what}</dt>
+                          <dd className="flex gap-1">
+                            {s.keys.map((key) => (
+                              <Kbd key={key}>{key}</Kbd>
+                            ))}
+                          </dd>
+                        </div>
+                      ))}
+                  </dl>
+                </section>
+              ))}
+            </div>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 };
 

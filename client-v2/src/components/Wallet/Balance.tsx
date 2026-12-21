@@ -1,19 +1,14 @@
-import styled, { css } from "styled-components";
-
 import { useBalance } from "../../hooks";
-import { PgTheme } from "../../utils";
 
 const Balance = () => {
   const balance = useBalance();
   if (balance === null) return null;
 
-  return <Wrapper>{balance === 0 ? 0 : balance.toFixed(3)} SOL</Wrapper>;
+  return (
+    <div className="mt-2 mb-6 flex justify-center type-heading-xl text-subtle">
+      {balance === 0 ? 0 : balance.toFixed(3)} SOL
+    </div>
+  );
 };
-
-const Wrapper = styled.div`
-  ${({ theme }) => css`
-    ${PgTheme.convertToCSS(theme.components.wallet.main.balance)};
-  `}
-`;
 
 export default Balance;

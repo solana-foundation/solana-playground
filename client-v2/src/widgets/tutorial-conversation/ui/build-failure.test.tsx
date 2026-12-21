@@ -1,4 +1,5 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
+import { RiCloseCircleLine, RiTimeLine } from "@remixicon/react";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -228,8 +229,21 @@ describe("A build refused as busy (HOO-2920)", () => {
 
   it("shows a clock, not the failure's cross", () => {
     drawBusy(busyFor(0));
-    expect(document.querySelector("svg.lucide-clock")).toBeTruthy();
-    expect(document.querySelector("svg.lucide-circle-x")).toBeNull();
+    // The head's icon is the clock's glyph, not the cross's: each glyph is
+    // drawn on its own and taken away again, so only the card's are left
+    const glyph = (node: React.ReactElement) => {
+      const { container, unmount } = render(node);
+      const d = container.querySelector("path")?.getAttribute("d");
+      unmount();
+      return d;
+    };
+    const clock = glyph(<RiTimeLine />);
+    const cross = glyph(<RiCloseCircleLine />);
+    const drawn = [...document.querySelectorAll("svg path")].map((path) =>
+      path.getAttribute("d")
+    );
+    expect(drawn).toContain(clock);
+    expect(drawn).not.toContain(cross);
   });
 });
 

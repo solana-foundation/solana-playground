@@ -136,10 +136,14 @@ test.describe("on a phone", () => {
     const starts = homeRegion(page)
       .getByRole("navigation", { name: "Quick start" })
       .getByRole("button");
-    await expect(starts).toHaveCount(3);
+    // The library is a row of its own after the three quick starts
+    await expect(starts).toHaveCount(4);
     await expect(starts.first()).toContainText("Try an example");
     await expect(starts.nth(1)).toContainText("New Anchor project");
-    await expect(starts.nth(2)).toContainText("Beginner tutorial");
+    await expect(starts.nth(2)).toContainText(
+      "Follow the Hello Anchor tutorial"
+    );
+    await expect(starts.nth(3)).toContainText("Browse tutorials");
   });
 });
 

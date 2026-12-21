@@ -1,10 +1,10 @@
 import type { FC } from "react";
 import { useEffect, useRef, useState } from "react";
 
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
-import Input from "../../../../../components/Input";
 import { PgCommon, PgExplorer, PgView } from "../../../../../utils";
+import { NameField } from "./name-field";
 
 interface RenameWorkspaceProps {
   /** Which workspace to rename; defaults to the one the user is in */
@@ -40,7 +40,7 @@ export const RenameWorkspace: FC<RenameWorkspaceProps> = ({ name }) => {
   }, []);
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="rename-workspace"
       title={`Rename project '${workspaceName}'`}
       buttonProps={{
@@ -49,14 +49,15 @@ export const RenameWorkspace: FC<RenameWorkspaceProps> = ({ name }) => {
         disabled: !!error,
       }}
     >
-      <Input
+      <NameField
         ref={inputRef}
+        aria-label="Project name"
         value={newName}
         onChange={(ev) => setNewName(ev.target.value)}
         validator={PgExplorer.isWorkspaceNameValid}
         error={error}
         setError={setError}
       />
-    </ModalFrame>
+    </DsModalFrame>
   );
 };

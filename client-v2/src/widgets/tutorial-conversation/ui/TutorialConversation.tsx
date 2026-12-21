@@ -1,4 +1,5 @@
 /* eslint-disable max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
+import { Spinner } from "@solana/ui/spinner";
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 
 import type { StepJumpVia } from "@/entities/tutorial";
@@ -8,7 +9,7 @@ import {
   requestCode,
   requestDoc,
   slugOf,
-  TutorialCover,
+  TutorialThumb,
 } from "@/entities/tutorial";
 import { isSignInFailure, PgSession, useSignedIn } from "@/features/auth";
 import { fundFor } from "@/features/fund-wallet";
@@ -41,7 +42,6 @@ import {
   markUnavailableHere,
   reportButtonFailure,
 } from "@/shared/lib/report-button-failure";
-import { Spinner } from "@/shared/ui/spinner";
 import { PgGlobal, PgProgramInfo, PgWallet, PgWeb3 } from "@/utils";
 import { PgEditor } from "@/utils/editor";
 import { PgExplorer } from "@/utils/explorer";
@@ -816,7 +816,10 @@ export const TutorialConversation = ({
   if (!context || !view) {
     return (
       <div className="grid flex-1 place-items-center">
-        <Spinner aria-label="Loading the tutorial" className="size-5" />
+        {/* The design system's spinner is decorative: the status is its box's */}
+        <span role="status" aria-label="Loading the tutorial">
+          <Spinner className="size-icon-md" />
+        </span>
       </div>
     );
   }
@@ -868,10 +871,10 @@ export const TutorialConversation = ({
             programId={PgProgramInfo.pk?.toBase58() ?? null}
             signedIn={signedIn}
             cover={
-              <TutorialCover
+              <TutorialThumb
                 name={context.definition.name}
-                framework={context.definition.framework}
-                className="size-10 rounded-lg"
+                iconClassName="size-icon-md"
+                className="size-10 overflow-hidden rounded-control"
               />
             }
             on={on}

@@ -1,18 +1,21 @@
 import {
-  ArrowUpRight,
-  BookOpen,
-  Download,
-  HandCoins,
-  LogOut,
-  Settings,
-  ShieldCheck,
-  Trash2,
-  TriangleAlert,
-  Unplug,
-  Wallet,
-  X,
-} from "lucide-react";
-import type { ReactNode } from "react";
+  RiAlertLine,
+  RiArrowRightUpLine,
+  RiBookOpenLine,
+  RiCloseLine,
+  RiDeleteBinLine,
+  RiDownloadLine,
+  RiHandCoinLine,
+  RiLogoutBoxRLine,
+  RiPlugLine,
+  RiSettings3Line,
+  RiShieldCheckLine,
+  RiWalletLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Menu } from "@solana/ui/menu";
+import { Spinner } from "@solana/ui/spinner";
+import type { ReactNode, Ref } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { PRIVACY_POLICY_URL } from "@/shared/config/links";
@@ -20,16 +23,6 @@ import { GithubMark } from "@/shared/lib/github-mark";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { SETTINGS_TRIGGER_ATTR } from "@/shared/lib/settings-request";
 import { shortAddress } from "@/shared/lib/short-address";
-import { cn } from "@/shared/lib/utils";
-import {
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-} from "@/shared/ui/dropdown-menu";
-import { MenuNote } from "@/shared/ui/menu-extras";
-import { Spinner } from "@/shared/ui/spinner";
 
 import type {
   AccountItem,
@@ -54,7 +47,7 @@ import {
   SIGN_OUT_CONSEQUENCE,
   SIGN_OUT_QUESTION,
 } from "../model/account";
-import AccountAvatar from "./AccountAvatar";
+import AccountAvatar, { initialsOf } from "./AccountAvatar";
 
 export interface BaseAccountMenuProps {
   account: AccountView;
@@ -90,9 +83,8 @@ export interface BaseAccountMenuProps {
   onExportProject: () => void;
   /**
    * A phone's page, as the prototype draws the account there: the whole
-   * screen, titled, with a close, its rows a fingertip tall and, signed out,
-   * the sign-in item (`signInLabel`) pinned at the foot with what signing in
-   * is for
+   * screen, titled, with a close and, signed out, the sign-in button pinned at
+   * the foot with what signing in is for
    */
   page?: boolean;
 }
@@ -103,21 +95,22 @@ const MOVES_FOCUS: ReadonlySet<AccountItem> = new Set([
   "cluster-down",
 ]);
 
-/**
- * Picks that, from a phone's page, leave it for the wallet window over the
- * work: they wait for the menu to close too, so its focus goes where the pick
- * sends it, not back to a trigger the menu page took with it
- */
-const LEAVES_PAGE: ReadonlySet<AccountItem> = new Set([
-  "wallet",
-  "connect-wallet",
-]);
-
 /** Marks the items that open the settings, as tests find them */
 const settingsTrigger = { [SETTINGS_TRIGGER_ATTR]: "" };
 
 const External = () => (
-  <ArrowUpRight aria-hidden className="ml-auto text-muted-foreground" />
+  <RiArrowRightUpLine aria-hidden className="ms-auto text-subtle" />
+);
+
+/** A line of words in the popup that is not an item: not focusable, not read as one */
+const Note = ({ className, ...props }: React.ComponentProps<"div">) => (
+  <div
+    data-slot="menu-note"
+    className={`max-w-64 px-(--list-row-px) pb-xs type-body-xs text-subtle ${
+      className ?? ""
+    }`}
+    {...props}
+  />
 );
 
 /** The session group: sign in, a sign-in under way, or the signed-in profile */
@@ -131,68 +124,63 @@ const SessionItems = ({
     const { user } = session;
     return (
       <>
-        <DropdownMenuLabel className="flex items-center gap-2 font-read">
-          <AccountAvatar
-            image={user.image}
-            sending={false}
-            className="size-8"
-          />
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate text-foreground">
-              {profileName(user)}
+        <Menu.Group>
+          <Menu.GroupLabel className="flex items-center gap-sm">
+            <AccountAvatar
+              image={user.image}
+              sending={false}
+              initials={user.image ? undefined : initialsOf(profileName(user))}
+              className="size-8"
+            />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-strong">{profileName(user)}</span>
+              {user.login && (
+                <span className="truncate type-body-xs text-subtle">
+                  @{user.login}
+                </span>
+              )}
             </span>
-            {user.login && (
-              <span className="truncate text-xs text-muted-foreground">
-                @{user.login}
-              </span>
-            )}
-          </span>
-        </DropdownMenuLabel>
+          </Menu.GroupLabel>
+        </Menu.Group>
         {user.login && (
-          <DropdownMenuItem asChild>
-            <a
-              href={githubProfileUrl(user.login)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => onPick("github-profile")}
-            >
-              <GithubMark className="size-4" /> Open GitHub profile
-              <External />
-            </a>
-          </DropdownMenuItem>
+          <Menu.LinkItem
+            href={githubProfileUrl(user.login)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => onPick("github-profile")}
+          >
+            <GithubMark className="size-icon-sm" /> Open GitHub profile
+            <External />
+          </Menu.LinkItem>
         )}
-        <DropdownMenuItem
-          onSelect={(ev) => {
-            // Keeps the menu open: the question is asked in place (Spec 02,
-            // "Sign-out asks in the menu")
-            ev.preventDefault();
-            onPick("sign-out");
-          }}
+        <Menu.Item
+          // Keeps the menu open: the question is asked in place (Spec 02,
+          // "Sign-out asks in the menu")
+          closeOnClick={false}
+          onClick={() => onPick("sign-out")}
         >
-          <LogOut /> Sign out
-        </DropdownMenuItem>
-        <DropdownMenuItem
+          <RiLogoutBoxRLine /> Sign out
+        </Menu.Item>
+        <Menu.Item
           aria-label="Delete account"
-          onSelect={(ev) => {
-            // Asked in place, as Sign out is
-            ev.preventDefault();
-            onPick("delete-account");
-          }}
+          // Asked in place, as Sign out is
+          closeOnClick={false}
+          onClick={() => onPick("delete-account")}
         >
-          <Trash2 /> Delete account
-        </DropdownMenuItem>
+          <RiDeleteBinLine /> Delete account
+        </Menu.Item>
       </>
     );
   }
   if (session.status === "pending") {
     return (
       <>
-        <DropdownMenuLabel className="font-read text-muted-foreground">
-          Waiting for GitHub…
-        </DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => onPick("cancel-sign-in")}>
+        <Menu.Group>
+          <Menu.GroupLabel>Waiting for GitHub…</Menu.GroupLabel>
+        </Menu.Group>
+        <Menu.Item onClick={() => onPick("cancel-sign-in")}>
           Cancel sign-in
-        </DropdownMenuItem>
+        </Menu.Item>
       </>
     );
   }
@@ -202,18 +190,15 @@ const SessionItems = ({
   return (
     <>
       {failure && (
-        <DropdownMenuLabel className="font-read text-destructive">
-          {failure}
-        </DropdownMenuLabel>
+        <Menu.Group>
+          <Menu.GroupLabel className="text-danger">{failure}</Menu.GroupLabel>
+        </Menu.Group>
       )}
       {/* On a page, signing in is the foot's (`SignInFoot`) */}
       {!page && (
-        <DropdownMenuItem
-          disabled={!account.online}
-          onSelect={() => onPick("sign-in")}
-        >
-          <GithubMark className="size-4" /> {signInLabel(account)}
-        </DropdownMenuItem>
+        <Menu.Item disabled={!account.online} onClick={() => onPick("sign-in")}>
+          <GithubMark className="size-icon-sm" /> {signInLabel(account)}
+        </Menu.Item>
       )}
     </>
   );
@@ -236,6 +221,109 @@ const signsIn = (account: AccountView) =>
   account.session.status === "expired" ||
   account.session.status === "failed";
 
+/** The page's foot while signed out: what signing in is for, and the DS button */
+const SignInFoot = ({
+  account,
+  onPick,
+}: Pick<BaseAccountMenuProps, "account" | "onPick">) => (
+  <div
+    data-account-foot=""
+    className="flex shrink-0 flex-col gap-md border-t border-separator p-lg pb-[calc(var(--padding-lg)+env(safe-area-inset-bottom,0px))]"
+  >
+    <p className="type-body-sm text-subtle">
+      Keep your projects and conversations on every device, and request devnet
+      SOL.
+    </p>
+    <Menu.Item
+      disabled={!account.online}
+      onClick={() => onPick("sign-in")}
+      render={
+        <Button
+          variant="primary"
+          size="lg"
+          className={`w-full ${ITEM_BUTTON.primary}`}
+          startIcon={<GithubMark className="size-icon-sm" />}
+        />
+      }
+    >
+      {signInLabel(account)}
+    </Menu.Item>
+  </div>
+);
+
+/**
+ * The DS buttons' own colours and centring on a menu item, whose row skin
+ * (`text-strong`, the row's type, `items-start`) would otherwise win on the
+ * same element; the highlight takes the hover fill
+ */
+const ITEM_BUTTON = {
+  primary:
+    "items-center! justify-center px-control-lg! pe-[calc(var(--padding-control-lg)-var(--padding-control-slot))]! py-0! type-control-lg-strong! bg-primary! text-on-primary! data-highlighted:bg-primary-hover!",
+  secondary:
+    "items-center! justify-center px-control-sm! py-0! type-control-sm-strong! bg-secondary! text-strong! data-highlighted:bg-secondary-hover!",
+  danger:
+    "items-center! justify-center px-control-sm! py-0! type-control-sm-strong! bg-danger! text-on-danger! data-highlighted:bg-danger-hover!",
+} as const;
+
+/**
+ * A question's answers as an alert's (the design lead's, 2 Dec): Cancel and
+ * the confirming action as the DS's buttons side by side, in place of two
+ * menu rows. Each is still a menu item (`render`), so the arrows, Enter, the
+ * focus Cancel holds and the menu held open work as they did. The action
+ * stays busy, with its spinner, until it settles
+ */
+const QuestionAnswers = ({
+  cancelRef,
+  busy,
+  onCancel,
+  confirm,
+  busyLabel,
+  onConfirm,
+}: {
+  cancelRef: Ref<HTMLDivElement>;
+  busy: boolean;
+  onCancel: () => void;
+  /** The action's words, which name it */
+  confirm: string;
+  /** The spinner's name while it runs */
+  busyLabel: string;
+  onConfirm: () => void;
+}) => (
+  <div className="flex gap-xs px-(--list-row-px) pt-1 pb-1">
+    <Menu.Item
+      ref={cancelRef}
+      closeOnClick={false}
+      render={
+        <Button
+          variant="secondary"
+          size="sm"
+          className={`flex-1 ${ITEM_BUTTON.secondary}`}
+        />
+      }
+      onClick={() => {
+        if (!busy) onCancel();
+      }}
+    >
+      Cancel
+    </Menu.Item>
+    <Menu.Item
+      closeOnClick={false}
+      aria-busy={busy || undefined}
+      render={
+        <Button
+          variant="danger"
+          size="sm"
+          className={`flex-1 ${ITEM_BUTTON.danger}`}
+        />
+      }
+      onClick={onConfirm}
+    >
+      {confirm}
+      {busy && <Spinner aria-label={busyLabel} />}
+    </Menu.Item>
+  </div>
+);
+
 /**
  * The sign-out question, in place of the menu's items (Spec 02, "Sign-out
  * asks in the menu"): Cancel holds focus and brings the items back; Sign out
@@ -250,7 +338,7 @@ const SignOutQuestion = ({
 }) => {
   const cancel = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
-  // After Radix has moved focus into the content on open
+  // After the menu has moved focus into the popup on open
   useEffect(() => {
     const frame = requestAnimationFrame(() => cancel.current?.focus());
     return () => cancelAnimationFrame(frame);
@@ -264,31 +352,20 @@ const SignOutQuestion = ({
   };
   return (
     <>
-      <DropdownMenuLabel className="text-foreground">
-        {SIGN_OUT_QUESTION}
-      </DropdownMenuLabel>
-      <MenuNote className="max-w-64 pt-0">{SIGN_OUT_CONSEQUENCE}</MenuNote>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        ref={cancel}
-        onSelect={(ev) => {
-          ev.preventDefault();
-          if (!busy) onCancel();
-        }}
-      >
-        Cancel
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        variant="destructive"
-        aria-busy={busy || undefined}
-        onSelect={(ev) => {
-          ev.preventDefault();
-          confirm();
-        }}
-      >
-        <LogOut /> Sign out
-        {busy && <Spinner aria-label="Signing out" className="ml-auto" />}
-      </DropdownMenuItem>
+      <Menu.Group>
+        <Menu.GroupLabel data-question="" className="text-strong">
+          {SIGN_OUT_QUESTION}
+        </Menu.GroupLabel>
+      </Menu.Group>
+      <Note>{SIGN_OUT_CONSEQUENCE}</Note>
+      <QuestionAnswers
+        cancelRef={cancel}
+        busy={busy}
+        onCancel={onCancel}
+        confirm="Sign out"
+        busyLabel="Signing out"
+        onConfirm={confirm}
+      />
     </>
   );
 };
@@ -313,133 +390,65 @@ const DeleteAccountQuestion = ({
 }) => {
   const cancel = useRef<HTMLDivElement>(null);
   const busy = state.status === "running";
-  // After Radix has moved focus into the content on open
+  // After the menu has moved focus into the popup on open
   useEffect(() => {
     const frame = requestAnimationFrame(() => cancel.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
     <>
-      <DropdownMenuLabel className="text-foreground">
-        {DELETE_ACCOUNT_QUESTION}
-      </DropdownMenuLabel>
-      <MenuNote className="max-w-64 pt-0">
-        {DELETE_ACCOUNT_CONSEQUENCE}
-      </MenuNote>
+      <Menu.Group>
+        <Menu.GroupLabel data-question="" className="text-strong">
+          {DELETE_ACCOUNT_QUESTION}
+        </Menu.GroupLabel>
+      </Menu.Group>
+      <Note>{DELETE_ACCOUNT_CONSEQUENCE}</Note>
       {state.status === "failed" && (
-        <MenuNote role="alert" className="max-w-64 pt-0 text-destructive">
+        <Note role="alert" className="text-danger">
           {DELETE_ACCOUNT_FAILED} {state.reason}
-        </MenuNote>
+        </Note>
       )}
       {/* Closes the menu: the export dialog opens once it has */}
-      <DropdownMenuItem disabled={busy} onSelect={onExport}>
-        <Download /> Export this project
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        ref={cancel}
-        onSelect={(ev) => {
-          ev.preventDefault();
-          if (!busy) onCancel();
-        }}
-      >
-        Cancel
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        variant="destructive"
-        aria-busy={busy || undefined}
-        onSelect={(ev) => {
-          ev.preventDefault();
+      <Menu.Item disabled={busy} onClick={onExport}>
+        <RiDownloadLine /> Export this project
+      </Menu.Item>
+      <Menu.Separator />
+      <QuestionAnswers
+        cancelRef={cancel}
+        busy={busy}
+        onCancel={onCancel}
+        confirm="Delete account"
+        busyLabel="Deleting account"
+        onConfirm={() => {
           if (!busy) onConfirm();
         }}
-      >
-        <Trash2 /> Delete account
-        {busy && <Spinner aria-label="Deleting account" className="ml-auto" />}
-      </DropdownMenuItem>
+      />
     </>
   );
 };
 
 /** What the signed-out menu says after the deletion, above its items */
 const AccountDeletedNote = ({ githubRevoked }: { githubRevoked: boolean }) => (
-  <MenuNote className="max-w-64">
-    <span className="block text-foreground">{ACCOUNT_DELETED}</span>
+  <Note>
+    <span className="block text-strong">{ACCOUNT_DELETED}</span>
     {!githubRevoked && (
       <a
         href={GITHUB_APPLICATIONS_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="underline underline-offset-2 hover:text-foreground"
+        className="underline underline-offset-2 hover:text-strong"
       >
         {REVOKE_AT_GITHUB}
       </a>
     )}
-  </MenuNote>
+  </Note>
 );
 
-/** The page's foot while signed out: what signing in is for, and the button */
-const SignInFoot = ({
-  account,
-  onPick,
-}: Pick<BaseAccountMenuProps, "account" | "onPick">) => {
-  // The page covers the account row it opened from, and this button sits
-  // where that row was: the finger that opened the page lifts over it, and a
-  // menu item takes a release with no press on it for a pick (Radix's drag
-  // to select). That release is not a pick here.
-  const pressed = useRef(false);
-  const stray = useRef(false);
-  return (
-    <div
-      data-account-foot=""
-      className="flex shrink-0 flex-col gap-3 border-t border-border px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
-    >
-      <p className="text-control font-read text-muted-foreground">
-        Keep your projects and conversations on every device, and request devnet
-        SOL.
-      </p>
-      <DropdownMenuItem
-        disabled={!account.online}
-        onPointerDown={() => {
-          pressed.current = true;
-        }}
-        onPointerUp={() => {
-          stray.current = !pressed.current;
-          pressed.current = false;
-        }}
-        // A press that slid off or was taken by a scroll ended elsewhere
-        onPointerLeave={() => {
-          pressed.current = false;
-        }}
-        onPointerCancel={() => {
-          pressed.current = false;
-        }}
-        onSelect={(ev) => {
-          const wasStray = stray.current;
-          stray.current = false;
-          if (wasStray) {
-            ev.preventDefault();
-            return;
-          }
-          onPick("sign-in");
-        }}
-        className="h-12 justify-center gap-2 rounded-xl bg-foreground text-body font-act text-background focus:bg-foreground/90 focus:text-background not-data-[variant=destructive]:focus:**:text-background [&_svg]:size-5"
-      >
-        <GithubMark className="text-background" /> {signInLabel(account)}
-      </DropdownMenuItem>
-    </div>
-  );
-};
-
 /**
- * The page's rows, as the prototype's phone rows: a fingertip tall in the
- * body type, icons at 20, rules across the whole page, and no key hints:
- * a phone has no keyboard to press them on. Set from here, on
- * the DS items inside, so the desktop menu keeps the DS sizes
+ * The account menu on the DS's Menu (a preview): the popup, portalled and
+ * placed by Base UI. The footer's account row or the rail's "Account" is its
+ * trigger, so this is the menu's content, drawn inside the footer's `Menu.Root`
  */
-const PAGE_ROWS =
-  "[&_[data-slot=dropdown-menu-item]]:min-h-12 [&_[data-slot=dropdown-menu-item]]:gap-3 [&_[data-slot=dropdown-menu-item]]:rounded-xl [&_[data-slot=dropdown-menu-item]]:px-3 [&_[data-slot=dropdown-menu-item]]:text-body [&_[data-slot=dropdown-menu-item]]:font-read [&_[data-slot=dropdown-menu-item]>svg:first-child]:size-5! [&_[data-slot=dropdown-menu-shortcut]]:hidden [&_[data-slot=dropdown-menu-separator]]:-mx-2 [&_[data-slot=dropdown-menu-separator]]:my-1.5";
-
-/** The account menu's content, opened from the footer's account row or the rail's "Account" */
 const BaseAccountMenu = ({
   account,
   feedback,
@@ -459,12 +468,11 @@ const BaseAccountMenu = ({
   // The sign-out's line, and the deletion's in the same words
   const leftovers = leftoversText(keptAfter(signOut, deleteAccount));
   // A pick that opens the settings waits for the menu to close: while the
-  // menu is mounted its focus trap pulls back the focus the settings take as
-  // they open, and as it closes it puts focus back on its trigger
+  // menu is mounted its focus handling pulls back the focus the settings take
+  // as they open, and as it closes it puts focus back on its trigger
   const deferred = useRef<(() => void) | undefined>(undefined);
   const pick = (item: AccountItem) => {
-    if (MOVES_FOCUS.has(item) || (page && LEAVES_PAGE.has(item)))
-      deferred.current = () => onPick(item);
+    if (MOVES_FOCUS.has(item)) deferred.current = () => onPick(item);
     else onPick(item);
   };
   const isAskingToDelete =
@@ -482,62 +490,57 @@ const BaseAccountMenu = ({
         {deleteAccount.status === "done" && (
           <AccountDeletedNote githubRevoked={deleteAccount.githubRevoked} />
         )}
-        {leftovers && <MenuNote className="max-w-64">{leftovers}</MenuNote>}
+        {leftovers && <Note>{leftovers}</Note>}
         {cluster.down && (
           <>
-            <DropdownMenuItem
-              variant="destructive"
+            <Menu.Item
+              className="text-danger"
               {...settingsTrigger}
-              onSelect={() => pick("cluster-down")}
+              onClick={() => pick("cluster-down")}
             >
-              <TriangleAlert /> {cluster.name} is not responding
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+              <RiAlertLine /> {cluster.name} is not responding
+            </Menu.Item>
+            <Menu.Separator />
           </>
         )}
         <SessionItems account={account} onPick={pick} page={page} />
         {/* Signed out, a page's sign-in is its foot: nothing to rule off,
-          unless a failure is said above */}
+            unless a failure is said above */}
         {!(
           page &&
           (account.session.status === "idle" ||
             account.session.status === "expired")
-        ) && <DropdownMenuSeparator />}
-        <DropdownMenuItem
-          {...settingsTrigger}
-          onSelect={() => pick("settings")}
+        ) && <Menu.Separator />}
+        <Menu.Item {...settingsTrigger} onClick={() => pick("settings")}>
+          <RiSettings3Line /> Settings
+          <span className="ms-auto ps-lg type-body-xs text-subtle max-md:hidden">
+            {settingsShortcut}
+          </span>
+        </Menu.Item>
+        <Menu.LinkItem
+          href={DOCS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => pick("docs")}
         >
-          <Settings /> Settings
-          <DropdownMenuShortcut>{settingsShortcut}</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <a
-            href={DOCS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => pick("docs")}
-          >
-            <BookOpen /> Docs
-            <External />
-          </a>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <a
-            href={PRIVACY_POLICY_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => pick("privacy-policy")}
-          >
-            <ShieldCheck /> Privacy policy
-            <External />
-          </a>
-        </DropdownMenuItem>
+          <RiBookOpenLine /> Docs
+          <External />
+        </Menu.LinkItem>
+        <Menu.LinkItem
+          href={PRIVACY_POLICY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => pick("privacy-policy")}
+        >
+          <RiShieldCheckLine /> Privacy policy
+          <External />
+        </Menu.LinkItem>
         {feedback}
-        <DropdownMenuSeparator />
+        <Menu.Separator />
         {wallet ? (
           <>
-            <DropdownMenuItem onSelect={() => pick("wallet")}>
-              <Wallet />
+            <Menu.Item onClick={() => pick("wallet")}>
+              <RiWalletLine />
               {/* One line each: the address gives way, the balance never wraps */}
               <span
                 className="min-w-0 truncate font-mono"
@@ -545,23 +548,23 @@ const BaseAccountMenu = ({
               >
                 {shortAddress(wallet.address)}
               </span>
-              <span className="ml-auto shrink-0 whitespace-nowrap text-success">
+              <span className="ms-auto shrink-0 whitespace-nowrap text-success">
                 {formatBalance(wallet.balance)}
               </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => pick("disconnect-wallet")}>
-              <Unplug /> Disconnect {wallet.name ?? "wallet"}
-            </DropdownMenuItem>
+            </Menu.Item>
+            <Menu.Item onClick={() => pick("disconnect-wallet")}>
+              <RiPlugLine /> Disconnect {wallet.name ?? "wallet"}
+            </Menu.Item>
           </>
         ) : (
-          <DropdownMenuItem onSelect={() => pick("connect-wallet")}>
-            <Wallet /> Connect wallet
-          </DropdownMenuItem>
+          <Menu.Item onClick={() => pick("connect-wallet")}>
+            <RiWalletLine /> Connect wallet
+          </Menu.Item>
         )}
         {account.canFund && (
-          <DropdownMenuItem onSelect={() => pick("fund-wallet")}>
-            <HandCoins /> Fund from a wallet…
-          </DropdownMenuItem>
+          <Menu.Item onClick={() => pick("fund-wallet")}>
+            <RiHandCoinLine /> Fund from a wallet…
+          </Menu.Item>
         )}
       </>
     );
@@ -570,7 +573,8 @@ const BaseAccountMenu = ({
       state={deleteAccount}
       onConfirm={onDeleteAccountConfirm}
       onCancel={onDeleteAccountCancel}
-      // The dialog takes focus as it opens, which the menu's trap pulls back
+      // The dialog takes focus as it opens, which the menu's focus handling
+      // pulls back
       onExport={() => {
         deferred.current = onExportProject;
       }}
@@ -578,62 +582,81 @@ const BaseAccountMenu = ({
   ) : (
     menuItems
   );
-  const closeAfterPick = (ev: Event) => {
+  // Asked as the popup unmounts, after the pick: a deferred pick runs now and
+  // keeps focus off the trigger, so it lands where the pick sends it
+  const finalFocus = () => {
     const run = deferred.current;
-    if (!run) return;
+    if (!run) return true;
     deferred.current = undefined;
-    ev.preventDefault();
     run();
+    return false;
   };
   if (page) {
     return (
-      <DropdownMenuContent
-        data-account-page=""
-        aria-label="Account"
-        // A page, not a popup: `index.css` stops the popper placing it
-        className="fixed inset-0 flex h-dvh max-h-none w-screen min-w-0 flex-col overflow-hidden rounded-none bg-background p-0 text-body text-foreground shadow-none ring-0"
-        onCloseAutoFocus={closeAfterPick}
-      >
-        <div className="flex h-phone-bar shrink-0 items-center justify-between gap-2 border-b border-border pr-2 pl-5">
-          {/* The menu is named by its trigger; this is the page's title */}
-          <h2
-            aria-hidden="true"
-            className="truncate text-title font-act text-foreground"
-          >
-            Account
-          </h2>
-          <DropdownMenuItem
-            aria-label="Close"
-            className="size-12 justify-center rounded-xl p-0 text-muted-foreground [&_svg]:size-6!"
-          >
-            <X strokeWidth={1.6} />
-          </DropdownMenuItem>
-        </div>
-        <div
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-4",
-            PAGE_ROWS
-          )}
+      <Menu.Portal>
+        <Menu.Positioner
+          // A page, not a popup: the positioner covers the screen, whatever
+          // placement Base UI computes
+          className="fixed! inset-0! h-dvh w-screen max-w-none [transform:none]!"
         >
-          {items}
-        </div>
-        {signsIn(account) && <SignInFoot account={account} onPick={pick} />}
-      </DropdownMenuContent>
+          <Menu.Popup
+            data-account-page=""
+            aria-label="Account"
+            finalFocus={finalFocus}
+            className="flex size-full max-h-none max-w-none flex-col overflow-hidden rounded-none bg-page p-0 shadow-none ring-0"
+          >
+            {/* The phone bar's height, hairline and title, and the nav sheet head's
+                28 px close at the same edge */}
+            <div className="flex h-(--phone-bar) shrink-0 items-center justify-between gap-sm border-b border-separator px-lg">
+              {/* The menu is named by its trigger; this is the page's title */}
+              <h2
+                aria-hidden="true"
+                className="truncate type-body-sm text-strong"
+              >
+                Account
+              </h2>
+              <Menu.Item
+                aria-label="Close"
+                render={
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    icon={<RiCloseLine aria-hidden="true" />}
+                  />
+                }
+              />
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-xs">
+              {items}
+            </div>
+            {signsIn(account) && <SignInFoot account={account} onPick={pick} />}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
     );
   }
   return (
-    <DropdownMenuContent
-      side={side}
-      align={side === "top" ? "start" : "end"}
-      sideOffset={8}
-      // Above the row it is as wide as the row, as the prototype draws it;
-      // beside the 52 px rail it needs a width of its own
-      className={side === "right" ? "min-w-56" : undefined}
-      aria-label="Account"
-      onCloseAutoFocus={closeAfterPick}
-    >
-      {items}
-    </DropdownMenuContent>
+    <Menu.Portal>
+      <Menu.Positioner
+        // Above the row it is as wide as the row, as the prototype draws it;
+        // beside the 52 px rail it needs a width of its own
+        side={side}
+        align={side === "top" ? "start" : "end"}
+      >
+        <Menu.Popup
+          aria-label="Account"
+          // The popup's width is the row's (`--anchor-width`, set by the
+          // positioner), inline since the popup's own width rules outrank a class
+          style={
+            side === "top" ? { minWidth: "var(--anchor-width)" } : undefined
+          }
+          className={side === "right" ? "min-w-56" : undefined}
+          finalFocus={finalFocus}
+        >
+          {items}
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
   );
 };
 

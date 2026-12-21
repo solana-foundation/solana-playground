@@ -41,7 +41,7 @@ test.describe("tutorial-workspace", () => {
   for (const [width, expected] of [
     [1440, 421],
     [1280, 400],
-    [1152, 360],
+    [1180, 369],
   ] as const) {
     test(
       width === 1440
@@ -54,7 +54,8 @@ test.describe("tutorial-workspace", () => {
         await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 52);
         await expect(chat(page)).toHaveJSProperty("offsetWidth", expected);
         const chatBox = await chat(page).boundingBox();
-        expect(chatBox?.x).toBe(52);
+        // The card sits 4 px in from the frame, beside the 52 px rail
+        expect(chatBox?.x).toBe(56);
         await noHorizontalScroll(page);
         // No assistant panel and no files column beside the chat
         await expect(
@@ -137,12 +138,12 @@ test.describe("tutorial-workspace", () => {
     await page.getByRole("button", { name: "Expand navigation" }).click();
     await page.getByRole("button", { name: "Keep open" }).click();
     await expect(scrim(page)).toHaveCount(0);
-    await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 232);
+    await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 280);
     // Docked, the chat moves over beside it
     // The column's gap widens over 200 ms
     await expect
       .poll(async () => (await chat(page).boundingBox())?.x)
-      .toBe(232);
+      .toBe(284);
     await expect(
       page.getByRole("button", { name: "Fold while I learn" })
     ).toBeVisible();
@@ -171,6 +172,6 @@ test.describe("tutorial-workspace", () => {
     await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 52);
     await chat(page).getByRole("button", { name: "Tutorials" }).click();
     // The Tutorials page covers the work, and the saved, open navigation is back
-    await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 232);
+    await expect(navColumn(page)).toHaveJSProperty("offsetWidth", 280);
   });
 });

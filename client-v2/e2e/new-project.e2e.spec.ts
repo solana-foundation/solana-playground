@@ -32,9 +32,9 @@ import { lineOf, linesOn, linesRead } from "./telemetry";
 // dropdown instead
 test.use({ viewport: DOCK_DESK });
 
-/** One of the two lists, by its name (its count follows the name) */
+/** One of the two lists' tabs, by its name */
 const list = (page: Page, name: "Tutorials" | "Programs") =>
-  newProjectPage(page).getByRole("radio", { name: new RegExp(`^${name}`) });
+  newProjectPage(page).getByRole("tab", { name });
 
 /** A radio of the dialog's "Start" list, by its exact name */
 const start = (page: Page, name: string) =>
@@ -63,7 +63,7 @@ test("client-v2-layout: New project from the navigation", async ({
   await item.click();
 
   await expect(newProjectPage(page)).toBeVisible(LONG);
-  await expect(item).toHaveAttribute("data-active", "true");
+  await expect(item).toHaveAttribute("aria-current", "page");
   await expect(newProjectDialog(page)).toHaveCount(0);
   await expect.poll(() => lineOf(lines, "catalog_shown")).toContain("via: nav");
 });
@@ -271,7 +271,14 @@ test("client-v2-layout: New project lists only the ready tutorials", async ({
 }) => {
   await openNewProjectPage(page);
 
-  await expect(list(page, "Tutorials")).toHaveText("Tutorials3");
+  await expect(list(page, "Tutorials")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  const cards = newProjectPage(page).getByRole("button", {
+    name: /^(Open|Continue) /,
+  });
+  await expect(cards).toHaveCount(3);
   for (const name of ["Hello Anchor", "Lumberjack", "Zero Copy"]) {
     await expect(
       newProjectPage(page).getByRole("button", { name: `Open ${name}` })
@@ -290,7 +297,7 @@ test("client-v2-layout: Opening a program from New project", async ({
   await openNewProjectPage(page);
 
   await list(page, "Programs").click();
-  await expect(list(page, "Programs")).toHaveText("Programs1");
+  await expect(list(page, "Programs")).toHaveAttribute("aria-selected", "true");
   await newProjectPage(page)
     .getByRole("button", { name: `Open ${PROGRAM.name}` })
     .click();
@@ -473,35 +480,43 @@ test.describe("on a phone", () => {
     await expect(
       page
         .getByRole("region", { name: "Work" })
-        .getByTestId("phone-bar")
-        .getByText("New project", { exact: true })
+        .getByRole("heading", { name: "New project", level: 1 })
     ).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
     ).toBeLessThanOrEqual(PHONE.width);
-    // Nothing inside the page runs off its side either, on either list
+    // Nothing inside the page runs off its side either, on either list: every
+    // element's box stays inside the window (a description cut short with an
+    // ellipsis is by design, and its box is still inside)
     const fits = () =>
-      newProjectPage(page).evaluate((d) =>
-        [d]
-          .concat(Array.from(d.querySelectorAll("*")))
-          .every(
-            (el) => el.scrollWidth <= el.clientWidth + 1 || el.clientWidth === 0
-          )
+      newProjectPage(page).evaluate(
+        (d, width) =>
+          [d]
+            .concat(Array.from(d.querySelectorAll<HTMLElement>("*")))
+            .every((el) => {
+              const { left, right } = el.getBoundingClientRect();
+              return left >= -1 && right <= width + 1;
+            }),
+        PHONE.width
       );
     expect(await fits()).toBe(true);
 
-    const cards = newProjectPage(page).locator('[data-slot="action-card"]');
-    const expectEachCardEndsIn = async (end: string) => {
-      await expect(cards.first()).toBeVisible();
-      for (const card of await cards.all()) {
-        await expect(card.locator(end)).toBeVisible();
-      }
-    };
-    // A tutorial's card keeps its one button, drawn as the corner square
-    await expectEachCardEndsIn("[data-card-corner]");
+    const rows = newProjectPage(page)
+      .getByRole("list", { name: "Tutorials" })
+      .getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    // A tutorial's row keeps its one button
+    await expect(
+      rows.first().getByRole("button", { name: /^Open / })
+    ).toBeVisible();
 
     await list(page, "Programs").click();
-    await expectEachCardEndsIn("[data-card-chevron]");
+    await expect(
+      newProjectPage(page)
+        .getByRole("list", { name: "Programs" })
+        .getByRole("listitem")
+        .first()
+    ).toBeVisible();
     expect(await fits()).toBe(true);
   });
 });

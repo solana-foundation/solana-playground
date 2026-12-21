@@ -310,7 +310,7 @@ describe("BaseDeploy", () => {
     // The keypair's row closes the card the network opens
     const network = screen.getByLabelText("Network");
     const row = screen.getByRole("region", { name: "Program id" });
-    expect(network.closest(".rounded-xl")).toBe(row.closest(".rounded-xl"));
+    expect(network.closest(".rounded-card")).toBe(row.closest(".rounded-card"));
     expect(brandButtons(container)).toHaveLength(1);
   });
 
@@ -362,7 +362,7 @@ describe("BaseDeploy", () => {
     fireEvent.click(showLog);
     expect(p.onShowLog).toHaveBeenCalled();
     // An outline beside the pill, as Upload IDL is
-    expect(showLog.getAttribute("data-variant")).toBe("outline");
+    expect(showLog.getAttribute("data-variant")).toBe("secondary");
     expect(brandButtons(container)).toHaveLength(1);
     expect(
       screen.queryByRole("button", { name: "Redeploy to devnet" })
@@ -922,7 +922,7 @@ describe("BaseDeploy", () => {
       screen
         .getByRole("button", { name: "Interact" })
         .getAttribute("data-variant")
-    ).toBe("outline");
+    ).toBe("tertiary");
   });
 
   it("offers Go to Build, not Try again, when a failed deploy's build is gone", () => {

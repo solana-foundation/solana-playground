@@ -2,10 +2,9 @@ import type { FC } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 
+import { ValidatedInput } from "@/shared/ds/validated-input";
 import { createLogger } from "@/shared/lib/logger";
-import { FieldError } from "@/shared/ui/field";
 
-import Input from "../../../../../components/Input";
 import LangIcon from "../../../../../components/LangIcon";
 import {
   useKeybind,
@@ -20,6 +19,7 @@ import {
   PgView,
 } from "../../../../../utils";
 import { PgFlow } from "../../../../flow/state/stage";
+import { LimitError } from "./LimitError";
 
 const log = createLogger("explorer:create-item");
 
@@ -143,14 +143,19 @@ const CreateItemInput: FC<React.PropsWithChildren<CreateItemInputProps>> = ({
     <>
       <div
         ref={newFileRef}
-        className="flex items-center py-1 [&>input]:ml-1.5 [&>input]:h-6!"
-        // The tree rows' step (`indentOf` in Folders.tsx), so the input lines
-        // up with its siblings
-        style={{ paddingLeft: `${depth * 1.375}rem` }}
+        className="mx-2xs flex items-center gap-xs px-sm py-1"
       >
+        {/* The tree rows' step (`indentOf` in Folders.tsx), so the input
+            lines up with its siblings */}
+        <div
+          className="h-full shrink-0"
+          style={{ width: `${depth * 1.375}rem` }}
+        />
         <LangIcon path={itemName} />
-        <Input
+        <ValidatedInput
           autoFocus
+          size="sm"
+          aria-label="New item name"
           value={itemName}
           onChange={(ev) => {
             setRefusal("");
@@ -161,9 +166,11 @@ const CreateItemInput: FC<React.PropsWithChildren<CreateItemInputProps>> = ({
           validator={PgExplorer.isItemNameValid}
         />
       </div>
-      <FieldError data-testid="explorer-limit-error" className="mb-2">
-        {refusal}
-      </FieldError>
+      {refusal && (
+        <div className="mx-2xs mb-xs px-sm">
+          <LimitError>{refusal}</LimitError>
+        </div>
+      )}
     </>
   );
 };

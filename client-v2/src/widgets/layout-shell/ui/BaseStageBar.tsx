@@ -1,16 +1,20 @@
-import { CircleHelp, Ellipsis, MessageSquare } from "lucide-react";
+import {
+  RiMessage2Fill,
+  RiMessage2Line,
+  RiMoreFill,
+  RiMoreLine,
+  RiQuestionFill,
+  RiQuestionLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Menu } from "@solana/ui/menu";
+import { Tooltip } from "@solana/ui/tooltip";
 import type { ReactNode } from "react";
 
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
-import { MenuItemText } from "@/shared/ui/menu-extras";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+const AssistantIcon = icon(RiMessage2Line, RiMessage2Fill);
+const MoreIcon = icon(RiMoreLine, RiMoreFill);
+const HelpIcon = icon(RiQuestionLine, RiQuestionFill);
 
 export const DOCS_URL = "https://solana.com/docs";
 
@@ -42,12 +46,23 @@ export interface BaseStageBarProps {
 }
 
 /**
- * The head control, as Claude's app draws its corner: a 32 px square, radius
- * 8, a thin 18 px icon, muted until hovered or while its column shows, when
- * the square takes the accent fill. Its name is the tooltip
+ * The head control, as Claude's app draws its corner: the design system's
+ * small icon button (32 px), quiet until hovered or while its column shows,
+ * when it takes the selected fill. Its name is the tooltip. Only colours:
+ * the button's size, corners and icon are its own. Exported for the editor
+ * head's toggles, which are drawn the same
  */
-const BAR_CONTROL =
-  "h-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground dark:hover:bg-accent [&_svg:not([class*='size-'])]:size-[18px] [&_svg]:stroke-[1.6]";
+export const BAR_CONTROL =
+  "text-subtle hover:text-strong aria-expanded:bg-emphasized-selected aria-expanded:text-strong aria-pressed:bg-emphasized-selected aria-pressed:text-strong data-popup-open:bg-emphasized-selected data-popup-open:text-strong";
+
+/** A bar control's tooltip: its name, and the key where it has one */
+export const BarTip = ({ children }: { children: ReactNode }) => (
+  <Tooltip.Portal>
+    <Tooltip.Positioner>
+      <Tooltip.Popup>{children}</Tooltip.Popup>
+    </Tooltip.Positioner>
+  </Tooltip.Portal>
+);
 
 /** An icon button with its label as the tooltip, as the assistant's head draws them */
 const BarButton = ({
@@ -63,21 +78,22 @@ const BarButton = ({
   onClick: () => void;
   children: ReactNode;
 }) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className={cn(BAR_CONTROL, "size-8")}
-        aria-label={label}
-        aria-expanded={expanded}
-        onClick={onClick}
-      >
-        {children}
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent>{hint}</TooltipContent>
-  </Tooltip>
+  <Tooltip.Root>
+    <Tooltip.Trigger
+      render={
+        <Button
+          variant="ghost"
+          size="xs"
+          icon={children}
+          className={BAR_CONTROL}
+          aria-label={label}
+          aria-expanded={expanded}
+          onClick={onClick}
+        />
+      }
+    />
+    <BarTip>{hint}</BarTip>
+  </Tooltip.Root>
 );
 
 /** The assistant's toggle, named by what a click does */
@@ -99,7 +115,7 @@ const AssistantToggle = ({
       expanded={assistant.open}
       onClick={assistant.onToggle}
     >
-      <MessageSquare aria-hidden="true" />
+      <AssistantIcon aria-hidden />
     </BarButton>
   );
 };
@@ -121,38 +137,43 @@ export const BaseBarControls = ({
       <AssistantToggle assistant={assistant} assistantKey={assistantKey} />
     )}
     {/* What is rarely needed waits behind More, as in Claude's corner */}
-    <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn(BAR_CONTROL, "size-8")}
-              // Apart from the assistant head's "More", so each name
-              // stays one button
-              aria-label="More options"
+    <Menu.Root>
+      <Tooltip.Root>
+        <Tooltip.Trigger
+          render={
+            <Menu.Trigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  icon={<MoreIcon aria-hidden />}
+                  className={BAR_CONTROL}
+                  // Apart from the assistant head's "More", so each name
+                  // stays one button
+                  aria-label="More options"
+                />
+              }
+            />
+          }
+        />
+        <BarTip>More</BarTip>
+      </Tooltip.Root>
+      <Menu.Portal>
+        <Menu.Positioner align="end">
+          <Menu.Popup>
+            <Menu.LinkItem
+              href={DOCS_URL}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Documentation"
             >
-              <Ellipsis aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
-        <TooltipContent>More</TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent align="end" className="w-auto min-w-48">
-        <DropdownMenuItem asChild>
-          <a
-            href={DOCS_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Documentation"
-          >
-            <CircleHelp aria-hidden="true" />
-            <MenuItemText>Solana documentation</MenuItemText>
-          </a>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+              <HelpIcon aria-hidden />
+              Solana documentation
+            </Menu.LinkItem>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   </div>
 );
 
@@ -164,11 +185,12 @@ export const BaseBarControls = ({
  */
 const BaseStageBar = ({ title, ...controls }: BaseStageBarProps) => (
   <div
+    data-ds
     data-slot="stage-bar"
-    className="flex h-11 shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-3"
+    className="flex h-11 shrink-0 items-center gap-1 border-b border-separator ps-md pe-2xs"
   >
     <span
-      className="min-w-0 flex-1 truncate text-sm font-headline text-muted-foreground"
+      className="min-w-0 flex-1 truncate type-body-sm-strong text-subtle"
       title={title ?? undefined}
     >
       {title}

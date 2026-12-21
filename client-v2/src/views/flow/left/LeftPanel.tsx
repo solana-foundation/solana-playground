@@ -8,7 +8,6 @@ import { onNewFileRequest } from "@/widgets/layout-shell";
 import { PgExplorer } from "../../../utils";
 import Explorer from "../../sidebar/explorer/Component";
 import { useCreateItem } from "../../sidebar/explorer/Component/useCreateItem";
-import { BOTTOM_BAR_HEIGHT } from "../tokens";
 import { keepColumn, keptColumn } from "./kept-column";
 
 interface LeftPanelProps {
@@ -99,7 +98,14 @@ const LeftPanel: FC<React.PropsWithChildren<LeftPanelProps>> = ({
     // the panel fills whatever it is given. `h-full` is explicit: the resize
     // wrapper it sits inside is a plain block, so without it the panel ends at
     // its content and stops short of the editor beside it
-    <aside className="flex h-full w-full flex-col overflow-hidden bg-surface-base">
+    <aside
+      data-ds
+      // In the phone's sheet the column is drawn on the sheet's own surface
+      className={cn(
+        "flex h-full w-full flex-col overflow-hidden",
+        sheet ? "min-h-0 flex-1" : "bg-page"
+      )}
+    >
       {/* The tree starts at the column's top: the editor head over it names
           the column with its Files toggle (DES-205) */}
       <div
@@ -127,8 +133,7 @@ const LeftPanel: FC<React.PropsWithChildren<LeftPanelProps>> = ({
       {sheet && (
         <button
           type="button"
-          className="flex w-full shrink-0 cursor-pointer items-center border-t border-border bg-transparent px-3 text-left font-[inherit] text-[var(--text-secondary)] hover:bg-surface-base hover:text-[var(--text-primary)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
-          style={{ height: BOTTOM_BAR_HEIGHT }}
+          className="type-body-sm flex min-h-12 w-full shrink-0 cursor-pointer items-center border-t border-separator bg-transparent px-(--overlay-padding) pb-[env(safe-area-inset-bottom)] text-start text-subtle transition-colors hover:text-strong focus-visible:focus-ring-inset"
           onClick={() => {
             createItem().catch(reportButtonFailure("start a new file"));
           }}

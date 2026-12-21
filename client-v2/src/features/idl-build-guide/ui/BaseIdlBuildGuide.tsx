@@ -1,28 +1,29 @@
-import { ArrowRight, Check, FileJson } from "lucide-react";
+import {
+  RiArrowRightLine,
+  RiBracesFill,
+  RiBracesLine,
+  RiCheckLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Dialog } from "@solana/ui/dialog";
+import { FileUpload } from "@solana/ui/file-upload";
+import { icon } from "@solana/ui/icon";
+import { Radio } from "@solana/ui/radio";
+import { RadioGroup } from "@solana/ui/radio-group";
+import { Tooltip } from "@solana/ui/tooltip";
 import type { ReactNode } from "react";
 import { useId } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
+import { CopyButton } from "@/shared/ds/copy-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
+// TODO(B1): the design system's CodeBlock; the old kit's draws until it lands
 import {
   CodeBlock,
   CodeBlockContent,
   CodeBlockLine,
 } from "@/shared/ui/code-block";
-import { CopyButton } from "@/shared/ui/copy-button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/shared/ui/dialog";
-import { DropZone, DropZoneIcon, DropZoneTitle } from "@/shared/ui/drop-zone";
-import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 import type {
   Command,
@@ -58,9 +59,19 @@ export interface BaseIdlBuildGuideProps {
   onIdlFile: (file: File) => void;
   /** "Go to Interact" once the IDL is loaded; the dialog has closed */
   onInteract: () => void;
+  /** The trigger's size; `md` unless it sits in a stage's action row */
+  size?: TriggerSize;
 }
 
+/** The sizes the trigger takes: a toolbar's, or a stage action row's */
+export type TriggerSize = "md" | "lg";
+
 const TRIGGER = "Build the IDL locally";
+
+const JsonIcon = icon(RiBracesLine, RiBracesFill);
+
+/** The drop zone keeps no file: each one goes to `onIdlFile` and is let go */
+const NO_FILES: File[] = [];
 
 /** Both methods stay in view, each with what it needs, so the choice reads before a click */
 const METHODS: { value: IdlBuildMethod; label: string; needs: string }[] = [
@@ -76,9 +87,6 @@ const METHODS: { value: IdlBuildMethod; label: string; needs: string }[] = [
 const TRUST_NOTE =
   "The build runs this project's code: build only code you trust, and use Docker for someone else's project.";
 
-/** The dialog's gutter, shared by its header, steps and foot */
-const GUTTER = "px-5";
-
 /**
  * A step is its number and its control. `block` lines the number up with the
  * first line of a 12px-padded block; a row of controls centres it instead.
@@ -92,17 +100,17 @@ const Step = ({
   block: boolean;
   children: ReactNode;
 }) => (
-  <li className={cn("flex gap-3", !block && "items-center")}>
+  <li className={cn("flex gap-md", !block && "items-center")}>
     <span
       aria-hidden="true"
       className={cn(
-        "flex size-6 shrink-0 items-center justify-center rounded-full bg-surface-hover font-mono text-xs text-muted-foreground",
+        "flex size-6 shrink-0 items-center justify-center rounded-full bg-emphasized type-mono-xs text-subtle",
         block && "mt-2.5"
       )}
     >
       {n}
     </span>
-    <div className="flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+    <div className="flex min-w-0 flex-1 flex-col gap-xs">{children}</div>
   </li>
 );
 
@@ -121,7 +129,7 @@ const CommandBlock = ({
     <CopyButton
       value={command.lines.join("\n")}
       label="Copy command"
-      className="absolute top-2.5 right-2.5"
+      className="absolute end-2.5 top-2.5"
       onCopied={() => p.onCopied(command.id)}
       onError={reportButtonFailure("copy the command")}
     />
@@ -146,26 +154,26 @@ const Install = ({
   p: BaseIdlBuildGuideProps;
   step: Extract<GuideStep, { kind: "install" }>;
 }) => (
-  <div className="flex flex-col gap-4">
+  <div className="flex flex-col gap-lg">
     {/* pt-3 matches a code block's padding, so the step number lines up */}
-    <p className="pt-3">
-      {step.title} <span className="text-muted-foreground">if missing</span>
+    <p className="pt-3 type-body-sm">
+      {step.title} <span className="text-subtle">if missing</span>
     </p>
     {step.tools.map((tool) => (
-      <div key={tool.command.id} className="flex flex-col gap-2">
-        <p className="text-xs text-muted-foreground">{tool.name}</p>
+      <div key={tool.command.id} className="flex flex-col gap-xs">
+        <p className="type-body-xs text-subtle">{tool.name}</p>
         <CommandBlock p={p} command={tool.command} />
       </div>
     ))}
-    <p className="text-xs text-muted-foreground">{step.note}</p>
+    <p className="type-body-xs text-subtle">{step.note}</p>
   </div>
 );
 
 const DownloadStep = ({ p }: { p: BaseIdlBuildGuideProps }) => (
   <Step n={1} block={false}>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-md gap-y-xs">
       <AsyncButton
-        variant="outline"
+        variant="tertiary"
         size="sm"
         loadingText="Downloading…"
         onClick={p.onDownload}
@@ -173,12 +181,12 @@ const DownloadStep = ({ p }: { p: BaseIdlBuildGuideProps }) => (
       >
         Download project
       </AsyncButton>
-      <span className="text-muted-foreground">
+      <span className="type-body-sm text-subtle">
         and open a terminal in its folder
       </span>
     </div>
     {p.download.state === "failed" && (
-      <p role="alert" className="text-xs text-error">
+      <p role="alert" className="type-body-xs text-danger">
         {p.download.message}
       </p>
     )}
@@ -190,66 +198,70 @@ const DownloadStep = ({ p }: { p: BaseIdlBuildGuideProps }) => (
  * the terminal. The IDL lands here, and the foot says whether it was one.
  */
 const Foot = ({ p, n }: { p: BaseIdlBuildGuideProps; n: number }) => (
-  <div
-    className={cn(
-      "rounded-b-xl border-t border-border bg-muted/50 py-5",
-      GUTTER
-    )}
-  >
+  <Dialog.Footer>
     {p.landing === "loaded" ? (
-      <div role="status" className="flex items-center gap-3">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success/15 text-success">
-          <Check className="size-3.5" />
+      <div role="status" className="flex items-center gap-md">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success-muted text-success">
+          <RiCheckLine aria-hidden className="size-icon-xs" />
         </span>
-        <p className="min-w-0 flex-1 font-medium">IDL loaded</p>
+        <p className="min-w-0 flex-1 type-body-sm-strong">IDL loaded</p>
         <Button
+          endIcon={<RiArrowRightLine aria-hidden />}
           onClick={() => {
             p.onOpenChange(false);
             p.onInteract();
           }}
         >
           Go to Interact
-          <ArrowRight data-icon="inline-end" />
         </Button>
       </div>
     ) : (
       <ol aria-label="Upload the IDL">
         <Step n={n} block>
-          <DropZone
+          <FileUpload.Root
+            data-slot="drop-zone"
             accept=".json"
-            onFiles={(files) => {
-              if (files[0]) p.onIdlFile(files[0]);
-            }}
-            className="flex-row justify-start gap-2 p-3"
+            value={NO_FILES}
+            onValueChange={(files) => files[0] && p.onIdlFile(files[0])}
+            // Every file reaches `onIdlFile`, as a drop always did: the
+            // guide itself says when one is not an IDL
+            onFileReject={(rejected) =>
+              rejected[0]?.reasons.includes("type") &&
+              p.onIdlFile(rejected[0].file)
+            }
           >
-            <DropZoneIcon className="mb-0 [&_svg:not([class*='size-'])]:size-4">
-              <FileJson />
-            </DropZoneIcon>
-            <DropZoneTitle>Drop {IDL_PATH} or browse</DropZoneTitle>
-          </DropZone>
+            <FileUpload.Dropzone size="sm">
+              <JsonIcon aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-strong">
+                Drop {IDL_PATH} or browse
+              </span>
+            </FileUpload.Dropzone>
+          </FileUpload.Root>
           {p.landing === "refused" && (
-            <p role="alert" className="text-xs text-error">
+            <p role="alert" className="type-body-xs text-danger">
               That file is not an Anchor IDL.
             </p>
           )}
         </Step>
       </ol>
     )}
-  </div>
+  </Dialog.Footer>
 );
 
 /** A disabled button takes no pointer events, so its wrapper holds the tooltip */
-const ComingSoonTrigger = () => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <div>
-        <Button variant="outline" aria-label={TRIGGER} disabled>
-          {TRIGGER}
-        </Button>
-      </div>
-    </TooltipTrigger>
-    <TooltipContent>Coming soon</TooltipContent>
-  </Tooltip>
+const ComingSoonTrigger = ({ size }: { size?: TriggerSize }) => (
+  <Tooltip.Root>
+    <Tooltip.Trigger render={<div />}>
+      <Button variant="secondary" size={size} aria-label={TRIGGER} disabled>
+        {TRIGGER}
+      </Button>
+    </Tooltip.Trigger>
+    <Tooltip.Portal>
+      <Tooltip.Positioner>
+        <Tooltip.Popup>Coming soon</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
 );
 
 /**
@@ -264,81 +276,86 @@ const Guide = ({
   p: BaseIdlBuildGuideProps;
   noteId: string;
 }) => (
-  <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-    <DialogTrigger asChild>
-      <Button variant="outline" aria-label={TRIGGER}>
-        {TRIGGER}
-      </Button>
-    </DialogTrigger>
-    <DialogContent className="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-2xl">
-      <div className={cn("flex flex-col gap-5 pt-5 pb-6", GUTTER)}>
-        <DialogHeader className="pr-8">
-          <DialogTitle>Build the IDL on your machine</DialogTitle>
-          <DialogDescription className="sr-only">
-            Interact needs the program&apos;s IDL. Build it locally and upload
-            it here.
-          </DialogDescription>
-        </DialogHeader>
-        <RadioGroup
-          aria-label="IDL build method"
-          aria-describedby={noteId}
-          value={p.method}
-          onValueChange={(value) => {
-            if (isIdlBuildMethod(value)) p.onMethod(value);
-          }}
-          className="grid-cols-1 gap-3 sm:grid-cols-2"
-        >
-          {METHODS.map((m) => (
-            <label
-              key={m.value}
-              className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 hover:bg-surface-hover has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
+  <Dialog.Root open={p.open} onOpenChange={(open) => p.onOpenChange(open)}>
+    <Dialog.Trigger
+      render={<Button variant="secondary" size={p.size} aria-label={TRIGGER} />}
+    >
+      {TRIGGER}
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Backdrop />
+      <Dialog.Popup size="lg">
+        {/* Not scrolled with the steps (`shrink-0`): the popup lets each of
+            its parts but the foot scroll */}
+        <div className="shrink-0 gap-xl!">
+          <Dialog.Header>
+            <Dialog.Title>Build the IDL on your machine</Dialog.Title>
+            <Dialog.Description className="sr-only">
+              Interact needs the program&apos;s IDL. Build it locally and upload
+              it here.
+            </Dialog.Description>
+          </Dialog.Header>
+          <div className="flex flex-col gap-md">
+            <RadioGroup
+              aria-label="IDL build method"
+              aria-describedby={noteId}
+              value={p.method}
+              onValueChange={(value) => {
+                if (isIdlBuildMethod(value)) p.onMethod(value);
+              }}
+              className="grid grid-cols-1 gap-md sm:grid-cols-2"
             >
-              <RadioGroupItem
-                value={m.value}
-                aria-label={m.label}
-                className="mt-0.5"
-              />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">{m.label}</span>
-                <span className="text-xs text-muted-foreground">{m.needs}</span>
-              </span>
-            </label>
+              {METHODS.map((m) => (
+                <label
+                  key={m.value}
+                  className="flex cursor-pointer items-start gap-md rounded-card border border-default p-md transition-colors hover:bg-elevated-hover has-[[data-checked]]:border-default-selected has-[[data-checked]]:bg-brand-subtle"
+                >
+                  <Radio.Root
+                    value={m.value}
+                    aria-label={m.label}
+                    className="mt-0.5"
+                  >
+                    <Radio.Indicator />
+                  </Radio.Root>
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="type-body-sm-strong">{m.label}</span>
+                    <span className="type-body-xs text-subtle">{m.needs}</span>
+                  </span>
+                </label>
+              ))}
+            </RadioGroup>
+            <p id={noteId} className="type-body-xs text-subtle">
+              {TRUST_NOTE}
+            </p>
+          </div>
+        </div>
+        <ol aria-label="Steps" className="gap-xl! pt-0! [scrollbar-width:none]">
+          <DownloadStep p={p} />
+          {p.steps.map((step, i) => (
+            <Step
+              key={step.kind === "command" ? step.command.id : step.kind}
+              n={i + 2}
+              block
+            >
+              {step.kind === "command" ? (
+                <CommandBlock p={p} command={step.command} />
+              ) : (
+                <Install p={p} step={step} />
+              )}
+            </Step>
           ))}
-        </RadioGroup>
-        <p id={noteId} className="text-xs text-muted-foreground">
-          {TRUST_NOTE}
-        </p>
-      </div>
-      <ol
-        aria-label="Steps"
-        className={cn(
-          "flex min-h-0 flex-col gap-5 overflow-y-auto pb-6 [scrollbar-width:none]",
-          GUTTER
-        )}
-      >
-        <DownloadStep p={p} />
-        {p.steps.map((step, i) => (
-          <Step
-            key={step.kind === "command" ? step.command.id : step.kind}
-            n={i + 2}
-            block
-          >
-            {step.kind === "command" ? (
-              <CommandBlock p={p} command={step.command} />
-            ) : (
-              <Install p={p} step={step} />
-            )}
-          </Step>
-        ))}
-      </ol>
-      <Foot p={p} n={p.steps.length + 2} />
-    </DialogContent>
-  </Dialog>
+        </ol>
+        <Foot p={p} n={p.steps.length + 2} />
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>
 );
 
 const BaseIdlBuildGuide = (p: BaseIdlBuildGuideProps) => {
   const noteId = useId();
-  if (p.availability === "coming-soon") return <ComingSoonTrigger />;
+  if (p.availability === "coming-soon") {
+    return <ComingSoonTrigger size={p.size} />;
+  }
   return <Guide p={p} noteId={noteId} />;
 };
 

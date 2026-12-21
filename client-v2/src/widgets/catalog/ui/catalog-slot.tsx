@@ -21,7 +21,7 @@ const PAGES: Record<
 > = {
   "new-project": {
     title: "New project",
-    hasOwnHeading: false,
+    hasOwnHeading: true,
     content: () => <NewProjectPage />,
   },
   tutorials: {
@@ -31,7 +31,7 @@ const PAGES: Record<
   },
   programs: {
     title: "Programs",
-    hasOwnHeading: false,
+    hasOwnHeading: true,
     content: () => <ProgramsPage />,
   },
 };

@@ -109,9 +109,10 @@ test("client-v2-sources: A protected server added in the browser", async ({
 
   const box = page.getByRole("checkbox", { name: "Protected test server" });
   await expect(box).toBeChecked();
-  const row = page.locator('[data-slot="field"]', { has: box });
+  const row = page.locator('[data-slot="source-row"]', { has: box });
   await row.getByRole("button", { name: "Call a tool" }).click();
-  await row.getByRole("combobox", { name: "TOOL" }).selectOption("ping", LONG);
+  await row.getByRole("combobox", { name: "TOOL" }).click(LONG);
+  await page.getByRole("option", { name: "ping" }).click();
   await row.getByRole("button", { name: "Call", exact: true }).click();
   await expect(row.locator("pre", { hasText: "pong" })).toBeVisible(LONG);
 

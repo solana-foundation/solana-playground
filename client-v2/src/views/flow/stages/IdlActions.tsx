@@ -1,11 +1,12 @@
-import type { FC } from "react";
-import { useState } from "react";
+import { Button, type ButtonSize } from "@solana/ui/button";
+import { Link } from "@solana/ui/link";
+import type { ChangeEvent, FC, ReactNode } from "react";
+import { useRef, useState } from "react";
 
 import { programName } from "@/entities/idl";
 import { createLogger } from "@/shared/lib/logger";
-import { Button } from "@/shared/ui/button";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
-import ImportButton from "../../../components/ImportButton";
 import { useRenderOnChange } from "../../../hooks";
 import { PgCommon, PgProgramInfo } from "../../../utils";
 import { PgFlow } from "../state/stage";
@@ -42,19 +43,69 @@ const parseIdl = (text: string) => {
 type IdlLook = "outline" | "link";
 
 /**
+ * An IDL action in its look: a DS `secondary` button (`size` from the stage
+ * that places it), or a DS `Link` drawn as a button or an anchor. `link`
+ * keeps `data-variant="link"` so a stage can tell the two apart, as it
+ * could with the old kit's button.
+ */
+const ActionButton = ({
+  look,
+  size,
+  title,
+  onClick,
+  children,
+}: {
+  look: IdlLook;
+  size?: ButtonSize;
+  title?: string;
+  onClick: () => void;
+  children: ReactNode;
+}) =>
+  look === "link" ? (
+    <Link
+      data-variant="link"
+      title={title}
+      render={<button type="button" />}
+      onClick={onClick}
+      className="type-body-sm"
+    >
+      {children}
+    </Link>
+  ) : (
+    <Button variant="secondary" size={size} title={title} onClick={onClick}>
+      {children}
+    </Button>
+  );
+
+/**
  * Saves the IDL in use, the build's or an uploaded one. Nothing while there
  * is none: a disabled Download IDL under "Build succeeded" read as a broken
  * promise
  */
-const DownloadIdl = ({ look }: { look: IdlLook }) => {
+const DownloadIdl = ({ look, size }: { look: IdlLook; size?: ButtonSize }) => {
   const idl = useRenderOnChange(PgProgramInfo.onDidChangeIdl);
   // eslint-disable-next-line unicorn/no-null -- a component renders nothing as null
   if (!idl) return null;
-  return (
-    <Button asChild variant={look}>
-      <a href={PgCommon.getDataUrl(idl)} download="idl.json">
-        Download IDL
-      </a>
+  const href = PgCommon.getDataUrl(idl);
+  return look === "link" ? (
+    <Link
+      data-variant="link"
+      href={href}
+      download="idl.json"
+      className="type-body-sm"
+    >
+      Download IDL
+    </Link>
+  ) : (
+    <Button
+      variant="secondary"
+      size={size}
+      nativeButton={false}
+      role="link"
+      // eslint-disable-next-line jsx-a11y/anchor-has-content -- the Button gives the link its label
+      render={<a href={href} download="idl.json" />}
+    >
+      Download IDL
     </Button>
   );
 };
@@ -80,6 +131,58 @@ export const loadIdlFile = async (file: File) => {
   return true;
 };
 
+/**
+ * A file picked through a button: a hidden input behind the action, as the
+ * old kit's `ImportButton` (`components/ImportButton`) drew it, on the DS
+ * button. A throw from `onImport` is reported ("Could not import the file.")
+ * and the input lets go of the file, so the same file, once corrected,
+ * fires a change again.
+ */
+const FilePick = ({
+  accept,
+  look,
+  size,
+  title,
+  onImport,
+  children,
+}: {
+  accept: string;
+  look: IdlLook;
+  size?: ButtonSize;
+  title?: string;
+  onImport: (ev: ChangeEvent<HTMLInputElement>) => Promise<void>;
+  children: ReactNode;
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const handleChange = async (ev: ChangeEvent<HTMLInputElement>) => {
+    try {
+      await onImport(ev);
+    } catch (error) {
+      reportButtonFailure("import the file")(error);
+      ev.target.value = "";
+    }
+  };
+  return (
+    <div className="flex items-center">
+      <input
+        ref={inputRef}
+        type="file"
+        className="hidden"
+        onChange={handleChange}
+        accept={accept}
+      />
+      <ActionButton
+        look={look}
+        size={size}
+        title={title}
+        onClick={() => inputRef.current?.click()}
+      >
+        {children}
+      </ActionButton>
+    </div>
+  );
+};
+
 /** Takes the user to Interact, where the IDL in use is called */
 export const openInteract = () => PgFlow.setStage("interact");
 
@@ -96,9 +199,11 @@ const idlLabel = (idl: object) => {
  */
 const UploadIdl = ({
   look,
+  size,
   withName,
 }: {
   look: IdlLook;
+  size?: ButtonSize;
   withName: boolean;
 }) => {
   const idl = useRenderOnChange(PgProgramInfo.onDidChangeIdl);
@@ -114,15 +219,16 @@ const UploadIdl = ({
     if (!(await loadIdlFile(file))) setRefusal({ over: idl });
   };
 
-  // `ImportButton` reports a throw from `load` itself. The input lets go of
+  // `FilePick` reports a throw from `load` itself. The input lets go of
   // the file on every pick: a browser fires no change for the file it already
   // holds, so a file fixed on disk and picked again would be ignored.
   return (
     // One group, so the lines stay beside their button wherever a stage puts it
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <ImportButton
+    <span className="inline-flex flex-wrap items-center gap-xs">
+      <FilePick
         accept=".json"
-        variant={look}
+        look={look}
+        size={size}
         title={LOAD_HINT}
         onImport={(ev) => {
           const file = ev.target.files?.[0];
@@ -131,14 +237,14 @@ const UploadIdl = ({
         }}
       >
         Upload IDL
-      </ImportButton>
+      </FilePick>
       {refused && (
-        <span role="alert" className="font-mono text-xs text-error">
+        <span role="alert" className="type-mono-xs text-danger">
           That file is not an Anchor IDL.
         </span>
       )}
       {withName && idl && (
-        <span role="status" className="font-mono text-xs text-muted-foreground">
+        <span role="status" className="type-mono-xs text-subtle">
           {idlLabel(idl)}
         </span>
       )}
@@ -151,16 +257,18 @@ const UploadIdl = ({
  * saves the IDL in use, "Upload IDL" replaces the IDL
  * this app uses -- neither touches the chain.
  */
-const IdlActions: FC<{ mode: IdlActionsMode; look?: IdlLook }> = ({
-  mode,
-  look = "outline",
-}) =>
+const IdlActions: FC<{
+  mode: IdlActionsMode;
+  look?: IdlLook;
+  /** The outlined button's DS size, as the stage's row sets it; `md` without */
+  size?: ButtonSize;
+}> = ({ mode, look = "outline", size }) =>
   mode === "download" ? (
-    <DownloadIdl look={look} />
+    <DownloadIdl look={look} size={size} />
   ) : (
     // "upload-button" leaves the IDL's name to the stage, which shows it
     // among its facts (`useIdlName`)
-    <UploadIdl look={look} withName={mode === "upload"} />
+    <UploadIdl look={look} size={size} withName={mode === "upload"} />
   );
 
 /** The IDL in use, by its program's name, for a stage that lists it; undefined while none */

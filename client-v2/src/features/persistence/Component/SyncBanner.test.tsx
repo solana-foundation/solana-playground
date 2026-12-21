@@ -169,7 +169,7 @@ describe("SyncBanner wording", () => {
     expect(
       Array.from(actions.querySelectorAll("button"), (b) => b.textContent)
     ).toEqual(["Keep this version", "Take the other version", "Resolve…"]);
-    expect(actions.parentElement?.getAttribute("data-slot")).toBe("callout");
+    expect(actions.closest('[data-slot="callout"]')).not.toBeNull();
   });
 
   it("offers no Resolve… on a conflict that names no files", async () => {
@@ -182,15 +182,10 @@ describe("SyncBanner wording", () => {
     ).toEqual(["Keep this version", "Take the other version"]);
   });
 
-  it("draws the message and the answers at full strength, in the callout's hover", async () => {
+  it("draws the answers under the message, in the banner's own column", async () => {
     await messageFor([open("src/lib.rs")]);
     const description = requireFor("the banner's description")(
       container.querySelector('[data-slot="callout-description"]')
-    );
-    // The callout lifts its description to full strength once it holds
-    // actions, as the banner always does
-    expect(description.className).toContain(
-      "group-has-[>[data-slot=callout-actions]]/callout:opacity-100"
     );
     expect(
       description.parentElement?.querySelector(

@@ -1,20 +1,28 @@
-import type { ComponentProps } from "react";
+import { RiAiGenerate, RiCodeLine } from "@remixicon/react";
+import type { ComponentProps, ComponentType } from "react";
 
+import { SolanaMark } from "@/shared/ds/solana-mark";
+import { StatusDot } from "@/shared/ds/status-dot";
 import { useIsMobile } from "@/shared/lib/hooks/use-mobile";
 import { SETTINGS_TRIGGER_ATTR } from "@/shared/lib/settings-request";
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/shared/ui/sidebar";
 
-import type { StatusIndicator } from "../model/indicators";
+import type { IndicatorId, StatusIndicator } from "../model/indicators";
 import {
-  IndicatorDot,
+  DOT,
   indicatorMark,
+  ROW_ITEM,
+  stateWords,
   StatusPanel,
   useFocusAfterPanel,
 } from "./parts";
+
+/** Each indicator's glyph, in the navigation icons' column: the network by
+ * Solana's own mark (the design lead's, 2 Dec) */
+const ICONS: Record<IndicatorId, ComponentType<{ className?: string }>> = {
+  network: SolanaMark,
+  ai: RiAiGenerate,
+  rust: RiCodeLine,
+};
 
 export interface BaseStatusRowProps {
   /** Network, AI, Rust analyzer, in that order */
@@ -29,6 +37,10 @@ export interface BaseStatusRowProps {
   /** Whether the settings are open: the network indicator opens them */
   settingsOpen: boolean;
 }
+
+/** A status button's props, with the marks tests and focus return find it by */
+export type ButtonProps = ComponentProps<"button"> &
+  Partial<Record<`data-${string}`, string>>;
 
 /** The settings' trigger mark, on the indicator that opens them */
 const settingsTrigger = { [SETTINGS_TRIGGER_ATTR]: "" };
@@ -52,28 +64,31 @@ const BaseStatusRow = ({
   const isMobile = useIsMobile();
   const { ref, handleGone } = useFocusAfterPanel<HTMLUListElement>();
   return (
-    <SidebarMenu ref={ref} className="w-full">
-      <SidebarMenuItem
-        data-testid="status-row"
-        // A little more room before the account row than between the lines
-        className="flex flex-col pb-2"
-      >
+    <ul ref={ref} data-ds className="flex w-full min-w-0 flex-col gap-1">
+      <li data-testid="status-row" className="flex flex-col">
         {indicators.map((indicator) => {
-          const button = (props: ComponentProps<typeof SidebarMenuButton>) => (
-            <SidebarMenuButton
+          const Icon = ICONS[indicator.id];
+          const button = (props: ButtonProps) => (
+            <button
               key={indicator.id}
+              type="button"
               aria-label={indicator.label}
               title={indicator.label}
               {...indicatorMark(indicator.id)}
               data-state-kind={indicator.state}
-              // On Get set up's grid above: the dot in its circles' 14 px column
-              // (centre 23 px), the words on its labels' edge (40 px)
-              className="w-full min-w-0 gap-2.5 px-2"
+              className={ROW_ITEM}
               {...props}
             >
-              <IndicatorDot state={indicator.state} className="size-3.5" />
-              <span className="truncate">{indicator.words}</span>
-            </SidebarMenuButton>
+              {/* The design lead's (2 Dec): the indicator's icon and name,
+                  as a navigation item, and its state on the end, in grey after
+                  a dot in its colour */}
+              <Icon className="size-icon-sm shrink-0" />
+              <span className="truncate">{indicator.name}</span>
+              <span className="ms-auto flex min-w-0 shrink-0 items-center gap-2xs text-subtle">
+                <StatusDot variant={DOT[indicator.state]} />
+                <span className="truncate">{stateWords(indicator)}</span>
+              </span>
+            </button>
           );
 
           if (!indicator.panel) {
@@ -93,7 +108,6 @@ const BaseStatusRow = ({
               // The settings' focus return still finds the network's trigger
               // when Change network opens them from the panel
               trigger={button({
-                type: "button",
                 ...(indicator.id === "network" && settingsTrigger),
               })}
               // Beside the navigation, level with the line's foot: 16 px off
@@ -109,8 +123,8 @@ const BaseStatusRow = ({
             />
           );
         })}
-      </SidebarMenuItem>
-    </SidebarMenu>
+      </li>
+    </ul>
   );
 };
 

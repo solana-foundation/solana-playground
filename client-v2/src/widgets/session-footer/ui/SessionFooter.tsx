@@ -7,7 +7,7 @@ import { useAccount } from "./use-account";
 
 interface SessionFooterProps {
   /** The status row (`widgets/status`) */
-  status: ReactNode;
+  status?: ReactNode;
   onToggleSettings: (request: SettingsRequest) => void;
   /** On the phone's menu page: the account menu is a page of its own */
   page?: boolean;

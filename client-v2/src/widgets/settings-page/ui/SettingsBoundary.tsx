@@ -1,11 +1,11 @@
-import { ChevronLeft } from "lucide-react";
+import { RiArrowLeftSLine, RiErrorWarningFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 
 import { LoggerErrorBoundary } from "@/shared/lib/logger";
 import type { SettingsExit } from "@/shared/lib/settings-request";
-import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
 
 type OnClose = (via: Exclude<SettingsExit, "key">) => void;
 
@@ -24,17 +24,21 @@ const SettingsFailed = ({ onClose }: { onClose: OnClose }) => {
 
   return (
     <div
+      data-ds
       role="region"
       aria-label="Settings"
-      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-background p-6 text-foreground"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-lg bg-page p-2xl"
     >
-      <Callout variant="error" className="max-w-md">
-        <CalloutDescription>
-          The settings could not be shown.
-        </CalloutDescription>
-      </Callout>
-      <Button variant="outline" onClick={() => onClose("back")} autoFocus>
-        <ChevronLeft data-icon="inline-start" />
+      <Alert.Root tone="danger" className="max-w-[28rem]">
+        <RiErrorWarningFill aria-hidden />
+        <Alert.Description>The settings could not be shown.</Alert.Description>
+      </Alert.Root>
+      <Button
+        variant="tertiary"
+        onClick={() => onClose("back")}
+        autoFocus
+        startIcon={<RiArrowLeftSLine aria-hidden />}
+      >
         Back to app
       </Button>
     </div>

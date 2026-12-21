@@ -928,7 +928,9 @@ test("project-sync-limits: A folder of 64 files from disk", async ({
     "This project has 64 files. A project can have at most 50."
   );
   await expect(dialog).toBeVisible();
-  await expect(currentProject(page)).not.toHaveText("from-disk");
+  await expect(
+    currentProject(page).filter({ hasText: "from-disk" })
+  ).toHaveCount(0);
 });
 
 test("project-sync-limits: A GitHub repository with one large file", async ({
@@ -967,7 +969,9 @@ test("project-sync-limits: A GitHub repository with one large file", async ({
     "src/data.rs is 140 KB. A file can be at most 128 KB.",
     LONG
   );
-  await expect(currentProject(page)).not.toContainText("github-e2e");
+  await expect(
+    currentProject(page).filter({ hasText: "github-e2e" })
+  ).toHaveCount(0);
 });
 
 /* ---------------------- Editor writes and restores ---------------------- */

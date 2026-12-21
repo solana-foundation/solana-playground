@@ -123,10 +123,16 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
     await spent(page, "s1.build", "f1.build");
 
     // The code, one tap away, and back
-    await page.getByRole("button", { name: /^Show the code/ }).click();
+    await page
+      .getByRole("group", { name: "Show" })
+      .getByRole("button", { name: /^Code/ })
+      .click();
     await showing(page, "code");
     await expect(code(page).getByText("lib.rs").first()).toBeVisible(LONG);
-    await page.getByRole("button", { name: "Back to the chat" }).click();
+    await page
+      .getByRole("group", { name: "Show" })
+      .getByRole("button", { name: "Chat", exact: true })
+      .click();
     await showing(page, "chat");
     await next(page).click();
 
@@ -145,7 +151,10 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
     // The terminal drawer's bar opens and folds it in Code: the drawer
     // follows the phone's own console state, the one the bar writes. (It did
     // not open by itself: Code was inert behind Chat when the deploy landed)
-    await page.getByRole("button", { name: /^Show the code/ }).click();
+    await page
+      .getByRole("group", { name: "Show" })
+      .getByRole("button", { name: /^Code/ })
+      .click();
     await showing(page, "code");
     const terminal = code(page).getByRole("button", { name: "Terminal" });
     // The drawer is Code's last child; folded it is its bar alone, the phone bar's 44 px
@@ -164,7 +173,10 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
     await terminal.click();
     await expect(terminal).toHaveAttribute("aria-expanded", "false");
     await expect.poll(drawerHeight).toBe(44);
-    await page.getByRole("button", { name: "Back to the chat" }).click();
+    await page
+      .getByRole("group", { name: "Show" })
+      .getByRole("button", { name: "Chat", exact: true })
+      .click();
     await showing(page, "chat");
     await next(page).click();
 

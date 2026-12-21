@@ -1,31 +1,14 @@
-import { TriangleAlert, Upload } from "lucide-react";
+import { RiAlertFill, RiUploadLine } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Button } from "@solana/ui/button";
+import { Collapsible } from "@solana/ui/collapsible";
+import { Dialog } from "@solana/ui/dialog";
+import { FileUpload } from "@solana/ui/file-upload";
+import { Input } from "@solana/ui/input";
 import { useEffect, useState } from "react";
 
+import { CopyButton } from "@/shared/ds/copy-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { Button } from "@/shared/ui/button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
-import { CopyButton } from "@/shared/ui/copy-button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
-import {
-  DropZone,
-  DropZoneDescription,
-  DropZoneIcon,
-  DropZoneTitle,
-} from "@/shared/ui/drop-zone";
-import { Input } from "@/shared/ui/input";
 
 /** The line under the field or the drop zone after an action */
 export type KeypairNote =
@@ -78,6 +61,9 @@ const REFUSED =
 const SYNC_NOTE =
   "When you are signed in, your account stores this keypair, so the program id is the same on every device.";
 
+/** The drop zone keeps no file: each one goes to `onImport` and is let go */
+const NO_FILES: File[] = [];
+
 const MISMATCH =
   "This program id does not match the program keypair. A first deploy needs the keypair for this id: import it, remove the custom id, or create a new keypair.";
 
@@ -101,168 +87,193 @@ const BaseProgramKeypair = (p: BaseProgramKeypairProps) => {
 
   return (
     <section aria-label="Program id" className="flex w-full flex-col">
-      <Collapsible open={p.open} onOpenChange={p.onOpenChange}>
+      <Collapsible.Root
+        open={p.open}
+        onOpenChange={(open) => p.onOpenChange(open)}
+      >
         {/* A row of the stage's summary: the name at the left, the id and
-            the fold's mark at the right; named "Program id" alone, so the id
-            is read once, in the field */}
-        <CollapsibleHeading
+            the fold's mark (the trigger's own chevron) at the right; named
+            "Program id" alone, so the id is read once, in the field */}
+        <Collapsible.Trigger
           aria-label="Program id"
-          className="min-h-10 w-full justify-between gap-4 px-4 py-2 text-caption font-normal"
+          className="min-h-10 w-full justify-between gap-lg rounded-none px-lg py-xs type-body-xs"
         >
           <span className="shrink-0 whitespace-nowrap">Program id</span>
-          <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-            {p.programId && (
-              <code className="min-w-0 truncate font-mono" title={p.programId}>
-                {p.programId}
-              </code>
-            )}
-            <CollapsibleChevron />
-          </span>
-        </CollapsibleHeading>
-        {/* Closed, the content keeps no edge or padding of its own, so the
-            card ends at the row */}
-        <CollapsibleContent className="flex flex-col gap-3 border-t border-border px-4 py-3 text-left data-[state=closed]:hidden">
-          {p.mismatch && (
-            <Callout variant="warning" aria-label="Program id mismatch">
-              <TriangleAlert />
-              <CalloutDescription>{MISMATCH}</CalloutDescription>
-            </Callout>
+          {p.programId && (
+            <code
+              className="min-w-0 flex-1 truncate text-end type-mono-sm text-strong"
+              title={p.programId}
+            >
+              {p.programId}
+            </code>
           )}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <Input
-                aria-label="Program id"
-                className="font-mono text-code"
-                placeholder="Your program's public key"
-                value={text}
-                onChange={(e) => {
-                  setText(e.target.value);
-                  p.onEdit();
-                }}
-                disabled={p.held}
-                spellCheck={false}
-                autoComplete="off"
-              />
-              <CopyButton
-                value={text}
-                label="Copy the program id"
-                onError={reportButtonFailure("copy the program id")}
-              />
-            </div>
-            <p className="text-caption text-muted-foreground">
-              Only the upgrade authority can upgrade the program.
-            </p>
-            {/* HOO-2881: sync stores the keypair unencrypted on purpose, and
-                says so; it can claim the address only until the first deploy */}
-            <p className="text-caption text-muted-foreground">{SYNC_NOTE}</p>
-            {fieldNote && (
-              <p
-                role="status"
-                className={
-                  fieldNote.error
-                    ? "text-caption text-destructive"
-                    : "text-caption text-success"
-                }
+        </Collapsible.Trigger>
+        <Collapsible.Panel>
+          {/* The padding and the edge sit inside the panel, which animates
+              its height: closed, the card ends at the row */}
+          <div className="flex flex-col gap-md border-t border-separator px-lg py-md text-start">
+            {p.mismatch && (
+              <Alert.Root
+                tone="warning"
+                data-slot="callout"
+                aria-label="Program id mismatch"
               >
-                {fieldNote.text}
+                <RiAlertFill aria-hidden />
+                <Alert.Description className="type-body-sm">
+                  {MISMATCH}
+                </Alert.Description>
+              </Alert.Root>
+            )}
+            <div className="flex flex-col gap-2xs">
+              <div className="flex items-center gap-2xs">
+                <Input
+                  aria-label="Program id"
+                  className="type-mono-sm"
+                  placeholder="Your program's public key"
+                  value={text}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    p.onEdit();
+                  }}
+                  disabled={p.held}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <CopyButton
+                  value={text}
+                  label="Copy the program id"
+                  onError={reportButtonFailure("copy the program id")}
+                />
+              </div>
+              <p className="type-body-xs text-subtle">
+                Only the upgrade authority can upgrade the program.
+              </p>
+              {/* HOO-2881: sync stores the keypair unencrypted on purpose, and
+                  says so; it can claim the address only until the first deploy */}
+              <p className="type-body-xs text-subtle">{SYNC_NOTE}</p>
+              {fieldNote && (
+                <p
+                  role="status"
+                  className={
+                    fieldNote.error
+                      ? "type-body-xs text-danger"
+                      : "type-body-xs text-success"
+                  }
+                >
+                  {fieldNote.text}
+                </p>
+              )}
+              {edited && (
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  className="self-start"
+                  disabled={p.held}
+                  onClick={() => p.onChangeId(text.trim())}
+                >
+                  Change program id
+                </Button>
+              )}
+            </div>
+            {/* The actions on the id itself, one row, one quiet variant */}
+            <div className="flex flex-wrap gap-2xs">
+              {p.customId && (
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  disabled={p.held}
+                  onClick={p.onRemoveCustomId}
+                >
+                  Remove custom id
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="tertiary"
+                disabled={p.held}
+                onClick={p.onNew}
+              >
+                New keypair
+              </Button>
+              {p.hasKeypair && !p.customId && (
+                <Button size="sm" variant="tertiary" onClick={p.onExport}>
+                  Export keypair
+                </Button>
+              )}
+            </div>
+            {/* Every file reaches `onImport`, as a drop always did: the
+                import itself says when one is not a keypair */}
+            <FileUpload.Root
+              data-slot="drop-zone"
+              aria-label="Import keypair"
+              accept=".json,application/json"
+              disabled={p.held}
+              value={NO_FILES}
+              onValueChange={(files) => files[0] && p.onImport(files[0])}
+              onFileReject={(rejected) =>
+                rejected[0]?.reasons.includes("type") &&
+                p.onImport(rejected[0].file)
+              }
+            >
+              <FileUpload.Dropzone className="py-xl">
+                <RiUploadLine aria-hidden />
+                <span className="type-body-sm-strong text-strong">
+                  Drop a program keypair here
+                </span>
+                <span className="type-body-xs text-subtle">
+                  or press to choose a .json file
+                </span>
+              </FileUpload.Dropzone>
+            </FileUpload.Root>
+            {p.note === "refused" && (
+              <p role="alert" className="type-body-xs text-danger">
+                {REFUSED}
               </p>
             )}
-            {edited && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="self-start"
-                disabled={p.held}
-                onClick={() => p.onChangeId(text.trim())}
-              >
-                Change program id
-              </Button>
-            )}
           </div>
-          {/* The actions on the id itself, one row, one quiet variant */}
-          <div className="flex flex-wrap gap-2">
-            {p.customId && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={p.held}
-                onClick={p.onRemoveCustomId}
-              >
-                Remove custom id
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={p.held}
-              onClick={p.onNew}
-            >
-              New keypair
-            </Button>
-            {p.hasKeypair && !p.customId && (
-              <Button size="sm" variant="outline" onClick={p.onExport}>
-                Export keypair
-              </Button>
-            )}
-          </div>
-          <DropZone
-            aria-label="Import keypair"
-            accept=".json,application/json"
-            className="py-5"
-            disabled={p.held}
-            onFiles={(files) => files[0] && p.onImport(files[0])}
-          >
-            <DropZoneIcon>
-              <Upload />
-            </DropZoneIcon>
-            <DropZoneTitle>Drop a program keypair here</DropZoneTitle>
-            <DropZoneDescription>
-              or press to choose a .json file
-            </DropZoneDescription>
-          </DropZone>
-          {p.note === "refused" && (
-            <p role="alert" className="text-caption text-destructive">
-              {REFUSED}
-            </p>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
-      <Dialog
+        </Collapsible.Panel>
+      </Collapsible.Root>
+      <Dialog.Root
         open={p.confirming && !p.held}
         onOpenChange={(open) => !open && p.onCancelNew()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {p.replacing === "import"
-                ? "Replace the program keypair?"
-                : "Create a new program keypair?"}
-            </DialogTitle>
-            <DialogDescription>
-              {p.replacing === "import"
-                ? "The keypair from the file takes this program's place."
-                : "This will create a brand new keypair for your program."}
-              {p.customId && " It also removes the custom program id."}
-            </DialogDescription>
-          </DialogHeader>
-          <Callout variant="warning">
-            <TriangleAlert />
-            <CalloutDescription>
-              The old keypair will be lost if you don&apos;t save it.
-            </CalloutDescription>
-          </Callout>
-          <DialogFooter>
-            {p.hasKeypair && (
-              <Button variant="outline" onClick={p.onSaveOld}>
-                Save keypair
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Popup size="sm">
+            <div>
+              <Dialog.Header>
+                <Dialog.Title>
+                  {p.replacing === "import"
+                    ? "Replace the program keypair?"
+                    : "Create a new program keypair?"}
+                </Dialog.Title>
+                <Dialog.Description>
+                  {p.replacing === "import"
+                    ? "The keypair from the file takes this program's place."
+                    : "This will create a brand new keypair for your program."}
+                  {p.customId && " It also removes the custom program id."}
+                </Dialog.Description>
+              </Dialog.Header>
+              <Alert.Root tone="warning" data-slot="callout">
+                <RiAlertFill aria-hidden />
+                <Alert.Description className="type-body-sm">
+                  The old keypair will be lost if you don&apos;t save it.
+                </Alert.Description>
+              </Alert.Root>
+            </div>
+            <Dialog.Footer>
+              {p.hasKeypair && (
+                <Button variant="secondary" onClick={p.onSaveOld}>
+                  Save keypair
+                </Button>
+              )}
+              <Button onClick={p.onConfirmNew}>
+                {p.replacing === "import" ? "Replace" : "Generate"}
               </Button>
-            )}
-            <Button onClick={p.onConfirmNew}>
-              {p.replacing === "import" ? "Replace" : "Generate"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </Dialog.Footer>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
     </section>
   );
 };
