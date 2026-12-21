@@ -7,7 +7,7 @@ import {
 } from "@/entities/project";
 import { PgSession } from "@/features/auth";
 import { uuid } from "@/shared/lib/ids";
-import { timeoutSignal } from "@/shared/lib/timeout-signal";
+import { timeoutErrorOf, timeoutSignal } from "@/shared/lib/timeout-signal";
 
 // Deep import rather than the `utils` barrel: the barrel reaches `settings.ts`,
 // which reads `GLOBAL_SETTINGS`, a global only webpack defines, so the unit
@@ -737,13 +737,14 @@ export class PgProjectSync {
       return "conflict";
     }
 
+    const deadline = timeoutSignal(LOCKED_REQUEST_MS);
     try {
       const response = await PgSession.fetchAuthed("/api/projects", {
         method: "PUT",
         credentials: "include",
         headers: { "content-type": "application/json" },
         body,
-        signal: timeoutSignal(LOCKED_REQUEST_MS),
+        signal: deadline,
       });
 
       // A refusal this device can do nothing about on its own. 413 joins 409
@@ -855,9 +856,10 @@ export class PgProjectSync {
       // next attempt sends this edit again. If the server did write it before
       // the answer was lost, that attempt is refused and merges this edit
       // with itself, asking nothing.
-      report(`push project ${projectId}`, e);
+      const error = timeoutErrorOf(e, deadline);
+      report(`push project ${projectId}`, error);
       // Anything else thrown is ours, and would only fail again
-      return transportCause(e) ? "unsent" : "skipped";
+      return transportCause(error) ? "unsent" : "skipped";
     }
   }
 
@@ -873,11 +875,12 @@ export class PgProjectSync {
   static async list(): Promise<ServerProject[] | null> {
     if (!(await PgProjectSync._ready())) return null;
 
+    const deadline = timeoutSignal(LOCKED_REQUEST_MS);
     try {
       const response = await PgSession.fetchAuthed("/api/projects", {
         credentials: "include",
         cache: "no-store",
-        signal: timeoutSignal(LOCKED_REQUEST_MS),
+        signal: deadline,
       });
       if (!response.ok) {
         report(`list projects: HTTP ${response.status}`, null);
@@ -890,7 +893,7 @@ export class PgProjectSync {
       }
       return body.projects.map(trimmedName);
     } catch (e) {
-      report("list projects", e);
+      report("list projects", timeoutErrorOf(e, deadline));
       return null;
     }
   }
@@ -924,13 +927,14 @@ export class PgProjectSync {
   ): Promise<(ServerProject & { snapshot: Snapshot | null }) | "gone" | null> {
     if (!(await PgProjectSync._ready())) return null;
 
+    const deadline = timeoutSignal(LOCKED_REQUEST_MS);
     try {
       const response = await PgSession.fetchAuthed(
         `/api/projects?id=${encodeURIComponent(projectId)}`,
         {
           credentials: "include",
           cache: "no-store",
-          signal: timeoutSignal(LOCKED_REQUEST_MS),
+          signal: deadline,
         }
       );
       if (response.status === 404) return "gone";
@@ -946,7 +950,7 @@ export class PgProjectSync {
       PgProjectSync._names.set(project.id, project.name);
       return project;
     } catch (e) {
-      report(`fetch project ${projectId}`, e);
+      report(`fetch project ${projectId}`, timeoutErrorOf(e, deadline));
       return null;
     }
   }

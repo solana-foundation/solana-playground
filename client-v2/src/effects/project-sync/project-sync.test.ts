@@ -313,6 +313,12 @@ describe("the project-sync effect", () => {
 });
 
 describe("an upload the network did not carry", () => {
+  /** The explorer now has `id` open */
+  const opened = (id: string) =>
+    vi
+      .spyOn(PgExplorer, "currentWorkspaceId", "get")
+      .mockReturnValue(id as never);
+
   let push: MockInstance;
   let effect: Disposable | undefined;
 
@@ -346,7 +352,7 @@ describe("an upload the network did not carry", () => {
     await vi.advanceTimersByTimeAsync(3000);
   };
 
-  it("is tried again on its own, without another edit", async () => {
+  it("client-v2-account: A timed-out upload lands on its own", async () => {
     push.mockResolvedValueOnce("unsent").mockResolvedValue("ok");
     effect = projectSync();
 
@@ -467,12 +473,29 @@ describe("an upload the network did not carry", () => {
     expect(push).toHaveBeenCalledTimes(flushed);
   });
 
-  it("is dropped when the user opens another project", async () => {
+  it("is kept when sync re-opens the same project after a merge", async () => {
+    vi.spyOn(restore, "reconcile").mockResolvedValue({} as never);
+    push.mockResolvedValueOnce("unsent").mockResolvedValue("unsent");
+    effect = projectSync();
+
+    await editAndUpload();
+    // `_catchUp` re-opens the project it merged into: a switch to itself
+    dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
+    const reopened = push.mock.calls.length;
+    push.mockResolvedValue("ok");
+    // The re-open's own upload failed too: the second wait, 15 s
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(push.mock.calls.length).toBeGreaterThan(reopened);
+  });
+
+  it("client-v2-account: Leaving the project drops the retry", async () => {
     vi.spyOn(restore, "reconcile").mockResolvedValue({} as never);
     push.mockResolvedValue("unsent");
     effect = projectSync();
 
     await editAndUpload();
+    opened("p2");
     dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
     // The flush on leaving is the project's last upload here
     const flushed = push.mock.calls.length;
@@ -496,6 +519,7 @@ describe("an upload the network did not carry", () => {
 
     dispatch(PgExplorer.events.ON_DID_SAVE_FILE);
     await vi.advanceTimersByTimeAsync(3000);
+    opened("p2");
     dispatch(PgExplorer.events.ON_DID_SWITCH_WORKSPACE);
     const flushed = push.mock.calls.length;
     answer("unsent");

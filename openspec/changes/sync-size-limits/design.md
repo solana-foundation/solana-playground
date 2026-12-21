@@ -263,8 +263,9 @@ rows already hold. Counting uses `projects_user_idx`, so no migration.
 other limits answer. It keeps the client on its one refusal path: `refusalOf`
 reads the body into a `too-large` `Conflict` with a `limit`, pushes for the
 project stop, and the banner offers "Try again". 409 would read as a
-divergence to this client and the pre-#40 one; 403 and 429 would fall into the
-silent "skipped" branch and retry on every debounce.
+divergence to this client and the pre-#40 one; 403 would fall into the
+silent "skipped" branch and retry on every debounce, and 429 is retried on a
+back-off as `unsent` (HOO-3253).
 
 **The client.** No count check before uploading: the server is the only
 place that knows what the account holds, and a device's list is stale the

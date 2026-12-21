@@ -323,7 +323,8 @@ when a session reads a file matching the `paths` in the frontmatter.
   Two exceptions are recorded and warned of, never reported: a request that
   did not come back (`transportCause`: a dropped connection, Safari's "Load
   failed" or Chrome's "Failed to fetch", or our own time limit, a
-  `TimeoutError`), which is also counted (`sync_request_dropped`, by `cause`)
+  `TimeoutError`, or an `AbortError` once that limit has fired, which
+  `timeoutErrorOf` turns back into one), which is also counted (`sync_request_dropped`, by `cause`)
   and asked again by the next push, pull or reconcile -- the editor's own
   upload is retried on a timer too (`effects/project-sync`); and an IndexedDB open that did not
   answer in time (`isOpenTimeout`), which the store keeps and its next request

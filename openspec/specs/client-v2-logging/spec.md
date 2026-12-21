@@ -246,9 +246,11 @@ persistence, and `assistant_default_probe_failed` for the probe. A sync
 request that ran out of time (`TimeoutError`) SHALL be treated the same way by
 persistence diagnostics, logged at `warn` as `<what> timed out` and counted
 with `cause` `timeout`, so a route of ours that stalls for everyone shows as
-a rise in that count. A `TimeoutError` anywhere else, such as the session
-read, an `AbortError` and any other error SHALL still be reported, and SHALL
-send no `sync_request_dropped`.
+a rise in that count. An `AbortError` from a sync request whose time limit
+has fired SHALL be read as that `TimeoutError`: some engines drop the signal's
+reason. A `TimeoutError` anywhere else, such as the session read, any other
+`AbortError` and any other error SHALL still be reported, and SHALL send no
+`sync_request_dropped`.
 
 #### Scenario: A sync pull loses its connection
 

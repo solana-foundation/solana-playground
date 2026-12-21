@@ -2327,6 +2327,8 @@ describe("a project over a sync limit", () => {
     ]);
   });
 
+  const nameOf = (error: unknown) => (error as { name?: unknown }).name;
+
   // `unsent` is the one answer the editor's effect tries again on its own:
   // the request may pass on the next attempt with nothing changed here
   const unsent: [string, () => StubResponse][] = [
@@ -2365,7 +2367,44 @@ describe("a project over a sync limit", () => {
     });
   }
 
-  it("reports a server failure once, until an upload is accepted, however often it is tried", async () => {
+  it("reads an abort its own time limit caused as a timeout, on an engine that drops the reason", async () => {
+    // Older engines reject a timed-out `fetch` with a bare AbortError rather
+    // than the signal's TimeoutError. The limit has passed all the same
+    const limit = new AbortController();
+    limit.abort();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    await agreedOn("p1", "mine", many(2));
+    clearFailures();
+    answering(() => {
+      throw new DOMException("The user aborted a request.", "AbortError");
+    });
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "unsent"
+    );
+    // Recorded as the timeout it was, which is warned and counted, not
+    // reported (`report`)
+    expect(getFailures().map(({ error }) => nameOf(error))).toEqual([
+      "TimeoutError",
+    ]);
+  });
+
+  it("still reports an abort that its time limit did not cause", async () => {
+    await agreedOn("p1", "mine", many(2));
+    clearFailures();
+    answering(() => {
+      throw new DOMException("aborted", "AbortError");
+    });
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "skipped"
+    );
+    expect(getFailures().map(({ error }) => nameOf(error))).toEqual([
+      "AbortError",
+    ]);
+  });
+
+  it("client-v2-account: An outage is reported once", async () => {
     // The editor tries an `unsent` upload again every two minutes, and an
     // outage reported every time would be one event per tab per attempt
     await agreedOn("p1", "mine", many(2));

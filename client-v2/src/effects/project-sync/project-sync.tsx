@@ -71,6 +71,8 @@ export const projectSync = (): Disposable => {
   let attempts = 0;
   let epoch = 0;
   let disposed = false;
+  /** The project the effect last saw open; a switch to it again is a re-open */
+  let openId = PgExplorer.currentWorkspaceId;
   const clearRetry = () => {
     if (retry) clearTimeout(retry);
     retry = undefined;
@@ -269,8 +271,15 @@ export const projectSync = (): Disposable => {
     PgExplorer.onDidSwitchWorkspace(() => {
       isLastViewTemporary = PgExplorer.isTemporary;
       flush();
-      epoch++;
-      forgetRetry();
+      // A merge or adoption re-opens the project it rewrote (`_catchUp`):
+      // that upload is still this project's, and still owed if it did not
+      // get through
+      const id = PgExplorer.currentWorkspaceId;
+      if (id !== openId) {
+        openId = id;
+        epoch++;
+        forgetRetry();
+      }
       // A different project, so whatever was flagged was the last one's
       flagged = false;
       void shadow();

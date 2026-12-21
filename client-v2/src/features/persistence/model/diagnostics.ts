@@ -21,8 +21,9 @@
  *   keeps that open for its next request (`limitOpenWith`).
  *
  * An `AbortError` is still reported: here it is as likely an aborted IndexedDB
- * write as a request the browser let go. A known gap: an engine that drops the
- * signal's reason turns our timeout into one, which is then reported.
+ * write as a request the browser let go. A sync request whose time limit fired
+ * is read as a timeout before it gets here (`timeoutErrorOf`), on engines that
+ * drop the signal's reason.
  *
  * While diagnosing, the whole list is one command away in the browser console:
  *

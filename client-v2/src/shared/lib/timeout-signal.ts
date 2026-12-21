@@ -14,6 +14,23 @@ export const timeoutSignal = (ms: number): AbortSignal | undefined =>
     ? AbortSignal.timeout(ms)
     : undefined;
 
+/**
+ * The error a request ended with, read against the limit it ran under.
+ *
+ * Some engines reject a `fetch` whose time ran out with a bare `AbortError`,
+ * dropping the signal's `TimeoutError`. Nothing but its limit aborts a
+ * `timeoutSignal`, so with that signal aborted the abort was the limit's.
+ *
+ * @returns a `TimeoutError` for such an abort, else `error` as it came
+ */
+export const timeoutErrorOf = (
+  error: unknown,
+  signal: AbortSignal | undefined
+): unknown =>
+  signal?.aborted && (error as { name?: unknown } | null)?.name === "AbortError"
+    ? new DOMException("signal timed out", "TimeoutError")
+    : error;
+
 if (import.meta.vitest) {
   const { describe, it, expect, vi, afterEach } = import.meta.vitest;
 
@@ -34,6 +51,33 @@ if (import.meta.vitest) {
     it("is undefined where the browser cannot make one", () => {
       setTimeoutFn(undefined);
       expect(timeoutSignal(15_000)).toBeUndefined();
+    });
+
+    it("reads an abort as a timeout once the limit's signal has fired", () => {
+      const limit = new AbortController();
+      limit.abort();
+      const aborted = new DOMException("aborted", "AbortError");
+
+      expect(timeoutErrorOf(aborted, limit.signal)).toEqual(
+        expect.objectContaining({ name: "TimeoutError" })
+      );
+    });
+
+    it("leaves an abort alone while the limit has not fired", () => {
+      const aborted = new DOMException("aborted", "AbortError");
+
+      expect(timeoutErrorOf(aborted, new AbortController().signal)).toBe(
+        aborted
+      );
+      expect(timeoutErrorOf(aborted, undefined)).toBe(aborted);
+    });
+
+    it("leaves any other error alone", () => {
+      const limit = new AbortController();
+      limit.abort();
+      const dropped = new TypeError("Failed to fetch");
+
+      expect(timeoutErrorOf(dropped, limit.signal)).toBe(dropped);
     });
 
     it("asks the browser for a signal that times out", () => {
