@@ -691,7 +691,12 @@ if (import.meta.vitest) {
           updatedAt: "t1",
           dirty: false,
         };
-        const fresh = { ...old, files: { a: "new" }, updatedAt: "t2" };
+        const fresh = {
+          files: { a: "new" },
+          name: old.name,
+          updatedAt: "t2",
+          dirty: old.dirty,
+        };
 
         it("does not put back the mark a push replaced while flagging it dirty", async () => {
           // `markDirty` reads the mark and writes it back flagged. A push that
@@ -715,7 +720,9 @@ if (import.meta.vitest) {
           await Promise.all([pushed, flagging]);
 
           expect(await PgSyncMark.read("p1")).toEqual({
-            ...fresh,
+            files: fresh.files,
+            name: fresh.name,
+            updatedAt: fresh.updatedAt,
             dirty: true,
           });
         });

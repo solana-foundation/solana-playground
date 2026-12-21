@@ -38,7 +38,10 @@ const AGENT_VARS = [
   "PG_AI_API_KEY",
   "PG_AI_MODEL",
   "AUTH_OAUTH_PROXY_URL",
-  ...Object.keys(SIGN_IN),
+  "DATABASE_URL",
+  "GITHUB_CLIENT_ID",
+  "GITHUB_CLIENT_SECRET",
+  "AUTH_SECRET",
 ];
 
 const configureSignIn = () => Object.assign(process.env, SIGN_IN);

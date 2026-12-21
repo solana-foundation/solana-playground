@@ -5,8 +5,22 @@ import { INITIAL_FLOW_STATE } from "../state/stage";
 import { statusOf } from "./Stepper";
 
 const flow = (over: Partial<FlowState>): FlowState => ({
-  ...INITIAL_FLOW_STATE,
-  ...over,
+  stage: over.stage ?? INITIAL_FLOW_STATE.stage,
+  build: over.build ?? INITIAL_FLOW_STATE.build,
+  buildSettled: over.buildSettled ?? INITIAL_FLOW_STATE.buildSettled,
+  deploy: over.deploy ?? INITIAL_FLOW_STATE.deploy,
+  interact: over.interact ?? INITIAL_FLOW_STATE.interact,
+  buildErrorCount: over.buildErrorCount ?? INITIAL_FLOW_STATE.buildErrorCount,
+  buildMs: over.buildMs ?? INITIAL_FLOW_STATE.buildMs,
+  buildStartedAt: over.buildStartedAt ?? INITIAL_FLOW_STATE.buildStartedAt,
+  buildStartedBefore:
+    over.buildStartedBefore ?? INITIAL_FLOW_STATE.buildStartedBefore,
+  buildFailure: over.buildFailure ?? INITIAL_FLOW_STATE.buildFailure,
+  deployBeforeRun: over.deployBeforeRun ?? INITIAL_FLOW_STATE.deployBeforeRun,
+  stopped: over.stopped ?? INITIAL_FLOW_STATE.stopped,
+  airdrops: over.airdrops ?? INITIAL_FLOW_STATE.airdrops,
+  hasProgram: over.hasProgram ?? INITIAL_FLOW_STATE.hasProgram,
+  sourceChanged: over.sourceChanged ?? INITIAL_FLOW_STATE.sourceChanged,
 });
 
 describe("statusOf, for the write stage", () => {

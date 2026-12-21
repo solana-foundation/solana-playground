@@ -157,8 +157,13 @@ if (import.meta.vitest) {
 
       it("keeps user and assistant text in order", () => {
         const items: ChatItem[] = [
-          { ...base, kind: "user", text: "hi" },
-          { ...base, kind: "assistant", text: "hello" },
+          { id: base.id, createdAt: base.createdAt, kind: "user", text: "hi" },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "assistant",
+            text: "hello",
+          },
         ];
 
         expect(toReplayMessages(items)).toEqual([
@@ -169,15 +174,31 @@ if (import.meta.vitest) {
 
       it("drops tool, approval, error and notice items", () => {
         const items: ChatItem[] = [
-          { ...base, kind: "tool", label: "read src/lib.rs" },
           {
-            ...base,
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "tool",
+            label: "read src/lib.rs",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
             kind: "approval",
             status: "allowed",
             request: { type: "command", name: "build", effect: "x" },
           },
-          { ...base, kind: "error", text: "boom" },
-          { ...base, kind: "notice", text: "stopped" },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "error",
+            text: "boom",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "notice",
+            text: "stopped",
+          },
         ];
 
         expect(toReplayMessages(items)).toEqual([]);
@@ -185,8 +206,13 @@ if (import.meta.vitest) {
 
       it("drops empty text, which a stopped turn leaves behind", () => {
         const items: ChatItem[] = [
-          { ...base, kind: "assistant", text: "  " },
-          { ...base, kind: "user", text: "" },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "assistant",
+            text: "  ",
+          },
+          { id: base.id, createdAt: base.createdAt, kind: "user", text: "" },
         ];
 
         expect(toReplayMessages(items)).toEqual([]);
@@ -194,10 +220,21 @@ if (import.meta.vitest) {
 
       it("keeps the conversation readable around dropped items", () => {
         const items: ChatItem[] = [
-          { ...base, kind: "user", text: "add a log" },
-          { ...base, kind: "tool", label: "write src/lib.rs" },
           {
-            ...base,
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "user",
+            text: "add a log",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "tool",
+            label: "write src/lib.rs",
+          },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
             kind: "approval",
             status: "allowed",
             request: {
@@ -207,7 +244,12 @@ if (import.meta.vitest) {
               after: "b",
             },
           },
-          { ...base, kind: "assistant", text: "Added it." },
+          {
+            id: base.id,
+            createdAt: base.createdAt,
+            kind: "assistant",
+            text: "Added it.",
+          },
         ];
 
         expect(toReplayMessages(items)).toEqual([

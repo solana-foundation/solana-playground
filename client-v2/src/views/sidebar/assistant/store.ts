@@ -2868,13 +2868,11 @@ if (import.meta.vitest) {
 
       afterEach(() => PgAssistant.closeThread());
 
-      const reply = (text: string, updatedAt?: string): ChatItem => ({
-        kind: "assistant",
-        id: "66666666-6666-4666-8666-666666666666",
-        createdAt: at,
-        text,
-        ...(updatedAt ? { updatedAt } : {}),
-      });
+      const reply = (text: string, updatedAt?: string): ChatItem => {
+        const id = "66666666-6666-4666-8666-666666666666";
+        if (!updatedAt) return { kind: "assistant", id, createdAt: at, text };
+        return { kind: "assistant", id, createdAt: at, text, updatedAt };
+      };
 
       const texts = () =>
         PgAssistant.items.map((i) => ("text" in i ? i.text : i.kind));
@@ -2957,7 +2955,7 @@ if (import.meta.vitest) {
         await settled();
         const write = vi.spyOn(PgChatStorage, "write");
 
-        await PgAssistant.foldIn("fold", [...PgAssistant.items]);
+        await PgAssistant.foldIn("fold", Array.from(PgAssistant.items));
         await settled();
 
         expect(write).not.toHaveBeenCalled();

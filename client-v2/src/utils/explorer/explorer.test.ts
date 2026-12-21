@@ -1402,9 +1402,9 @@ describe("writes past a project limit", () => {
         "This project has 64 files. A project can have at most 50."
       );
       expect(PgExplorer.allWorkspaceNames).not.toContain("big");
-      expect([...storedFiles().keys()].some((k) => k.startsWith("/big/"))).toBe(
-        false
-      );
+      expect(
+        Array.from(storedFiles().keys()).some((k) => k.startsWith("/big/"))
+      ).toBe(false);
       expect(refusals()[0].params).toEqual({
         action: "import",
         limit: "count",

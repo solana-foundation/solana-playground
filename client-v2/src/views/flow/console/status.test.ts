@@ -42,8 +42,22 @@ const DEFAULT_STATE: FlowState = {
 };
 
 const state = (overrides: Partial<FlowState>): FlowState => ({
-  ...DEFAULT_STATE,
-  ...overrides,
+  stage: overrides.stage ?? DEFAULT_STATE.stage,
+  build: overrides.build ?? DEFAULT_STATE.build,
+  buildSettled: overrides.buildSettled ?? DEFAULT_STATE.buildSettled,
+  deploy: overrides.deploy ?? DEFAULT_STATE.deploy,
+  interact: overrides.interact ?? DEFAULT_STATE.interact,
+  buildErrorCount: overrides.buildErrorCount ?? DEFAULT_STATE.buildErrorCount,
+  buildMs: overrides.buildMs ?? DEFAULT_STATE.buildMs,
+  buildStartedAt: overrides.buildStartedAt ?? DEFAULT_STATE.buildStartedAt,
+  buildStartedBefore:
+    overrides.buildStartedBefore ?? DEFAULT_STATE.buildStartedBefore,
+  buildFailure: overrides.buildFailure ?? DEFAULT_STATE.buildFailure,
+  deployBeforeRun: overrides.deployBeforeRun ?? DEFAULT_STATE.deployBeforeRun,
+  stopped: overrides.stopped ?? DEFAULT_STATE.stopped,
+  airdrops: overrides.airdrops ?? DEFAULT_STATE.airdrops,
+  hasProgram: overrides.hasProgram ?? DEFAULT_STATE.hasProgram,
+  sourceChanged: overrides.sourceChanged ?? DEFAULT_STATE.sourceChanged,
 });
 
 describe("describeConsoleStatus", () => {

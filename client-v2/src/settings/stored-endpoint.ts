@@ -379,9 +379,12 @@ if (import.meta.vitest) {
     };
 
     const state = (connection: string, server: string) => ({
-      ...defaults,
-      connection: { ...defaults.connection, endpoint: connection },
+      connection: {
+        endpoint: connection,
+        commitment: defaults.connection.commitment,
+      },
       server: { endpoint: server },
+      ui: defaults.ui,
     });
 
     /** One setting's value in a stored state, e.g. `at(s, "server.endpoint")` */

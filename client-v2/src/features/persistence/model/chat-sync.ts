@@ -888,13 +888,13 @@ if (import.meta.vitest) {
       text: `m${n}`,
     });
 
-    const reply = (n: number, origin?: BackendParams): ChatItem => ({
-      kind: "assistant",
-      id: idOf(`reply:${n}`),
-      createdAt: new Date(n * 1000).toISOString(),
-      text: `r${n}`,
-      ...(origin ? { origin } : {}),
-    });
+    const reply = (n: number, origin?: BackendParams): ChatItem => {
+      const id = idOf(`reply:${n}`);
+      const createdAt = new Date(n * 1000).toISOString();
+      const text = `r${n}`;
+      if (!origin) return { kind: "assistant", id, createdAt, text };
+      return { kind: "assistant", id, createdAt, text, origin };
+    };
 
     /**
      * Fetch the server's copy and merge it into storage: what `openThread` does
@@ -1540,13 +1540,17 @@ if (import.meta.vitest) {
 
       describe("when both copies hold the same message", () => {
         /** `reply(1)` as it stood at second `at`, holding `text` */
-        const replyAt = (text: string, at?: number): ChatItem => ({
-          kind: "assistant",
-          id: reply(1).id,
-          createdAt: reply(1).createdAt,
-          text,
-          ...(at ? { updatedAt: new Date(at * 1000).toISOString() } : {}),
-        });
+        const replyAt = (text: string, at?: number): ChatItem => {
+          const { id, createdAt } = reply(1);
+          if (!at) return { kind: "assistant", id, createdAt, text };
+          return {
+            kind: "assistant",
+            id,
+            createdAt,
+            text,
+            updatedAt: new Date(at * 1000).toISOString(),
+          };
+        };
 
         const pulled = async (server: ChatItem, local: ChatItem) => {
           respondingWith(() =>

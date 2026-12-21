@@ -100,9 +100,9 @@ it("has three pages, the work page in view, a bar on the work and the preview", 
 it("lays its pages out in PHONE_PAGES order", () => {
   renderPager();
   const label = { menu: "Navigation", work: "Work", preview: "Preview" };
-  const sections = [
-    ...screen.getByTestId("phone-pager").querySelectorAll("section"),
-  ].map((section) => section.getAttribute("aria-label"));
+  const sections = Array.from(
+    screen.getByTestId("phone-pager").querySelectorAll("section")
+  ).map((section) => section.getAttribute("aria-label"));
   expect(sections).toEqual(PHONE_PAGES.map((page) => label[page]));
 });
 

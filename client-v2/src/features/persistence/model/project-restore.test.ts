@@ -96,7 +96,10 @@ const serverHas = (
     const found = projects.find((p) => p.id === id);
     if (!found) return "gone";
     return {
-      ...found,
+      id: found.id,
+      name: found.name,
+      kind: found.kind,
+      updatedAt: found.updatedAt,
       // Not `{files: {}}`, which reconcile treats as unusable: the cases
       // that mean an empty row say so
       snapshot:

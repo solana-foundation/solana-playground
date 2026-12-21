@@ -1171,10 +1171,10 @@ if (import.meta.vitest) {
           )
         );
         expect(plan.conflicts).toEqual([]);
-        expect(JSON.parse(plan.files[PROGRAM_INFO_PATH])).toEqual({
-          ...JSON.parse(info({ kp: null, idl: "theirs" })),
-          kp: DEVICE_KP,
-        });
+        expect(JSON.parse(plan.files[PROGRAM_INFO_PATH])).toEqual(
+          // The account's copy, with this device's keypair in `kp`
+          JSON.parse(info({ kp: DEVICE_KP, idl: "theirs" }))
+        );
       });
 
       it("still lets the server's keypair win over a different one here", () => {
@@ -1215,10 +1215,9 @@ if (import.meta.vitest) {
         const account = info({ kp: null, idl: "theirs" });
         const kept = keepLocalKeypair(info({ kp: DEVICE_KP }), account);
         // Every other field is the account's
-        expect(JSON.parse(kept!)).toEqual({
-          ...JSON.parse(account),
-          kp: DEVICE_KP,
-        });
+        expect(JSON.parse(kept!)).toEqual(
+          JSON.parse(info({ kp: DEVICE_KP, idl: "theirs" }))
+        );
       });
 
       it("carries it into an account copy with no kp field at all", () => {

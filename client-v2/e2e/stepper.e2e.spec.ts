@@ -14,7 +14,7 @@ test("the full-label stepper fits the width it folds at", async ({ page }) => {
   // whatever the constant says, so the labels' webfont must be in first
   const textFont = await page.evaluate(async () => {
     await document.fonts.ready;
-    return [...document.fonts].some(
+    return Array.from(document.fonts).some(
       (face) =>
         face.family.replace(/"/g, "") === "Stack Sans Text" &&
         face.status === "loaded"

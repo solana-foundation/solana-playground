@@ -312,7 +312,7 @@ if (import.meta.vitest) {
 
     it("draws no row for the endpoint, which the network chips set", () => {
       const rows = settingRows([setting("connection.endpoint")]);
-      expect([...rows.values()].flat()).toEqual([]);
+      expect(Array.from(rows.values()).flat()).toEqual([]);
     });
 
     it("names the network's SOL in the airdrop help: testnet on Testnet, else devnet", () => {

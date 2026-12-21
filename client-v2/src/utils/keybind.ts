@@ -136,7 +136,10 @@ if (import.meta.vitest) {
       const ev = new KeyboardEvent("keydown", {
         key,
         cancelable: true,
-        ...mods,
+        ctrlKey: mods.ctrlKey,
+        metaKey: mods.metaKey,
+        shiftKey: mods.shiftKey,
+        altKey: mods.altKey,
       });
       document.dispatchEvent(ev);
       return ev;

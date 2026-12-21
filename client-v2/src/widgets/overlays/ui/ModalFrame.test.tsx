@@ -306,6 +306,7 @@ it.each([
     buttonProps: {
       text: "Rename",
       onSubmit: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the table throws values that are not errors on purpose
         throw thrown;
       },
     },

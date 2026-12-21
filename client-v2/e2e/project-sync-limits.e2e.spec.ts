@@ -152,7 +152,7 @@ const stubAccount = async (
     }
     if (!id) {
       return json(r, {
-        projects: [...account.rows.values()].map((row) => ({
+        projects: Array.from(account.rows.values()).map((row) => ({
           id: row.id,
           name: row.name,
           kind: "project",

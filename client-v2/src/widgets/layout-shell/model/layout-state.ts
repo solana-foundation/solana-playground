@@ -349,7 +349,7 @@ if (import.meta.vitest) {
     it("should read back what it wrote, under one key", () => {
       const storage = memoryStorage();
       expect(writeLayout(() => storage, SAVED)).toEqual({ ok: true });
-      expect([...storage.items.keys()]).toEqual([LAYOUT_STORAGE_KEY]);
+      expect(Array.from(storage.items.keys())).toEqual([LAYOUT_STORAGE_KEY]);
       expect(storage.items.get(LAYOUT_STORAGE_KEY)!.length).toBeLessThan(200);
       expect(readLayout(() => storage)).toEqual({
         kind: "saved",

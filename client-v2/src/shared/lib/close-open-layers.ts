@@ -81,7 +81,7 @@ if (import.meta.vitest) {
     const closesTopmostOnEscape = () => {
       const listener = (ev: KeyboardEvent) => {
         if (ev.key !== "Escape") return;
-        const open = [...document.querySelectorAll(OPEN_LAYER)];
+        const open = Array.from(document.querySelectorAll(OPEN_LAYER));
         open.at(-1)?.setAttribute("data-state", "closed");
       };
       document.addEventListener("keydown", listener);

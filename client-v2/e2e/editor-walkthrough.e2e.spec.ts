@@ -21,7 +21,7 @@ test.use({ viewport: DOCK_DESK });
  */
 const editorText = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll(".monaco-editor .view-line")]
+    Array.from(document.querySelectorAll(".monaco-editor .view-line"))
       .sort(
         (a, b) =>
           parseFloat((a as HTMLElement).style.top) -

@@ -58,7 +58,7 @@ const config = () =>
 /** What the other tab leaves in the store, and nothing in this tab's memory */
 const elsewhere = {
   rename(from: string, to: string) {
-    for (const [path, content] of [...store().entries()]) {
+    for (const [path, content] of Array.from(store().entries())) {
       if (!path.startsWith(`/${from}/`)) continue;
       store().delete(path);
       store().set(`/${to}/` + path.slice(from.length + 2), content);
@@ -70,7 +70,7 @@ const elsewhere = {
     store().set(PgWorkspace.WORKSPACES_CONFIG_PATH, JSON.stringify(next));
   },
   delete(name: string) {
-    for (const path of [...store().keys()]) {
+    for (const path of Array.from(store().keys())) {
       if (path.startsWith(`/${name}/`)) store().delete(path);
     }
     const next = config();

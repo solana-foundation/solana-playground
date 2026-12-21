@@ -63,7 +63,15 @@ describe("projects", { skip: !DB && "DATABASE_URL not set" }, () => {
 
   /** One project, `p1`, written in whichever mode the case names */
   const put = (input) =>
-    saveProject(userId, { id: "p1", name: "one", kind: "project", ...input });
+    saveProject(userId, {
+      id: "p1",
+      name: input.name ?? "one",
+      kind: "project",
+      files: input.files,
+      changed: input.changed,
+      removed: input.removed,
+      baseUpdatedAt: input.baseUpdatedAt,
+    });
 
   /** Row versions, so a case can tell a rewritten row from an untouched one */
   const versions = async () => {
@@ -124,7 +132,13 @@ describe("projects", { skip: !DB && "DATABASE_URL not set" }, () => {
   });
 
   it("patches only the files named, and removes the ones listed", async () => {
-    const first = await put({ files: { ...files, "old.rs": "gone soon" } });
+    const first = await put({
+      files: {
+        "src/lib.rs": files["src/lib.rs"],
+        "Cargo.toml": files["Cargo.toml"],
+        "old.rs": "gone soon",
+      },
+    });
     await put({
       changed: { "src/lib.rs": "fn main() { edited }", "new.rs": "added" },
       removed: ["old.rs"],
@@ -791,7 +805,7 @@ describe("projects", { skip: !DB && "DATABASE_URL not set" }, () => {
     const first = await put({ files });
     const versionsBefore = await versions();
     await put({
-      files: { ...files, "src/lib.rs": "edited" },
+      files: { "src/lib.rs": "edited", "Cargo.toml": files["Cargo.toml"] },
       baseUpdatedAt: first.updatedAt,
     });
     assert.equal(
