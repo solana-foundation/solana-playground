@@ -366,7 +366,14 @@ test.describe("on a phone", () => {
     await newProjectPage(page)
       .getByRole("button", { name: "New project", exact: true })
       .click();
-    return newProjectDialog(page);
+    const dialog = newProjectDialog(page);
+    // Opened before the view moves: Firefox keeps the open animation's last
+    // frame when the dialog restyles on the tick it ends (HOO-3246), and a
+    // real keyboard opens on a tap, after the dialog has opened
+    await expect
+      .poll(() => dialog.boundingBox())
+      .toEqual({ x: 0, y: 0, width: PHONE.width, height: PHONE.height });
+    return dialog;
   };
 
   const showOnly = (page: Page, visible: Visible) =>
