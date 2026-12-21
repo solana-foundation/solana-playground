@@ -215,14 +215,15 @@ namespace being the entry's, or, for an unhandled entry, `a promise rejected
 with <description> and nothing caught it`:
 
 - `null` and `undefined`: the description is the value's name.
-- An array: `an array of <n> items`.
-- A typed array: its type and size, `a Uint8Array of <n> bytes`, never its
-  bytes.
+- An array: `an array of <n> items` (`an array of 1 item` for one).
+- A typed array or a `DataView`: its type and size, `a Uint8Array of <n>
+  bytes`, never its bytes.
 - Any other object whose string conversion is only its `[object X]` tag: `an
   object`, or `a`/`an` and the tag's type for a built-in (`an Event`), then in
   parentheses its `code` and `message`, own or inherited, where it has a
-  message (`code 4001: User rejected the request.`), else its `code` and its
-  keys, at most eight, never their values (`keys: isTrusted`), or `no keys`.
+  message that is not blank (`code 4001: User rejected the request.`), else
+  its `code` and its keys, at most eight, never their values (`keys:
+  isTrusted`), or `no keys`.
   Each `code`, `message`, key and tag type is put on one line and never cut,
   so the reporter's scrub sees a secret key whole and masks it.
 - An object that throws while it is read: `an object that could not be read`.

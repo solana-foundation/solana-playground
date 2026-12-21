@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 
+import { reportUnhandled } from "./global-handlers";
 import { createLogger, initLogger, resetLogger } from "./logger";
 import { memoryProvider } from "./providers/memory";
 
-// The scenarios of client-v2-logging's "A thrown value that is not an Error
-// keeps its value"; the logger's other cases are its in-source tests
+// The scenarios client-v2-logging's "A thrown value that is not an Error keeps
+// its value" gained for objects; its string and null scenarios, and the
+// logger's other cases, are in-source tests in logger.ts
 let logged: ReturnType<typeof memoryProvider>;
 
 beforeEach(() => {
@@ -54,7 +56,7 @@ it("client-v2-logging: A key is logged as bytes", () => {
 it("client-v2-logging: An object throws while it is read", () => {
   const { proxy, revoke } = Proxy.revocable({}, {});
   revoke();
-  createLogger("logger:global").panic(proxy, { unhandled: true });
+  reportUnhandled(proxy);
 
   expect(logged.entries[0].error?.message).toBe(
     "a promise rejected with an object that could not be read and nothing caught it"

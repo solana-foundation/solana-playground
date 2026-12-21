@@ -59,9 +59,11 @@ const oneLine = (text: string) => text.replaceAll(/\s+/g, " ").trim();
 
 /**
  * An object that is not an `Error`, as a message can name it: its `code` and
- * `message`, own or inherited (a `CloseEvent`'s `code`), where it has them (a wallet's or an RPC's error object, which
- * say what failed), else its keys. Other values are never shown, since they
- * may be anything.
+ * `message`, own or inherited (a `CloseEvent`'s `code`), where it has them
+ * (a wallet's or an RPC's error object, which say what failed), else its
+ * keys. A `code` is shown only as a string or a number, and a blank `message`
+ * counts as none. Property values are never shown, since they may be
+ * anything.
  */
 const describeObject = (value: object, kind: string) => {
   const { code, message } = value as { code?: unknown; message?: unknown };
@@ -94,12 +96,11 @@ const kindOf = (tag: string) => {
 
 /**
  * How a message names a logged value: `null` and `undefined` by name, an
- * array by its length, a typed array by its size, and any other object that
+ * array by its length, a typed array or a `DataView` by its size, and any other object that
  * is not an `Error` and whose `String` is only its `[object X]` tag by
  * `describeObject`. Anything else, a string or an object whose `toString`
  * (its own or inherited) says more than the tag, is `undefined`: `toError`
- * keeps it as it is. Reading the
- * object can throw (a getter, a revoked proxy), and a logger that throws
+ * makes its message from `String(value)`. Reading the object can throw (a getter, a revoked proxy), and a logger that throws
  * loses the report, so such an object is named as unreadable.
  */
 const describeNonError = (value: unknown) => {
@@ -107,8 +108,13 @@ const describeNonError = (value: unknown) => {
   if (typeof value !== "object") return undefined;
   try {
     if (value instanceof Error) return undefined;
-    if (Array.isArray(value)) return `an array of ${value.length} items`;
-    // Its `String` lists every byte, and a logged key is bytes
+    if (Array.isArray(value)) {
+      return `an array of ${value.length} ${
+        value.length === 1 ? "item" : "items"
+      }`;
+    }
+    // A typed array's `String` lists every byte, and a logged key is bytes;
+    // a `DataView` is named the same way, by its size
     if (ArrayBuffer.isView(value)) {
       return `${kindOf(Object.prototype.toString.call(value))} of ${
         value.byteLength
@@ -777,6 +783,52 @@ if (import.meta.vitest) {
 
         expect(logged.entries[0].error?.message).toBe(
           "a promise rejected with an array of 2 items and nothing caught it"
+        );
+      });
+
+      it("should name an array of one by its length", () => {
+        createLogger("logger:global").panic([{}], { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an array of 1 item and nothing caught it"
+        );
+      });
+
+      it("should read an inherited code and message", () => {
+        class Closed {
+          get code() {
+            return 1006;
+          }
+          get message() {
+            return "closed";
+          }
+        }
+        createLogger("logger:global").panic(new Closed(), { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (code 1006: closed) and nothing caught it"
+        );
+      });
+
+      it("should count a blank message as none", () => {
+        createLogger("logger:global").panic(
+          { code: 5, message: "  " },
+          { unhandled: true }
+        );
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (code 5; keys: code, message) and nothing caught it"
+        );
+      });
+
+      it("should list eight keys with no ellipsis", () => {
+        const eight = Object.fromEntries(
+          Array.from({ length: 8 }, (_, i) => [`k${i}`, i])
+        );
+        createLogger("logger:global").panic(eight, { unhandled: true });
+
+        expect(logged.entries[0].error?.message).toBe(
+          "a promise rejected with an object (keys: k0, k1, k2, k3, k4, k5, k6, k7) and nothing caught it"
         );
       });
 
