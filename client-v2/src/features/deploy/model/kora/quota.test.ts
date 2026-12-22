@@ -81,9 +81,11 @@ const setup = () => {
     onLine: () => {},
   });
   const input = (bytes: Uint8Array, program: Keypair) => ({
+    programId: program.publicKey,
     programKeypair: program,
     bytes,
     signal: new AbortController().signal,
+    lockStop: () => undefined,
   });
   return { chain, kora, run, input, owner };
 };

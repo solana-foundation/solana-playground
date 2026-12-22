@@ -28,6 +28,8 @@ export const fakeChainFor = (endpoint: string) => {
   let blockHeight = 0;
   /** Signatures devnet tells nothing of, as of a transaction lost on its way */
   const unknownSignatures = new Set<string>();
+  /** The signature devnet gives each applied transaction, newest last, with the accounts it touched */
+  const history: Array<{ signature: string; addresses: string[] }> = [];
 
   const hold = (address: PublicKey, held: Held) =>
     accounts.set(address.toBase58(), held);
@@ -141,6 +143,12 @@ export const fakeChainFor = (endpoint: string) => {
       throw new Error("The payer is not the fee payer");
     slot += 1;
     applied.push(tx);
+    history.push({
+      signature: `chain-sig-${slot}`,
+      addresses: tx.instructions.flatMap((ix) =>
+        ix.keys.map((meta) => meta.pubkey.toBase58())
+      ),
+    });
     for (const ix of tx.instructions) {
       if (ix.programId.equals(SystemProgram.programId)) {
         // CreateAccount: variant 0, lamports, space, owner
@@ -194,6 +202,18 @@ export const fakeChainFor = (endpoint: string) => {
       ),
     })) as unknown as KoraConnection["getSignatureStatuses"],
     getBlockHeight: async () => blockHeight,
+    getSignaturesForAddress: (async (
+      address: PublicKey,
+      // eslint-disable-next-line layers/curry-order -- the shape of web3's `getSignaturesForAddress`
+      options: { limit: number } | undefined
+    ) =>
+      history
+        .filter((entry) => entry.addresses.includes(address.toBase58()))
+        .reverse()
+        .slice(0, options?.limit)
+        .map(({ signature }) => ({
+          signature,
+        }))) as unknown as KoraConnection["getSignaturesForAddress"],
   };
 
   return {
@@ -239,6 +259,8 @@ export const fakeChainFor = (endpoint: string) => {
       hold(address, { owner: BPF_LOADER_UPGRADEABLE_ID, data: buffer });
     },
     has: (address: PublicKey) => accounts.has(address.toBase58()),
+    /** The signature devnet gave the last transaction applied */
+    getLastSignature: () => history.at(-1)?.signature,
     /** Devnet tells nothing of `signature`, as of a transaction that never reached it */
     forget: (signature: string) => unknownSignatures.add(signature),
     /** Move the block height past every blockhash handed out, so a send devnet does not know has expired */

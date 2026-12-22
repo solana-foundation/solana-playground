@@ -245,6 +245,19 @@ describe("realBridge.deploy", () => {
     expect(mocks.execute).not.toHaveBeenCalled();
   });
 
+  it("refuses a deploy started while it read the path, without pausing it", async () => {
+    mocks.defaultPath = { path: "kora" };
+    vi.mocked(deployPath.resolveDefaultDeployPath).mockImplementationOnce(
+      async () => {
+        mocks.deployState = "loading";
+        return { path: "kora", state: { kind: "absent" } };
+      }
+    );
+
+    await expect(realBridge.deploy()).rejects.toThrow("nothing was deployed");
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
   it("calls a run that deployed nothing a failure", async () => {
     mocks.execute.mockResolvedValue(undefined);
 

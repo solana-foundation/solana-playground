@@ -37,7 +37,9 @@ vi.mock("../../utils", () => {
     PgProgramInfo: {
       uuid: "build-1" as string | undefined,
       importedProgram: undefined,
-      kp: { publicKey: { toBase58: () => "Program1111" } },
+      kp: { publicKey: { toBase58: () => "Program1111" } } as unknown,
+      // The selected id: a custom one comes before the keypair's
+      pk: { toBase58: () => "Program1111" } as unknown,
     },
     PgServer: { deploy: vi.fn() },
     PgTerminal: { println: vi.fn() },
@@ -46,6 +48,7 @@ vi.mock("../../utils", () => {
 });
 
 const signal = new AbortController().signal;
+const lockStop = vi.fn();
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -77,7 +80,7 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
   describe("client-v2-kora-deploy: Build the cluster refuses", () => {
     it("asks for a new build of sBPF v0 the cluster refuses, before the grant", async () => {
       vi.mocked(PgServer.deploy).mockResolvedValue(sbpf(0));
-      await expect(processKoraDeploy(signal)).rejects.toThrow(
+      await expect(processKoraDeploy(lockStop, signal)).rejects.toThrow(
         new RebuildNeededError(
           "This build is sBPF v0, which this network no longer deploys. Build it again, then deploy."
         )
@@ -96,7 +99,7 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
           body: "Program is not built",
         })
       );
-      await expect(processKoraDeploy(signal)).rejects.toThrow(
+      await expect(processKoraDeploy(lockStop, signal)).rejects.toThrow(
         RebuildNeededError
       );
       expect(kora.run).not.toHaveBeenCalled();
@@ -109,7 +112,9 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
         bytes: new Uint8Array(100),
         fileName: "notes.txt",
       };
-      const error = await processKoraDeploy(signal).catch((e: unknown) => e);
+      const error = await processKoraDeploy(lockStop, signal).catch(
+        (e: unknown) => e
+      );
       expect(error).toBeInstanceOf(TerminalLineError);
       expect(error).not.toBeInstanceOf(RebuildNeededError);
       expect((error as Error).message).toContain(
@@ -122,10 +127,30 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
   it("deploys an sBPF v3 build through Kora", async () => {
     const bytes = sbpf(3);
     vi.mocked(PgServer.deploy).mockResolvedValue(bytes);
-    const result = await processKoraDeploy(signal);
+    const result = await processKoraDeploy(lockStop, signal);
     expect(kora.run).toHaveBeenCalledWith(
       expect.objectContaining({ bytes, signal })
     );
     expect(result.signature).toBe("sig");
+  });
+
+  it("deploys to the selected program id, a custom one before the keypair's, and passes the stop lock", async () => {
+    vi.mocked(PgServer.deploy).mockResolvedValue(sbpf(3));
+    const keypair = PgProgramInfo.kp;
+    const selected = PgProgramInfo.pk;
+    const custom = { toBase58: () => "Custom1111" };
+    Object.assign(PgProgramInfo, { pk: custom });
+    try {
+      await processKoraDeploy(lockStop, signal);
+    } finally {
+      Object.assign(PgProgramInfo, { pk: selected });
+    }
+    expect(kora.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        programId: custom,
+        programKeypair: keypair,
+        lockStop,
+      })
+    );
   });
 });

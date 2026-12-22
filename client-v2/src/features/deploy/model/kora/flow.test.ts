@@ -13,6 +13,7 @@ import type { KoraWallet } from "./flow";
 import {
   CLOSED_BUFFER_LINE,
   DEVNET_ONLY_SENTENCE,
+  getKeypairNeededSentence,
   getNetworkUnreadSentence,
   getUnconfirmedSentence,
   KoraUnconfirmedError,
@@ -85,9 +86,11 @@ const setup = (endpoint: string) => {
 const inputFor =
   (signal: AbortSignal) => (program: Keypair, bytes: Uint8Array) => ({
     userId: USER_ID,
+    programId: program.publicKey,
     programKeypair: program,
     bytes,
     signal,
+    lockStop: () => undefined,
   });
 
 /** The pubkeys that signed `tx`, the payer's empty slot left out */
@@ -230,11 +233,7 @@ describe("features/deploy/model/kora/flow", () => {
         bufferConnection: chain.connection,
         wallet: playgroundWallet(Keypair.generate()),
         onLine: () => undefined,
-      })({
-        programKeypair: Keypair.generate(),
-        bytes: binary(2000),
-        signal: abort.signal,
-      });
+      })(inputFor(abort.signal)(Keypair.generate(), binary(2000)));
 
       const sends = kora.requests.filter((r) => r.method === "signAndSend");
       expect(sends.length).toBeGreaterThan(3);
@@ -366,6 +365,173 @@ describe("features/deploy/model/kora/flow", () => {
       );
       expect(getUnconfirmedSentence("sig-pending")).toBe(
         (ended as Error).message
+      );
+      expect(chain.variants).not.toContain(5);
+      expect(lines).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Final answer lost after it landed", () => {
+    it("succeeds with the signature devnet holds for the deploy and keeps the buffer closed by the deploy", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      kora.answerSendsWith(({ txBase64, number }) => {
+        chain.apply(txBase64, PAYER);
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // The deploy lands, and its answer never comes back
+          throw new KoraRefusedError("unreachable", {
+            message: "The Kora paymaster did not answer.",
+            cause: undefined,
+          });
+        }
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+      const bytes = binary(2000);
+
+      const result = await runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(program, bytes)
+      );
+
+      expect(result.signature).toBe(chain.getLastSignature());
+      expect(chain.getProgramBinary(program.publicKey)).toEqual(bytes);
+      expect(chain.variants).not.toContain(5);
+      expect(lines).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Final answer lost before it landed", () => {
+    it("ends with the no-answer sentence and closes the buffer once the blockhash expired", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const lost = new KoraRefusedError("unreachable", {
+        message:
+          "The Kora paymaster did not answer. Try again, or deploy with your own SOL.",
+        cause: undefined,
+      });
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // Lost on its way: devnet never sees it, and its blockhash runs out
+          chain.expireBlockhashes();
+          throw lost;
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(program, binary(2000))
+        )
+      ).rejects.toThrow(
+        "The Kora paymaster did not answer. Try again, or deploy with your own SOL."
+      );
+
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(chain.has(program.publicKey)).toBe(false);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Stopped during the wallet's approval", () => {
+    it("hands nothing to the deployer, closes the buffer and ends as stopped", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const owner = Keypair.generate();
+      const lockStop = vi.fn();
+      // The person stops while the approval is open, and the wallet then approves
+      const approvingAfterStop = {
+        publicKey: owner.publicKey,
+        signTransaction: async (tx: Transaction) => {
+          abort.abort();
+          tx.partialSign(owner);
+          return tx;
+        },
+      } as unknown as KoraWallet;
+      const program = Keypair.generate();
+
+      await expect(
+        runWith(approvingAfterStop)({
+          userId: USER_ID,
+          programId: program.publicKey,
+          programKeypair: program,
+          bytes: binary(2000),
+          signal: abort.signal,
+          lockStop,
+        })
+      ).rejects.toBeInstanceOf(StoppedError);
+
+      const sent = kora.requests.flatMap((r) =>
+        r.method === "signAndSend" ? [loaderVariantsOf(r.txBase64)] : []
+      );
+      expect(sent.some((variants) => variants.includes(2))).toBe(false);
+      expect(chain.has(program.publicKey)).toBe(false);
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(lockStop).not.toHaveBeenCalled();
+    });
+
+    it("locks the stop as the final deploy is handed off", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const lockStop = vi.fn();
+      let lockedAtDeploySend: boolean | undefined;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          lockedAtDeploySend = lockStop.mock.calls.length > 0;
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+
+      await runWith(playgroundWallet(Keypair.generate()))({
+        userId: USER_ID,
+        programId: program.publicKey,
+        programKeypair: program,
+        bytes: binary(2000),
+        signal: abort.signal,
+        lockStop,
+      });
+
+      expect(lockedAtDeploySend).toBe(true);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Stalled confirmation", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("ends with the sentence naming its signature once the wait ends and keeps the buffer", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const answer = chain.connection.getSignatureStatuses;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // Devnet stops answering the reads of the deploy's confirmation
+          chain.connection.getSignatureStatuses = (() =>
+            new Promise(() => undefined)) as typeof answer;
+          return "sig-stalled";
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+      let ended: unknown;
+      const run = runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(2000))
+      ).then(
+        () => (ended = "deployed"),
+        (e: unknown) => (ended = e)
+      );
+      // Past the two-minute wait with room to spare; a stalled read never ends without its bound
+      for (let tick = 0; tick < 300 && ended === undefined; tick++) {
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      chain.connection.getSignatureStatuses = answer;
+      await Promise.race([run, Promise.resolve()]);
+
+      expect(ended).toBeInstanceOf(KoraUnconfirmedError);
+      expect((ended as Error).message).toBe(
+        getUnconfirmedSentence("sig-stalled")
       );
       expect(chain.variants).not.toContain(5);
       expect(lines).toEqual([]);
@@ -537,6 +703,88 @@ describe("features/deploy/model/kora/flow", () => {
       expect(
         Buffer.from(chain.getProgramBinary(program.publicKey) ?? [])
       ).toEqual(Buffer.from(bytes));
+    });
+  });
+
+  describe("client-v2-kora-deploy: Upgrade at a custom id", () => {
+    it("upgrades the program at the id with no keypair, and creates or changes nothing else", async () => {
+      const { chain, runWith, abort } = setup(Endpoint.DEVNET);
+      const custom = Keypair.generate().publicKey;
+      const owner = Keypair.generate();
+      chain.seedDeployed({
+        program: custom,
+        authority: PAYER,
+        owner: owner.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+      // The stored keypair names another program, which must stay untouched
+      const stored = Keypair.generate();
+      const bytes = binary(1500);
+
+      const result = await runWith(playgroundWallet(owner))({
+        userId: USER_ID,
+        programId: custom,
+        programKeypair: stored,
+        bytes,
+        signal: abort.signal,
+        lockStop: () => undefined,
+      });
+
+      expect(result.upgraded).toBe(true);
+      expect(chain.getProgramBinary(custom)).toEqual(bytes);
+      expect(chain.has(stored.publicKey)).toBe(false);
+      for (const tx of chain.applied) {
+        expect(signersOf(tx)).not.toContain(stored.publicKey.toBase58());
+      }
+    });
+
+    it("upgrades with no program keypair at all", async () => {
+      const { chain, runWith, abort } = setup(Endpoint.DEVNET);
+      const custom = Keypair.generate().publicKey;
+      const owner = Keypair.generate();
+      chain.seedDeployed({
+        program: custom,
+        authority: PAYER,
+        owner: owner.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+
+      const result = await runWith(playgroundWallet(owner))({
+        userId: USER_ID,
+        programId: custom,
+        programKeypair: undefined,
+        bytes: binary(1500),
+        signal: abort.signal,
+        lockStop: () => undefined,
+      });
+
+      expect(result.upgraded).toBe(true);
+    });
+  });
+
+  describe("client-v2-kora-deploy: First deploy without the keypair", () => {
+    it("ends with the keypair sentence naming the id and sends nothing", async () => {
+      const { kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const custom = Keypair.generate().publicKey;
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))({
+          userId: USER_ID,
+          programId: custom,
+          programKeypair: Keypair.generate(),
+          bytes: binary(100),
+          signal: abort.signal,
+          lockStop: () => undefined,
+        })
+      ).rejects.toThrow(
+        `A first deploy through Kora needs the keypair of program ${custom.toBase58()}, and only its address is set. Import its keypair, or pick a new program id.`
+      );
+      expect(getKeypairNeededSentence(custom.toBase58())).toContain(
+        custom.toBase58()
+      );
+      expect(kora.getSentUserIds()).toEqual([]);
     });
   });
 

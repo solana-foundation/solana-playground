@@ -1,4 +1,8 @@
-import type { Connection, TransactionInstruction } from "@solana/web3.js";
+import type {
+  Connection,
+  PublicKey,
+  TransactionInstruction,
+} from "@solana/web3.js";
 import { Keypair, Transaction } from "@solana/web3.js";
 
 import type { DeployResult } from "@/commands/deploy/run";
@@ -33,6 +37,7 @@ import {
 } from "./instructions";
 import { fetchRegistryOwnerWith } from "./registry";
 import type { KoraTransport } from "./transport";
+import { KoraRefusedError } from "./transport";
 import { writeBufferWith } from "./writer";
 
 const log = createLogger("deploy:kora-flow");
@@ -55,13 +60,16 @@ export const EXPIRED_SENTENCE =
 export const getUnconfirmedSentence = (signature: string) =>
   `The Kora paymaster sent the deploy, but devnet has not confirmed it yet: ${signature}. Look it up in the explorer before deploying again.`;
 
+export const ANSWER_LOST_SENTENCE =
+  "The Kora paymaster may have sent the deploy, but its answer was lost and devnet did not tell in time whether it landed. Look the program up in the explorer before deploying again.";
+
+/** The sentence for a first deploy whose program id has no keypair here to sign with */
+export const getKeypairNeededSentence = (programId: string) =>
+  `A first deploy through Kora needs the keypair of program ${programId}, and only its address is set. Import its keypair, or pick a new program id.`;
+
 /** A final transaction that was sent and may still land: the buffer is kept, and the outcome is not known */
 export class KoraUnconfirmedError extends Error {
   override name = "KoraUnconfirmedError";
-
-  constructor(readonly signature: string) {
-    super(getUnconfirmedSentence(signature));
-  }
 }
 
 /** How long a custom RPC's genesis read may take before the deploy is refused */
@@ -79,6 +87,9 @@ const CONFIRM_LIMIT_MS = 120_000;
 /** Sends of one transaction, each with a fresh blockhash, before the run gives up on an expiring one */
 const MAX_SEND_ATTEMPTS = 3;
 
+/** How long one read outside a confirmation may take: a stalled RPC must not hold the deploy and the wallet */
+const READ_LIMIT_MS = 30_000;
+
 /** What the flow reads and sends through: a connection with these calls */
 export type KoraConnection = Pick<
   Connection,
@@ -88,6 +99,7 @@ export type KoraConnection = Pick<
   | "getMinimumBalanceForRentExemption"
   | "getSignatureStatuses"
   | "getBlockHeight"
+  | "getSignaturesForAddress"
 >;
 
 /** What the flow asks of a wallet: its address, and a partial signature on a legacy transaction it does not pay for */
@@ -111,10 +123,14 @@ export interface KoraDeployInput {
   /** The grant's `user_id`, carried by every request */
   userId: string;
   /** The program id: a new one deploys it, one deployed through Kora upgrades it */
-  programKeypair: Keypair;
+  programId: PublicKey;
+  /** The program id's keypair, which a first deploy signs with; an upgrade needs none */
+  programKeypair: Keypair | undefined;
   bytes: Uint8Array;
   /** Aborts the run: it closes its buffer and ends with a `StoppedError` */
   signal: AbortSignal;
+  /** Called as the final transaction is handed to the deployer: a stop from then on cannot undo it */
+  lockStop(): void;
 }
 
 /** `read`, or a rejection once `ms` pass */
@@ -130,6 +146,23 @@ const withinFor =
     });
     return Promise.race([read, timedOut]).finally(() => clearTimeout(timer));
   };
+
+/** `read`, or a rejection once `ms` pass or `signal` aborts */
+const withinOrStopFor =
+  (signal: AbortSignal) =>
+  (ms: number) =>
+  <T>(read: Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const handleAbort = () => reject(new Error("stopped while reading"));
+      if (signal.aborted) {
+        handleAbort();
+        return;
+      }
+      signal.addEventListener("abort", handleAbort, { once: true });
+      withinFor(ms)(read)
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener("abort", handleAbort));
+    });
 
 /**
  * Whether the connection's endpoint serves devnet (`served`): known by its URL,
@@ -181,6 +214,9 @@ interface Sent {
  * one with no status, so the transaction can no longer land; `undefined` once
  * `signal` aborts.
  *
+ * Each read is bounded by the time left and ends on a stop, so a stalled RPC
+ * holds neither the deploy nor the wallet past the limit.
+ *
  * @throws {Error} when the transaction failed
  * @throws {KoraUnconfirmedError} after {@link CONFIRM_LIMIT_MS} with neither
  * a status nor a block height past the expiry: the outcome is not known
@@ -193,13 +229,15 @@ const confirmWith =
   async (sent: Sent): Promise<"confirmed" | "expired" | undefined> => {
     const wait = waitFor(signal);
     const deadline = Date.now() + CONFIRM_LIMIT_MS;
+    const bounded = <T>(read: Promise<T>) =>
+      withinOrStopFor(signal)(Math.max(deadline - Date.now(), 0))(read);
     while (Date.now() < deadline) {
       if (signal.aborted) return undefined;
       let failure: string | undefined;
       try {
-        const { value } = await connection.getSignatureStatuses([
-          sent.signature,
-        ]);
+        const { value } = await bounded(
+          connection.getSignatureStatuses([sent.signature])
+        );
         const status = value[0];
         if (status?.err) failure = JSON.stringify(status.err);
         const level = status?.confirmationStatus;
@@ -207,7 +245,7 @@ const confirmWith =
           return "confirmed";
         }
         if (!failure && !status) {
-          const height = await connection.getBlockHeight();
+          const height = await bounded(connection.getBlockHeight());
           if (height > sent.lastValidBlockHeight) return "expired";
         }
       } catch (e) {
@@ -221,7 +259,7 @@ const confirmWith =
       await wait(CONFIRM_INTERVAL_MS);
     }
     if (signal.aborted) return undefined;
-    throw new KoraUnconfirmedError(sent.signature);
+    throw new KoraUnconfirmedError(getUnconfirmedSentence(sent.signature));
   };
 
 /** A transaction of the flow: what it runs, who signs it besides the payer and the wallet, and whether the wallet signs */
@@ -263,7 +301,8 @@ export const runKoraDeployWith =
   (deps: KoraDeployDeps) =>
   async (input: KoraDeployInput): Promise<DeployResult> => {
     const { transport, connection, bufferConnection, wallet, onLine } = deps;
-    const { userId, programKeypair, bytes, signal } = input;
+    const { userId, programId: program, programKeypair, bytes } = input;
+    const { signal, lockStop } = input;
     const stopLine = deployStoppedLine({ state: "none" });
     const checkStop = () => throwIfStopped(signal, stopLine);
 
@@ -276,7 +315,6 @@ export const runKoraDeployWith =
     checkStop();
 
     const payer = await transport.getPayer();
-    const program = programKeypair.publicKey;
     const state = await fetchProgramStateWith(connection)(program);
     if (state.kind === "closed") throw new Error(CLOSED_PROGRAM_SENTENCE);
     if (state.kind === "foreign") throw new Error(FOREIGN_ACCOUNT_SENTENCE);
@@ -289,6 +327,11 @@ export const runKoraDeployWith =
       const owner = await fetchRegistryOwnerWith(connection)(program);
       if (!owner?.equals(wallet.publicKey)) throw new Error(NOT_OWNER_SENTENCE);
     }
+    // A first deploy creates the program account, which signs; an upgrade
+    // signs with the wallet only
+    if (!isUpgrade && !programKeypair?.publicKey.equals(program)) {
+      throw new Error(getKeypairNeededSentence(program.toBase58()));
+    }
     checkStop();
 
     /** The writes share a blockhash for {@link BLOCKHASH_REUSE_MS}; a transaction sent again takes a fresh one */
@@ -300,45 +343,57 @@ export const runKoraDeployWith =
       if (!isFresh && shared && now - shared.at < BLOCKHASH_REUSE_MS) {
         return shared;
       }
-      const latest = await connection.getLatestBlockhash();
+      const latest = await withinFor(READ_LIMIT_MS)(
+        connection.getLatestBlockhash()
+      );
       shared = { ...latest, at: now };
       return shared;
     };
 
-    /** Build, sign with the keypairs and, when it owns an instruction, the wallet, and hand it to the deployer */
-    const send = async (step: Step, isFresh: boolean): Promise<Sent> => {
-      const { blockhash, lastValidBlockHeight } = await fetchBlockhash(isFresh);
-      const transaction = new Transaction({
-        feePayer: payer,
-        recentBlockhash: blockhash,
-      }).add(...step.instructions);
-      if (step.keypairs.length > 0) transaction.partialSign(...step.keypairs);
-      let signed = transaction;
-      if (step.isOwnerSigned) {
-        signed = await wallet.signTransaction(transaction);
-        // A wallet may hand back a transaction of its own: the run's keypairs sign it again, with the same signatures
-        if (step.keypairs.length > 0) signed.partialSign(...step.keypairs);
-      }
-      // The payer's signature slot stays empty: the deployer fills it
-      const base64 = signed
-        .serialize({ requireAllSignatures: false, verifySignatures: false })
-        .toString("base64");
-      const signature = await transport.signAndSend(base64, userId);
-      return { signature, lastValidBlockHeight };
-    };
+    /**
+     * Build, sign with the keypairs and, when it owns an instruction, the
+     * wallet, and hand it to the deployer. `onHandOff` runs once it is signed,
+     * just before it leaves, with the last block height its blockhash is good
+     * for: a send whose answer is lost may still land.
+     */
+    const sendWith =
+      (onHandOff: (lastValidBlockHeight: number) => void) =>
+      async (step: Step, isFresh: boolean): Promise<Sent> => {
+        const { blockhash, lastValidBlockHeight } = await fetchBlockhash(
+          isFresh
+        );
+        const transaction = new Transaction({
+          feePayer: payer,
+          recentBlockhash: blockhash,
+        }).add(...step.instructions);
+        if (step.keypairs.length > 0) transaction.partialSign(...step.keypairs);
+        let signed = transaction;
+        if (step.isOwnerSigned) {
+          signed = await wallet.signTransaction(transaction);
+          // A wallet may hand back a transaction of its own: the run's keypairs sign it again, with the same signatures
+          if (step.keypairs.length > 0) signed.partialSign(...step.keypairs);
+        }
+        // The payer's signature slot stays empty: the deployer fills it
+        const base64 = signed
+          .serialize({ requireAllSignatures: false, verifySignatures: false })
+          .toString("base64");
+        onHandOff(lastValidBlockHeight);
+        const signature = await transport.signAndSend(base64, userId);
+        return { signature, lastValidBlockHeight };
+      };
 
     /**
      * Send `step` and wait until it lands, sending it again with a fresh
      * blockhash when the last one expired, up to {@link MAX_SEND_ATTEMPTS}
-     * times. `onSent` runs before each send's answer, since a send whose
-     * answer is lost may still land.
+     * times. `onHandOff` runs as each send leaves, as `sendWith` says.
      */
     const sendConfirmedWith =
       (confirmSignal: AbortSignal) =>
-      async (step: Step, onSent: () => void) => {
+      (onHandOff: (lastValidBlockHeight: number) => void) =>
+      async (step: Step) => {
         const confirmStep = confirmWith(connection)(confirmSignal);
+        const send = sendWith(onHandOff);
         for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt++) {
-          onSent();
           const sent = await send(step, true);
           const outcome = await confirmStep(sent);
           if (outcome !== "expired") return sent.signature;
@@ -355,22 +410,68 @@ export const runKoraDeployWith =
     let bufferMayExist = false;
     let isConsumed = false;
 
+    /**
+     * The final transaction's signature when it landed though its answer was
+     * lost: the deploy and the upgrade both close the buffer, so a buffer
+     * gone means it landed. Rethrows `lost` once the blockhash expired with
+     * the buffer still there, as nothing can land any more.
+     *
+     * @throws {KoraUnconfirmedError} when devnet did not tell in time
+     */
+    const findLostFinal = async (
+      lastValidBlockHeight: number,
+      lost: KoraRefusedError
+    ) => {
+      const deadline = Date.now() + CONFIRM_LIMIT_MS;
+      const never = new AbortController().signal;
+      const bounded = <T>(read: Promise<T>) =>
+        withinFor(Math.max(deadline - Date.now(), 0))(read);
+      while (Date.now() < deadline) {
+        try {
+          // The height first: a buffer still held after it passed the expiry
+          // can no longer be taken
+          const height = await bounded(connection.getBlockHeight());
+          const held = await bounded(
+            connection.getAccountInfo(buffer.publicKey)
+          );
+          if (!held) {
+            const [latest] = await bounded(
+              connection.getSignaturesForAddress(
+                buffer.publicKey,
+                { limit: 1 },
+                "confirmed"
+              )
+            );
+            if (latest) return latest.signature;
+          } else if (height > lastValidBlockHeight) {
+            throw lost;
+          }
+        } catch (e) {
+          if (e === lost) throw e;
+          log.debug("could not read whether the deploy landed; reading again", {
+            context: { error: toError(e).message },
+          });
+        }
+        await waitFor(never)(CONFIRM_INTERVAL_MS);
+      }
+      throw new KoraUnconfirmedError(ANSWER_LOST_SENTENCE);
+    };
+
     const closeBuffer = async () => {
       try {
         // A create that never landed leaves nothing to close
-        const held = await connection.getAccountInfo(buffer.publicKey);
+        const held = await withinFor(READ_LIMIT_MS)(
+          connection.getAccountInfo(buffer.publicKey)
+        );
         if (!held) return;
         // The run's stop must not cut the close short
-        await sendConfirmedWith(new AbortController().signal)(
-          {
-            instructions: [
-              getCloseBufferInstruction({ buffer: buffer.publicKey, payer }),
-            ],
-            keypairs: [buffer],
-            isOwnerSigned: false,
-          },
-          () => undefined
-        );
+        await sendConfirmedWith(new AbortController().signal)(() => undefined)({
+          instructions: [
+            getCloseBufferInstruction({ buffer: buffer.publicKey, payer }),
+          ],
+          keypairs: [buffer],
+          isOwnerSigned: false,
+        });
         onLine(CLOSED_BUFFER_LINE);
       } catch (e) {
         // The paymaster's SOL stays in the buffer: the team must hear of it
@@ -390,21 +491,18 @@ export const runKoraDeployWith =
       const bufferLamports = await connection.getMinimumBalanceForRentExemption(
         BUFFER_METADATA_LEN + bytes.length
       );
-      await sendConfirmedWith(signal)(
-        {
-          instructions: getCreateBufferInstructions({
-            payer,
-            buffer: buffer.publicKey,
-            lamports: bufferLamports,
-            programLen: bytes.length,
-          }),
-          keypairs: [buffer],
-          isOwnerSigned: false,
-        },
-        () => {
-          bufferMayExist = true;
-        }
-      );
+      await sendConfirmedWith(signal)(() => {
+        bufferMayExist = true;
+      })({
+        instructions: getCreateBufferInstructions({
+          payer,
+          buffer: buffer.publicKey,
+          lamports: bufferLamports,
+          programLen: bytes.length,
+        }),
+        keypairs: [buffer],
+        isOwnerSigned: false,
+      });
       checkStop();
 
       PgDeployRun.update({ step: "write", percent: 0 });
@@ -413,7 +511,7 @@ export const runKoraDeployWith =
       const confirmWrite = confirmWith(connection)(signal);
       await writeBufferWith({
         send: async (chunk) => {
-          const sent = await send(
+          const sent = await sendWith(() => undefined)(
             {
               instructions: [
                 getWriteInstruction({
@@ -443,7 +541,9 @@ export const runKoraDeployWith =
         },
         fetchBufferData: async () =>
           (
-            await bufferConnection.getAccountInfo(buffer.publicKey)
+            await withinOrStopFor(signal)(READ_LIMIT_MS)(
+              bufferConnection.getAccountInfo(buffer.publicKey)
+            )
           )?.data,
         onProgress: (written, total) =>
           PgDeployRun.update({
@@ -486,14 +586,29 @@ export const runKoraDeployWith =
                 owner: wallet.publicKey,
               }),
             ],
-            keypairs: [programKeypair, buffer],
+            // Checked above: a first deploy has the program's keypair
+            keypairs: programKeypair ? [programKeypair, buffer] : [buffer],
             isOwnerSigned: true,
           };
-      // A stop now cannot undo what the deployer sent: wait for what it did
-      const signature = await sendConfirmedWith(new AbortController().signal)(
-        finalStep,
-        () => undefined
-      );
+      /** Set as the final transaction leaves: past this, a stop cannot undo it */
+      let handedOff: { lastValidBlockHeight: number } | undefined;
+      let signature: string;
+      try {
+        // A stop now cannot undo what the deployer sent: wait for what it did
+        signature = await sendConfirmedWith(new AbortController().signal)(
+          (lastValidBlockHeight) => {
+            // A stop during the wallet's approval still ends the run here
+            checkStop();
+            lockStop();
+            handedOff = { lastValidBlockHeight };
+          }
+        )(finalStep);
+      } catch (e) {
+        const isAnswerLost =
+          e instanceof KoraRefusedError && e.kind === "unreachable";
+        if (!isAnswerLost || !handedOff) throw e;
+        signature = await findLostFinal(handedOff.lastValidBlockHeight, e);
+      }
       isConsumed = true;
 
       return {

@@ -156,7 +156,9 @@ export const deploy = createCmd({
       const startTime = performance.now();
       const result =
         runPath?.path === "kora"
-          ? await (await import("./deploy-kora")).processKoraDeploy(signal)
+          ? await (
+              await import("./deploy-kora")
+            ).processKoraDeploy(lockStop, signal)
           : await processDeploy(lockStop, signal);
       const timePassed = (performance.now() - startTime) / 1000;
       PgTerminal.println(

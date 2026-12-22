@@ -387,6 +387,9 @@ export const realBridge: PlaygroundBridge = {
         return [];
       }
     );
+    // Again after the path's reads: a deploy started meanwhile would take
+    // this command as its pause
+    if (PgGlobal.deployState !== "ready") throw new Error(DEPLOY_BUSY);
     const result = await PgCommand.deploy.execute(...flags);
     if (!result) throw new Error(DEPLOY_BUSY);
 

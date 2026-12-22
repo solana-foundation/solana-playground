@@ -1,4 +1,4 @@
-import type { DeployPath } from "@/features/deploy/model/path";
+import type { DeployPath } from "@/features/deploy";
 
 import type { Cluster, Disposable } from "../../utils";
 

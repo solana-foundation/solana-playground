@@ -114,6 +114,18 @@ A first Kora deploy SHALL create the buffer, write the program and deploy it wit
 
 A Kora upgrade SHALL write a new buffer through the paymaster and send the upgrade signed by the wallet registered as owner. It SHALL send no extend, also when the new binary is larger than its program data: the loader resizes the program data on upgrade (SIMD-0433), and the deployer accepts no extend. A wallet that is not the registered owner SHALL be refused before any transaction.
 
+A Kora deploy SHALL target the selected program id, a custom id before the id of the program's keypair. An upgrade SHALL NOT need the program's keypair, since only the wallet signs it. A first deploy at an id whose keypair is not set SHALL be refused before any transaction with "A first deploy through Kora needs the keypair of program {id}, and only its address is set. Import its keypair, or pick a new program id."
+
+#### Scenario: Upgrade at a custom id
+
+- **WHEN** a Kora program registered to the current wallet is upgraded at a custom program id whose keypair is not set
+- **THEN** that program is upgraded, and no other program is created or changed
+
+#### Scenario: First deploy without the keypair
+
+- **WHEN** a Kora deploy runs at a custom program id that holds nothing and whose keypair is not set
+- **THEN** the deploy ends with the keypair sentence naming the id and nothing is sent
+
 #### Scenario: Upgrade by another wallet
 
 - **WHEN** a Kora program registered to wallet A is upgraded while wallet B is current
@@ -139,6 +151,10 @@ When a Kora deploy fails or is stopped after its buffer may exist (from the send
 
 A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed.
 
+When the deployer's answer to the final deploy or upgrade is lost, the deploy SHALL find out from devnet whether it landed: a buffer gone means it landed, and the deploy SHALL succeed with the signature devnet holds for it; a buffer still held after the blockhash expired means it cannot land, and the deploy SHALL end with the no-answer sentence and close the buffer; with neither known in time, the deploy SHALL end with "The Kora paymaster may have sent the deploy, but its answer was lost and devnet did not tell in time whether it landed. Look the program up in the explorer before deploying again.", keep the buffer and settle the grant as if it landed.
+
+A stop SHALL end the deploy until the final transaction is handed to the deployer, including while the wallet's approval of it is open; from the hand-off on, a stop SHALL be refused as a step that cannot stop. Every read of a confirmation, and every read of the buffer, SHALL be bounded in time and end on a stop, so an RPC that stops answering holds neither the deploy nor the wallet past the wait.
+
 #### Scenario: Stopped while writing
 
 - **WHEN** the user stops a Kora deploy during the writes
@@ -158,6 +174,26 @@ A transaction whose blockhash expires before it lands SHALL be sent again with a
 
 - **WHEN** devnet tells nothing of the final deploy before the wait ends
 - **THEN** the deploy ends with the sentence naming its signature and the buffer is not closed
+
+#### Scenario: Final answer lost after it landed
+
+- **WHEN** the final deploy lands and the deployer's answer to it is lost
+- **THEN** the deploy succeeds with the signature devnet holds for it, and the buffer is not closed
+
+#### Scenario: Final answer lost before it landed
+
+- **WHEN** the deployer's answer to the final deploy is lost, the deploy never lands and its blockhash expires
+- **THEN** the deploy ends with the no-answer sentence and the buffer is closed through the paymaster
+
+#### Scenario: Stopped during the wallet's approval
+
+- **WHEN** the user stops a Kora deploy while the wallet's approval of the final deploy is open, and the wallet then approves
+- **THEN** the final deploy is not handed to the deployer, the buffer is closed through the paymaster, and the deploy ends as stopped
+
+#### Scenario: Stalled confirmation
+
+- **WHEN** devnet stops answering the reads of the final deploy's confirmation
+- **THEN** the deploy ends with the sentence naming its signature once the wait ends, and the buffer is not closed
 
 ### Requirement: The deployer's refusals read as sentences
 

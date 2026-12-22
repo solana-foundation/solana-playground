@@ -193,9 +193,7 @@ export const estimateKoraRentWith =
  */
 export const runKoraDeployWithQuotaWith =
   (deps: KoraDeployDeps) => async (input: Omit<KoraDeployInput, "userId">) => {
-    const state = await fetchProgramStateWith(deps.connection)(
-      input.programKeypair.publicKey
-    );
+    const state = await fetchProgramStateWith(deps.connection)(input.programId);
     if (state.kind === "closed") throw new Error(CLOSED_PROGRAM_SENTENCE);
     if (state.kind === "foreign") throw new Error(FOREIGN_ACCOUNT_SENTENCE);
 
