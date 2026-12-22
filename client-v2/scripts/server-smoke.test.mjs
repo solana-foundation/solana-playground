@@ -773,11 +773,11 @@ describe("deployWith", () => {
     quiet(t);
     const work = workCli(passing);
     const cleanup = cliFake(passing);
-    const outcome = await deployOn(HEALTHY)({
+    const deployed = await deployOn(HEALTHY)({
       work: work.cli,
       cleanup: cleanup.cli,
     })(devnet);
-    assert.deepEqual(outcome, {
+    assert.deepEqual(deployed, {
       name: "devnet",
       status: "ok",
       detail: "deployed Prog1111",
@@ -809,13 +809,13 @@ describe("deployWith", () => {
       getAccountInfo: HEALTHY.getAccountInfo,
     };
     const work = workCli(refusing("Error: Deploying program failed"));
-    const outcome = await deployOn(answers)({
+    const deployed = await deployOn(answers)({
       work: work.cli,
       cleanup: cliFake(passing).cli,
     })(devnet);
-    assert.equal(outcome.status, "failed");
+    assert.equal(deployed.status, "failed");
     assert.match(
-      outcome.detail,
+      deployed.detail,
       /^deploy refused: Error: Deploying program failed \(then the cluster stopped answering: getLatestBlockhash: HTTP 503\)$/
     );
     assert.equal(
@@ -836,11 +836,11 @@ describe("deployWith", () => {
     };
     const work = workCli(refusing("confirmation timed out"));
     const cleanup = cliFake(passing);
-    const outcome = await deployOn(answers)({
+    const deployed = await deployOn(answers)({
       work: work.cli,
       cleanup: cleanup.cli,
     })(devnet);
-    assert.equal(outcome.status, "ok");
+    assert.equal(deployed.status, "ok");
     assert.equal(
       work.calls.filter((c) => isProgramDeploy(c.slice(1))).length,
       1
@@ -859,12 +859,12 @@ describe("deployWith", () => {
       getAccountInfo: httpError(500),
     };
     const work = workCli(refusing("confirmation timed out"));
-    const outcome = await deployOn(answers)({
+    const deployed = await deployOn(answers)({
       work: work.cli,
       cleanup: cliFake(passing).cli,
     })(devnet);
-    assert.equal(outcome.status, "failed");
-    assert.match(outcome.leftover, /^Prog1111, if the deploy landed/);
+    assert.equal(deployed.status, "failed");
+    assert.match(deployed.leftover, /^Prog1111, if the deploy landed/);
     assert.equal(
       work.calls.filter((c) => isProgramDeploy(c.slice(1))).length,
       1
@@ -876,13 +876,13 @@ describe("deployWith", () => {
     const timedOut = () => {
       throw new Error("timed out after 300 s", { cause: { timedOut: true } });
     };
-    const outcome = await deployOn(HEALTHY)({
+    const deployed = await deployOn(HEALTHY)({
       work: workCli(timedOut).cli,
       cleanup: cliFake(passing).cli,
     })(devnet);
-    assert.equal(outcome.status, "failed");
+    assert.equal(deployed.status, "failed");
     assert.match(
-      outcome.detail,
+      deployed.detail,
       /^deploy ran out of time: timed out after 300 s$/
     );
   });
@@ -895,13 +895,13 @@ describe("deployWith", () => {
       }
       return "";
     });
-    const outcome = await deployOn(HEALTHY)({
+    const deployed = await deployOn(HEALTHY)({
       work: workCli(passing).cli,
       cleanup: cleanup.cli,
     })(devnet);
-    assert.equal(outcome.status, "failed");
+    assert.equal(deployed.status, "failed");
     assert.match(
-      outcome.detail,
+      deployed.detail,
       /would not close, which strands its rent \(after 5 tries/
     );
     assert.equal(
@@ -910,18 +910,18 @@ describe("deployWith", () => {
     );
   });
 
-  test("names buffers it could not close beside the outcome", async (t) => {
+  test("names buffers it could not close beside the deployed", async (t) => {
     quiet(t);
     const cleanup = cliFake((_command, args) => {
       if (isCloseOf("--buffers")(args)) throw new Error("buffer close refused");
       return "";
     });
-    const outcome = await deployOn(HEALTHY)({
+    const deployed = await deployOn(HEALTHY)({
       work: workCli(passing).cli,
       cleanup: cleanup.cli,
     })(devnet);
-    assert.equal(outcome.status, "ok");
-    assert.equal(outcome.leftover, "buffers (buffer close refused)");
+    assert.equal(deployed.status, "ok");
+    assert.equal(deployed.leftover, "buffers (buffer close refused)");
   });
 
   test("reports a wallet too low to deploy, and warns on one running low", async (t) => {
@@ -962,11 +962,11 @@ describe("deployWith", () => {
 
   test("checks nothing on a cluster with no keypair", async () => {
     const work = workCli(passing);
-    const outcome = await deployOn(HEALTHY)({
+    const deployed = await deployOn(HEALTHY)({
       work: work.cli,
       cleanup: cliFake(passing).cli,
     })({ name: "testnet", rpcUrl: "https://testnet.rpc.test", airdropSol: 1 });
-    assert.deepEqual(outcome, {
+    assert.deepEqual(deployed, {
       name: "testnet",
       status: "not-configured",
       detail: "",
