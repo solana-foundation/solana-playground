@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     fs,
     io::{self, Read},
-    os::unix::process::CommandExt,
+    os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
@@ -79,12 +79,16 @@ fn target_args(tools_version: Option<&str>) -> Vec<&str> {
 ///
 /// No IDL is produced: Anchor 1.x builds one only by compiling and running user code
 /// (`idl-build`), which this route does not do.
+///
+/// The compiler runs as `builder`, which for [`Builder::User`] reads only the toolchain and writes
+/// only this program's directory and its build slot.
 // TODO: Remove
 pub fn build(
     concurrency_id: usize,
     program_name: &str,
     files: &Files,
     time_limit: Duration,
+    builder: &Builder,
 ) -> anyhow::Result<String> {
     // Check file count
     if files.len() > MAX_FILE_AMOUNT {
@@ -116,6 +120,8 @@ pub fn build(
     if !fs::exists(&concurrency_ready_path)? {
         info!("Initializing concurrency id {concurrency_id}");
         fs::create_dir_all(&concurrency_path)?;
+        // A slot past the ones the image warmed: the build user writes its `target` here
+        builder.share_dir(&concurrency_path)?;
         fs::copy(
             Path::new(PROGRAMS_DIR).join("Cargo.toml"),
             concurrency_path.join("Cargo.toml"),
@@ -153,6 +159,9 @@ pub fn build(
         fs::write(item_path, content)?;
     }
 
+    // The build user writes the binary and its keypair here
+    builder.share_dir(&program_path)?;
+
     // Stamp the directory as used now: the cleanup counts its age from this build
     fs::File::open(&program_path)?.set_modified(SystemTime::now())?;
 
@@ -167,23 +176,18 @@ pub fn build(
         MANIFEST.replacen("default", &format!("../{program_name}"), 1),
     )?;
 
-    // Build the program with a clean env, inheriting only toolchain locator vars from the parent.
-    let mut cmd = Command::new("cargo-build-sbf");
-    cmd.env_clear()
-        .envs(["PATH", "HOME"].into_iter().filter_map(|key| {
-            std::env::var(key)
-                .inspect_err(|e| warn!("Failed to get env variable: `{key}`: {e}"))
-                .ok()
-                .map(|value| (key, value))
-        }))
-        .args(target_args(PLATFORM_TOOLS_VERSION.as_deref()))
+    let mut cmd = builder.command(Some(&BuildDirs {
+        slot: &concurrency_path,
+        program: &program_path,
+    }));
+    cmd.args(target_args(PLATFORM_TOOLS_VERSION.as_deref()))
         .arg("--manifest-path")
         .arg(manifest_path)
         .arg("--sbf-out-dir")
         .arg(&program_path)
         .arg("--offline")
         .args(["--", "--locked"]);
-    let (status, stderr) = run_with_time_limit(&mut cmd, time_limit, STDERR_GRACE)
+    let (status, stderr) = run_with_time_limit(&mut cmd, builder, time_limit, STDERR_GRACE)
         .inspect_err(|e| warn!("Build of {program_name} in slot {concurrency_id}: {e}"))?;
 
     // Check output length
@@ -195,6 +199,143 @@ pub fn build(
 
     let stderr = String::from_utf8(stderr)?;
     check_build_output(status.success(), stderr)
+}
+
+/// The wrapper that runs `cargo-build-sbf` as the build user; the image installs it with the
+/// sudoers rule that lets the server run it
+const BUILD_WRAPPER: &str = "/usr/local/libexec/solpg/build-sbf";
+
+/// The wrapper that kills a build's processes as the build user; installed with [`BUILD_WRAPPER`]
+const KILL_WRAPPER: &str = "/usr/local/libexec/solpg/kill-build";
+
+/// How long a killed build run by another user gets to end before the server stops waiting for it
+const KILLED_BUILD_GRACE: Duration = Duration::from_secs(10);
+
+/// Who runs the compiler for a build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Builder {
+    /// The server's own user, without Landlock: the compiler reads whatever the server can, its files
+    /// included. For local runs; the image selects [`Builder::User`].
+    Server,
+    /// Another user, through `sudo` and the wrappers the image installs (`server/build-user/`),
+    /// under Landlock (`src/processes/landlock_build.rs`).
+    ///
+    /// Landlock lets the compiler read the toolchain and write only the build's program
+    /// directory and slot, so a source that reads a file at compile time reaches nothing else:
+    /// not the server's files or `/proc` entries, nor other programs' sources. A different uid
+    /// also cannot read the server binary (mode 700) nor signal the server, and the server's
+    /// environment is closed to every user by `isolation::hide_from_builds`.
+    User(String),
+}
+
+/// The directories one build writes: its build slot, which holds the manifest and `target`, and
+/// its program's directory, which holds the sources and receives the binary
+struct BuildDirs<'a> {
+    slot: &'a Path,
+    program: &'a Path,
+}
+
+impl Builder {
+    /// The command that runs `cargo-build-sbf`, before its arguments.
+    ///
+    /// [`Builder::Server`]: the environment is cleared, then only the toolchain locators `PATH`
+    /// and `HOME` are set back. [`Builder::User`]: cleared, then `sudo` resets it to its own
+    /// minimal set and the wrapper sets the toolchain's `PATH` and `HOME`; Landlock lets it write
+    /// `dirs`, with the slot's `tmp` as `TMPDIR`, and nothing else.
+    fn command(&self, dirs: Option<&BuildDirs>) -> Command {
+        match self {
+            Self::Server => {
+                let mut cmd = Command::new("cargo-build-sbf");
+                cmd.env_clear()
+                    .envs(["PATH", "HOME"].into_iter().filter_map(|key| {
+                        std::env::var(key)
+                            .inspect_err(|e| warn!("Failed to get env variable: `{key}`: {e}"))
+                            .ok()
+                            .map(|value| (key, value))
+                    }));
+                cmd
+            }
+            Self::User(user) => {
+                let mut cmd = Command::new("/usr/bin/sudo");
+                cmd.env_clear()
+                    .args(["-n", "-u", user, "--", BUILD_WRAPPER]);
+                if let Some(BuildDirs { slot, program }) = dirs {
+                    cmd.arg("--write")
+                        .arg(slot)
+                        .arg("--write")
+                        .arg(program)
+                        .arg("--tmp")
+                        .arg(slot.join("tmp"));
+                }
+                cmd.arg("--");
+                cmd
+            }
+        }
+    }
+
+    /// Check at startup that builds can run as configured, so a broken image shows before the
+    /// first build fails: for [`Builder::User`], that Landlock holds on this kernel, then that
+    /// the toolchain runs under it.
+    pub fn check(&self) -> anyhow::Result<()> {
+        if let Self::User(user) = self {
+            let mut cmd = Command::new("/usr/bin/sudo");
+            cmd.env_clear()
+                .args(["-n", "-u", user, "--", BUILD_WRAPPER, "--check"]);
+            run_check(cmd, "the Landlock check")?;
+        }
+        let mut cmd = self.command(None);
+        cmd.arg("--version");
+        run_check(cmd, "`cargo-build-sbf --version`")
+    }
+
+    /// Make a directory the server created writable by the build user, which writes the binary
+    /// and its build output there.
+    fn share_dir(&self, dir: &Path) -> io::Result<()> {
+        match self {
+            Self::Server => Ok(()),
+            Self::User(_) => fs::set_permissions(dir, fs::Permissions::from_mode(0o775)),
+        }
+    }
+
+    /// Kill every process in the process group `group`, which a build leads.
+    ///
+    /// Used at the time limit, when stderr stays open past the build, and whenever a build is
+    /// dropped before it ends. The server cannot signal another user's processes, so for
+    /// [`Builder::User`] the kill runs as that user, through [`KILL_WRAPPER`].
+    fn kill_build(&self, group: u32) {
+        let Self::User(user) = self else {
+            kill_group(group);
+            return;
+        };
+        match Command::new("/usr/bin/sudo")
+            .env_clear()
+            .args(["-n", "-u", user, "--", KILL_WRAPPER, &group.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .output()
+        {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => error!(
+                "Failed to kill build group {group} as {user} ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+            Err(e) => error!("Failed to kill build group {group} as {user}: {e}"),
+        }
+    }
+}
+
+/// Run `cmd` to its end, failing with its stderr unless it succeeds
+fn run_check(mut cmd: Command, what: &str) -> anyhow::Result<()> {
+    let output = cmd.stdin(Stdio::null()).output()?;
+    if !output.status.success() {
+        return Err(anyhow!(
+            "{what} failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(())
 }
 
 /// How often [`run_with_time_limit`] checks whether the process has ended
@@ -213,6 +354,7 @@ const STDERR_GRACE: Duration = Duration::from_secs(5);
 /// exceeded; the rest is drained.
 fn run_with_time_limit(
     cmd: &mut Command,
+    builder: &Builder,
     limit: Duration,
     grace: Duration,
 ) -> anyhow::Result<(ExitStatus, Vec<u8>)> {
@@ -224,13 +366,16 @@ fn run_with_time_limit(
         .process_group(0)
         .spawn()?;
     let stderr = child.stderr.take().expect("stderr is piped");
-    let mut group = ProcessGroup(child);
+    let mut group = ProcessGroup {
+        child,
+        builder: builder.clone(),
+    };
 
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || sender.send(read_capped(stderr, MAX_STDERR_LEN + 1)));
 
     let status = loop {
-        if let Some(status) = group.0.try_wait()? {
+        if let Some(status) = group.child.try_wait()? {
             break status;
         }
         if Instant::now() >= deadline {
@@ -244,7 +389,7 @@ fn run_with_time_limit(
     let stderr = match receiver.recv_timeout(grace) {
         Ok(stderr) => stderr,
         Err(RecvTimeoutError::Timeout) => {
-            kill_group(group.0.id());
+            builder.kill_build(group.child.id());
             receiver.recv_timeout(grace).map_err(|_| output_error())?
         }
         Err(RecvTimeoutError::Disconnected) => return Err(output_error()),
@@ -259,19 +404,43 @@ fn run_with_time_limit(
 ///
 /// Dropped before the build process has been reaped, it kills the group and reaps the process,
 /// so no path out of [`run_with_time_limit`] leaves a build running.
-struct ProcessGroup(Child);
+struct ProcessGroup {
+    child: Child,
+    builder: Builder,
+}
 
 impl Drop for ProcessGroup {
     fn drop(&mut self) {
-        if let Ok(Some(_)) = self.0.try_wait() {
+        if let Ok(Some(_)) = self.child.try_wait() {
             return;
         }
-        kill_group(self.0.id());
-        if let Err(e) = self.0.kill() {
-            error!("Failed to kill build process {}: {e}", self.0.id());
+        let id = self.child.id();
+        self.builder.kill_build(id);
+        if matches!(self.builder, Builder::User(_)) {
+            // The build process is `sudo`, which runs as root: the server cannot kill it, and it
+            // ends once the build it ran is killed. A wait for it is bounded, so a kill that did
+            // not take holds the request no longer than this
+            let deadline = Instant::now() + KILLED_BUILD_GRACE;
+            loop {
+                match self.child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) if Instant::now() < deadline => thread::sleep(POLL_INTERVAL),
+                    Ok(None) => {
+                        error!("Build {id} still runs {KILLED_BUILD_GRACE:?} after its kill");
+                        return;
+                    }
+                    Err(e) => {
+                        error!("Failed to wait for build process {id}: {e}");
+                        return;
+                    }
+                }
+            }
         }
-        if let Err(e) = self.0.wait() {
-            error!("Failed to reap build process {}: {e}", self.0.id());
+        if let Err(e) = self.child.kill() {
+            error!("Failed to kill build process {id}: {e}");
+        }
+        if let Err(e) = self.child.wait() {
+            error!("Failed to reap build process {id}: {e}");
         }
     }
 }
@@ -592,6 +761,7 @@ mod tests {
     fn run_with_time_limit_returns_status_and_stderr_within_the_limit() {
         let (status, stderr) = run_with_time_limit(
             Command::new("sh").args(["-c", "echo built >&2"]),
+            &Builder::Server,
             Duration::from_secs(10),
             STDERR_GRACE,
         )
@@ -609,6 +779,7 @@ mod tests {
 
         let error = run_with_time_limit(
             Command::new("sh").args(["-c", &script]),
+            &Builder::Server,
             Duration::from_secs(2),
             STDERR_GRACE,
         )
@@ -634,6 +805,7 @@ mod tests {
 
         let (status, stderr) = run_with_time_limit(
             Command::new("sh").args(["-c", &script]),
+            &Builder::Server,
             Duration::from_secs(30),
             Duration::from_millis(500),
         )
@@ -730,6 +902,53 @@ mod tests {
         let state = String::from_utf8_lossy(&output.stdout);
         let state = state.trim();
         !state.is_empty() && !state.starts_with('Z')
+    }
+
+    #[test]
+    fn a_build_user_runs_landlock_build_through_sudo_with_no_server_env() {
+        let dirs = BuildDirs {
+            slot: Path::new("programs/0"),
+            program: Path::new("programs/p"),
+        };
+        let cmd = Builder::User("solpg-build".into()).command(Some(&dirs));
+        assert_eq!(cmd.get_program(), "/usr/bin/sudo");
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                "-n",
+                "-u",
+                "solpg-build",
+                "--",
+                BUILD_WRAPPER,
+                "--write",
+                "programs/0",
+                "--write",
+                "programs/p",
+                "--tmp",
+                "programs/0/tmp",
+                "--",
+            ]
+        );
+        // Cleared, and nothing set back: the wrapper sets the toolchain's own
+        assert_eq!(cmd.get_envs().count(), 0);
+    }
+
+    #[test]
+    fn a_build_user_without_build_dirs_may_write_nothing() {
+        let cmd = Builder::User("solpg-build".into()).command(None);
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args, ["-n", "-u", "solpg-build", "--", BUILD_WRAPPER, "--"]);
+    }
+
+    #[test]
+    fn the_server_runs_cargo_build_sbf_itself_with_only_toolchain_env() {
+        let cmd = Builder::Server.command(None);
+        assert_eq!(cmd.get_program(), "cargo-build-sbf");
+        assert_eq!(cmd.get_args().count(), 0);
+        for (key, _) in cmd.get_envs() {
+            assert!(key == "PATH" || key == "HOME", "{key:?}");
+        }
     }
 
     #[test]

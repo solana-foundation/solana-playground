@@ -3,6 +3,7 @@ mod sandbox;
 
 pub mod command;
 pub mod host_fs;
+pub mod isolation;
 pub mod log;
 pub mod package;
 pub mod program;
