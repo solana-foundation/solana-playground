@@ -83,27 +83,12 @@ jobs:
           credentials_json: ${{ secrets.GCP_KEY }}
           project_id: ${{ secrets.PROJECT_ID }}
 
-      # App Engine gives a version only the variables of its own app.yaml, so the keys go into the runner's copy on every deploy.
-      # A missing secret does not stop the deploy, which takes no traffic: the last step reports it.
+      # App Engine gives a version only the variables of its own app.yaml, so the keys go into the runner's copy on every deploy
       - name: Add the API keys from Secret Manager
-        working-directory: server
         env:
+          VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
           KEYS_SECRET: ${{ vars.BUILD_SERVER_API_KEYS_SECRET || 'PG_API_KEYS' }}
-        run: |
-          if ! PG_API_KEYS=$(gcloud secrets versions access latest --secret="$KEYS_SECRET"); then
-            echo "::error::Cannot read the secret $KEYS_SECRET from Secret Manager: the new version gets no API keys."
-            exit 0
-          fi
-          if [ -z "${PG_API_KEYS//[[:space:],]/}" ]; then
-            echo "::error::The secret $KEYS_SECRET holds no key: the new version gets no API keys."
-            exit 0
-          fi
-          # GitHub masks only values it is told of: each key, wherever it appears later
-          tr ',' '\n' <<<"$PG_API_KEYS" | while read -r key; do
-            if [ -n "$key" ]; then echo "::add-mask::$key"; fi
-          done
-          export PG_API_KEYS
-          yq -i '.env_variables.PG_API_KEYS = strenv(PG_API_KEYS)' app.yaml
+        run: client-v2/scripts/lib/release/api-keys.sh add server/app.yaml "$VERSION_TAG" "$KEYS_SECRET"
 
       - name: Deploy to App Engine with specific version (no promote)
         working-directory: server
@@ -118,15 +103,8 @@ jobs:
             --no-promote \
             --quiet
 
-      # Read back from App Engine, not from the step above: this is what the version runs with. Names only, never values.
+      # Read back from App Engine, not from the step above: this is what the version runs with
       - name: Report whether the version has API keys
         env:
           VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
-        run: |
-          gcloud app versions describe "$VERSION_TAG" --service=playground-server --format=json > "$RUNNER_TEMP/version.json"
-          if jq -e '.envVariables // {} | has("PG_API_KEYS") or has("PG_API_KEY")' "$RUNNER_TEMP/version.json" > /dev/null; then
-            echo "\`$VERSION_TAG\` has API keys: its build and deploy routes answer only a request that holds one." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::error::$VERSION_TAG is deployed without API keys: its build and deploy routes are open. Do not release it."
-            echo "**\`$VERSION_TAG\` is deployed without API keys: its build and deploy routes are open. Do not release it.**" >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: client-v2/scripts/lib/release/api-keys.sh report "$VERSION_TAG"

@@ -208,9 +208,7 @@ jobs:
         run: docker build --output type=cacheonly server
 
       # Runs the image, with one build slot instead of ten, and checks that a build cannot reach
-      # the server: it runs as the build user, a source that reads a file gets a permission error
-      # from file permissions alone, and the server's environment stays closed
-      # (server/build-user/probe.sh).
+      # the server; server/build-user/probe.sh says what it checks.
       - name: Check that builds are kept from the server
         run: |
           docker build --build-arg BUILD_SLOTS=1 --tag solpg-server-probe server

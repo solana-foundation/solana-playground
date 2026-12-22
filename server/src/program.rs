@@ -82,8 +82,7 @@ fn target_args(tools_version: Option<&str>) -> Vec<&str> {
 /// (`idl-build`), which this route does not do.
 ///
 /// The compiler runs as `builder`. For [`Builder::User`] this program's directory and its build slot
-/// are open only while it runs. The next build in the same slot still reads the `target` this one
-/// leaves there, though not its sources.
+/// are open only while it runs, and the slot is cleared of the last program's output first.
 // TODO: Remove
 pub fn build(
     concurrency_id: usize,
@@ -174,6 +173,9 @@ pub fn build(
         MANIFEST.replacen("default", &format!("../{program_name}"), 1),
     )?;
 
+    // Its files hold the last program's code and UUID, at paths a source could name
+    remove_program_output(&concurrency_path.join("target"))?;
+
     // The build user writes its `target` into the slot, and the binary and its keypair beside the
     // sources. Closed again when `build` returns, after the build's processes ended
     let _open_slot = OpenDir::open(&concurrency_path)?;
@@ -199,6 +201,68 @@ pub fn build(
 
     let stderr = String::from_utf8(stderr)?;
     check_build_output(status.success(), stderr)
+}
+
+/// Package name in `programs/Cargo.toml`, which cargo names a program's output by
+const PACKAGE: &str = "solpg";
+
+/// Remove what the last build in a slot left of its program under `target`, and keep the
+/// dependencies the image warmed.
+///
+/// Cargo puts a package's output in `<target>/<triple>/<profile>` and the folders below, in entries
+/// named `[lib]<package>`, alone or before a `.` or a `-`.
+fn remove_program_output(target: &Path) -> io::Result<()> {
+    for triple in dirs_in(target)? {
+        for profile in dirs_in(&triple)? {
+            for dir in ["", "deps", ".fingerprint", "incremental"] {
+                remove_package_entries(&profile.join(dir))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The directories in `dir`; none when it does not exist
+fn dirs_in(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut dirs = Vec::new();
+    for entry in read_dir_if_exists(dir)?.into_iter().flatten() {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            dirs.push(entry.path());
+        }
+    }
+    Ok(dirs)
+}
+
+/// Remove the entries of `dir` cargo named by [`PACKAGE`]
+fn remove_package_entries(dir: &Path) -> io::Result<()> {
+    for entry in read_dir_if_exists(dir)?.into_iter().flatten() {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let is_program = name
+            .strip_prefix("lib")
+            .unwrap_or(&name)
+            .strip_prefix(PACKAGE)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']));
+        if !is_program {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn read_dir_if_exists(dir: &Path) -> io::Result<Option<fs::ReadDir>> {
+    match fs::read_dir(dir) {
+        Ok(entries) => Ok(Some(entries)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// The wrapper that runs `cargo-build-sbf` as the build user; the image installs it with the
@@ -885,6 +949,49 @@ mod tests {
         let state = String::from_utf8_lossy(&output.stdout);
         let state = state.trim();
         !state.is_empty() && !state.starts_with('Z')
+    }
+
+    #[test]
+    fn remove_program_output_keeps_the_dependencies() {
+        let target = test_dir();
+        let release = target.join("sbpfv3-solana-solana/release");
+        let program = [
+            "libsolpg.d",
+            "solpg.so",
+            "deps/solpg.d",
+            "deps/libsolpg.rlib",
+            ".fingerprint/solpg-bc42/dep-lib-solpg",
+            "incremental/solpg-04b9/s-1/metadata.rmeta",
+        ];
+        let dependencies = [
+            "deps/libsolpgother-1.rlib",
+            "deps/libanchor_lang-1.rlib",
+            ".fingerprint/anchor-lang-1/lib",
+        ];
+        for file in program.iter().chain(&dependencies) {
+            let file = release.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "").unwrap();
+        }
+
+        remove_program_output(&target).unwrap();
+
+        for file in program {
+            assert!(!release.join(file).exists(), "{file}");
+        }
+        for file in dependencies {
+            assert!(release.join(file).exists(), "{file}");
+        }
+        assert!(!release.join("incremental/solpg-04b9").exists());
+        fs::remove_dir_all(&target).unwrap();
+        // A slot past the ones the image warmed has none yet
+        remove_program_output(&target).unwrap();
+    }
+
+    #[test]
+    fn the_program_output_is_named_by_the_manifest() {
+        let manifest = include_str!("../programs/Cargo.toml");
+        assert!(manifest.contains(&format!("name = \"{PACKAGE}\"")));
     }
 
     #[test]

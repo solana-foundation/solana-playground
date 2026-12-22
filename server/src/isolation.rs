@@ -46,10 +46,27 @@ const READABLE: &[&str] = &[
     ".cache/solana",
     "programs/Cargo.toml",
     "programs/Cargo.lock",
-    // Bind-mounted read-only from the repository, so the server cannot close it
-    #[cfg(feature = "unstable")]
-    "templates",
 ];
+
+/// The repository's files in the unstable server's image, which hold nothing private. `setup` builds
+/// the sandbox images from them at every start, some as another user, so they keep their modes;
+/// `templates` is mounted read-only besides.
+const UNSTABLE_READABLE: &[&str] = if cfg!(feature = "unstable") {
+    &[
+        ".dockerignore",
+        "Cargo.lock",
+        "Cargo.toml",
+        "images",
+        "packages/plugins",
+        "packages/polyfills",
+        "packages/webpack.config.js",
+        "rust-toolchain.toml",
+        "src",
+        "templates",
+    ]
+} else {
+    &[]
+};
 
 /// Mode of a directory while a build uses it: the build user shares the server's group
 const OPEN: u32 = 0o770;
@@ -57,28 +74,23 @@ const OPEN: u32 = 0o770;
 /// Mode of a directory no build uses
 const CLOSED: u32 = 0o700;
 
-/// Close everything in the server's `home` outside [`READABLE`] to other users, and return what
+/// Close everything in the server's `home` outside [`READABLE`] and [`UNSTABLE_READABLE`] to other users, and return what
 /// was found there, for the startup check to try as the build user.
 ///
 /// It also closes the directories a build left open when the server stopped in the middle of it. A
 /// path the server cannot close is logged, and left for that check to refuse.
 pub fn close_home(home: &Path) -> io::Result<Vec<PathBuf>> {
+    let readable = || READABLE.iter().chain(UNSTABLE_READABLE).map(Path::new);
     let mut closed = Vec::new();
     let mut dirs = vec![home.to_path_buf()];
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(&dir)? {
             let path = entry?.path();
             let relative = path.strip_prefix(home).expect("is beneath the home");
-            if READABLE
-                .iter()
-                .any(|readable| Path::new(readable) == relative)
-            {
+            if readable().any(|path| path == relative) {
                 continue;
             }
-            if READABLE
-                .iter()
-                .any(|readable| Path::new(readable).starts_with(relative))
-            {
+            if readable().any(|path| path.starts_with(relative)) {
                 dirs.push(path);
                 continue;
             }

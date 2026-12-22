@@ -219,12 +219,12 @@ Asked to build something in the client, look in `openspec/changes/` first.
   is non-dumpable, and in the image builds run as `solpg-build` through `sudo`
   and the wrappers of `server/build-user/`, kept out by file permissions alone,
   since App Engine's kernel has no Landlock. At start the server closes
-  everything in its home but the toolchain and `programs/Cargo.*`
-  (`isolation.rs`; a new path a build must read goes into `READABLE`), and
-  `check-access` tries each path as `solpg-build`: the server refuses to start
-  if one opens, and without `PG_BUILD_USER`. A build's slot and program
-  directory are open only while it runs, so builds running at the same moment
-  can read each other (HOO-2873). CI's `Image server` job runs
+  everything in its home outside `READABLE` (`isolation.rs`), where a new path
+  a build must read goes, and `check-access` tries each path as `solpg-build`:
+  the server refuses to start if one opens, and without `PG_BUILD_USER`. A
+  build's slot and program directory are open only while it runs, and the slot
+  is cleared of the last program's output first; builds running at the same
+  moment can still read each other (HOO-2873). CI's `Image server` job runs
   `server/build-user/probe.sh` against the image.
   `cicd.yml` gives each version its `PG_API_KEYS` from Secret Manager and
   reports a version that has none (`docs/server-release.md`).

@@ -98,6 +98,9 @@ for dir in . programs "programs/$uuid" programs/0; do
   ! as solpg-build ls "$dir" >/dev/null 2>&1 || fail "the build user can list $dir"
 done
 leak "pub static S: &str = include_str!(\"/home/solpg/programs/$uuid/src/lib.rs\");" "$denied"
+# Nor does the slot hand the next build what cargo wrote of the last one: `deps/solpg.d` names its UUID
+output=$(as solpg sh -c 'ls programs/0/target/sbpf*/release/deps/solpg.d') || fail "cargo no longer writes deps/solpg.d"
+leak "pub static S: &str = include_str!(\"/home/solpg/$output\");" "No such file"
 as solpg rm -r "programs/$uuid" || fail "the server cannot remove a build directory"
 
 # Neither user reads the server's environment or binary
@@ -106,7 +109,7 @@ for user in solpg solpg-build; do
 done
 ! as solpg-build cat solpg-server >/dev/null 2>&1 || fail "the build user can read the server binary"
 
-# The server reaches the build user through the two wrappers only, and the kill wrapper works
+# The server reaches the build user through the wrappers sudoers lists only, and the kill wrapper works
 ! as solpg sudo -n -u solpg-build -- /bin/sh -c true 2>/dev/null || fail "sudo lets the server run any command"
 as solpg-build setsid sleep 300 &
 sleeper=
