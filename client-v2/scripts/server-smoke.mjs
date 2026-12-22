@@ -138,8 +138,10 @@ const isKeypair = (text) => {
       bytes.length === 64 &&
       bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)
     );
-  } catch {
-    // Not JSON: the caller names the variable in its error
+  } catch (e) {
+    // Only the error's name: the message can quote the secret; the caller's
+    // error names the variable
+    console.warn(`A keypair is not JSON (${e.name})`);
     return false;
   }
 };

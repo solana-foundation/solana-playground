@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import test, { describe } from "node:test";
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import test, { describe } from "node:test";
 
 import { isCompileFailed } from "../src/commands/build/compile-failed.mjs";
 import { TEST_ENDPOINT } from "../src/test-utils/endpoints.mjs";
