@@ -74,8 +74,8 @@ const OPEN: u32 = 0o770;
 /// Mode of a directory no build uses
 const CLOSED: u32 = 0o700;
 
-/// Close everything in the server's `home` outside [`READABLE`] and [`UNSTABLE_READABLE`] to other users, and return what
-/// was found there, for the startup check to try as the build user.
+/// Close everything in the server's `home` outside [`READABLE`] and [`UNSTABLE_READABLE`] to other
+/// users, and return what was found there, for the startup check to try as the build user.
 ///
 /// It also closes the directories a build left open when the server stopped in the middle of it. A
 /// path the server cannot close is logged, and left for that check to refuse.

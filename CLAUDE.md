@@ -218,14 +218,11 @@ Asked to build something in the client, look in `openspec/changes/` first.
   A stable build cannot read the server's files (HOO-3121, SF#259): the server
   is non-dumpable, and in the image builds run as `solpg-build` through `sudo`
   and the wrappers of `server/build-user/`, kept out by file permissions alone,
-  since App Engine's kernel has no Landlock. At start the server closes
-  everything in its home outside `READABLE` (`isolation.rs`), where a new path
-  a build must read goes, and `check-access` tries each path as `solpg-build`:
-  the server refuses to start if one opens, and without `PG_BUILD_USER`. A
-  build's slot and program directory are open only while it runs, and the slot
-  is cleared of the last program's output first; builds running at the same
-  moment can still read each other (HOO-2873). CI's `Image server` job runs
-  `server/build-user/probe.sh` against the image.
+  since App Engine's kernel has no Landlock. A new path in the home that a
+  build must read goes in `READABLE` (`isolation.rs`, which says how the rest
+  is closed). Builds running at the same moment can still read each other
+  (HOO-2873). CI's `Image server` job runs `server/build-user/probe.sh`
+  against the image.
   `cicd.yml` gives each version its `PG_API_KEYS` from Secret Manager and
   reports a version that has none (`docs/server-release.md`).
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says

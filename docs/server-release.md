@@ -23,18 +23,18 @@ The steps do not touch the database or anything else: a rollback returns the cod
 
 App Engine gives each version only the variables of the `app.yaml` it was deployed with, so keys set on one version by hand are gone from the next. **Server: deploy** therefore reads them from Secret Manager on every deploy and adds them, as `PG_API_KEYS`, to the runner's copy of `app.yaml`. `KEYS_SECRET` in [cicd.yml](../.github/workflows/cicd.yml) names the secret, in the server's GCP project; the repository variable `BUILD_SERVER_API_KEYS_SECRET` overrides it.
 
-A secret that is missing, empty, or closed to the deploy account does not fail the deploy of a new version, which takes no traffic. It does stop the run when the version already has keys: a run started by hand deploys the latest tag again, which may be the live version, and would take its keys away. After the deploy, the last step reads the version back: its summary says whether the version has keys, and without them the run carries an error annotation. **Do not release a version reported without keys**: its `/build` and `/deploy` answer anyone who knows its address. The server logs the same at start (`Neither PG_API_KEYS nor PG_API_KEY is set`).
+A secret that is missing, empty, or closed to the deploy account does not fail the deploy of a new version, which takes no traffic. It does stop the run when the version already has keys, or when App Engine does not say: a run started by hand deploys the latest tag again, which may be the live version, and would take its keys away. After the deploy, the last step reads the version back: its summary says whether the version has keys, and without them the run carries an error annotation. **Do not release a version reported without keys**: its `/build` and `/deploy` answer anyone who knows its address. The server logs the same at start (`Neither PG_API_KEYS nor PG_API_KEY is set`).
 
-Setup, once, by someone with rights on the server's project (`SERVER_PROJECT_ID` and `SERVER_SA` as in [step 10 of the runbook](../client-v2/docs/production-runbook.md#step-10-the-build-servers-releases-and-its-sign-in-to-gcp)). `<keys file>` holds the comma-separated list, one entry per client. Vercel's `PG_BUILD_SERVER_API_KEY` must be one entry and be set first, or every build from the Playground gets `401`:
+Setup, once, by someone with rights on the server's project (`SERVER_PROJECT_ID` and `SERVER_SA` as in [step 10 of the runbook](../client-v2/docs/production-runbook.md#step-10-the-build-servers-releases-and-its-sign-in-to-gcp)). `<secret>` is the name `KEYS_SECRET` resolves to, and `<keys file>` holds the comma-separated list, one entry per client. Vercel's `PG_BUILD_SERVER_API_KEY` must be one entry and be set first, or every build from the Playground gets `401`:
 
 ```sh
 gcloud services enable secretmanager.googleapis.com --project="$SERVER_PROJECT_ID"
-gcloud secrets create PG_API_KEYS --project="$SERVER_PROJECT_ID" --replication-policy=automatic --data-file=<keys file>
-gcloud secrets add-iam-policy-binding PG_API_KEYS --project="$SERVER_PROJECT_ID" \
+gcloud secrets create <secret> --project="$SERVER_PROJECT_ID" --replication-policy=automatic --data-file=<keys file>
+gcloud secrets add-iam-policy-binding <secret> --project="$SERVER_PROJECT_ID" \
   --member="serviceAccount:$SERVER_SA" --role=roles/secretmanager.secretAccessor
 ```
 
-If the secret exists already, only the last command is needed. To add or revoke a key, add a secret version with the whole new list (`gcloud secrets versions add PG_API_KEYS --project="$SERVER_PROJECT_ID" --data-file=<keys file>`), then deploy and release: a running version keeps the keys it was deployed with. Anyone who can view the version's configuration in App Engine can read the value.
+If the secret exists already, only the last command is needed. To add or revoke a key, add a secret version with the whole new list (`gcloud secrets versions add <secret> --project="$SERVER_PROJECT_ID" --data-file=<keys file>`), then deploy and release: a running version keeps the keys it was deployed with. Anyone who can view the version's configuration in App Engine can read the value.
 
 ## Signing in to GCP
 

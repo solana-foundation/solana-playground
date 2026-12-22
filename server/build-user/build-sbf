@@ -1,12 +1,14 @@
 #!/bin/sh
 # Runs cargo-build-sbf for the build server as the build user (see sudoers).
-# Usage: build-sbf [--tmp <dir>] <cargo-build-sbf args>, with `<dir>`, created if missing, as TMPDIR.
+# Usage: build-sbf [--tmp <dir>] <cargo-build-sbf args>, with `<dir>`, emptied first, as TMPDIR.
 # sudo resets the environment, so the toolchain's is set here; the image fills in @HOME@ and @PATH@.
 # Its group is the server's, so with this umask what it writes stays writable by the server.
 set -eu
 umask 002
 export HOME='@HOME@' PATH='@PATH@'
 if [ "${1:-}" = --tmp ]; then
+  # A build killed at its time limit leaves its files here
+  rm -rf "$2"
   mkdir -p "$2"
   TMPDIR=$(realpath "$2")
   export TMPDIR

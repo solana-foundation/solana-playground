@@ -100,7 +100,10 @@ done
 leak "pub static S: &str = include_str!(\"/home/solpg/programs/$uuid/src/lib.rs\");" "$denied"
 # Nor does the slot hand the next build what cargo wrote of the last one: `deps/solpg.d` names its UUID
 output=$(as solpg sh -c 'ls programs/0/target/sbpf*/release/deps/solpg.d') || fail "cargo no longer writes deps/solpg.d"
+# and a killed build's temporary files, which only the build user can delete, are gone too
+as root install -d -o solpg-build -m 700 programs/0/tmp/left || fail "cannot leave a file in the slot"
 leak "pub static S: &str = include_str!(\"/home/solpg/$output\");" "No such file"
+! as root test -e programs/0/tmp/left || fail "a build keeps the last one's temporary files"
 as solpg rm -r "programs/$uuid" || fail "the server cannot remove a build directory"
 
 # Neither user reads the server's environment or binary
