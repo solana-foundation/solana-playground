@@ -76,6 +76,7 @@ jobs:
           persist-credentials: false
 
       - name: Sign in to GCP
+        id: gcp
         uses: ./.github/actions/gcp-auth # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -95,3 +96,18 @@ jobs:
             --version="$VERSION_TAG" \
             --no-promote \
             --quiet
+
+      # App Engine may keep or remove the failed version, so say which versions are left. Deletes nothing: server-delete-version.yml does
+      - name: List the versions after a failure
+        if: "!success() && steps.gcp.outcome == 'success'"
+        run: |
+          gcloud app versions list --service=playground-server --format=json > "$RUNNER_TEMP/versions.json"
+          node client-v2/scripts/lib/release/resolve-target.mjs list < "$RUNNER_TEMP/versions.json" > "$RUNNER_TEMP/versions.md"
+          cat "$RUNNER_TEMP/versions.md"
+          {
+            echo "The deploy did not finish and moved no traffic. Versions of playground-server now:"
+            echo
+            cat "$RUNNER_TEMP/versions.md"
+            echo
+            echo "Delete a version without traffic with **Server: delete version**."
+          } >> "$GITHUB_STEP_SUMMARY"

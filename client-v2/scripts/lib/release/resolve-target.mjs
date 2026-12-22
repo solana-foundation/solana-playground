@@ -1,4 +1,4 @@
-// Loaded alone: server-release.yml runs it with bare `node`, before any install, so it imports nothing but node's own modules
+// Loaded alone: the server workflows run it with bare `node`, before any install, so it imports nothing but node's own modules
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -33,6 +33,23 @@ function getVersions(versions) {
   });
 }
 
+/** The label a tag deploys under: cicd.yml replaces its periods with dashes */
+function getLabel(requested) {
+  if (!VERSION_FORMAT.test(requested)) {
+    throw new Error(`Malformed version ${JSON.stringify(requested)}`);
+  }
+  return requested.replaceAll(".", "-");
+}
+
+function findVersion(label, list) {
+  const named = list.find(({ id }) => id === label);
+  if (!named) {
+    const known = list.map(({ id }) => id).join(", ");
+    throw new Error(`Unknown version "${label}"; existing: ${known}`);
+  }
+  return named;
+}
+
 /**
  * Picks the version to send all traffic to: the requested one, or with none requested, the newest serving version created before
  * the live one. `current` is undefined when no single version holds all traffic. The list does not say which versions were ever live, so a
@@ -43,21 +60,13 @@ function getVersions(versions) {
  * @throws {Error} on a malformed request, an unreadable list, or no usable target; the message says why
  */
 export function selectTarget(requested, versions) {
-  if (requested && !VERSION_FORMAT.test(requested)) {
-    throw new Error(`Malformed version ${JSON.stringify(requested)}`);
-  }
+  const label = requested && getLabel(requested);
   const list = getVersions(versions);
   const live = list.find(({ split }) => split >= ALL_TRAFFIC);
   const current = live?.id;
 
-  if (requested) {
-    // The label a tag deploys under: cicd.yml replaces its periods with dashes
-    const label = requested.replaceAll(".", "-");
-    const named = list.find(({ id }) => id === label);
-    if (!named) {
-      const known = list.map(({ id }) => id).join(", ");
-      throw new Error(`Unknown version "${label}"; existing: ${known}`);
-    }
+  if (label) {
+    const named = findVersion(label, list);
     if (named.status !== "SERVING") {
       throw new Error(`Version "${label}" is ${named.status}, not SERVING`);
     }
@@ -105,6 +114,77 @@ export function describeTraffic(versions) {
     .join("\n");
 }
 
+/**
+ * Picks the version to delete. Refuses one with any traffic, and refuses every version while the list shows no traffic at all: a
+ * service always has a live version, so such a list does not say which one it is.
+ * @param {string} requested a version label or git tag
+ * @param {unknown[]} versions `gcloud app versions list --format=json`
+ * @returns {string} the label of the version to delete
+ * @throws {Error} on a malformed request, an unreadable list, or a version that must stay; the message says why
+ */
+export function selectDeletion(requested, versions) {
+  const label = getLabel(requested);
+  const list = getVersions(versions);
+  const named = findVersion(label, list);
+  if (named.split !== 0) {
+    throw new Error(
+      `Version "${label}" receives traffic (${named.split}); nothing deleted`
+    );
+  }
+  if (!list.some(({ split }) => split > 0)) {
+    throw new Error(
+      "No version in the list receives traffic, so the live one is unknown; nothing deleted"
+    );
+  }
+  return label;
+}
+
+/**
+ * @param {string} label the version that should no longer exist
+ * @param {unknown[]} versions `gcloud app versions list --format=json`
+ * @throws {Error} while `label` is still in the list
+ */
+export function assertDeleted(label, versions) {
+  if (!label) throw new Error("No version to check");
+  if (getVersions(versions).some(({ id }) => id === label)) {
+    throw new Error(`Version "${label}" still exists`);
+  }
+}
+
+/**
+ * Unlike the functions that choose a version, takes a record with missing fields and shows `?` for each: a half-made version is what a
+ * reader of the list after a failed deploy looks for.
+ * @param {unknown[]} versions `gcloud app versions list --format=json`
+ * @returns {string} a Markdown table of every version, newest first
+ * @throws {Error} when the list is not an array
+ */
+export function describeVersions(versions) {
+  if (!Array.isArray(versions)) {
+    throw new Error("Unreadable version list: not an array");
+  }
+  if (versions.length === 0) return "No versions.";
+  const rows = versions
+    .map((record) => ({
+      id: record?.id ?? "?",
+      split: record?.traffic_split ?? "?",
+      status: record?.version?.servingStatus ?? "?",
+      createTime: record?.version?.createTime ?? "?",
+    }))
+    .sort(
+      (a, b) =>
+        (Date.parse(b.createTime) || 0) - (Date.parse(a.createTime) || 0)
+    )
+    .map(
+      ({ id, split, status, createTime }) =>
+        `| \`${id}\` | ${split} | ${status} | ${createTime} |`
+    );
+  return [
+    "| Version | Traffic | Status | Created |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+  ].join("\n");
+}
+
 function main(mode) {
   let versions;
   try {
@@ -120,6 +200,22 @@ function main(mode) {
   }
   if (mode === "traffic") {
     console.log(describeTraffic(versions));
+    return;
+  }
+  if (mode === "list") {
+    console.log(describeVersions(versions));
+    return;
+  }
+  if (mode === "delete") {
+    const target = selectDeletion(
+      process.env.REQUESTED_VERSION ?? "",
+      versions
+    );
+    console.log(`target=${target}`);
+    return;
+  }
+  if (mode === "deleted") {
+    assertDeleted(process.env.TARGET_VERSION ?? "", versions);
     return;
   }
   if (mode !== "select") throw new Error(`Unknown mode ${mode}`);

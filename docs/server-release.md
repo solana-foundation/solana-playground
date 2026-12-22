@@ -17,11 +17,28 @@ Dispatched from another branch, or in a fork such as `hoodieshq/solana-playgroun
 
 The run changes nothing and fails when the version is unknown or not serving, when the input is malformed, when there is nothing older to roll back to, or when an empty input meets split traffic. After a move it reads the traffic back and fails unless the target holds all of it. Its job summary shows the version before (`split` if traffic was divided) and the target, written before traffic moves, so a run that fails afterwards still names the version to go back to. Split traffic is listed with its shares. A run that fails after choosing its target also lists where traffic is now, since a failed move may still have taken.
 
+Before a rollback, see what it can choose from: run **Server: delete version** with an empty input (next section).
+
 The steps do not touch the database or anything else: a rollback returns the code, not the data.
+
+## Listing and deleting versions
+
+**Actions → Server: delete version → Run workflow** on `master` ([server-delete-version.yml](../.github/workflows/server-delete-version.yml)):
+
+| `version` input | What the run does |
+| --------------- | ----------------- |
+| empty | Lists every version with its traffic, status and creation time in the job summary. Changes nothing. |
+| `v1.2.3` or `v1-2-3` | Lists them, then deletes that version. |
+
+The run deletes nothing and fails when the version receives any traffic, does not exist or is malformed, or when the list shows no version with traffic. App Engine refuses to delete a version with traffic too. The run waits for a **Server: release** run and the other way round, so a rollback cannot move traffic to a version while it is being deleted. After the delete it fails unless the version is gone from the list.
+
+A deleted version cannot be brought back or rolled back to; deploy its tag again instead. Keep the version that was live before the current one. `SERVING` means only that a version is not stopped: one that crashes at start can have that status, and an empty-input rollback can choose it.
+
+When **Server: deploy** fails after it signed in, its job summary holds the same list. The failed version may or may not be in it. The deploy deletes nothing.
 
 ## Signing in to GCP
 
-Both workflows sign in through [gcp-auth](../.github/actions/gcp-auth/action.yml):
+The three workflows sign in through [gcp-auth](../.github/actions/gcp-auth/action.yml):
 
 - `GCP_WORKLOAD_IDENTITY_PROVIDER` repository variable set: Workload Identity Federation (OIDC). The run gets a short-lived token; `GCP_KEY` is passed to the action but ignored.
 - Variable empty: the `GCP_KEY` secret, a service-account JSON key.

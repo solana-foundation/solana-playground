@@ -1,0 +1,87 @@
+name: "Server: delete version"
+
+# Lists the server's versions, and deletes a named one that receives no traffic. See docs/server-release.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version or tag to delete, such as v1.1.2. One that receives traffic is refused. Empty only lists the versions.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # Fails instead of skipping: a skipped job leaves a green run that reads as a finished delete
+  check_branch:
+    name: Check the repository and branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Forks such as hoodieshq hold no GCP access, and the OIDC provider admits this id only (docs/server-release.md)
+      - run: |
+          if [ "$GITHUB_REPOSITORY_ID" != "1003072868" ]; then
+            echo "::error::Run this in solana-foundation/solana-playground; $GITHUB_REPOSITORY deleted nothing."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::Run this from master; $GITHUB_REF deleted nothing."
+            exit 1
+          fi
+
+  delete:
+    name: List and delete
+    needs: check_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # server-release.yml's group: no release or rollback can give a version traffic between the check and the delete
+    concurrency:
+      group: server-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Sign in to GCP
+        uses: ./.github/actions/gcp-auth # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.GCP_KEY }}
+          project_id: ${{ secrets.PROJECT_ID }}
+
+      - name: List the versions
+        run: |
+          gcloud app versions list --service=playground-server --format=json > "$RUNNER_TEMP/versions.json"
+          node client-v2/scripts/lib/release/resolve-target.mjs list < "$RUNNER_TEMP/versions.json" > "$RUNNER_TEMP/versions.md"
+          cat "$RUNNER_TEMP/versions.md"
+          { echo "Versions of playground-server:"; echo; cat "$RUNNER_TEMP/versions.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the version may be deleted
+        id: select
+        if: inputs.version != ''
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: node client-v2/scripts/lib/release/resolve-target.mjs delete < "$RUNNER_TEMP/versions.json" >> "$GITHUB_OUTPUT"
+
+      # App Engine itself refuses to delete a version with traffic, which covers traffic moved in the console since the check
+      - name: Delete the version
+        if: inputs.version != ''
+        env:
+          TARGET_VERSION: ${{ steps.select.outputs.target }}
+        run: gcloud app versions delete "$TARGET_VERSION" --service=playground-server --quiet
+
+      - name: Check the version is gone
+        if: inputs.version != ''
+        env:
+          TARGET_VERSION: ${{ steps.select.outputs.target }}
+        run: |
+          gcloud app versions list --service=playground-server --format=json > "$RUNNER_TEMP/after.json"
+          node client-v2/scripts/lib/release/resolve-target.mjs deleted < "$RUNNER_TEMP/after.json"
+          echo "Deleted \`$TARGET_VERSION\`; it is no longer in the list." >> "$GITHUB_STEP_SUMMARY"
