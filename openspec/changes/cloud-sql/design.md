@@ -221,27 +221,22 @@ database `postgres`, one built-in user `postgres`.
   token only once the environment has admitted it. The jobs' `if:`s are no
   gate, since a branch's copy carries its own; they make a dispatch of an
   unchanged copy from another branch fail rather than end green. That
-  account holds Cloud SQL Client and Instance User on `solpg` only, is an IAM
+  account holds the Cloud SQL roles that `grant` in `client-v2/docs/cloud-sql.md`
+  binds, on `solpg` only, is an IAM
   database user there and a member of the production user's role, exactly as
   an operator is; no key, password or connection string is stored. The branch
   input supplies the migrations directory and nothing else, and `master`'s
   scripts in `.github/scripts/` do the work. A `plan` job, without any Google
-  identity, compares versions as strings, as dbmate orders them, not file
-  names: it fails when the branch lacks or changes one of `master`'s
-  migrations, or adds one whose name the scenario "A branch behind master is
-  refused" does not allow, a file that is not regular, or a version that does
-  not sort after `master`'s newest, and lists the added migrations in the
-  run's summary for the reviewer; the name rule keeps a name from hiding SQL
-  in the summary.
-  The `migrate` job reads the commit the plan read, lists what is pending on
-  `solpg`, and reads the versions applied from `schema_migrations`, since
-  dbmate's own `--strict` sees only the branch's files. It refuses a version
-  production holds that the branch lacks, a pending version that does not
-  sort after every applied one, and a pending migration the plan did not
-  show unless the run is for `master`; it names an added migration
-  production already holds, and runs `dbmate migrate --strict`, never `up`,
-  under the production user's role; a dry run warns that it migrated
-  nothing. The production instance and
+  identity, checks the branch against `master` and lists the added
+  migrations in the run's summary for the reviewer; it compares versions as
+  strings, the order dbmate applies them in, not file names. The `migrate`
+  job reads the commit the plan read and the versions production holds from
+  `schema_migrations`, since dbmate's own `--strict` sees only the branch's
+  files, and runs `dbmate migrate --strict`, never `up`, under the production
+  user's role. What each job refuses is in the scenarios "A branch behind
+  master is refused", "A migration out of order is refused" and "A migration
+  the plan did not show is refused", and in the headers of the two scripts.
+  The production instance and
   database come from the environment's variables, which a maintainer keeps
   equal to Production's on Vercel.
 - **A production migration has one target: the database production reads.**

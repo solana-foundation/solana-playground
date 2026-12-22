@@ -47,20 +47,7 @@ const masterFiles = () =>
   Object.fromEntries(MASTER.map((name) => [name, "select 1;\n"]));
 
 const run = (script, args, env) =>
-  spawnSync("bash", [script, ...args], {
-    encoding: "utf8",
-    // A case's variables override the defaults; assigned, not spread, as AGENTS.md asks of test fixtures
-    env: Object.assign(
-      {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        GITHUB_STEP_SUMMARY: join(dir, "summary"),
-        GITHUB_OUTPUT: join(dir, "output"),
-        DRY_RUN: "false",
-      },
-      env
-    ),
-  });
+  spawnSync("bash", [script, ...args], { encoding: "utf8", env });
 const read = (name) => {
   try {
     return readFileSync(join(dir, name), "utf8");
@@ -70,19 +57,29 @@ const read = (name) => {
 };
 
 describe("production-db-plan.sh", () => {
-  const plan = (branchFiles) => {
+  // `setup` turns the branch's copy of master's migrations into the case's
+  const plan = (label, setup) => {
     const master = folder("master", masterFiles());
-    const branch = folder("branch", Object.assign(masterFiles(), branchFiles));
+    const branch = folder("branch", masterFiles());
+    setup(branch);
     return run(PLAN, [master, branch], {
-      LABEL: "PR #9 (hoodieshq:feat)",
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      GITHUB_STEP_SUMMARY: join(dir, "summary"),
+      GITHUB_OUTPUT: join(dir, "output"),
+      DRY_RUN: "false",
+      LABEL: label,
       SHA: "abc123",
     });
   };
 
   it("passes a migration that sorts after master's newest and shows its SQL", () => {
-    const result = plan({
-      "20261201000000_drafts.sql": "-- ````\ncreate table drafts ();\n",
-    });
+    const result = plan("PR #9 (hoodieshq:feat)", (b) =>
+      writeFileSync(
+        join(b, "20261201000000_drafts.sql"),
+        "-- ````\ncreate table drafts ();\n"
+      )
+    );
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(read("output"), /^added=20261201000000_drafts\.sql$/m);
     assert.match(result.stdout, /PR #9 \(hoodieshq:feat\) at abc123/);
@@ -95,13 +92,7 @@ describe("production-db-plan.sh", () => {
 
   describe("client-v2-production-database: A branch behind master is refused", () => {
     const refused = (setup, message) => {
-      const master = folder("master", masterFiles());
-      const branch = folder("branch", masterFiles());
-      setup(branch);
-      const result = run(PLAN, [master, branch], {
-        LABEL: "Branch `feat`",
-        SHA: "abc123",
-      });
+      const result = plan("Branch `feat`", setup);
       assert.equal(result.status, 1, result.stdout);
       assert.match(result.stdout, message);
       assert.doesNotMatch(read("output"), /added=/);
@@ -194,24 +185,43 @@ esac
   return { bin, log };
 };
 
-const migrate = ({ files, stub, env }) => {
+// The variables the migrate step gives the script; `run` names the dispatch:
+// the branch, the migrations its plan added, and the dry run input.
+const migrateEnv = ({ bin, databaseUrl, migrations, run: dispatch }) => ({
+  PATH: `${bin}:${process.env.PATH}`,
+  HOME: process.env.HOME,
+  GITHUB_STEP_SUMMARY: join(dir, "summary"),
+  DATABASE_URL: databaseUrl,
+  DBMATE_MIGRATIONS_DIR: migrations,
+  BRANCH: dispatch.branch,
+  ADDED: dispatch.added,
+  DRY_RUN: dispatch.dryRun,
+});
+const BRANCH_RUN = {
+  branch: "feat",
+  added: "20261201000000_new.sql",
+  dryRun: "false",
+};
+const MASTER_RUN = { branch: "master", added: "", dryRun: "false" };
+
+const migrate = ({ files, stub, run: dispatch = BRANCH_RUN }) => {
   const migrations = folder("migrations", files);
   const { bin, log } = stubs(stub);
   const result = run(
     MIGRATE,
     [],
-    Object.assign(
-      {
-        PATH: `${bin}:${process.env.PATH}`,
-        DATABASE_URL: "postgres://stub@127.0.0.1:5499/solpg",
-        DBMATE_MIGRATIONS_DIR: migrations,
-        BRANCH: "feat",
-        ADDED: "20261201000000_new.sql",
-      },
-      env
-    )
+    migrateEnv({
+      bin,
+      databaseUrl: "postgres://stub@127.0.0.1:5499/solpg",
+      migrations,
+      run: dispatch,
+    })
   );
-  return Object.assign(result, { calls: readFileSync(log, "utf8") });
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    calls: readFileSync(log, "utf8"),
+  };
 };
 const FILES = {
   "20261105120000_a.sql": "",
@@ -297,7 +307,11 @@ describe("production-db-migrate.sh", () => {
       "[ ] 20261120000000_merged.sql",
       "[ ] 20261201000000_new.sql",
     ];
-    const files = Object.assign({ "20261120000000_merged.sql": "" }, FILES);
+    const files = {
+      "20261105120000_a.sql": "",
+      "20261120000000_merged.sql": "",
+      "20261201000000_new.sql": "",
+    };
 
     it("for a branch, naming master's pending migration", () => {
       const result = migrate({
@@ -316,7 +330,7 @@ describe("production-db-migrate.sh", () => {
       const result = migrate({
         files,
         stub: { status, applied: ["20261105120000"] },
-        env: { BRANCH: "master", ADDED: "" },
+        run: MASTER_RUN,
       });
       assert.equal(result.status, 0, result.stdout);
       assert.match(
@@ -334,7 +348,7 @@ describe("production-db-migrate.sh", () => {
         status: ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
         applied: ["20261105120000"],
       },
-      env: { DRY_RUN: "true" },
+      run: { branch: "feat", added: "20261201000000_new.sql", dryRun: "true" },
     });
     assert.equal(result.status, 0, result.stdout);
     assert.match(
@@ -377,7 +391,7 @@ describe("production-db-migrate.sh", () => {
       stub: {
         status: ["[ ] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
       },
-      env: { BRANCH: "master", ADDED: "" },
+      run: MASTER_RUN,
     });
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.calls, /migrate --strict/);
@@ -411,16 +425,17 @@ esac
 `,
       });
       chmodSync(join(bin, "psql"), 0o755);
-      const env = {
-        PATH: `${bin}:${process.env.PATH}`,
-        DATABASE_URL: `sqlite:${db}`,
-        DBMATE_MIGRATIONS_DIR: migrations,
-      };
+      const env = migrateEnv({
+        bin,
+        databaseUrl: `sqlite:${db}`,
+        migrations,
+        run: BRANCH_RUN,
+      });
       // Production already holds master's migration
       rmSync(join(migrations, "20261201000000_new.sql"));
       const seed = spawnSync("dbmate", ["--no-dump-schema", "migrate"], {
         encoding: "utf8",
-        env: Object.assign({}, process.env, env),
+        env,
       });
       assert.equal(seed.status, 0, seed.stderr);
       writeFileSync(
@@ -428,11 +443,7 @@ esac
         "-- migrate:up\ncreate table b (id int);\n-- migrate:down\n"
       );
 
-      const result = run(
-        MIGRATE,
-        [],
-        Object.assign(env, { BRANCH: "feat", ADDED: "20261201000000_new.sql" })
-      );
+      const result = run(MIGRATE, [], env);
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.match(
         result.stdout,
