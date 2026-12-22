@@ -31,15 +31,6 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.23.1", features = ["v4", "fast-rng"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-landlock = "0.4.8"
-
-# Runs cargo-build-sbf for the stable build under Landlock, as the build user; not the unstable
-# routes' Docker sandbox
-[[bin]]
-name = "landlock-build"
-path = "src/processes/landlock_build.rs"
-
 [[bin]]
 name = "build-program"
 path = "src/processes/build.rs"

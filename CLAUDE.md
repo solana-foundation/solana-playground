@@ -216,12 +216,18 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `pquota`; Docker Desktop does not), refusing to start on a set limit where
   it does not.
   A stable build cannot read the server's files (HOO-3121, SF#259): the server
-  is non-dumpable (`isolation.rs`), and in the image builds run as
-  `solpg-build` through `sudo` and `server/build-user/`, under Landlock
-  (`src/processes/landlock_build.rs`, not the unstable routes' `sandbox.rs`),
-  which lets a build read only the toolchain and write only its slot and
-  program directory. The server refuses to start where Landlock does not hold, and without `PG_BUILD_USER`; CI's `Image server` job runs
+  is non-dumpable, and in the image builds run as `solpg-build` through `sudo`
+  and the wrappers of `server/build-user/`, kept out by file permissions alone,
+  since App Engine's kernel has no Landlock. At start the server closes
+  everything in its home but the toolchain and `programs/Cargo.*`
+  (`isolation.rs`; a new path a build must read goes into `READABLE`), and
+  `check-access` tries each path as `solpg-build`: the server refuses to start
+  if one opens, and without `PG_BUILD_USER`. A build's slot and program
+  directory are open only while it runs, so builds running at the same moment
+  can read each other (HOO-2873). CI's `Image server` job runs
   `server/build-user/probe.sh` against the image.
+  `cicd.yml` gives each version its `PG_API_KEYS` from Secret Manager and
+  reports a version that has none (`docs/server-release.md`).
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says
   otherwise.** The local `wasm/*/pkg` deps that `REAL_WASM_MARKERS` names
   compile from Rust, and `yarn install` refuses to run while their directories

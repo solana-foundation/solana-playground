@@ -116,3 +116,14 @@ Deploying a tagged release SHALL NOT move traffic.
 #### Scenario: Tagged release (manual)
 - **WHEN** a tagged commit deploys
 - **THEN** the new version is uploaded with no traffic, and going live takes a promote run
+
+### Requirement: Deploy passes the API keys from Secret Manager
+A deploy SHALL read the server's API keys from Secret Manager and set them on the version it creates as `PG_API_KEYS`, and SHALL report whether that version has keys. No key SHALL appear in the run's log.
+
+#### Scenario: The secret holds keys (manual)
+- **WHEN** a tagged commit deploys and the deploy account can read the secret
+- **THEN** the new version has `PG_API_KEYS`, and the run's summary says it has API keys
+
+#### Scenario: No keys to pass (manual)
+- **WHEN** the secret is missing, empty, or closed to the deploy account
+- **THEN** the version still deploys with no traffic, and the run carries an error annotation saying it has no API keys and must not be released

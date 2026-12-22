@@ -57,8 +57,8 @@ RUN cargo --version
 # Cache deps
 # Trailing slash required: Cloud Build's legacy builder rejects multi-source COPY into "."
 COPY Cargo.* ./
-RUN mkdir -p src/processes
-RUN echo "fn main() {}" > src/main.rs && cp src/main.rs src/processes/landlock_build.rs
+RUN mkdir src
+RUN echo "fn main() {}" > src/main.rs
 RUN cargo build --release --locked
 
 # Actual build
@@ -140,12 +140,13 @@ ARG USER=solpg
 # Set the workdir
 WORKDIR /home/${USER}
 
-# Builds run as a user of their own, under Landlock, so a program compiled here cannot
-# read the server's environment (PG_API_KEYS) through /proc, the server binary, nor other programs'
-# sources. The server reaches that user only through two root-owned wrappers sudo lets it run
-# (build-user/): one builds under Landlock, one kills a build at its time limit. Landlock is
-# applied after sudo, whose setuid its no_new_privs would stop. The build user's group is the server's, for the toolchain and the build slots,
-# which are made writable to that group once they are warm; what either writes, the other can.
+# Builds run as a user of their own, so a program compiled here cannot read the server's
+# environment (PG_API_KEYS) through /proc, the server binary, nor other programs' sources. File
+# permissions alone keep them apart: App Engine's kernel has no Landlock. The server reaches that
+# user only through the root-owned wrappers sudo lets it run (build-user/): one builds, one checks
+# at start what the build user can read, one kills a build at its time limit. The build user's
+# group is the server's, for the toolchain and the build slots, so what the group may read, a
+# build may.
 ARG BUILD_USER=solpg-build
 USER root
 RUN apt-get update -qq && apt-get install -qq sudo procps && rm -rf /var/lib/apt/lists/*
@@ -155,8 +156,10 @@ RUN useradd -M -d "/home/${USER}" -u 1002 -s /usr/sbin/nologin -g "${USER}" "${B
     && mkdir -p /usr/local/libexec/solpg \
     && sed -e "s|@HOME@|/home/${USER}|" -e "s|@PATH@|${PATH}|" /tmp/build-user/build-sbf \
       > /usr/local/libexec/solpg/build-sbf \
+    && sed -e "s|@HOME@|/home/${USER}|" /tmp/build-user/check-access \
+      > /usr/local/libexec/solpg/check-access \
     && cp /tmp/build-user/kill-build /usr/local/libexec/solpg/kill-build \
-    && chmod 755 /usr/local/libexec/solpg/build-sbf /usr/local/libexec/solpg/kill-build \
+    && chmod 755 /usr/local/libexec/solpg/* \
     && sed -e "s|@USER@|${USER}|g" -e "s|@BUILD_USER@|${BUILD_USER}|g" /tmp/build-user/sudoers \
       > /etc/sudoers.d/solpg-build \
     && chmod 440 /etc/sudoers.d/solpg-build \
@@ -201,17 +204,17 @@ RUN for so in programs/target/deploy/solpg.so programs/*/target/deploy/solpg.so;
 RUN test "$(ls "${HOME}/.cache/solana")" = "$(printf '%s\n' "${PLATFORM_TOOLS_VERSION}" "${CRITERION_VERSION}" | sort)" \
     || { echo "the Solana SDK fetched tools other than the pinned ones:" >&2; ls "${HOME}/.cache/solana" >&2; exit 1; }
 
-# The build user writes into the slots, takes cargo's locks in CARGO_HOME and keeps its registry
-# caches; the toolchain binaries stay the server user's, and the home stays closed to others
-RUN chmod 750 "${HOME}" \
-    && chmod -R g+w programs "${HOME}/.cargo/registry" \
+# The build user passes through the home and programs/ without listing them, writes into the slots,
+# takes cargo's locks in CARGO_HOME and keeps its registry caches; the toolchain binaries stay the
+# server user's. The server itself closes the rest of the home at start, and opens a slot only
+# while it builds (isolation.rs)
+RUN chmod 710 "${HOME}" programs \
+    && chmod 644 programs/Cargo.toml programs/Cargo.lock \
+    && chmod -R g+w programs/[0-9]* "${HOME}/.cargo/registry" \
     && chmod g+w "${HOME}/.cargo" \
     && find "${HOME}/.cargo" -maxdepth 1 -type f -name '.*' -exec chmod g+w {} +
-# Applies Landlock for the build wrapper; root-owned like the wrappers
-COPY --from=build /build/target/release/landlock-build /usr/local/libexec/solpg/landlock-build
-# The build user reaches landlock-build through sudo: a broken wrapper or rule fails here. `--help`
-# applies no ruleset: this may build where Landlock is missing; the server checks it at startup
-RUN sudo -n -u "${BUILD_USER}" -- /usr/local/libexec/solpg/build-sbf --help
+# The build user runs the toolchain through sudo: a broken wrapper or rule fails here
+RUN sudo -n -u "${BUILD_USER}" -- /usr/local/libexec/solpg/build-sbf --version
 
 # Start server
 COPY --from=build /build/target/release/solpg-server .

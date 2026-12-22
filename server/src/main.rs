@@ -143,21 +143,21 @@ async fn main() -> Result<()> {
             "Neither PG_API_KEYS nor PG_API_KEY is set: build, deploy and unstable routes are open"
         ),
     }
-    // Fatal both ways: a server that would build without Landlock must not start, so a platform
-    // without Landlock, or an environment that lost `PG_BUILD_USER`, fails its deploy instead of
-    // serving builds that can read the server's files
+    // Fatal both ways: a server whose builds could read its files must not start, so a broken image,
+    // or an environment that lost `PG_BUILD_USER`, fails its deploy instead of serving them
     match &config.builder {
         Builder::User(user) => {
+            let closed = isolation::close_home(&std::env::current_dir()?)?;
             config
                 .builder
-                .check()
-                .map_err(|e| anyhow!("Builds cannot run under Landlock as {user}: {e}"))?;
-            info!("Builds run as {user}, under Landlock");
+                .check(&closed)
+                .map_err(|e| anyhow!("Builds cannot run safely as {user}: {e}"))?;
+            info!("Builds run as {user}, which cannot read the server's files");
         }
         Builder::Server => {
             return Err(anyhow!(
-                "PG_BUILD_USER is not set: builds would run without Landlock as the server's own \
-                 user and could read the server's files, so the server does not start"
+                "PG_BUILD_USER is not set: builds would run as the server's own user and could \
+                 read the server's files, so the server does not start"
             ))
         }
     }

@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     fs,
     io::{self, Read},
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
@@ -18,6 +18,7 @@ use regex::Regex;
 use uuid::Uuid;
 
 use crate::{
+    isolation::{self, OpenDir},
     log::{error, info, warn},
     utils::Files,
 };
@@ -80,8 +81,9 @@ fn target_args(tools_version: Option<&str>) -> Vec<&str> {
 /// No IDL is produced: Anchor 1.x builds one only by compiling and running user code
 /// (`idl-build`), which this route does not do.
 ///
-/// The compiler runs as `builder`, which for [`Builder::User`] reads only the toolchain and writes
-/// only this program's directory and its build slot.
+/// The compiler runs as `builder`. For [`Builder::User`] this program's directory and its build slot
+/// are open only while it runs. The next build in the same slot still reads the `target` this one
+/// leaves there, though not its sources.
 // TODO: Remove
 pub fn build(
     concurrency_id: usize,
@@ -119,9 +121,7 @@ pub fn build(
     let concurrency_ready_path = concurrency_path.join("ready");
     if !fs::exists(&concurrency_ready_path)? {
         info!("Initializing concurrency id {concurrency_id}");
-        fs::create_dir_all(&concurrency_path)?;
-        // A slot past the ones the image warmed: the build user writes its `target` here
-        builder.share_dir(&concurrency_path)?;
+        isolation::create_closed_dir(&concurrency_path)?;
         fs::copy(
             Path::new(PROGRAMS_DIR).join("Cargo.toml"),
             concurrency_path.join("Cargo.toml"),
@@ -147,6 +147,7 @@ pub fn build(
     };
 
     // Write files
+    isolation::create_closed_dir(&program_path)?;
     for (path, content) in files {
         let relative_path = path.trim_start_matches('/');
         let item_path = program_path.join(relative_path);
@@ -158,9 +159,6 @@ pub fn build(
         // Write file
         fs::write(item_path, content)?;
     }
-
-    // The build user writes the binary and its keypair here
-    builder.share_dir(&program_path)?;
 
     // Stamp the directory as used now: the cleanup counts its age from this build
     fs::File::open(&program_path)?.set_modified(SystemTime::now())?;
@@ -176,10 +174,12 @@ pub fn build(
         MANIFEST.replacen("default", &format!("../{program_name}"), 1),
     )?;
 
-    let mut cmd = builder.command(Some(&BuildDirs {
-        slot: &concurrency_path,
-        program: &program_path,
-    }));
+    // The build user writes its `target` into the slot, and the binary and its keypair beside the
+    // sources. Closed again when `build` returns, after the build's processes ended
+    let _open_slot = OpenDir::open(&concurrency_path)?;
+    let _open_program = OpenDir::open(&program_path)?;
+
+    let mut cmd = builder.command(Some(&concurrency_path.join("tmp")));
     cmd.args(target_args(PLATFORM_TOOLS_VERSION.as_deref()))
         .arg("--manifest-path")
         .arg(manifest_path)
@@ -205,6 +205,9 @@ pub fn build(
 /// sudoers rule that lets the server run it
 const BUILD_WRAPPER: &str = "/usr/local/libexec/solpg/build-sbf";
 
+/// The wrapper that checks what the build user can read; installed with [`BUILD_WRAPPER`]
+const CHECK_WRAPPER: &str = "/usr/local/libexec/solpg/check-access";
+
 /// The wrapper that kills a build's processes as the build user; installed with [`BUILD_WRAPPER`]
 const KILL_WRAPPER: &str = "/usr/local/libexec/solpg/kill-build";
 
@@ -214,25 +217,16 @@ const KILLED_BUILD_GRACE: Duration = Duration::from_secs(10);
 /// Who runs the compiler for a build.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Builder {
-    /// The server's own user, without Landlock: the compiler reads whatever the server can, its files
-    /// included. For local runs; the image selects [`Builder::User`].
+    /// The server's own user: the compiler reads whatever the server can, its files included. Only
+    /// tests build with it; the server refuses to start on it.
     Server,
-    /// Another user, through `sudo` and the wrappers the image installs (`server/build-user/`),
-    /// under Landlock (`src/processes/landlock_build.rs`).
+    /// Another user, through `sudo` and the wrappers the image installs (`server/build-user/`).
     ///
-    /// Landlock lets the compiler read the toolchain and write only the build's program
-    /// directory and slot, so a source that reads a file at compile time reaches nothing else:
-    /// not the server's files or `/proc` entries, nor other programs' sources. A different uid
-    /// also cannot read the server binary (mode 700) nor signal the server, and the server's
-    /// environment is closed to every user by `isolation::hide_from_builds`.
+    /// File permissions keep it from the server binary and the rest of the server's home but the
+    /// toolchain ([`isolation::close_home`]), and from every program no build is using
+    /// ([`OpenDir`]). It cannot signal the server, whose environment is closed to every user by
+    /// [`isolation::hide_from_builds`].
     User(String),
-}
-
-/// The directories one build writes: its build slot, which holds the manifest and `target`, and
-/// its program's directory, which holds the sources and receives the binary
-struct BuildDirs<'a> {
-    slot: &'a Path,
-    program: &'a Path,
 }
 
 impl Builder {
@@ -240,9 +234,9 @@ impl Builder {
     ///
     /// [`Builder::Server`]: the environment is cleared, then only the toolchain locators `PATH`
     /// and `HOME` are set back. [`Builder::User`]: cleared, then `sudo` resets it to its own
-    /// minimal set and the wrapper sets the toolchain's `PATH` and `HOME`; Landlock lets it write
-    /// `dirs`, with the slot's `tmp` as `TMPDIR`, and nothing else.
-    fn command(&self, dirs: Option<&BuildDirs>) -> Command {
+    /// minimal set and the wrapper sets the toolchain's `PATH` and `HOME`, and `tmp` as `TMPDIR`,
+    /// which keeps temporary files in the build slot, closed with it.
+    fn command(&self, tmp: Option<&Path>) -> Command {
         match self {
             Self::Server => {
                 let mut cmd = Command::new("cargo-build-sbf");
@@ -259,42 +253,31 @@ impl Builder {
                 let mut cmd = Command::new("/usr/bin/sudo");
                 cmd.env_clear()
                     .args(["-n", "-u", user, "--", BUILD_WRAPPER]);
-                if let Some(BuildDirs { slot, program }) = dirs {
-                    cmd.arg("--write")
-                        .arg(slot)
-                        .arg("--write")
-                        .arg(program)
-                        .arg("--tmp")
-                        .arg(slot.join("tmp"));
+                if let Some(tmp) = tmp {
+                    cmd.arg("--tmp").arg(tmp);
                 }
-                cmd.arg("--");
                 cmd
             }
         }
     }
 
-    /// Check at startup that builds can run as configured, so a broken image shows before the
-    /// first build fails: for [`Builder::User`], that Landlock holds on this kernel, then that
-    /// the toolchain runs under it.
-    pub fn check(&self) -> anyhow::Result<()> {
+    /// Check at startup, before the first build, that builds can run as configured: for
+    /// [`Builder::User`], that the build user can read none of the `closed` paths, this process's
+    /// environment, nor a listing of the server's home; then that the toolchain runs.
+    pub fn check(&self, closed: &[PathBuf]) -> anyhow::Result<()> {
         if let Self::User(user) = self {
             let mut cmd = Command::new("/usr/bin/sudo");
             cmd.env_clear()
-                .args(["-n", "-u", user, "--", BUILD_WRAPPER, "--check"]);
-            run_check(cmd, "the Landlock check")?;
+                .args(["-n", "-u", user, "--", CHECK_WRAPPER])
+                .arg(format!("/proc/{}/environ", std::process::id()))
+                // Closed with the home already; named so that a server run from elsewhere is too
+                .arg(std::env::current_exe()?)
+                .args(closed);
+            run_check(cmd, "the file access check")?;
         }
         let mut cmd = self.command(None);
         cmd.arg("--version");
         run_check(cmd, "`cargo-build-sbf --version`")
-    }
-
-    /// Make a directory the server created writable by the build user, which writes the binary
-    /// and its build output there.
-    fn share_dir(&self, dir: &Path) -> io::Result<()> {
-        match self {
-            Self::Server => Ok(()),
-            Self::User(_) => fs::set_permissions(dir, fs::Permissions::from_mode(0o775)),
-        }
     }
 
     /// Kill every process in the process group `group`, which a build leads.
@@ -905,12 +888,8 @@ mod tests {
     }
 
     #[test]
-    fn a_build_user_runs_landlock_build_through_sudo_with_no_server_env() {
-        let dirs = BuildDirs {
-            slot: Path::new("programs/0"),
-            program: Path::new("programs/p"),
-        };
-        let cmd = Builder::User("solpg-build".into()).command(Some(&dirs));
+    fn a_build_user_builds_through_sudo_with_no_server_env() {
+        let cmd = Builder::User("solpg-build".into()).command(Some(Path::new("programs/0/tmp")));
         assert_eq!(cmd.get_program(), "/usr/bin/sudo");
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(
@@ -921,24 +900,12 @@ mod tests {
                 "solpg-build",
                 "--",
                 BUILD_WRAPPER,
-                "--write",
-                "programs/0",
-                "--write",
-                "programs/p",
                 "--tmp",
                 "programs/0/tmp",
-                "--",
             ]
         );
         // Cleared, and nothing set back: the wrapper sets the toolchain's own
         assert_eq!(cmd.get_envs().count(), 0);
-    }
-
-    #[test]
-    fn a_build_user_without_build_dirs_may_write_nothing() {
-        let cmd = Builder::User("solpg-build".into()).command(None);
-        let args: Vec<_> = cmd.get_args().collect();
-        assert_eq!(args, ["-n", "-u", "solpg-build", "--", BUILD_WRAPPER, "--"]);
     }
 
     #[test]

@@ -31,9 +31,8 @@ RUN cargo --version
 
 # Cache deps
 COPY Cargo.* .
-# Every [[bin]] without required features needs a file here: src/main.rs and landlock-build
-RUN mkdir -p src/processes
-RUN echo "fn main() {}" > src/main.rs && cp src/main.rs src/processes/landlock_build.rs
+RUN mkdir src
+RUN echo "fn main() {}" > src/main.rs
 RUN cargo build --release
 
 # Actual build
