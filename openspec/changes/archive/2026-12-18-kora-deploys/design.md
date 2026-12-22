@@ -30,8 +30,8 @@ See [proposal.md](proposal.md) for why. What shapes the approach:
      the owner wallet appended as a read-only signer, which the plugin checks
      against the registry. A binary that outgrew the program data needs no
      extend: since SIMD-0433, active on devnet, `Upgrade` resizes the program
-     data to the new binary from the buffer's rent. `kora-deploy` still sends
-     `ExtendProgramChecked` first, which the loader no longer has (SIMD-0164
+     data to the new binary from the buffer's rent. `kora-deploy` sent
+     `ExtendProgramChecked` first until solana-foundation/kora#853, which the loader no longer has (SIMD-0164
      was closed and agave#11685 removed it), and the plugin refuses plain
      `ExtendProgram`, so the flow sends neither.
   5. a failed run closes the buffer with `close_any`, authority and recipient
@@ -52,7 +52,8 @@ See [proposal.md](proposal.md) for why. What shapes the approach:
 
 - The Kora flow reuses today's pacing helpers and progress, and leaves
   `BpfLoaderUpgradeable.loadBuffer` as it is. `processDeploy` changes only to
-  share the binary checks and to drop its extend where SIMD-0433 is active.
+  share the binary checks and to drop its extend step, which no network takes
+  any more.
 - The deployer's calls go through one object, so a new address or transport
   changes one place.
 - Every rule in `client-v2-kora-deploy` is testable without the network,

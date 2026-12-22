@@ -276,6 +276,55 @@ interface Step {
 }
 
 /**
+ * The deployer's payer, and whether the run upgrades, once the deploy is one
+ * the deployer can take: on devnet, at an id that is free or holds a program
+ * the payer is the authority of and the wallet the registered owner of, and,
+ * for a first deploy, with the program's keypair. Nothing is sent to the
+ * deployer before the network is read.
+ *
+ * @throws {StoppedError} when `signal` aborts
+ * @throws {Error} with a sentence of the spec when any of these fails
+ */
+const fetchTargetWith =
+  (deps: Pick<KoraDeployDeps, "transport" | "connection" | "wallet">) =>
+  async (
+    input: Pick<KoraDeployInput, "programId" | "programKeypair" | "signal">
+  ) => {
+    const { transport, connection, wallet } = deps;
+    const { programId: program, programKeypair, signal } = input;
+    const checkStop = () =>
+      throwIfStopped(signal, deployStoppedLine({ state: "none" }));
+
+    const network = await readEndpointNetwork(connection.rpcEndpoint);
+    if (network === "unread") {
+      throw new Error(getNetworkUnreadSentence(connection.rpcEndpoint));
+    }
+    if (network === "other") throw new Error(DEVNET_ONLY_SENTENCE);
+    checkStop();
+
+    const payer = await transport.getPayer();
+    const state = await fetchProgramStateWith(connection)(program);
+    if (state.kind === "closed") throw new Error(CLOSED_PROGRAM_SENTENCE);
+    if (state.kind === "foreign") throw new Error(FOREIGN_ACCOUNT_SENTENCE);
+
+    const isUpgrade = state.kind === "deployed";
+    if (state.kind === "deployed") {
+      if (!state.authority?.equals(payer)) {
+        throw new Error(OWN_AUTHORITY_SENTENCE);
+      }
+      const owner = await fetchRegistryOwnerWith(connection)(program);
+      if (!owner?.equals(wallet.publicKey)) throw new Error(NOT_OWNER_SENTENCE);
+    }
+    // A first deploy creates the program account, which signs; an upgrade
+    // signs with the wallet only
+    if (!isUpgrade && !programKeypair?.publicKey.equals(program)) {
+      throw new Error(getKeypairNeededSentence(program.toBase58()));
+    }
+    checkStop();
+    return { payer, isUpgrade };
+  };
+
+/**
  * Run a Kora deploy: a first deploy of a program no account holds on devnet, or
  * an upgrade of one the paymaster is the authority of.
  *
@@ -310,33 +359,7 @@ export const runKoraDeployWith =
     const stopLine = deployStoppedLine({ state: "none" });
     const checkStop = () => throwIfStopped(signal, stopLine);
 
-    // Before any request to the deployer
-    const network = await readEndpointNetwork(connection.rpcEndpoint);
-    if (network === "unread") {
-      throw new Error(getNetworkUnreadSentence(connection.rpcEndpoint));
-    }
-    if (network === "other") throw new Error(DEVNET_ONLY_SENTENCE);
-    checkStop();
-
-    const payer = await transport.getPayer();
-    const state = await fetchProgramStateWith(connection)(program);
-    if (state.kind === "closed") throw new Error(CLOSED_PROGRAM_SENTENCE);
-    if (state.kind === "foreign") throw new Error(FOREIGN_ACCOUNT_SENTENCE);
-
-    const isUpgrade = state.kind === "deployed";
-    if (state.kind === "deployed") {
-      if (!state.authority?.equals(payer)) {
-        throw new Error(OWN_AUTHORITY_SENTENCE);
-      }
-      const owner = await fetchRegistryOwnerWith(connection)(program);
-      if (!owner?.equals(wallet.publicKey)) throw new Error(NOT_OWNER_SENTENCE);
-    }
-    // A first deploy creates the program account, which signs; an upgrade
-    // signs with the wallet only
-    if (!isUpgrade && !programKeypair?.publicKey.equals(program)) {
-      throw new Error(getKeypairNeededSentence(program.toBase58()));
-    }
-    checkStop();
+    const { payer, isUpgrade } = await fetchTargetWith(deps)(input);
 
     /** The writes share a blockhash for {@link BLOCKHASH_REUSE_MS}; a transaction sent again takes a fresh one */
     let shared:

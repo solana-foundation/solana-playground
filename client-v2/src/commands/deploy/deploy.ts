@@ -28,7 +28,6 @@ import { withAirdropVia } from "../airdrop/via";
 import { isBuildRefused } from "../build/refused-build";
 import { checkWallet } from "../checks";
 import { createCmd } from "../create";
-import { additionalProgramLen } from "./additional-len";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
@@ -45,7 +44,6 @@ import {
   closeBuffersCommandFor,
   deployStoppedLine,
 } from "./stopped";
-import { canUpgradeResize } from "./upgrade-resize";
 
 const log = createLogger("commands:deploy");
 
@@ -349,7 +347,6 @@ const processDeploy = async (
     : [PgWallet.create(PgWallet.accounts[0]), wallet];
 
   const programExists = onChain.deployed;
-  const growth = additionalLenFor(onChain)(programLen);
   // Again on the run's own connection, before any send: the network can move
   // to mainnet while the pre-checks' wallet question waits (HOO-2728). Read
   // from its endpoint, so the record files under the network it went to.
@@ -360,30 +357,20 @@ const processDeploy = async (
     bufferConnection === connection ? undefined : bufferConnection.rpcEndpoint;
   const sendAndConfirmTxWithRetries =
     sendAndConfirmTxWithRetriesFor(connection);
-  const [userBalance, bufferBalance, isResizedOnUpgrade] = await Promise.all([
+  // No extend comes first: `Upgrade` resizes the program data from the
+  // buffer's rent (SIMD-0433), so the buffer's rent covers a larger binary
+  const [userBalance, bufferBalance] = await Promise.all([
     connection.getBalance(wallet.publicKey),
     connection.getMinimumBalanceForRentExemption(
       PgWeb3.BpfLoaderUpgradeableProgram.getBufferAccountSize(programLen)
     ),
-    growth > 0 ? canUpgradeResize(connection) : false,
   ]);
-  // Where `Upgrade` resizes the program data from the buffer's rent
-  // (SIMD-0433), a larger binary needs no extend first, and `ExtendProgram`
-  // goes away with SIMD-0685; a local validator older than SIMD-0433 still
-  // needs one
-  const additionalLen = isResizedOnUpgrade ? 0 : growth;
 
   // Nothing is sent yet; a stop here leaves nothing behind
   throwIfStopped(signal, deployStoppedLine({ state: "none" }));
 
-  // Get the balance required to deploy/upgrade (without fees)
   PgDeployRun.update({ upgrade: programExists });
-  const requiredBalanceWithoutFees =
-    additionalLen > 0
-      ? bufferBalance +
-        (await connection.getMinimumBalanceForRentExemption(additionalLen))
-      : bufferBalance;
-  if (userBalance < requiredBalanceWithoutFees) {
+  if (userBalance < bufferBalance) {
     throwIfNetworkChanged(connection);
     const formatBalance = (lamports: number) => {
       return PgWeb3.lamportsToSol(lamports).toFixed(2);
@@ -391,9 +378,9 @@ const processDeploy = async (
 
     const msg = `${
       programExists ? "Upgrading" : "Initial deployment"
-    } requires ${formatBalance(
-      requiredBalanceWithoutFees
-    )} SOL but you have ${formatBalance(userBalance)} SOL.\n${
+    } requires ${formatBalance(bufferBalance)} SOL but you have ${formatBalance(
+      userBalance
+    )} SOL.\n${
       programExists
         ? "This is only a temporary cost; most of the funds will be returned when the upgrade completes."
         : "This is the cost to store the program on-chain. You can reclaim the funds by closing the program later."
@@ -404,7 +391,7 @@ const processDeploy = async (
       new DeployFundingError({
         reason,
         balance: userBalance,
-        needed: requiredBalanceWithoutFees,
+        needed: bufferBalance,
         address: wallet.publicKey.toBase58(),
         cause,
       });
@@ -466,7 +453,7 @@ const processDeploy = async (
     // Request only what the deployment is missing, not the cluster's
     // full faucet default (100 SOL on localnet)
     const amount = airdropTopUp(
-      PgWeb3.lamportsToSol(requiredBalanceWithoutFees - userBalance),
+      PgWeb3.lamportsToSol(bufferBalance - userBalance),
       airdropAmount
     );
     // The questions above may have waited for an answer
@@ -517,7 +504,7 @@ const processDeploy = async (
 
   // What a standard wallet sends the Playground wallet; extra 0.1 SOL for fees
   // (doesn't have to get used)
-  const funding = requiredBalanceWithoutFees + PgWeb3.solToLamports(0.1);
+  const funding = bufferBalance + PgWeb3.solToLamports(0.1);
 
   // What the Playground wallet holds before a standard wallet sends it SOL:
   // anything over it at the end goes back (`returnLeftover`)
@@ -556,32 +543,6 @@ const processDeploy = async (
         // eslint-disable-next-line unicorn/no-null -- no approval is asked any more
         PgDeployRun.update({ approval: null });
       }
-    }
-
-    // Extend the program data account if needed.
-    //
-    // NOTE: This ideally would happen just before the upgrade, but doing so
-    // results in `Program was deployed in this block already` error.
-    if (additionalLen > 0) {
-      throwIfStopped(signal, deployStoppedLine({ state: "none" }));
-      const programPk = PgProgramInfo.pk;
-      if (!programPk) throw new Error("The program ID was not found");
-      await sendAndConfirmTxWithRetries(
-        async () => {
-          return await BpfLoaderUpgradeable.extendProgram(
-            programPk,
-            additionalLen,
-            { wallet: pgWallet, connection }
-          );
-        },
-        // Read on the run's network: the program info follows the one picked
-        async () =>
-          additionalProgramLen({
-            programLen,
-            deployed: true,
-            onChainLen: await fetchProgramDataLenOn(connection)(programPk),
-          }) <= 0
-      );
     }
 
     // Funding is done; a stop here leaves no buffer
@@ -1032,25 +993,6 @@ const processDeploy = async (
  * The length of a program's data account on `connection`, or `undefined` when
  * the program or its data account is not there
  */
-const fetchProgramDataLenOn =
-  (connection: PgWeb3.Connection) => async (programPk: PgWeb3.PublicKey) => {
-    const program = await connection.getAccountInfo(programPk);
-    if (!program) return undefined;
-    // An upgradeable program's account holds its data account's address
-    const programDataPk = new PgWeb3.PublicKey(program.data.slice(4));
-    return (await connection.getAccountInfo(programDataPk))?.data.length;
-  };
-
-/** {@link additionalProgramLen} for the program as `onChain` read it */
-const additionalLenFor =
-  (onChain: NonNullable<typeof PgProgramInfo.onChain>) =>
-  (programLen: number) =>
-    additionalProgramLen({
-      programLen,
-      deployed: onChain.deployed,
-      onChainLen: onChain.programDataLen,
-    });
-
 /**
  * Load buffer with the ability to pause, resume and cancel on demand, and to
  * stop: a stop ends the write after the chunks in flight, and answers an open
