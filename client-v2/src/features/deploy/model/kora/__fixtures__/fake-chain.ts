@@ -1,6 +1,6 @@
 // Test-only fake of devnet for the Kora flow; nothing outside tests imports this
 
-import type { Keypair } from "@solana/web3.js";
+import type { Commitment, Keypair } from "@solana/web3.js";
 import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 
 import type { KoraConnection } from "../flow";
@@ -174,14 +174,18 @@ export const fakeChainFor = (endpoint: string) => {
     getSlot: () => slot,
     getAccountInfo: (async (
       address: PublicKey,
-      read: { dataSlice?: { offset: number; length: number } } | undefined
+      read:
+        | { dataSlice?: { offset: number; length: number } }
+        | Commitment
+        | undefined
     ) => {
       const held = heldAt(address);
       // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for no account
       if (!held) return null;
-      const data = read?.dataSlice
-        ? held.data.slice(0, read.dataSlice.length)
-        : held.data;
+      const data =
+        typeof read === "object" && read.dataSlice
+          ? held.data.slice(0, read.dataSlice.length)
+          : held.data;
       return {
         owner: held.owner,
         data: Buffer.from(data),

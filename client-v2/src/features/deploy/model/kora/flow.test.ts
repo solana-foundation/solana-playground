@@ -468,6 +468,47 @@ describe("features/deploy/model/kora/flow", () => {
     });
   });
 
+  describe("client-v2-kora-deploy: Final answer lost on a lagging read", () => {
+    it("ends with the no-answer sentence and closes the buffer, taking no write for the deploy", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const lost = new KoraRefusedError("unreachable", {
+        message:
+          "The Kora paymaster did not answer. Try again, or deploy with your own SOL.",
+        cause: undefined,
+      });
+      // Once the deploy is sent, the connection's own commitment shows no
+      // buffer yet, while a confirmed read does
+      let isLagging = false;
+      const read = chain.connection.getAccountInfo;
+      chain.connection.getAccountInfo = ((address, commitment) =>
+        isLagging && commitment !== "confirmed"
+          ? // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for no account
+            Promise.resolve(null)
+          : read(address, commitment)) as typeof read;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // Lost on its way: devnet never sees it, and its blockhash runs out
+          isLagging = true;
+          chain.expireBlockhashes();
+          throw lost;
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(program, binary(2000))
+        )
+      ).rejects.toBe(lost);
+
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(chain.has(program.publicKey)).toBe(false);
+    });
+  });
+
   describe("client-v2-kora-deploy: Stopped during the wallet's approval", () => {
     it("hands nothing to the deployer, closes the buffer and ends as stopped", async () => {
       const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);

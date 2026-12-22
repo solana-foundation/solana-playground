@@ -460,8 +460,10 @@ export const runKoraDeployWith =
           // The height first: a buffer still held after it passed the expiry
           // can no longer be taken
           const height = await bounded(connection.getBlockHeight());
+          // At the history's commitment: the writes are confirmed, and a
+          // buffer read behind them would take the last write for the deploy
           const held = await bounded(
-            connection.getAccountInfo(buffer.publicKey)
+            connection.getAccountInfo(buffer.publicKey, "confirmed")
           );
           if (!held) {
             const [latest] = await bounded(
@@ -490,7 +492,7 @@ export const runKoraDeployWith =
       try {
         // A create that never landed leaves nothing to close
         const held = await withinFor(READ_LIMIT_MS)(
-          connection.getAccountInfo(buffer.publicKey)
+          connection.getAccountInfo(buffer.publicKey, "confirmed")
         );
         if (!held) return;
         // The run's stop must not cut the close short
