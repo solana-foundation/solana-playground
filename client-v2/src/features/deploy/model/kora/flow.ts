@@ -60,6 +60,10 @@ export const EXPIRED_SENTENCE =
 export const getUnconfirmedSentence = (signature: string) =>
   `The Kora paymaster sent the deploy, but devnet has not confirmed it yet: ${signature}. Look it up in the explorer before deploying again.`;
 
+/** The sentence for a create or a write whose outcome devnet did not tell: nothing was deployed */
+export const UNCONFIRMED_STEP_SENTENCE =
+  "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL.";
+
 export const ANSWER_LOST_SENTENCE =
   "The Kora paymaster may have sent the deploy, but its answer was lost and devnet did not tell in time whether it landed. Look the program up in the explorer before deploying again.";
 
@@ -409,6 +413,8 @@ export const runKoraDeployWith =
     /** Set before the create is sent: a create whose answer is lost may still land */
     let bufferMayExist = false;
     let isConsumed = false;
+    /** Set as the final transaction leaves: past this, a stop cannot undo it */
+    let handedOff: { lastValidBlockHeight: number } | undefined;
 
     /**
      * The final transaction's signature when it landed though its answer was
@@ -590,8 +596,6 @@ export const runKoraDeployWith =
             keypairs: programKeypair ? [programKeypair, buffer] : [buffer],
             isOwnerSigned: true,
           };
-      /** Set as the final transaction leaves: past this, a stop cannot undo it */
-      let handedOff: { lastValidBlockHeight: number } | undefined;
       let signature: string;
       try {
         // A stop now cannot undo what the deployer sent: wait for what it did
@@ -621,8 +625,13 @@ export const runKoraDeployWith =
       };
     } catch (e) {
       // An unconfirmed final transaction may still take the buffer: keep it
-      const mayBeConsumed = e instanceof KoraUnconfirmedError;
+      const isUnconfirmed = e instanceof KoraUnconfirmedError;
+      const mayBeConsumed = isUnconfirmed && handedOff !== undefined;
       if (bufferMayExist && !isConsumed && !mayBeConsumed) await closeBuffer();
+      // An unconfirmed create or write deployed nothing: the grant is released
+      if (isUnconfirmed && !mayBeConsumed) {
+        throw new Error(UNCONFIRMED_STEP_SENTENCE, { cause: e });
+      }
       if (signal.aborted && !(e instanceof StoppedError) && !mayBeConsumed) {
         throw new StoppedError(stopLine, { cause: e });
       }

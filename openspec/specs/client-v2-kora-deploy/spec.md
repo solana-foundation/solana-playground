@@ -149,7 +149,7 @@ Every `signAndSendTransaction` request of a Kora deploy SHALL carry, as `user_id
 
 When a Kora deploy fails or is stopped after its buffer may exist (from the send of the buffer's create on) and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success. A buffer that does not exist is not closed. A close that fails SHALL be reported to the team, with the buffer's address.
 
-A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed.
+A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed. A create or a write of which devnet tells nothing in time SHALL end the deploy with "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL.", close the buffer and settle the grant as failed.
 
 When the deployer's answer to the final deploy or upgrade is lost, the deploy SHALL find out from devnet whether it landed: a buffer gone means it landed, and the deploy SHALL succeed with the signature devnet holds for it; a buffer still held after the blockhash expired means it cannot land, and the deploy SHALL end with the no-answer sentence and close the buffer; with neither known in time, the deploy SHALL end with "The Kora paymaster may have sent the deploy, but its answer was lost and devnet did not tell in time whether it landed. Look the program up in the explorer before deploying again.", keep the buffer and settle the grant as if it landed.
 
@@ -164,6 +164,12 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 
 - **WHEN** the deployer's answer to the buffer's create is lost after the create landed, and the deploy fails
 - **THEN** the buffer is closed through the paymaster
+
+#### Scenario: Create unconfirmed
+
+- **WHEN** the buffer's create lands and devnet tells nothing of it before the wait ends
+- **THEN** the deploy ends with "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL."
+- **AND** the buffer is closed through the paymaster, and no deploy is sent
 
 #### Scenario: Expired final transaction
 

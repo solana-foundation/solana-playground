@@ -19,6 +19,7 @@ import {
   KoraUnconfirmedError,
   NOT_OWNER_SENTENCE,
   runKoraDeployWith,
+  UNCONFIRMED_STEP_SENTENCE,
 } from "./flow";
 import {
   BPF_LOADER_UPGRADEABLE_ID,
@@ -295,6 +296,41 @@ describe("features/deploy/model/kora/flow", () => {
         )
       ).rejects.toBe(lost);
 
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Create unconfirmed", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("closes the buffer and ends with a failure, not an unconfirmed deploy", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      kora.answerSendsWith(({ txBase64, number }) => {
+        chain.apply(txBase64, PAYER);
+        // The create lands, and devnet tells nothing of it while its blockhash still holds
+        if (loaderVariantsOf(txBase64).includes(0))
+          chain.forget(`sig-${number}`);
+        return `sig-${number}`;
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+      let ended: unknown;
+      const run = runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(2000))
+      ).then(
+        () => (ended = "deployed"),
+        (e: unknown) => (ended = e)
+      );
+      while (ended === undefined) await vi.advanceTimersByTimeAsync(1000);
+      await run;
+
+      expect(ended).toBeInstanceOf(Error);
+      expect(ended).not.toBeInstanceOf(KoraUnconfirmedError);
+      expect((ended as Error).message).toBe(UNCONFIRMED_STEP_SENTENCE);
+      expect(chain.variants).not.toContain(2);
       expect(chain.variants.at(-1)).toBe(5);
       expect(lines).toEqual(["Closed the unfinished buffer."]);
     });
