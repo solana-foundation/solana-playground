@@ -45,15 +45,15 @@ jobs:
   smoke:
     name: Build and deploy on the production server
     runs-on: ubuntu-latest
-    # The script's own budget (RUN_BUDGET_MS) is shorter, so it reports first
+    # The script's budgets (RUN_BUDGET_MS, CLEANUP_RESERVE_MS) end first, so it reports first
     timeout-minutes: 30
     permissions:
       contents: read
       # GCP sign-in through Workload Identity Federation, to read the server's URL
       id-token: write
     # One run at a time: two would share the smoke wallets. GitHub keeps one
-    # waiting run and a newer one replaces it, so a release's smoke can be
-    # cancelled by a later dispatch; SR-2 then reruns this workflow by hand
+    # waiting run and a newer one replaces it, so any later run, scheduled or
+    # dispatched, can cancel a release's smoke; SR-2 then reruns it by hand
     concurrency:
       group: server-smoke
       cancel-in-progress: false

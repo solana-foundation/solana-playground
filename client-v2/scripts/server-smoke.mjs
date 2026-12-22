@@ -9,11 +9,8 @@
 //   node --experimental-transform-types scripts/server-smoke.mjs
 //
 // Reads the environment (all names below), runs `solana` and `solana-keygen`
-// from PATH, and exits 1 on a failure the team must act on (`alert`: a broken
-// build or deploy, a close that strands rent, a missing keypair) or when the
-// run could not start. What `verdictOf` calls a `notice` (a cluster or the
-// server too busy or down to check, a wallet too low for a deploy, buffer rent
-// left behind, a wallet close to empty) is reported with exit 0, because a red
+// from PATH, and exits 1 on an `alert` or when the run could not start;
+// `verdictOf` decides which results alert. A `notice` exits 0, because a red
 // run for someone else's outage teaches people to ignore red runs.
 //
 // SMOKE_SERVER_URL        the build server's base URL; the workflow reads
@@ -71,8 +68,9 @@ const CLI_TIMEOUT_MS = 300_000;
 /**
  * The run's budget for building and deploying, and the reserve after it that
  * only cleanup (the closes) may spend, so a deploy that lands late is still
- * closed. Both together stay under the job's `timeout-minutes` (30): a run the
- * job timeout kills reports nothing, so the script stops first and reports
+ * closed. Both together stay under the `smoke` job's `timeout-minutes`, so the
+ * script reports its own result: a run the timeout kills gets only the
+ * workflow's generic alert
  */
 const RUN_BUDGET_MS = 16 * 60_000;
 const CLEANUP_RESERVE_MS = 4 * 60_000;

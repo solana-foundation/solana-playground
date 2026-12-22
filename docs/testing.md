@@ -1323,9 +1323,9 @@ Expect:
 ## 12. Server release smoke
 
 Run after every **Server: release** run that moves traffic ([server-release.md](server-release.md)), rollbacks
-included. The run files the checklist as an Urgent Linear issue, "Server release smoke: `<version>`"; walk it on
-production and close the issue. A client release has no checklist: its developer tests the change by hand before the
-PR merges and again on production after it merges (`client-v2/CLAUDE.md`, "Before a PR").
+included. The run files this checklist as a Linear issue; walk it on production and close the issue. A client release
+has no checklist: its developer tests the change by hand before the PR merges and again on production after it merges
+(`client-v2/CLAUDE.md`, "Before a PR").
 
 A failure in SR-2 to SR-4 is a broken core flow: post it to the critical-alerts channel as an incident, then roll back
 with an empty **Server: release** input.
@@ -1334,15 +1334,12 @@ Precondition: a browser signed in to production with GitHub, and a funded wallet
 
 ### SR-1. the new version is live
 
-- [ ] the **Server: release** run passed. Its summary names the version before and the target, and the run fails
-      unless the target holds all traffic after the move.
+- [ ] the **Server: release** run passed.
 
 ### SR-2. the server smoke job passes
 
-- [ ] the `smoke` job of the same release run passed: the new version built the Anchor template, and the binary
-      deployed to devnet and testnet and was closed again. A notice (the build server busy, a cluster down, a smoke
-      wallet low) passes the job but leaves that check undone: rerun **Server: smoke** once it is cleared. A `smoke`
-      job that was cancelled, which a later dispatch of **Server: smoke** can do, gets the same rerun.
+- [ ] the `smoke` job of the same release run passed. If it passed with a warning, or was cancelled, rerun
+      **Server: smoke** once the reason is cleared, until it passes.
 
 ### SR-3. build and deploy on production by hand
 

@@ -63,9 +63,7 @@ export const assigneeEmailFor = (assignees) => (actor) => {
     const email = map?.[actor];
     return typeof email === "string" ? email : undefined;
   } catch (e) {
-    console.warn(
-      `LINEAR_ASSIGNEES is not JSON (${e.message}); filing unassigned`
-    );
+    console.warn(`LINEAR_ASSIGNEES is not JSON (${e.name}); filing unassigned`);
     return undefined;
   }
 };
@@ -150,7 +148,7 @@ export const fileIssueWith = (linear) => async (release) => {
     assigneeId = users.users.nodes[0]?.id;
     if (!assigneeId) {
       console.warn(
-        `No Linear user has ${release.assigneeEmail}; filing unassigned`
+        `No Linear user has the email LINEAR_ASSIGNEES maps ${release.actor} to; filing unassigned`
       );
     }
   }
