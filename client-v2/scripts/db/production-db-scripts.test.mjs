@@ -51,8 +51,10 @@ const run = (script, args, env) =>
 const read = (name) => {
   try {
     return readFileSync(join(dir, name), "utf8");
-  } catch {
-    return "";
+  } catch (error) {
+    // A script that stops early writes no output or summary file, which reads as empty; any other error is a broken test
+    if (error.code === "ENOENT") return "";
+    throw error;
   }
 };
 
@@ -148,15 +150,31 @@ describe("production-db-plan.sh", () => {
   });
 });
 
-// `status`: the lines the stub dbmate prints; `applied`: the versions the
-// stub psql reads from schema_migrations, or undefined for no table;
-// `psqlFails`: every psql call exits 2, as on a dropped connection.
-const stubs = ({
+// What the stubs answer. `status`: the lines dbmate prints; `applied`: the
+// versions psql reads from schema_migrations, or NO_TABLE; the exit codes of
+// `dbmate migrate` and of every psql call.
+const NO_TABLE = undefined;
+const healthy = (status, applied) => ({
   status,
   applied,
-  migrateFails = false,
-  psqlFails = false,
-}) => {
+  migrateExit: 0,
+  psqlExit: 0,
+});
+const migrateFailing = (status, applied) => ({
+  status,
+  applied,
+  migrateExit: 3,
+  psqlExit: 0,
+});
+// Every psql call exits 2, as on a dropped connection
+const psqlFailing = (status, applied) => ({
+  status,
+  applied,
+  migrateExit: 0,
+  psqlExit: 2,
+});
+
+const stubs = ({ status, applied, migrateExit, psqlExit }) => {
   const bin = folder("bin", {});
   const log = join(dir, "dbmate.log");
   writeFileSync(join(dir, "status"), status.join("\n") + "\n");
@@ -166,16 +184,16 @@ const stubs = ({
 echo "$*" >> "${log}"
 case " $* " in
   *" status "*) cat "${join(dir, "status")}" ;;
-  *" migrate "*) ${migrateFails ? "exit 3" : "exit 0"} ;;
+  *" migrate "*) exit ${migrateExit} ;;
 esac
 `
   );
   writeFileSync(
     join(bin, "psql"),
     `#!/usr/bin/env bash
-${psqlFails ? "exit 2" : ""}
+[ ${psqlExit} = 0 ] || exit ${psqlExit}
 case "$*" in
-  *to_regclass*) echo ${applied === undefined ? "f" : "t"} ;;
+  *to_regclass*) echo ${applied === NO_TABLE ? "f" : "t"} ;;
   *) printf '%s\\n' ${(applied ?? []).join(" ")} ;;
 esac
 `
@@ -204,7 +222,7 @@ const BRANCH_RUN = {
 };
 const MASTER_RUN = { branch: "master", added: "", dryRun: "false" };
 
-const migrate = ({ files, stub, run: dispatch = BRANCH_RUN }) => {
+const migrate = ({ files, stub, run: dispatch }) => {
   const migrations = folder("migrations", files);
   const { bin, log } = stubs(stub);
   const result = run(
@@ -232,10 +250,11 @@ describe("production-db-migrate.sh", () => {
   it("applies with migrate --strict, the order dbmate accepts", () => {
     const result = migrate({
       files: FILES,
-      stub: {
-        status: ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
-        applied: ["20261105120000"],
-      },
+      stub: healthy(
+        ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
+        ["20261105120000"]
+      ),
+      run: BRANCH_RUN,
     });
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.calls, /^--no-dump-schema migrate --strict$/m);
@@ -245,10 +264,11 @@ describe("production-db-migrate.sh", () => {
   it("reports nothing to apply and does not migrate", () => {
     const result = migrate({
       files: FILES,
-      stub: {
-        status: ["[X] 20261105120000_a.sql", "[X] 20261201000000_new.sql"],
-        applied: ["20261105120000", "20261201000000"],
-      },
+      stub: healthy(
+        ["[X] 20261105120000_a.sql", "[X] 20261201000000_new.sql"],
+        ["20261105120000", "20261201000000"]
+      ),
+      run: BRANCH_RUN,
     });
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.stdout, /Nothing to apply\./);
@@ -263,10 +283,11 @@ describe("production-db-migrate.sh", () => {
     it("when production holds a version the branch lacks", () => {
       const result = migrate({
         files: FILES,
-        stub: {
-          status: ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
-          applied: ["20261105120000", "20261210000000"],
-        },
+        stub: healthy(
+          ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
+          ["20261105120000", "20261210000000"]
+        ),
+        run: BRANCH_RUN,
       });
       assert.equal(result.status, 1);
       assert.match(
@@ -283,14 +304,15 @@ describe("production-db-migrate.sh", () => {
           "20261201000000_new.sql": "",
           "20261210000000_later.sql": "",
         },
-        stub: {
-          status: [
+        stub: healthy(
+          [
             "[X] 20261105120000_a.sql",
             "[ ] 20261201000000_new.sql",
             "[X] 20261210000000_later.sql",
           ],
-          applied: ["20261105120000", "20261210000000"],
-        },
+          ["20261105120000", "20261210000000"]
+        ),
+        run: BRANCH_RUN,
       });
       assert.equal(result.status, 1);
       assert.match(
@@ -316,7 +338,8 @@ describe("production-db-migrate.sh", () => {
     it("for a branch, naming master's pending migration", () => {
       const result = migrate({
         files,
-        stub: { status, applied: ["20261105120000"] },
+        stub: healthy(status, ["20261105120000"]),
+        run: BRANCH_RUN,
       });
       assert.equal(result.status, 1);
       assert.match(
@@ -329,7 +352,7 @@ describe("production-db-migrate.sh", () => {
     it("but applied by a run for master", () => {
       const result = migrate({
         files,
-        stub: { status, applied: ["20261105120000"] },
+        stub: healthy(status, ["20261105120000"]),
         run: MASTER_RUN,
       });
       assert.equal(result.status, 0, result.stdout);
@@ -344,10 +367,10 @@ describe("production-db-migrate.sh", () => {
   it("warns that a dry run migrates nothing", () => {
     const result = migrate({
       files: FILES,
-      stub: {
-        status: ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
-        applied: ["20261105120000"],
-      },
+      stub: healthy(
+        ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
+        ["20261105120000"]
+      ),
       run: { branch: "feat", added: "20261201000000_new.sql", dryRun: "true" },
     });
     assert.equal(result.status, 0, result.stdout);
@@ -361,11 +384,11 @@ describe("production-db-migrate.sh", () => {
   it("writes the status after a failed migration and keeps its exit code", () => {
     const result = migrate({
       files: FILES,
-      stub: {
-        status: ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
-        applied: ["20261105120000"],
-        migrateFails: true,
-      },
+      stub: migrateFailing(
+        ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
+        ["20261105120000"]
+      ),
+      run: BRANCH_RUN,
     });
     assert.equal(result.status, 3);
     assert.match(result.stdout, /After:\n\[X\] 20261105120000_a\.sql/);
@@ -375,11 +398,11 @@ describe("production-db-migrate.sh", () => {
   it("stops when production's applied versions cannot be read", () => {
     const result = migrate({
       files: FILES,
-      stub: {
-        status: ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
-        applied: ["20261105120000", "20261210000000"],
-        psqlFails: true,
-      },
+      stub: psqlFailing(
+        ["[X] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
+        ["20261105120000", "20261210000000"]
+      ),
+      run: BRANCH_RUN,
     });
     assert.notEqual(result.status, 0, result.stdout);
     assert.doesNotMatch(result.calls, /migrate/);
@@ -388,9 +411,10 @@ describe("production-db-migrate.sh", () => {
   it("starts on a database dbmate has not migrated", () => {
     const result = migrate({
       files: FILES,
-      stub: {
-        status: ["[ ] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
-      },
+      stub: healthy(
+        ["[ ] 20261105120000_a.sql", "[ ] 20261201000000_new.sql"],
+        NO_TABLE
+      ),
       run: MASTER_RUN,
     });
     assert.equal(result.status, 0, result.stdout);
