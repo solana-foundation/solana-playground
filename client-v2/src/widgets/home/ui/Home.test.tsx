@@ -184,6 +184,7 @@ it("opens the Tutorials page from See all", async () => {
   await home.findByText("34 real programs");
   fireEvent.click(home.getByRole("button", { name: "See all" }));
   expect(onOpenPage.mock.calls).toEqual([["tutorials"]]);
+  expect(events("home_tile_opened")).toEqual([{ tile: "tutorials" }]);
   expect(utils.PgView.setModal).not.toHaveBeenCalled();
 });
 

@@ -41,14 +41,12 @@ const HomeComposer = ({ onAsk, banner, sendHint }: HomeComposerProps) => (
     />
     {sendHint !== undefined && (
       <MessageComposer.Start>
-        {/* `sendHint` is the signal; one line fits both reasons (signed out,
-            no key), and it says what the user must do */}
         <span className="flex items-center gap-2xs ps-xs type-body-xs text-subtle">
           <RiAlertFill
             aria-hidden
             className="size-icon-sm shrink-0 text-warning"
           />
-          Add an API key to ask an AI model
+          {sendHint}
         </span>
       </MessageComposer.Start>
     )}

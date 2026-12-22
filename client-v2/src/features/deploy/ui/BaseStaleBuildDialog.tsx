@@ -1,6 +1,8 @@
 import { Button } from "@solana/ui/button";
 import { Dialog } from "@solana/ui/dialog";
 
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
+
 export interface BaseStaleBuildDialogProps {
   open: boolean;
   /** `true` deploys the last good build; closing the dialog is `false` */
@@ -12,7 +14,10 @@ const BaseStaleBuildDialog = ({
   open,
   onAnswer,
 }: BaseStaleBuildDialogProps) => (
-  <Dialog.Root open={open} onOpenChange={(next) => !next && onAnswer(false)}>
+  <Dialog.Root
+    open={open}
+    onOpenChange={ignoreSwipe((next) => !next && onAnswer(false))}
+  >
     <Dialog.Portal>
       <Dialog.Backdrop />
       <Dialog.Popup size="sm">

@@ -2,6 +2,7 @@ import { Button } from "@solana/ui/button";
 import { Dialog } from "@solana/ui/dialog";
 
 import { AsyncButton } from "@/shared/ds/async-button";
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 interface StartOverDialogProps {
@@ -33,7 +34,7 @@ const StartOverDialog = ({
   passed = 0,
   onConfirm,
 }: StartOverDialogProps) => (
-  <Dialog.Root open={open} onOpenChange={onOpenChange}>
+  <Dialog.Root open={open} onOpenChange={ignoreSwipe(onOpenChange)}>
     <Dialog.Portal>
       <Dialog.Backdrop />
       <Dialog.Popup size="sm">

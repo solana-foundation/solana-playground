@@ -29,7 +29,7 @@ const SettingsFailed = ({ onClose }: { onClose: OnClose }) => {
       aria-label="Settings"
       className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-lg bg-page p-2xl"
     >
-      <Alert.Root tone="danger" className="max-w-[28rem]">
+      <Alert.Root tone="danger" role="alert" className="max-w-[28rem]">
         <RiErrorWarningFill aria-hidden />
         <Alert.Description>The settings could not be shown.</Alert.Description>
       </Alert.Root>

@@ -1,6 +1,8 @@
 import { Drawer } from "@solana/ui/drawer";
 import type { CSSProperties, ReactNode } from "react";
 
+import { ignoreSwipe } from "./ignore-swipe";
+
 export interface DsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -45,11 +47,7 @@ export const DsSheet = ({
   <Drawer.Root
     open={open}
     swipeDirection={side}
-    onOpenChange={(next, details) => {
-      const reason: string = details.reason;
-      if (reason === "swipe") return;
-      onOpenChange(next);
-    }}
+    onOpenChange={ignoreSwipe((next) => onOpenChange(next))}
   >
     <Drawer.Portal>
       <Drawer.Backdrop data-slot="sheet-overlay" />

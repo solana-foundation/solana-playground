@@ -144,6 +144,7 @@ const SessionItems = ({
         </Menu.Group>
         {user.login && (
           <Menu.LinkItem
+            closeOnClick
             href={githubProfileUrl(user.login)}
             target="_blank"
             rel="noopener noreferrer"
@@ -285,7 +286,7 @@ const QuestionAnswers = ({
   onCancel: () => void;
   /** The action's words, which name it */
   confirm: string;
-  /** The spinner's name while it runs */
+  /** What a screen reader hears while it runs */
   busyLabel: string;
   onConfirm: () => void;
 }) => (
@@ -319,8 +320,14 @@ const QuestionAnswers = ({
       onClick={onConfirm}
     >
       {confirm}
-      {busy && <Spinner aria-label={busyLabel} />}
+      {busy && <Spinner />}
     </Menu.Item>
+    {/* The spinner is only drawn, so this says the wait. Always here, and
+        outside the busy item, whose changes a screen reader may hold back.
+        `aria-live`, not a status role, which a menu may not hold */}
+    <span aria-live="polite" className="sr-only">
+      {busy ? busyLabel : ""}
+    </span>
   </div>
 );
 
@@ -518,6 +525,7 @@ const BaseAccountMenu = ({
           </span>
         </Menu.Item>
         <Menu.LinkItem
+          closeOnClick
           href={DOCS_URL}
           target="_blank"
           rel="noopener noreferrer"
@@ -527,6 +535,7 @@ const BaseAccountMenu = ({
           <External />
         </Menu.LinkItem>
         <Menu.LinkItem
+          closeOnClick
           href={PRIVACY_POLICY_URL}
           target="_blank"
           rel="noopener noreferrer"

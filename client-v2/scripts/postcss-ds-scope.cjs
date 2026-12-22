@@ -59,8 +59,22 @@ const subjectOf = (selector) => {
   return nodes;
 };
 
+/**
+ * The pseudo-elements CSS also takes with one colon. A production build
+ * minifies the sheet before this plugin runs, which rewrites `::before` to
+ * `:before`.
+ */
+const ONE_COLON_PSEUDO_ELEMENTS = new Set([
+  ":before",
+  ":after",
+  ":first-line",
+  ":first-letter",
+]);
+
 const isPseudoElement = (node) =>
-  node.type === "pseudo" && node.value.startsWith("::");
+  node.type === "pseudo" &&
+  (node.value.startsWith("::") ||
+    ONE_COLON_PSEUDO_ELEMENTS.has(node.value.toLowerCase()));
 
 /** `X` → `X:where(<in scope>)`, ahead of a pseudo-element if there is one */
 const scopeSubject = (selector) => {

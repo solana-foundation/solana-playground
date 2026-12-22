@@ -57,7 +57,9 @@ forms. The rules in short:
   `src/types/package-exports.d.ts`. Every entry the migration guide names is
   declared there already; an entry it does not name gets its line with its
   first import.
-- **Icons** are Remix (`@remixicon/react`), never Lucide.
+- **Icons** are Remix (`@remixicon/react`), never Lucide. The package is one
+  file holding every icon; `scripts/remix-icons-loader.cjs` splits it in the
+  build, so only the icons in use ship.
 - **No legacy UI inside a moved area**: no `@/shared/ui` components, no
   shadcn token classes (`bg-muted`, `text-muted-foreground`), no Tailwind
   defaults (`text-sm`, `rounded-lg`, `bg-zinc-800`), no styled-components.
@@ -72,13 +74,14 @@ forms. The rules in short:
 
 ## The theme
 
-`theme.config.ts` holds Playground's theme: brand `#9945FF` (Solana purple) as
-the primary, the `soft` radius (8px controls), Suisse Intl for text with
+`theme.config.ts` holds Playground's theme: brand `#7745FF` (the design
+system's purple) for accents, neutral primary buttons (near white in dark
+mode), lime for success, the `soft` radius (8px controls), Suisse Intl for text with
 Geist Mono for code, light and dark with dark as the default. After a change:
 
 ```sh
 yarn ds-theme         # rewrites generated/ from theme.config.ts; commit both
-yarn ds-theme:check   # fails while generated/ is stale; part of `yarn run check`
+yarn ds-theme:check   # fails while generated/ is stale; `yarn run check` and CI run it
 ```
 
 The mode follows the app's theme: `applyThemeMode` (`src/utils/theme/mode.ts`)

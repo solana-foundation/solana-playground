@@ -21,7 +21,12 @@ export interface BaseBackupLineProps {
 
 /** Under a deploy result: the program is tied to this browser's Playground wallet */
 const BaseBackupLine = ({ cluster, save, onDismiss }: BaseBackupLineProps) => (
-  <Alert.Root tone="info" data-slot="callout" aria-label="Keypair backup">
+  <Alert.Root
+    tone="info"
+    role="note"
+    data-slot="callout"
+    aria-label="Keypair backup"
+  >
     <KeyIcon aria-hidden />
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <Alert.Description className="type-body-sm">

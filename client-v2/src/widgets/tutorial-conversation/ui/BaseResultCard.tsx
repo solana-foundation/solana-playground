@@ -344,12 +344,17 @@ const BaseResultCard = ({
         </div>
       )}
       {open && isBusy && (
-        <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
+        <div className="flex flex-col gap-md border-t border-separator p-md">
           <p className={READ}>
             {failedBuild?.log ? `${failedBuild.log} ` : ""}Your code is
             unchanged.
           </p>
-          <Button className={primary} onClick={onRetry}>
+          <Button
+            size={ACTION_SIZE}
+            variant={ACTION_FILL}
+            className={primary}
+            onClick={onRetry}
+          >
             Try again
             {keyHint}
           </Button>

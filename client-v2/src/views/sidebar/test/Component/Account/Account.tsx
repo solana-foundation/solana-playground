@@ -115,7 +115,7 @@ const Account: FC<React.PropsWithChildren<AccountProps>> = ({
                     from outside, so it stays until that moves */}
                 <SpinnerWithBg loading={fetchOneLoading || fetchAllLoading}>
                   {fetchError ? (
-                    <Alert.Root data-slot="callout" tone="danger">
+                    <Alert.Root role="alert" data-slot="callout" tone="danger">
                       <RiErrorWarningFill aria-hidden />
                       <Alert.Description className="type-body-sm">
                         {fetchError}

@@ -27,6 +27,8 @@ export const About: FC<
         <Button
           variant="ghost"
           nativeButton={false}
+          // A link that looks like a button: it opens a page, so it keeps a link's role
+          role="link"
           render={<RouterLink to="/tutorials" />}
           startIcon={<RiArrowLeftLine />}
         >

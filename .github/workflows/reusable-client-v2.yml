@@ -295,6 +295,14 @@ jobs:
       - name: Colour literals
         run: yarn check-colors
 
+      # `generated/` is built from `theme.config.ts`, and the code colours from
+      # the theme; a stale copy would ship colours nobody chose.
+      - name: Generated theme
+        run: yarn ds-theme:check
+
+      - name: Generated code colours
+        run: yarn ds-code-colors:check
+
       # Every `src/tutorials/<slug>/tutorial.json` against its schema and
       # rules; each error prints as its JSON path.
       - name: Tutorial definitions

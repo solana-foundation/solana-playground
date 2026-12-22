@@ -205,7 +205,7 @@ const SetupBody = ({
         You don't need to do anything other than saving the keypair for future
         use. You can also choose to import an existing wallet.
       </p>
-      <Alert.Root tone="warning" className="mt-lg">
+      <Alert.Root tone="warning" role="alert" className="mt-lg">
         <RiAlertFill aria-hidden />
         <Alert.Description className="type-body-sm">
           Wallet information is stored in your browser. You are going to lose

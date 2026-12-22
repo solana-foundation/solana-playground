@@ -69,3 +69,18 @@ it("shows an image in a tool description as text, never loads it", async () => {
   ).toBeTruthy();
   expect(screen.getByText("Logo (/logo.png)")).toBeTruthy();
 });
+
+// Base UI's select reports a pick of the tool already shown as well
+it("keeps the edited arguments when the same tool is picked again", async () => {
+  vi.spyOn(PgAssistant, "mcpTools", "get").mockReturnValue({
+    docs: [{ name: "search", description: "Searches.", inputSchema: {} }],
+  });
+
+  render(<ServerConsole server={server} providerName="Anthropic" scope="" />);
+  await pickTool("search");
+  const args = screen.getByRole<HTMLTextAreaElement>("textbox");
+  fireEvent.change(args, { target: { value: '{ "query": "pda" }' } });
+
+  await pickTool("search");
+  expect(args.value).toBe('{ "query": "pda" }');
+});

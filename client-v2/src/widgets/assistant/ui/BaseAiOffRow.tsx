@@ -36,7 +36,7 @@ const REASONS: Record<
  * panel's composer, whose off row says so
  */
 export const AI_OFF_SEND_HINT: Record<AiOffReason, string | undefined> = {
-  "no-key": "Add a key to send",
+  "no-key": "Add an API key to ask an AI model",
   "signed-out": "Sign in or add a key to send",
   unreachable: undefined,
 };

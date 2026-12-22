@@ -2,6 +2,7 @@ import { Dialog } from "@solana/ui/dialog";
 import type { ReactNode } from "react";
 
 import { CopyButton } from "@/shared/ds/copy-button";
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 // TODO(B1): the design system's CodeBlock; the old kit's draws until it lands
 import {
@@ -164,7 +165,10 @@ const BaseCliDeployGuide = (p: BaseCliDeployGuideProps) => {
     programId: p.programId,
   });
   return (
-    <Dialog.Root open={p.open} onOpenChange={(open) => p.onOpenChange(open)}>
+    <Dialog.Root
+      open={p.open}
+      onOpenChange={ignoreSwipe((open) => p.onOpenChange(open))}
+    >
       <Dialog.Portal>
         <Dialog.Backdrop />
         {/* Anchor's commands make the guide taller than a short window: the

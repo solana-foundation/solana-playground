@@ -65,6 +65,7 @@ const Note: FC<NoteProps> = ({
     data-slot="callout"
     data-state={state}
     tone={tone}
+    role={tone === "danger" ? "alert" : "note"}
     className="mb-xs"
   >
     {icon}
@@ -174,6 +175,7 @@ const BaseRunCallout: FC<BaseRunCalloutProps> = ({
           data-slot="callout"
           data-state="funding"
           tone="warning"
+          role="alert"
           className="mb-xs"
         >
           <RiWallet3Fill aria-hidden />

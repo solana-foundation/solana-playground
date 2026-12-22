@@ -12,6 +12,7 @@ import { createLogger } from "@/shared/lib/logger";
 import { isInsideToast } from "@/shared/lib/toast-layer";
 
 import { AsyncButton } from "./async-button";
+import { ignoreSwipe } from "./ignore-swipe";
 
 const log = createLogger("ds:modal-frame");
 
@@ -223,13 +224,8 @@ export const BaseModalFrame = ({
   return (
     <Dialog.Root
       open
-      onOpenChange={(open, details) => {
+      onOpenChange={ignoreSwipe((open, details) => {
         if (open) return;
-        // The phone's sheet is a Base UI Drawer, which also reports a swipe
-        // down, a way to close the dialog has never had; the Dialog's types
-        // leave it out
-        const reason: string = details.reason;
-        if (reason === "swipe") return;
         // Toasts sit over dialogs; using one is not a press away from the dialog
         if (
           details.reason === "outside-press" &&
@@ -238,7 +234,7 @@ export const BaseModalFrame = ({
           return;
         }
         onDismiss();
-      }}
+      })}
     >
       <Dialog.Portal>
         <Dialog.Backdrop />

@@ -11,7 +11,7 @@ prototype's phone screens.
 
 ### Requirement: The phone shows the same conversation
 
-Below the tutorial frame's width (a viewport under 1024 px: a phone, or a
+Below the tutorial frame's width (a viewport under 1180 px: a phone, or a
 tablet, whose chat is 640 px wide and centred) a conversation tutorial SHALL
 render the same turns,
 cards, questions and order as on the desktop, from the same saved progress. A

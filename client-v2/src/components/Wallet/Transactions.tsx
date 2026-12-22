@@ -137,7 +137,7 @@ const Transactions = () => {
             <div className="flex items-center justify-center p-3xl text-subtle">
               {!loading &&
                 (error ? (
-                  <Alert.Root tone="danger">
+                  <Alert.Root tone="danger" role="alert">
                     <FrownIcon aria-hidden />
                     <Alert.Description className="type-body-sm">
                       {error}

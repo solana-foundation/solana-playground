@@ -196,8 +196,7 @@ it("says beside Send what a send needs while no model can answer", () => {
     sendHint: "Sign in or add a key to send",
   };
   const home = draw(p);
-  // `sendHint` is the signal; the one line beside Send says what to do
-  expect(home.getByText("Add an API key to ask an AI model")).toBeTruthy();
+  expect(home.getByText("Sign in or add a key to send")).toBeTruthy();
   // The box still takes the question: the panel asks for the sign-in
   fireEvent.change(home.getByRole("textbox", { name: "Ask the assistant" }), {
     target: { value: "What is a PDA?" },

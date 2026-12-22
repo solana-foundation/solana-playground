@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -79,6 +79,16 @@ describe("BaseModelMenu", () => {
     expect(
       await screen.findByRole("menuitem", { name: "Connect with a key…" })
     ).toBeTruthy();
+  });
+
+  it("closes once a model is picked", async () => {
+    const { user, onPick } = setup(shownDefault);
+    await user.click(screen.getByRole("button", { name: /GLM 5.3 Flash/ }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: /Sonnet 5.5/ })
+    );
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(options[1]);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
   it("marks only the hosted default with a no-key hint", async () => {

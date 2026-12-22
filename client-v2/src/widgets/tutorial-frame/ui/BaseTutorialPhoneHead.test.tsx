@@ -90,6 +90,14 @@ describe("BaseTutorialPhoneHead", () => {
     expect(screen.getByText("Done · 4 of 4")).toBeTruthy();
   });
 
+  // jsdom lays nothing out: the class is what anchors the hit area
+  it("holds Back's hit area to the button, off the lesson's title", () => {
+    draw({});
+    const back = screen.getByRole("button", { name: "Back to tutorials" });
+    expect(back.className).toContain("before:absolute");
+    expect(back.className).toMatch(/(^|\s)relative(\s|$)/);
+  });
+
   it("draws the step track under the bar only after Start", () => {
     const { container, rerender, props } = draw({ started: false, live: null });
     expect(container.querySelectorAll("[data-segment]")).toHaveLength(0);

@@ -162,6 +162,7 @@ export const BaseBarControls = ({
         <Menu.Positioner align="end">
           <Menu.Popup>
             <Menu.LinkItem
+              closeOnClick
               href={DOCS_URL}
               target="_blank"
               rel="noreferrer"

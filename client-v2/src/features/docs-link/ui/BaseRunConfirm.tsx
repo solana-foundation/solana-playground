@@ -5,6 +5,7 @@ import { Dialog } from "@solana/ui/dialog";
 import type { FC } from "react";
 import { useRef } from "react";
 
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 // TODO(B1): the design system's CodeBlock; the old kit's draws until it lands
 import {
   CodeBlock,
@@ -43,7 +44,10 @@ const BaseRunConfirm: FC<BaseRunConfirmProps> = ({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const hidden = link ? countHidden(link.code) : 0;
   return (
-    <Dialog.Root open={!!link} onOpenChange={(isOpen) => !isOpen && onCancel()}>
+    <Dialog.Root
+      open={!!link}
+      onOpenChange={ignoreSwipe((isOpen) => !isOpen && onCancel())}
+    >
       {link && (
         <Dialog.Portal>
           <Dialog.Backdrop />

@@ -14,7 +14,7 @@ import { beat, cardsFor, lesson, step, words } from "./hello-anchor";
  * (`tutorial-hello-anchor`): the phone half of tutorial-flow-v2 task 6.5. The
  * phone shows the same conversation in its Chat space, with the code one tap
  * away in Code, and leaves typing code to the desktop (tutorial-phone). The
- * tablet band (768 to 1023 px) draws the same layout with a centred chat and
+ * tablet band (768 to 1179 px) draws the same layout with a centred chat and
  * is not walked here.
  */
 

@@ -85,7 +85,7 @@ export function BaseEffortMenu({
               }}
             >
               {ladder.map((level) => (
-                <Menu.RadioItem key={level} value={level}>
+                <Menu.RadioItem key={level} value={level} closeOnClick>
                   <Menu.RadioItemIndicator />
                   {EFFORT_LABELS[level]}
                 </Menu.RadioItem>

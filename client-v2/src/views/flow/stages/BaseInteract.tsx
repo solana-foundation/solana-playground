@@ -219,7 +219,12 @@ const Empty = ({
       )}
       {notice && (
         <StageEmptyNotice>
-          <Alert.Root data-slot="callout" tone="danger" className="text-start">
+          <Alert.Root
+            role="alert"
+            data-slot="callout"
+            tone="danger"
+            className="text-start"
+          >
             <RiErrorWarningFill aria-hidden />
             <Alert.Description className="type-body-sm">
               {notice}
@@ -241,7 +246,7 @@ const Callouts = ({ p }: { p: BaseInteractProps }) => {
   return (
     <div className="flex max-w-[42rem] flex-col gap-md px-2xl pt-2xl">
       {p.builtAfterDeploy && (
-        <Alert.Root data-slot="callout" tone="warning">
+        <Alert.Root role="alert" data-slot="callout" tone="warning">
           <RiAlertFill aria-hidden />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Alert.Description className="type-body-sm">
@@ -261,7 +266,7 @@ const Callouts = ({ p }: { p: BaseInteractProps }) => {
         </Alert.Root>
       )}
       {p.solNeeded && (
-        <Alert.Root data-slot="callout" tone="warning">
+        <Alert.Root role="alert" data-slot="callout" tone="warning">
           <RiAlertFill aria-hidden />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Alert.Description className="type-body-sm">

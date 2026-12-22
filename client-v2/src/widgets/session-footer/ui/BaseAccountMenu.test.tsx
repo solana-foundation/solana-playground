@@ -626,3 +626,24 @@ it("says how many projects stayed after the deletion, as after a sign-out", asyn
     )
   ).toBeTruthy();
 });
+
+it("says the sign-out is running, as the spinner is only drawn", async () => {
+  await open(signedIn, vi.fn(), {
+    state: { status: "asking" },
+    onConfirm: () => new Promise<void>(() => {}),
+  });
+  // There before the wait: a screen reader reads a change, not a new region
+  const live = document.querySelector("[aria-live=polite].sr-only");
+  expect(live?.textContent).toBe("");
+  const signOut = screen.getByRole("menuitem", { name: "Sign out" });
+  await userEvent.click(signOut);
+  await waitFor(() => expect(live?.textContent).toBe("Signing out"));
+  // A busy element's changes may be held back
+  expect(signOut.contains(live)).toBe(false);
+});
+
+it("closes once a link is picked", async () => {
+  await open(view({}));
+  await userEvent.click(screen.getByRole("menuitem", { name: /^Docs/ }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+});

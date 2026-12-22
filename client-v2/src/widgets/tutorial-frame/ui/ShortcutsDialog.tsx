@@ -1,5 +1,6 @@
 import { Dialog } from "@solana/ui/dialog";
 
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 import { Kbd } from "@/shared/ds/kbd";
 
 import { SHORTCUT_GROUPS, shortcutsFor } from "../model/shortcuts";
@@ -23,7 +24,7 @@ interface ShortcutsDialogProps {
 const ShortcutsDialog = ({ open, onOpenChange, mac }: ShortcutsDialogProps) => {
   const shortcuts = shortcutsFor(mac);
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={ignoreSwipe(onOpenChange)}>
       <Dialog.Portal>
         <Dialog.Backdrop />
         <Dialog.Popup size="sm" className="md:max-w-80">

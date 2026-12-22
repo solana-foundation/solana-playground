@@ -31,6 +31,20 @@ describe("postcss-ds-scope", () => {
     );
   });
 
+  it("puts the scope ahead of a pseudo-element minified to one colon", async () => {
+    assert.equal(
+      await scope(
+        ".before\\:absolute:before,.a:hover:after,.b:first-line,.c:first-letter,:before{x:1}"
+      ),
+      `.before\\:absolute${IN}:before, .a:hover${IN}:after, .b${IN}:first-line, .c${IN}:first-letter, ${IN}:before{x:1}`
+    );
+    // A pseudo-class is part of the element it narrows
+    assert.equal(
+      await scope(".a:first-child{x:1}"),
+      `.a:first-child${IN}{x:1}`
+    );
+  });
+
   it("moves the token rules written for :root onto the scope roots", async () => {
     assert.equal(
       await scope(":root, :host { --radius-md: 12px; }"),

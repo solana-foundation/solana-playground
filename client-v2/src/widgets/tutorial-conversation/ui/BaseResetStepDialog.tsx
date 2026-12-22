@@ -1,6 +1,8 @@
 import { Button } from "@solana/ui/button";
 import { Dialog } from "@solana/ui/dialog";
 
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
+
 interface BaseResetStepDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -20,7 +22,7 @@ const BaseResetStepDialog = ({
   file,
   onConfirm,
 }: BaseResetStepDialogProps) => (
-  <Dialog.Root open={open} onOpenChange={onOpenChange}>
+  <Dialog.Root open={open} onOpenChange={ignoreSwipe(onOpenChange)}>
     <Dialog.Portal>
       <Dialog.Backdrop />
       <Dialog.Popup size="sm">

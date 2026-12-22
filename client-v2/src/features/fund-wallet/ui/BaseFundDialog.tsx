@@ -16,6 +16,7 @@ import { useState } from "react";
 
 import { networkInSentence } from "@/constants";
 import { AsyncButton } from "@/shared/ds/async-button";
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 import {
   InputGroup,
   InputGroupButton,
@@ -242,7 +243,7 @@ const BaseFundDialog = ({
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={ignoreSwipe(onOpenChange)}>
       <Dialog.Portal>
         <Dialog.Backdrop />
         <Dialog.Popup size="sm">
@@ -363,7 +364,7 @@ const BaseFundDialog = ({
               )}
 
               {payer && cluster === "mainnet" && (
-                <Alert.Root tone="warning">
+                <Alert.Root tone="warning" role="alert">
                   <RiAlertFill aria-hidden />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <Alert.Title>Mainnet uses real SOL</Alert.Title>

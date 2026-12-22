@@ -10,16 +10,18 @@ while the user wants it.
 
 ### Requirement: An editor head over the files column and the stage
 
-From 768 px wide the work area SHALL show, under the stage tabs, a 44 px
-head (`#editor-head`) that spans the files column and the stage whether the
-column is open or not, and it SHALL be the only bar over a project's work
-column: no stage bar is drawn there. While the assistant is hidden, the
+From 768 px wide the work area SHALL show, under the stage tabs' row, a
+36 px head (`#editor-head`) that spans the files column and the stage whether
+the column is open or not. The two SHALL be the only bars over a project's work
+column: no stage bar is drawn there. With nothing to hold (no tab row and no
+project name) the head SHALL take no height. While the assistant is hidden, the
 head SHALL start with the project's name, in the assistant head's type. On
 the Write stage its left part SHALL then hold the editor's tab row (`#tabs`),
 with the wallet button at its end, and right after the last tab "New file"
-(`#editor-head-new-file`, a +). Its right end SHALL hold, in this order: "Files" (`#editor-head-files`, a
-folder) and "Terminal" (`#editor-head-terminal`, `>_`), each an 18 px icon
-in a 32 px button with an 8 px radius, carrying `aria-pressed` and taking
+(`#editor-head-new-file`, a +). The right end of the stage tabs' row
+SHALL hold, on every stage and in this order: "Files" (`#editor-head-files`, a
+folder) and "Terminal" (`#editor-head-terminal`, `>_`), each an
+icon button carrying `aria-pressed` and taking
 the hover fill as its pressed state; then the project's Share button; then,
 only while the assistant is hidden, "Expand assistant"; then "More options"
 (⋯) whose menu holds "Solana documentation". "Files" reads
@@ -30,21 +32,21 @@ files column opens or closes.
 #### Scenario: The head at 1440
 
 - **WHEN** a user opens a project on a 1440 px wide window
-- **THEN** a 44 px `#editor-head` sits under the stage tabs, holds `#tabs`
-  with the open file's tab, and ends with "Files", "Terminal", "Share" and
-  "More options"; no `[data-slot="stage-bar"]` is in the work column
+- **THEN** a 36 px `#editor-head` sits under the stage tabs and holds `#tabs`
+  with the open file's tab, and the stage tabs' row ends with "Files",
+  "Terminal", "Share" and "More options"; no `[data-slot="stage-bar"]` is in the work column
 
 #### Scenario: The chat comes back from the head
 
 - **WHEN** a user clicks "Collapse assistant" in the assistant's head, then
-  "Expand assistant" in `#editor-head`
-- **THEN** the assistant hides and "Expand assistant" appears in the head
-  before "More options", then the assistant shows again and the head has no "Expand
-  assistant"
+  "Expand assistant" in the stage tabs' row
+- **THEN** the assistant hides and "Expand assistant" appears in the row
+  before "More options", then the assistant shows again and the row has no
+  "Expand assistant"
 
 #### Scenario: Nothing in the head moves
 
-- **WHEN** a user on a 1440 px wide window clicks "Files" in the head
+- **WHEN** a user on a 1440 px wide window clicks "Files"
 - **THEN** the head's left edge, its width and the toggles' positions are
   what they were before the click
 
@@ -57,7 +59,7 @@ files column opens or closes.
 #### Scenario: The head on another stage
 
 - **WHEN** a user on a 1440 px wide window picks the Build stage
-- **THEN** the head still shows "Files", "Terminal", "Share" and "More
+- **THEN** the stage tabs' row still shows "Files", "Terminal", "Share" and "More
   options", and the editor's tab row is not shown
 
 ### Requirement: Files opens and closes the tree

@@ -31,6 +31,7 @@ export const BaseFeedbackMenuItems = ({
       </Menu.Item>
     )}
     <Menu.LinkItem
+      closeOnClick
       href={GITHUB_LINKS.bug}
       target="_blank"
       rel="noopener noreferrer"

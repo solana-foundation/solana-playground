@@ -8,6 +8,7 @@ import type { FormEvent, RefObject } from "react";
 import { useRef } from "react";
 
 import { AsyncButton } from "@/shared/ds/async-button";
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import type { GithubLink } from "../lib/github-links";
@@ -67,7 +68,7 @@ export const BaseFeedbackForm = ({
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={ignoreSwipe(onOpenChange)}>
       <Dialog.Portal>
         <Dialog.Backdrop />
         <Dialog.Popup

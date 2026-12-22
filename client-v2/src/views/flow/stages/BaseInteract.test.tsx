@@ -169,6 +169,7 @@ describe("BaseInteract", () => {
         container.querySelector('[data-slot="callout"]')
       ).textContent
     ).toContain("corrupted IDL");
+    expect(screen.getByRole("alert").textContent).toContain("corrupted IDL");
   });
 
   it("a refused Anchor 1.x IDL names the reason", () => {

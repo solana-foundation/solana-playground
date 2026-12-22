@@ -8,12 +8,12 @@ Gets a first-time visitor from Home to a running example in one press, a returni
 
 ### Requirement: Home offers the example on a first visit
 
-Desktop Home SHALL show a section labelled "Try an example" above its three tiles when the browser holds no project, the session has answered, and either nobody is signed in or the signed-in account's own project list has come back empty, with the line "This program saves a number in an account and writes it to the logs." and a button "Run it" that comes before the composer in tab order. It SHALL NOT show when any project exists, or while the session is unread or its read failed (no answer within 10 s, a 5xx, a 4xx other than 401 or 404, or JSON that does not parse), since that says nothing of who is signed in. A deployment with no sign-in configured answers with a 503 that says so, and a host with no auth route answers a page or a 404; these are answers, except while a user is already known, when a page or a 404 is a proxy's and fails (nobody is signed in), not failures. Once a read has answered, a later failed one does not take the example away.
+Desktop Home SHALL show a section labelled "Try an example" under its two tiles (New project and Open a program) when the browser holds no project, the session has answered, and either nobody is signed in or the signed-in account's own project list has come back empty, with the line "This program saves a number in an account and writes it to the logs." and a button "Run it". It SHALL NOT show when any project exists, or while the session is unread or its read failed (no answer within 10 s, a 5xx, a 4xx other than 401 or 404, or JSON that does not parse), since that says nothing of who is signed in. A deployment with no sign-in configured answers with a 503 that says so, and a host with no auth route answers a page or a 404; these are answers, except while a user is already known, when a page or a 404 is a proxy's and fails (nobody is signed in), not failures. Once a read has answered, a later failed one does not take the example away.
 
 #### Scenario: First visit on desktop
 
 - **WHEN** Home opens in a browser with no project
-- **THEN** a region named "Try an example" with a "Run it" button shows above the "New project" tile
+- **THEN** a region named "Try an example" with a "Run it" button shows under the "New project" and "Open a program" tiles
 
 #### Scenario: Signed in with no projects (manual)
 
@@ -61,7 +61,7 @@ Desktop Home SHALL show a section labelled "Try an example" above its three tile
 
 ### Requirement: Home lists recent work on a return visit
 
-Desktop Home SHALL show a section labelled "Pick up where you left off" above its tiles when the browser holds a project, listing at most three: the open project first, then the rest latest added to this browser first. A press SHALL open the entry; a started tutorial opens at its page, and the open project returns to the work under Home.
+Desktop Home SHALL show a section labelled "Pick up where you left off" under its tiles when the browser holds a project, listing at most three: the open project first, then the rest latest added to this browser first. A press SHALL open the entry; a started tutorial opens at its page, and the open project returns to the work under Home.
 
 #### Scenario: Three of five (manual)
 

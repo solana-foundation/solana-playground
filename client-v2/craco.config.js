@@ -401,6 +401,13 @@ module.exports = {
           resolve: { fullySpecified: false },
         },
 
+        // One module per icon, so only the icons in use ship
+        {
+          test: /[\\/]@remixicon[\\/]react[\\/]index\.mjs$/,
+          enforce: "pre",
+          loader: require.resolve("./scripts/remix-icons-loader.cjs"),
+        },
+
         // Raw imports
         {
           test: /\.(d\.ts|raw|rs|py|md|toml)$/,

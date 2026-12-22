@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 import {
   Merge,
   MergeCount,
@@ -412,7 +413,7 @@ export const BaseConflictResolver = ({
       open
       // A stray click beside the view must not close it
       disablePointerDismissal
-      onOpenChange={(open, details) => {
+      onOpenChange={ignoreSwipe((open, details) => {
         if (open || details.reason === "outside-press") return;
         if (
           details.reason === "escape-key" &&
@@ -422,7 +423,7 @@ export const BaseConflictResolver = ({
           return;
         }
         requestClose();
-      }}
+      })}
     >
       <Dialog.Portal>
         <Dialog.Backdrop data-slot="conflict-resolver-backdrop" />

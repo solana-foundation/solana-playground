@@ -116,6 +116,7 @@ export function BaseModelMenu({
                 <Menu.RadioItem
                   key={`${option.provider}:${option.model ?? ""}`}
                   value={String(index)}
+                  closeOnClick
                 >
                   <Menu.RadioItemIndicator />
                   {/* A model id has no spaces: it breaks anywhere rather than

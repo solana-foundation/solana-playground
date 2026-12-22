@@ -135,7 +135,7 @@ test.describe("on a desktop window", () => {
 
     const region = homeRegion(page);
     await expect(
-      region.getByText("Add an API key to ask an AI model")
+      region.getByText("Sign in or add a key to send")
     ).toBeVisible();
     await expect(
       region.getByRole("textbox", { name: "Ask the assistant" })
@@ -154,13 +154,11 @@ test.describe("on a desktop window", () => {
     await page.goto("/");
     await expect(home(page)).toBeVisible();
 
-    await homeRegion(page)
-      .getByRole("button", { name: "Open a program" })
-      .click();
+    await homeRegion(page).getByRole("button", { name: "See all" }).click();
 
     await expect
       .poll(() => lineOf(lines, "home_tile_opened"))
-      .toContain("tile: programs");
+      .toContain("tile: tutorials");
   });
 });
 

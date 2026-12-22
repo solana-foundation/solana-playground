@@ -8,7 +8,7 @@ interface FallbackProps {
 }
 
 const Fallback: FC<React.PropsWithChildren<FallbackProps>> = ({ error }) => (
-  <Alert.Root tone="danger">
+  <Alert.Root tone="danger" role="alert">
     <RiEmotionUnhappyFill aria-hidden />
     <Alert.Description>
       <div>There was an unexpected error!</div>

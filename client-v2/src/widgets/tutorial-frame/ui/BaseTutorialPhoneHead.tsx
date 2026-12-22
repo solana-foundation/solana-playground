@@ -125,8 +125,9 @@ const BaseTutorialPhoneHead = ({
           icon={<RiArrowLeftLine />}
           aria-label="Back to tutorials"
           // 28 px to the eye, 48 to the finger; the left margin puts the arrow
-          // where the other pages' menu icon sits
-          className="mr-1 ml-1.5 shrink-0 before:absolute before:-inset-2"
+          // where the other pages' menu icon sits. `relative` holds the hit area
+          // to the button: without it the area covers the whole bar
+          className="relative mr-1 ml-1.5 shrink-0 before:absolute before:-inset-2"
           onClick={() => {
             setSheet(false);
             setStartOver(false);

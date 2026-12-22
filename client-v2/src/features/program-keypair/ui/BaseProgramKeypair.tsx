@@ -8,6 +8,7 @@ import { Input } from "@solana/ui/input";
 import { useEffect, useState } from "react";
 
 import { CopyButton } from "@/shared/ds/copy-button";
+import { ignoreSwipe } from "@/shared/ds/ignore-swipe";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 /** The line under the field or the drop zone after an action */
@@ -115,6 +116,7 @@ const BaseProgramKeypair = (p: BaseProgramKeypairProps) => {
             {p.mismatch && (
               <Alert.Root
                 tone="warning"
+                role="alert"
                 data-slot="callout"
                 aria-label="Program id mismatch"
               >
@@ -235,7 +237,7 @@ const BaseProgramKeypair = (p: BaseProgramKeypairProps) => {
       </Collapsible.Root>
       <Dialog.Root
         open={p.confirming && !p.held}
-        onOpenChange={(open) => !open && p.onCancelNew()}
+        onOpenChange={ignoreSwipe((open) => !open && p.onCancelNew())}
       >
         <Dialog.Portal>
           <Dialog.Backdrop />
@@ -254,7 +256,7 @@ const BaseProgramKeypair = (p: BaseProgramKeypairProps) => {
                   {p.customId && " It also removes the custom program id."}
                 </Dialog.Description>
               </Dialog.Header>
-              <Alert.Root tone="warning" data-slot="callout">
+              <Alert.Root tone="warning" role="alert" data-slot="callout">
                 <RiAlertFill aria-hidden />
                 <Alert.Description className="type-body-sm">
                   The old keypair will be lost if you don&apos;t save it.

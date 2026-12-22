@@ -64,7 +64,7 @@ const FrameworkFilter = ({ value, onChange }: FrameworkFilterProps) => {
             >
               <Menu.GroupLabel>Framework</Menu.GroupLabel>
               {FRAMEWORKS.map((f) => (
-                <Menu.RadioItem key={f.value} value={f.value}>
+                <Menu.RadioItem key={f.value} value={f.value} closeOnClick>
                   {f.label}
                   <Menu.RadioItemIndicator />
                 </Menu.RadioItem>

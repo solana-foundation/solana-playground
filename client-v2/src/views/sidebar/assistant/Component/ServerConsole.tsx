@@ -185,7 +185,10 @@ const ServerConsole = ({ server, providerName, scope }: ServerConsoleProps) => {
           <Select.Root
             value={selected ?? ""}
             onValueChange={(value) => {
-              if (typeof value === "string" && value) pick(value);
+              // Base UI also reports the tool already picked; picking it again
+              // would reset the arguments the user edited
+              if (typeof value !== "string" || value === selected) return;
+              if (value) pick(value);
             }}
           >
             <Select.Trigger
