@@ -32,7 +32,7 @@ A run that changed nothing starts neither.
 
 **Server: smoke** checks that the production build server builds a program and that the program deploys to devnet and testnet ([server-smoke.mjs](../client-v2/scripts/server-smoke.mjs)). It runs on a schedule, after each release, and by hand from **Actions → Server: smoke → Run workflow**.
 
-A red run means deploys from Playground may be broken: read the report in the run's summary or in Slack, and treat it as an incident. A green run with a warning means a check could not run: rerun **Server: smoke** once the reason the report gives is cleared. `verdictOf` in server-smoke.mjs decides which is which.
+A red run alerts and a green run with a warning is a notice. Either way, act on the report's first line, in the run's summary or in Slack: it says whether deploys may be broken, which is an incident, or what to fix first (`headingFor` in server-smoke.mjs), and the line below names the step.
 
 Fund each smoke wallet by hand with a few SOL from [faucet.solana.com](https://faucet.solana.com) or another wallet: the public RPC faucets are closed. The report says when a wallet needs more.
 

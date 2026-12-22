@@ -1338,8 +1338,8 @@ Precondition: a browser signed in to production with GitHub, and a funded wallet
 
 ### SR-2. the server smoke job passes
 
-- [ ] the `smoke` job of the same release run passed. If it passed with a warning, or was cancelled, rerun
-      **Server: smoke** once the reason is cleared, until it passes.
+- [ ] the `smoke` job of the same release run passed with no warning. If it warned, act on its report's first line
+      and rerun **Server: smoke** until a run has no warning; a cancelled job gets the same rerun.
 
 ### SR-3. build and deploy on production by hand
 

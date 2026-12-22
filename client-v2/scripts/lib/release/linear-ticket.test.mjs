@@ -44,15 +44,19 @@ const CREATED = {
 };
 
 describe("issueFor", () => {
-  test("names the version and carries the four checklist items", () => {
+  test("names the version and links the checklist, with a box per step id", () => {
     const issue = issueFor(RELEASE);
     assert.equal(issue.title, "Server release smoke: 20261217t101500");
     assert.match(
       issue.description,
       /released by @octo \(\[run\]\(https:\/\/github.com\/o\/r\/actions\/runs\/1\)\)/
     );
+    assert.match(
+      issue.description,
+      /docs\/testing\.md#12-server-release-smoke/
+    );
     for (const item of ["SR-1", "SR-2", "SR-3", "SR-4"]) {
-      assert.match(issue.description, new RegExp(`- \\[ \\] ${item}\\.`));
+      assert.match(issue.description, new RegExp(`^- \\[ \\] ${item}$`, "m"));
     }
   });
 });
@@ -163,6 +167,14 @@ describe("fileIssueWith", () => {
     });
     await assert.rejects(fileIssueWith(linear)(RELEASE), /did not create/);
   });
+
+  test("returns no link for an issue Linear filed but did not return", async () => {
+    const { linear } = linearFake({
+      Team: TEAM,
+      Create: { issueCreate: { success: true, issue: null } },
+    });
+    assert.equal(await fileIssueWith(linear)(RELEASE), undefined);
+  });
 });
 
 describe("linearWith", () => {
@@ -192,6 +204,30 @@ describe("linearWith", () => {
     assert.deepEqual(
       await linearWith(fetchImpl)("made-up-key")("query Team { x }", {}),
       { ok: 1 }
+    );
+  });
+
+  test("throws the errors Linear answers with a 200", async () => {
+    const fetchImpl = async () =>
+      new Response(
+        JSON.stringify({
+          data: null,
+          errors: [{ message: "Entity not found" }],
+        }),
+        { status: 200 }
+      );
+    await assert.rejects(
+      linearWith(fetchImpl)("made-up-key")("query Team { x }", {}),
+      /200: Entity not found/
+    );
+  });
+
+  test("throws a 200 that carries no data", async () => {
+    const fetchImpl = async () =>
+      new Response(JSON.stringify({ data: null }), { status: 200 });
+    await assert.rejects(
+      linearWith(fetchImpl)("made-up-key")("query Team { x }", {}),
+      /200: no data/
     );
   });
 

@@ -40,12 +40,10 @@ export const issueFor = (release) => {
     description: [
       `\`${release.version}\` went live, released by @${release.actor}${run}. Walk the checklist on production and close this issue; a failure in SR-2 to SR-4 is an incident: post it to the critical-alerts channel and roll back with an empty **Server: release** input.`,
       "",
-      `Steps: [docs/testing.md, "12. Server release smoke"](${CHECKLIST_DOC}).`,
+      `Each step, and what it expects: [docs/testing.md, "12. Server release smoke"](${CHECKLIST_DOC}). Tick it here once it passes.`,
       "",
-      "- [ ] SR-1. the new version is live: the release run passed",
-      "- [ ] SR-2. the server smoke job passed on devnet and testnet (the `smoke` job of the release run)",
-      "- [ ] SR-3. build and deploy to devnet by hand on production",
-      "- [ ] SR-4. Hello Anchor from the intro card to the finish card on devnet",
+      // The ids only: the doc owns what each step checks
+      ...["SR-1", "SR-2", "SR-3", "SR-4"].map((id) => `- [ ] ${id}`),
     ].join("\n"),
   };
 };
@@ -94,10 +92,11 @@ export const linearWith =
         { cause: e }
       );
     }
-    if (!response.ok || body.errors?.length) {
+    // Linear answers a refused query 200 with `errors` and `data: null`
+    if (!response.ok || body.errors?.length || !body.data) {
       const reason = body.errors?.map((e) => e.message).join("; ");
       throw new Error(
-        `Linear answered ${response.status}: ${reason ?? "no data"}`
+        `Linear answered ${response.status}: ${reason || "no data"}`
       );
     }
     return body.data;
@@ -121,7 +120,8 @@ const CREATE_MUTATION = `mutation Create($input: IssueCreateInput!) {
  * Files the release's issue.
  *
  * @param {(query: string, variables: object) => Promise<any>} linear
- * @returns {(release: { version: string, actor: string, runUrl?: string, assigneeEmail?: string }) => Promise<{ identifier: string, url: string }>}
+ * @returns {(release: { version: string, actor: string, runUrl?: string, assigneeEmail?: string }) => Promise<{ identifier: string, url: string } | undefined>}
+ *   `undefined` when Linear filed the issue but returned no link to it
  */
 export const fileIssueWith = (linear) => async (release) => {
   const teams = await linear(TEAM_QUERY, {
@@ -154,6 +154,9 @@ export const fileIssueWith = (linear) => async (release) => {
   }
 
   const { title, description } = issueFor(release);
+  // No template: the team's issue templates are Feature and Bug, and a
+  // release checklist is neither, so the project-tracking spec's template
+  // requirement does not apply; the project is set as it requires
   const input = {
     teamId: team.id,
     projectId: PROJECT_ID,
@@ -164,9 +167,11 @@ export const fileIssueWith = (linear) => async (release) => {
   };
   if (assigneeId) input.assigneeId = assigneeId;
   const created = await linear(CREATE_MUTATION, { input });
-  if (!created.issueCreate.success)
+  if (!created?.issueCreate?.success)
     throw new Error("Linear did not create the issue");
-  return created.issueCreate.issue;
+  // Filed, but Linear returned no issue to link: a failure here would invite
+  // a rerun, and a rerun files a second Urgent issue
+  return created.issueCreate.issue ?? undefined;
 };
 
 const isMain = () => {
@@ -201,7 +206,11 @@ if (isMain()) {
       runUrl,
       assigneeEmail: assigneeEmailFor(env.LINEAR_ASSIGNEES)(actor),
     });
-    summary(`Release checklist: [${issue.identifier}](${issue.url})`);
+    summary(
+      issue
+        ? `Release checklist: [${issue.identifier}](${issue.url})`
+        : "Release checklist: filed, but Linear returned no link; find it in the project, do not rerun"
+    );
   } catch (e) {
     console.error(`::error::The release checklist was not filed: ${e.message}`);
     process.exitCode = 1;

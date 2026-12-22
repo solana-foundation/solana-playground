@@ -78,6 +78,7 @@ jobs:
             .github/actions/gcp-auth
             client-v2/.nvmrc
             client-v2/scripts/server-smoke.mjs
+            client-v2/src/commands/build/compile-failed.mjs
             client-v2/src/entities/cluster/model/endpoint.ts
             client-v2/src/frameworks/anchor/files/src/lib.rs
             server/Dockerfile
@@ -168,7 +169,7 @@ jobs:
             exit 0
           fi
           jq -n --arg channel "$SLACK_ALERTS_CHANNEL" \
-            --arg text "Server smoke did not finish: a setup step failed, or the run crashed, timed out or was cancelled."$'\n'"Run: $RUN_URL" \
+            --arg text "Server smoke did not finish or report: a setup step failed, the run crashed, timed out or was cancelled, or its report did not reach Slack."$'\n'"Run: $RUN_URL" \
             '{channel: $channel, text: $text}' |
             curl -sS --max-time 20 https://slack.com/api/chat.postMessage \
               -H "authorization: Bearer $SLACK_BOT_TOKEN" \
