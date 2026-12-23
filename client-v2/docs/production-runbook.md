@@ -601,6 +601,8 @@ OIDC.
    ```
 
    If none does, grant `roles/appengine.deployer` with the command above, after checking that role the same way.
+   Grant it only once the `playground-server` environment admits `master` alone and holds the GCP secrets (#201): until
+   then a workflow on any branch can sign in with `GCP_KEY`, and so could delete a version.
 
    **When `<SERVER_PROJECT_ID>` is `<PROJECT_ID>`**, the account must hold no role that reaches Cloud SQL, because
    item 3 lets every workflow run on `master` act as it: no `roles/editor`, `roles/owner` or `roles/cloudsql.*`
@@ -784,6 +786,7 @@ version is the tag with dots as dashes (`1.2.3` → `1-2-3`). Nothing moves traf
 
 - **See the versions, or delete a stale one:** **Actions → Server: delete version → Run workflow**, on `master`. An
   empty `version` lists every version with its traffic and status; a named one is deleted, unless it receives traffic
+  or is the last one to roll back to
   ([Listing and deleting versions](../../docs/server-release.md#listing-and-deleting-versions)). A failed
   **Server: deploy** run shows the same list in its summary.
 

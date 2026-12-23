@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version or tag to delete, such as v1.1.2. One that receives traffic is refused. Empty only lists the versions.
+        description: Version or tag to delete, such as v1.1.2. One that receives traffic, or is the last one to roll back to, is refused. Empty only lists the versions.
         required: false
         type: string
 
@@ -35,10 +35,13 @@ jobs:
     needs: check_branch
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # server-release.yml's group: no release or rollback can give a version traffic between the check and the delete
+    # Not server-release.yml's group: GitHub keeps one waiting run per group, so a delete there could replace a waiting rollback.
+    # App Engine's own refusal covers traffic a release moves between the check and the delete
     concurrency:
-      group: server-release
+      group: server-delete-version
       cancel-in-progress: false
+    # Its settings, not this file, limit it to master
+    environment: playground-server
     permissions:
       contents: read
       id-token: write
@@ -70,7 +73,7 @@ jobs:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: node client-v2/scripts/lib/release/resolve-target.mjs delete < "$RUNNER_TEMP/versions.json" >> "$GITHUB_OUTPUT"
 
-      # App Engine itself refuses to delete a version with traffic, which covers traffic moved in the console since the check
+      # App Engine itself refuses to delete a version with traffic, which covers traffic moved by a release or in the console since the check
       - name: Delete the version
         if: inputs.version != ''
         env:

@@ -17,13 +17,23 @@ deploy can also run again on an existing tag, where the version it leaves may be
 with a small share of a split is safe. A list in which no version has traffic refuses every delete, since it does
 not say which version is live.
 
-**One concurrency group with Server: release.** No release can give a version traffic between the check and the
-delete. Traffic moved in the console can, and App Engine's own refusal covers that.
+**A concurrency group of its own.** GitHub keeps one waiting run per group, so in the group of **Server: release** a
+delete could replace a waiting rollback, or make it wait. A release can therefore move traffic between the check and
+the delete, as the console can; App Engine's own refusal covers both. A release whose target was just deleted fails.
+
+**The last version to roll back to stays, not the next one.** Refusing whichever version an empty-input rollback would
+choose would keep a broken one there for good, and removing those is what the workflow is for. The list does not say
+which versions were ever live, so keeping the right one is still the maintainer's choice.
+
+**The job runs in the `playground-server` environment.** The branch check in the workflow only fails early: a branch can
+edit its own copy. The environment limits the job to `master` once #201's settings protect it and hold the GCP secrets;
+until then GitHub creates it unprotected and the job reads the repository secrets.
 
 **The list tolerates incomplete records, the choice does not.** A half-made version is what the reader of the list
 looks for, so a missing field shows as `?`. Choosing a version to delete still refuses a list it cannot fully read.
 
 ## Risks
 
-- GitHub keeps one waiting run per group: a newer delete or release replaces a waiting one. The replaced run shows as
-  cancelled.
+- GitHub keeps one waiting run per group: a newer delete replaces a waiting one, which shows as cancelled.
+- Until #201's settings are in place, a workflow on any branch can sign in with `GCP_KEY`, so granting
+  `appengine.versions.delete` before then gives every branch the delete.

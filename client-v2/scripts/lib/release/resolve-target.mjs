@@ -50,6 +50,16 @@ function findVersion(label, list) {
   return named;
 }
 
+/** The versions an empty-input rollback can choose from, the one it takes first */
+function getRollbackTargets(live, list) {
+  return list
+    .filter(
+      ({ status, createdAt }) =>
+        status === "SERVING" && createdAt < live.createdAt
+    )
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
 /**
  * Picks the version to send all traffic to: the requested one, or with none requested, the newest serving version created before
  * the live one. `current` is undefined when no single version holds all traffic. The list does not say which versions were ever live, so a
@@ -76,12 +86,7 @@ export function selectTarget(requested, versions) {
   if (!live) {
     throw new Error("Traffic is split between versions; name a version");
   }
-  const previous = list
-    .filter(
-      ({ status, createdAt }) =>
-        status === "SERVING" && createdAt < live.createdAt
-    )
-    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const [previous] = getRollbackTargets(live, list);
   if (!previous) {
     throw new Error(
       `Nothing to roll back to: no serving version before "${live.id}"`
@@ -116,7 +121,8 @@ export function describeTraffic(versions) {
 
 /**
  * Picks the version to delete. Refuses one with any traffic, and refuses every version while the list shows no traffic at all: a
- * service always has a live version, so such a list does not say which one it is.
+ * service always has a live version, so such a list does not say which one it is. Refuses the last version an empty-input rollback can
+ * choose, but not one of several: the newest of them may be the broken one that has to go. Split traffic has no such rollback to keep.
  * @param {string} requested a version label or git tag
  * @param {unknown[]} versions `gcloud app versions list --format=json`
  * @returns {string} the label of the version to delete
@@ -134,6 +140,13 @@ export function selectDeletion(requested, versions) {
   if (!list.some(({ split }) => split > 0)) {
     throw new Error(
       "No version in the list receives traffic, so the live one is unknown; nothing deleted"
+    );
+  }
+  const live = list.find(({ split }) => split >= ALL_TRAFFIC);
+  const targets = live ? getRollbackTargets(live, list) : [];
+  if (targets.length === 1 && targets[0].id === label) {
+    throw new Error(
+      `Version "${label}" is the only one to roll back to from "${live.id}"; nothing deleted`
     );
   }
   return label;

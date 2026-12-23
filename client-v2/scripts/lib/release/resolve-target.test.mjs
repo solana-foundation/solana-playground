@@ -331,15 +331,50 @@ describe("server-release: A version without traffic is named", () => {
   });
 
   it("prints it as the step's output", () => {
-    const { status, stdout } = run("delete", { REQUESTED_VERSION: "a" });
+    const { status, stdout } = run("delete", { REQUESTED_VERSION: "c" });
     assert.equal(status, 0);
-    assert.equal(stdout, "target=a\n");
+    assert.equal(stdout, "target=c\n");
   });
 });
 
 test("server-release: A stale version is named by its tag", () => {
-  const list = [parked("v1-1-2", 1), live("v1-1-3", 2)];
+  const list = [parked("v1-1-1", 1), parked("v1-1-2", 2), live("v1-1-3", 3)];
   assert.equal(selectDeletion("v1.1.2", list), "v1-1-2");
+});
+
+describe("server-release: The last version to roll back to is named", () => {
+  it("refuses it, whatever stopped or newer versions remain", () => {
+    const list = [
+      stopped("a", 1),
+      parked("b", 2),
+      live("c", 3),
+      parked("d", 4),
+    ];
+    assert.throws(
+      () => selectDeletion("b", list),
+      /"b" is the only one to roll back to from "c"/
+    );
+  });
+
+  it("exits 1 and prints no target", () => {
+    const { status, stdout, stderr } = run("delete", {
+      REQUESTED_VERSION: "a",
+    });
+    assert.equal(status, 1);
+    assert.equal(stdout, "");
+    assert.match(stderr, /^::error::Version "a" is the only one/);
+  });
+});
+
+test("server-release: One of several versions to roll back to is named", () => {
+  const list = [parked("a", 1), parked("b", 2), live("c", 3)];
+  assert.equal(selectDeletion("b", list), "b");
+  assert.equal(selectDeletion("a", list), "a");
+});
+
+test("deletes a version without traffic while traffic is split", () => {
+  const list = [parked("a", 1), half("b", 2), half("c", 3)];
+  assert.equal(selectDeletion("a", list), "a");
 });
 
 describe("server-release: The named version receives traffic", () => {
