@@ -3,7 +3,8 @@
 # builds run as the build user and work, a second build reuses the slot, sources that read a file at
 # compile time get a permission error for the server's files and for another program's sources,
 # neither user can read the server's environment or binary, the kill wrapper stops the build user's
-# processes, and a server whose home holds a file a build can read does not start.
+# processes, and a server whose home holds a file a build can read, or that runs outside its home,
+# does not start.
 # App Engine's kernel has no Landlock, so the container is denied it too: nothing here may pass
 # because of it.
 # Usage: probe.sh <image>, on host port $PROBE_PORT (8080 unless set). CI's `Image server` job runs it.
@@ -112,6 +113,24 @@ for user in solpg solpg-build; do
 done
 ! as solpg-build cat solpg-server >/dev/null 2>&1 || fail "the build user can read the server binary"
 
+# The build user reads every crate, or a build that compiles its dependencies fails, and changes none
+unreadable=$(as solpg-build find .cargo/registry ! -readable) || fail "cannot search the crates"
+[ -z "$unreadable" ] || fail "the build user cannot read $unreadable"
+writable=$(as solpg-build find .cargo -writable ! -name '.global-cache' ! -name '.package-cache*' ! -type l) || fail "cannot search .cargo"
+[ -z "$writable" ] || fail "the build user can write $writable"
+
+# The build wrapper empties a slot's tmp and nothing else
+for tmp in programs programs/0 programs//tmp programs/0/../tmp /home/solpg/programs/0/tmp programs/0/tmp/; do
+  output=$(as solpg sudo -n -u solpg-build -- /usr/local/libexec/solpg/build-sbf --tmp "$tmp" --version 2>&1) &&
+    fail "build-sbf took $tmp as a slot's tmp"
+  grep -q 'must be programs/<slot>/tmp' <<<"$output" || fail "build-sbf refused $tmp for another reason: $output"
+done
+
+# A FIFO the build user can read is refused, not waited on
+as solpg mkfifo -m 644 fifo
+output=$(as solpg-build timeout 10 /usr/local/libexec/solpg/check-access /home/solpg/fifo 2>&1) && fail "check-access passed a readable FIFO"
+grep -q 'can read: /home/solpg/fifo' <<<"$output" || fail "check-access did not name the FIFO: $output"
+
 # The server reaches the build user through the wrappers sudoers lists only, and the kill wrapper works
 ! as solpg sudo -n -u solpg-build -- /bin/sh -c true 2>/dev/null || fail "sudo lets the server run any command"
 as solpg-build setsid sleep 300 &
@@ -131,5 +150,10 @@ refused=$(docker run --rm -u root --entrypoint sh "$image" -c \
   'echo x >left-open && exec setpriv --reuid solpg --regid solpg --clear-groups timeout 30 ./solpg-server' 2>&1) &&
   fail "the server started beside a file a build can read"
 grep -q 'the build user can read: /home/solpg/left-open' <<<"$refused" || fail "the server stopped for another reason: $refused"
+
+# Outside its home it would close the wrong directory
+refused=$(docker run --rm -w /tmp --entrypoint timeout "$image" 30 /home/solpg/solpg-server 2>&1) &&
+  fail "the server started outside its home"
+grep -q 'the server runs in /tmp, not in its home' <<<"$refused" || fail "the server stopped for another reason: $refused"
 
 echo "builds are kept from the server"

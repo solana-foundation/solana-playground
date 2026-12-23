@@ -83,12 +83,12 @@ jobs:
           credentials_json: ${{ secrets.GCP_KEY }}
           project_id: ${{ secrets.PROJECT_ID }}
 
-      # App Engine gives a version only the variables of its own app.yaml, so the keys go into the runner's copy on every deploy
+      # App Engine gives a version only the variables of its own app.yaml, so every deploy adds the keys, to a copy outside server/: gcloud uploads that folder, and fails on a .gcloudignore that lists app.yaml
       - name: Add the API keys from Secret Manager
         env:
           VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
           KEYS_SECRET: ${{ vars.BUILD_SERVER_API_KEYS_SECRET || 'PG_API_KEYS' }}
-        run: client-v2/scripts/lib/release/api-keys.sh add server/app.yaml "$VERSION_TAG" "$KEYS_SECRET"
+        run: client-v2/scripts/lib/release/api-keys.sh add server/app.yaml "$RUNNER_TEMP/keyed-app.yaml" "$VERSION_TAG" "$KEYS_SECRET"
 
       - name: Deploy to App Engine with specific version (no promote)
         working-directory: server
@@ -98,7 +98,9 @@ jobs:
           # Rust release build alone is ~6m; full image build runs ~10.5m, past
           # the 600s Cloud Build default. Raise the cap so the image can be pushed.
           gcloud config set app/cloud_build_timeout 1800
-          gcloud app deploy app.yaml \
+          keyed="$RUNNER_TEMP/keyed-app.yaml"
+          [ -f "$keyed" ] || keyed=
+          gcloud app deploy app.yaml ${keyed:+--appyaml="$keyed"} \
             --version="$VERSION_TAG" \
             --no-promote \
             --quiet

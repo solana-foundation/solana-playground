@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # The API keys of a build server version, as cicd.yml deploys it (docs/server-release.md).
-# Usage: api-keys.sh add <app.yaml> <version> <secret>   the secret's keys into <app.yaml>, as PG_API_KEYS
-#        api-keys.sh report <version>                    whether the deployed version has keys
+# Usage: api-keys.sh add <app.yaml> <keyed> <version> <secret>
+#          writes <keyed>: <app.yaml> with the secret's keys, as PG_API_KEYS; no file without keys
+#        api-keys.sh report <version>
+#          says whether the deployed version has keys
 # Needs a signed-in gcloud, and jq.
 set -euo pipefail
 
 service=playground-server
 
-# What App Engine says of the version: `keys`, `no-keys` or `absent`. Fails when it does not answer.
+# Asks the list first: `describe` fails alike for a version that does not exist and for no answer
 keys_of() {
   local versions listed described
   versions=$(gcloud app versions list --service="$service" --format=json) || return
@@ -39,7 +41,7 @@ without_keys() {
 }
 
 add() {
-  local app_yaml=$1 version=$2 secret=$3 key line
+  local app_yaml=$1 keyed=$2 version=$3 secret=$4 key line
   if ! PG_API_KEYS=$(gcloud secrets versions access latest --secret="$secret"); then
     without_keys "Cannot read the secret $secret from Secret Manager."
   fi
@@ -54,8 +56,7 @@ add() {
   # A JSON string is a YAML one
   line=$(jq -rn '"  PG_API_KEYS: " + (env.PG_API_KEYS | tojson)')
   LINE=$line awk '{ print } /^env_variables:/ { print ENVIRON["LINE"]; added = 1 } END { exit !added }' \
-    "$app_yaml" >"$app_yaml.keyed"
-  mv "$app_yaml.keyed" "$app_yaml"
+    "$app_yaml" >"$keyed"
 }
 
 report() {
@@ -67,6 +68,7 @@ report() {
       return
       ;;
     no-keys) message="$version is deployed without API keys: its build and deploy routes are open. Do not release it." ;;
+    absent) message="App Engine holds no version $version, so nothing was deployed under that name." ;;
     *) message="App Engine does not say whether $version has API keys. Do not release it before you know." ;;
   esac
   echo "::error::$message"
@@ -74,6 +76,6 @@ report() {
 }
 
 case "${1:-}:$#" in
-  add:4 | report:2) "$@" ;;
-  *) echo "usage: api-keys.sh add <app.yaml> <version> <secret> | report <version>" >&2; exit 2 ;;
+  add:5 | report:2) "$@" ;;
+  *) echo "usage: api-keys.sh add <app.yaml> <keyed> <version> <secret> | report <version>" >&2; exit 2 ;;
 esac

@@ -11,6 +11,7 @@ use std::{
     io,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
+    process,
     sync::{LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
@@ -129,7 +130,8 @@ fn open_dirs() -> MutexGuard<'static, HashMap<PathBuf, usize>> {
 }
 
 /// A directory the build user may read and write until this is dropped; the last holder's drop
-/// closes it, so no build reads it until one opens it again.
+/// closes it, so no build reads it until one opens it again. The server exits if it cannot: every
+/// later build could read the directory, and the next start closes it or refuses to serve.
 ///
 /// All builds run as one user: while this is held, another running build can read the directory.
 pub struct OpenDir(PathBuf);
@@ -154,8 +156,17 @@ impl Drop for OpenDir {
             }
             dirs.remove(&self.0);
         }
-        if let Err(e) = fs::set_permissions(&self.0, Permissions::from_mode(CLOSED)) {
-            error!("Failed to close {} after its build: {e}", self.0.display());
+        match fs::set_permissions(&self.0, Permissions::from_mode(CLOSED)) {
+            Ok(()) => {}
+            // Nothing left to read
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                error!(
+                    "Failed to close {} after its build, so the server exits: {e}",
+                    self.0.display()
+                );
+                process::exit(1);
+            }
         }
     }
 }
@@ -247,6 +258,37 @@ mod tests {
         assert_eq!(mode(&dir), CLOSED);
 
         fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_server_exits_when_a_dir_cannot_be_closed() {
+        const IN_CHILD: &str = "SOLPG_TEST_CLOSE_FAILS";
+        if std::env::var_os(IN_CHILD).is_some() {
+            // Beneath a file, so the mode change fails for every user, root included
+            drop(OpenDir(PathBuf::from("/dev/null/slot")));
+            return;
+        }
+
+        // The exit would end this test binary, so it happens in another run of it
+        let output = process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "isolation::tests::the_server_exits_when_a_dir_cannot_be_closed",
+            ])
+            .env(IN_CHILD, "1")
+            .output()
+            .unwrap();
+
+        // A test that returned would be 0, and one that panicked 101
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+    }
+
+    #[test]
+    fn a_dir_removed_during_its_build_does_not_stop_the_server() {
+        let dir = test_dir();
+        let open = OpenDir::open(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        drop(open);
     }
 
     #[cfg(target_os = "linux")]

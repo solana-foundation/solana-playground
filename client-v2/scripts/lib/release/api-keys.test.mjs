@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./api-keys.sh", import.meta.url));
+const CICD = fileURLToPath(
+  new URL("../../../../.github/workflows/cicd.yml", import.meta.url)
+);
 const APP_YAML = `service: playground-server\nenv_variables:\n  PG_BUILD_CONCURRENCY: "10"\nresources:\n  cpu: 12\n`;
 const KEYED = ["PG_API_KEYS", "PG_API_KEY"].map((name) => ({
   envVariables: { [name]: "made-up" },
@@ -40,12 +43,13 @@ esac
     { mode: 0o755 }
   );
   const appYaml = join(dir, "app.yaml");
+  const keyed = join(dir, "keyed-app.yaml");
   const summary = join(dir, "summary");
   writeFileSync(appYaml, APP_YAML);
   writeFileSync(summary, "");
   const { status, stdout, stderr } = spawnSync(
     "bash",
-    [SCRIPT].concat(args(appYaml)),
+    [SCRIPT].concat(args(appYaml, keyed)),
     {
       encoding: "utf8",
       env: {
@@ -59,21 +63,28 @@ esac
     stdout,
     output: stdout + stderr,
     appYaml: readFileSync(appYaml, "utf8"),
+    keyed: existsSync(keyed) ? readFileSync(keyed, "utf8") : undefined,
     summary: readFileSync(summary, "utf8"),
   };
 }
 const add = (secret, appEngine) =>
-  run((appYaml) => ["add", appYaml, "1-2-3", "PG_API_KEYS"], secret, appEngine);
+  run(
+    (appYaml, keyed) => ["add", appYaml, keyed, "1-2-3", "PG_API_KEYS"],
+    secret,
+    appEngine
+  );
 const report = (appEngine) =>
   run(() => ["report", "1-2-3"], undefined, appEngine);
 
 const NO_KEYS = { missing: undefined, empty: "", separators: " ,\n" };
 
 test("server-release: The secret holds keys", () => {
-  const { status, output, appYaml } = add('key-a,k"ey-b', ABSENT);
+  const { status, output, appYaml, keyed } = add('key-a,k"ey-b', ABSENT);
   assert.equal(status, 0);
+  // The file gcloud uploads with the source stays without keys
+  assert.equal(appYaml, APP_YAML);
   assert.equal(
-    appYaml,
+    keyed,
     APP_YAML.replace(
       "env_variables:\n",
       'env_variables:\n  PG_API_KEYS: "key-a,k\\"ey-b"\n'
@@ -86,10 +97,10 @@ test("server-release: The secret holds keys", () => {
 test("server-release: No keys to pass", () => {
   for (const [name, secret] of Object.entries(NO_KEYS)) {
     for (const version of [ABSENT, holds(KEYLESS)]) {
-      const { status, stdout, appYaml } = add(secret, version);
+      const { status, stdout, keyed } = add(secret, version);
       assert.equal(status, 0, name);
       assert.match(stdout, /^::error::.*1-2-3 gets no API keys/, name);
-      assert.equal(appYaml, APP_YAML, name);
+      assert.equal(keyed, undefined, name);
     }
   }
 });
@@ -142,6 +153,31 @@ test("server-release: The deployed version has no keys", () => {
     summary,
     /1-2-3 is deployed without API keys.*Do not release it/
   );
+});
+
+test("report says so when the version is not there", () => {
+  const { status, stdout } = report(ABSENT);
+  assert.equal(status, 0);
+  assert.match(stdout, /^::error::App Engine holds no version 1-2-3/);
+});
+
+test("cicd.yml deploys with the keys it added, from outside the uploaded folder", () => {
+  const steps = readFileSync(CICD, "utf8").split(/^ {6}- /m);
+  const indexOf = (text) => steps.findIndex((step) => step.includes(text));
+  const addKeys = indexOf(
+    'api-keys.sh add server/app.yaml "$RUNNER_TEMP/keyed-app.yaml" '
+  );
+  const deploy = indexOf("gcloud app deploy app.yaml ");
+  assert.ok(
+    addKeys > 0 && addKeys < deploy,
+    `keys ${addKeys}, deploy ${deploy}`
+  );
+  assert.match(steps[deploy], /^ {8}working-directory: server$/m);
+  assert.match(steps[deploy], /keyed="\$RUNNER_TEMP\/keyed-app\.yaml"/);
+  assert.match(steps[deploy], /\$\{keyed:\+--appyaml="\$keyed"\}/);
+  // Either would let the deploy run after the step failed, or without it
+  assert.doesNotMatch(steps[addKeys], /^ {8}(continue-on-error|if):/m);
+  assert.doesNotMatch(steps[deploy], /^ {8}if:/m);
 });
 
 test("server-release: The deployed version cannot be read", () => {

@@ -152,7 +152,7 @@ USER root
 RUN apt-get update -qq && apt-get install -qq sudo procps && rm -rf /var/lib/apt/lists/*
 COPY build-user /tmp/build-user
 RUN useradd -M -d "/home/${USER}" -u 1002 -s /usr/sbin/nologin -g "${USER}" "${BUILD_USER}" \
-    && test -x /usr/bin/sudo && test -x /usr/bin/kill && test -x /usr/bin/pgrep \
+    && test -x /usr/bin/sudo && test -x /usr/bin/kill && test -x /usr/bin/pgrep && test -x /usr/bin/setpriv \
     && mkdir -p /usr/local/libexec/solpg \
     && sed -e "s|@HOME@|/home/${USER}|" -e "s|@PATH@|${PATH}|" /tmp/build-user/build-sbf \
       > /usr/local/libexec/solpg/build-sbf \
@@ -204,14 +204,15 @@ RUN for so in programs/target/deploy/solpg.so programs/*/target/deploy/solpg.so;
 RUN test "$(ls "${HOME}/.cache/solana")" = "$(printf '%s\n' "${PLATFORM_TOOLS_VERSION}" "${CRITERION_VERSION}" | sort)" \
     || { echo "the Solana SDK fetched tools other than the pinned ones:" >&2; ls "${HOME}/.cache/solana" >&2; exit 1; }
 
-# The build user passes through the home and programs/ without listing them, writes into the slots,
-# takes cargo's locks in CARGO_HOME and keeps its registry caches; the toolchain binaries stay the
-# server user's. The server itself closes the rest of the home at start, and opens a slot only
-# while it builds (isolation.rs)
+# The build user passes through the home and programs/ without listing them, writes into the slots
+# and takes cargo's locks in CARGO_HOME. The rest of CARGO_HOME it only reads, all of it: a crate may
+# ship files only their owner can read, which would fail a build that compiles its dependencies. The
+# server itself closes the rest of the home at start, and opens a slot only while it builds
+# (isolation.rs)
 RUN chmod 710 "${HOME}" programs \
     && chmod 644 programs/Cargo.toml programs/Cargo.lock \
-    && chmod -R g+w programs/[0-9]* "${HOME}/.cargo/registry" \
-    && chmod g+w "${HOME}/.cargo" \
+    && chmod -R g+w programs/[0-9]* \
+    && chmod -R g+rX "${HOME}/.cargo/registry" \
     && find "${HOME}/.cargo" -maxdepth 1 -type f -name '.*' -exec chmod g+w {} +
 # The build user runs the toolchain through sudo: a broken wrapper or rule fails here
 RUN sudo -n -u "${BUILD_USER}" -- /usr/local/libexec/solpg/build-sbf --version

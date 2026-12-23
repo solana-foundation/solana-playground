@@ -1,9 +1,11 @@
 #!/bin/sh
 # Checks as the build user (see sudoers) that a build cannot read the server's files; the server
-# runs it at start and exits if it fails. It opens each path rather than reading its mode, so the
-# answer is the kernel's. The image fills in @HOME@.
+# runs it at start and exits if it fails. It asks the kernel rather than reading modes, and opens
+# regular files; anything else is only asked about, since opening a FIFO waits for a writer. The
+# image fills in @HOME@.
 # Usage: check-access <path>..., each of which must exist and refuse to be read, and entered if a
-# directory. The server's home and programs/ must refuse to be listed.
+# directory. The server's home and programs/ must refuse to be listed, and the server must run from
+# that home: it closes the files of the directory it runs in.
 # Exits non-zero, naming every path that failed.
 set -u
 [ "$#" -gt 0 ] || { echo "usage: check-access <path>..." >&2; exit 2; }
@@ -11,13 +13,19 @@ set -u
 failed=
 fail() { echo "the build user $1: $2" >&2; failed=1; }
 
+cwd=$(pwd -P)
+if [ "$cwd" != '@HOME@' ]; then
+  echo "the server runs in $cwd, not in its home @HOME@" >&2
+  failed=1
+fi
 for dir in '@HOME@' '@HOME@/programs'; do
   if ls "$dir" >/dev/null 2>&1; then fail 'can list' "$dir"; fi
 done
 for path; do
   # A path that is not there would pass every check below
   if [ ! -e "$path" ]; then fail 'cannot find' "$path"
-  elif (: <"$path") 2>/dev/null; then fail 'can read' "$path"
+  elif [ -r "$path" ]; then fail 'can read' "$path"
+  elif [ -f "$path" ] && (: <"$path") 2>/dev/null; then fail 'can read' "$path"
   elif [ -d "$path" ] && (cd "$path") 2>/dev/null; then fail 'can enter' "$path"
   fi
 done
