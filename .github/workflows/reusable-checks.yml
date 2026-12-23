@@ -189,7 +189,7 @@ jobs:
 
   # Builds the image App Engine deploys, so a download whose pinned checksum
   # no longer matches fails here before it fails a deploy, then runs a copy of
-  # it to check that builds are kept from the server. The last step proves the
+  # it to check that builds are kept from the server and from each other. The last step proves the
   # checksum check bites: each of server/Dockerfile's checksums, set wrong,
   # must stop the build.
   image_server:
@@ -207,9 +207,9 @@ jobs:
       - name: Build image
         run: docker build --output type=cacheonly server
 
-      # Runs the image, with two build slots instead of ten, and checks that a build can reach neither
-      # the server nor the other slot's build; server/build-user/probe.sh says what it checks.
-      - name: Check that builds are kept from the server
+      # Runs the image, with only the build slots the probe needs, and checks that a build can reach
+      # neither the server nor another slot's build; server/build-user/probe.sh says what it checks.
+      - name: Check that builds are kept from the server and from each other
         run: |
           docker build --build-arg BUILD_SLOTS=2 --tag solpg-server-probe server
           server/build-user/probe.sh solpg-server-probe

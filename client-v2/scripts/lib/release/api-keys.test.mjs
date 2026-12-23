@@ -158,14 +158,15 @@ test("server-release: The deploy passed keys the version may not have", () => {
     assert.equal(report(holds(version), appYaml).status, 0);
   }
   for (const [appEngine, message] of [
-    [holds(KEYLESS), /^::error::1-2-3 is deployed without API keys/],
-    [ABSENT, /^::error::App Engine holds no version 1-2-3/],
-    [{ list: undefined }, /^::error::App Engine does not say/],
+    [holds(KEYLESS), /1-2-3 is deployed without API keys/],
+    [ABSENT, /App Engine holds no version 1-2-3/],
+    [{ list: undefined }, /App Engine does not say whether 1-2-3 has API keys/],
   ]) {
     const { status, stdout, summary } = report(appEngine, appYaml);
     assert.equal(status, 1, String(message));
+    assert.match(stdout, /^::error::/);
     assert.match(stdout, message);
-    assert.match(summary, /^\*\*/);
+    assert.match(summary, message);
   }
 });
 
