@@ -1,0 +1,47 @@
+version: 2
+
+multi-ecosystem-groups:
+  all-deps:
+    schedule:
+      interval: cron
+      cronjob: "0 9 1,15 * *"
+      timezone: UTC
+    open-pull-requests-limit: 10
+
+updates:
+  - package-ecosystem: npm
+    directories:
+      - "/client-v2"
+      - "/design-system"
+    multi-ecosystem-group: all-deps
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-patch
+
+  - package-ecosystem: cargo
+    directory: "/server"
+    multi-ecosystem-group: all-deps
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-patch
+
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    multi-ecosystem-group: all-deps
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-patch
