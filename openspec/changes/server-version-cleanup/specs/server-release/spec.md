@@ -11,8 +11,8 @@ A deploy that fails after it signed in to GCP, and every **Server: delete versio
 
 ### Requirement: Delete a version without traffic
 A **Server: delete version** run given a version SHALL delete it only when it receives no traffic and is not the last
-version an empty-input rollback can choose. It SHALL run only on `master` of `solana-foundation/solana-playground`, and
-SHALL NOT delay or replace a waiting promote or rollback run.
+version an empty-input rollback can choose. It SHALL run only on `master` of `solana-foundation/solana-playground`, never
+at the same time as a promote or rollback run. It SHALL NOT replace a waiting promote or rollback run.
 
 #### Scenario: A version without traffic is named
 - **WHEN** the run names a version that receives no traffic, serving or stopped, and is not the last to roll back to

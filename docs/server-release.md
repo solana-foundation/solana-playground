@@ -30,7 +30,7 @@ The steps do not touch the database or anything else: a rollback returns the cod
 | empty | Lists every version with its traffic, status and creation time in the job summary. Changes nothing. |
 | `v1.2.3` or `v1-2-3` | Lists them, then deletes that version. |
 
-The run deletes nothing and fails when the version receives any traffic, is the only one an empty-input rollback could choose, does not exist or is malformed, or when the list shows no version with traffic. App Engine refuses to delete a version with traffic too. It does not wait for a **Server: release** run, nor hold one up: do not delete a version you are releasing. A newer delete replaces a waiting one. The job runs in the `playground-server` environment. After the delete it fails unless the version is gone from the list.
+The run deletes nothing and fails when the version receives any traffic, is the only one an empty-input rollback could choose, does not exist or is malformed, or when the list shows no version with traffic. App Engine refuses to delete a version with traffic too. It and **Server: release** run one at a time, and waiting runs queue: cancel one you no longer want, since a second waiting empty-input rollback goes further back. The job runs in the `playground-server` environment. After the delete it fails unless the version is gone from the list.
 
 A deleted version cannot be brought back or rolled back to; deploy its tag again instead. Keep the version that was live before the current one: the run keeps only the last version to roll back to, and cannot tell which were ever live. `SERVING` means only that a version is not stopped: one that crashes at start can have that status, and an empty-input rollback can choose it.
 

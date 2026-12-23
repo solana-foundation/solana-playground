@@ -17,9 +17,10 @@ deploy can also run again on an existing tag, where the version it leaves may be
 with a small share of a split is safe. A list in which no version has traffic refuses every delete, since it does
 not say which version is live.
 
-**A concurrency group of its own.** GitHub keeps one waiting run per group, so in the group of **Server: release** a
-delete could replace a waiting rollback, or make it wait. A release can therefore move traffic between the check and
-the delete, as the console can; App Engine's own refusal covers both. A release whose target was just deleted fails.
+**One concurrency group with Server: release, and `queue: max` in both.** A rollback between the check and the delete
+could make the named version the last one to roll back to, and App Engine would not refuse it, since it still has no
+traffic. By default GitHub keeps one waiting run per group, so a delete could replace a waiting rollback; `queue: max`
+keeps up to 100. App Engine's own refusal covers traffic moved in the console.
 
 **The last version to roll back to stays, not the next one.** Refusing whichever version an empty-input rollback would
 choose would keep a broken one there for good, and removing those is what the workflow is for. The list does not say
@@ -34,6 +35,7 @@ looks for, so a missing field shows as `?`. Choosing a version to delete still r
 
 ## Risks
 
-- GitHub keeps one waiting run per group: a newer delete replaces a waiting one, which shows as cancelled.
+- A rollback waits for a running delete, and every waiting run now runs: two waiting empty-input rollbacks go back two
+  versions, where the newer used to replace the older. Cancel a waiting run that is no longer wanted.
 - Until #201's settings are in place, a workflow on any branch can sign in with `GCP_KEY`, so granting
   `appengine.versions.delete` before then gives every branch the delete.

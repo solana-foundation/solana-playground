@@ -791,8 +791,8 @@ version is the tag with dots as dashes (`1.2.3` → `1-2-3`). Nothing moves traf
   **Server: deploy** run shows the same list in its summary.
 
 Each release run's summary names the version before and the target, written before traffic moves, so a run that fails
-afterwards still says which version to go back to. Run one at a time: a newer dispatch replaces a waiting one. A
-rollback returns the server's code, not its data. The client rolls back separately, in Vercel
+afterwards still says which version to go back to. Run one at a time: a second dispatch waits and then runs too, so
+cancel a waiting one you no longer want. A rollback returns the server's code, not its data. The client rolls back separately, in Vercel
 ([Deploying production](#deploying-production)).
 
 ### Migrations
