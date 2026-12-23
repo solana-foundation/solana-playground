@@ -1,7 +1,7 @@
 name: Security
 
-# zizmor over the workflows and actions, hadolint over the fork's two Dockerfiles, and an audit of the lockfiles outside
-# `server/templates/`. Every zizmor and hadolint run uploads its findings to
+# zizmor over the workflows and actions, hadolint over the fork's two Dockerfiles, and, daily or by hand, an audit of the
+# server, wasm, client and design system lockfiles. Every zizmor and hadolint run uploads its findings to
 # Code scanning, manual runs included, except a pull request from a fork: it gets a read-only token, so its findings
 # stay in the job log. The tool's exit status fails the job either way.
 on:
@@ -82,12 +82,13 @@ jobs:
 
   cargo-audit:
     name: cargo-audit (${{ matrix.workspace }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        workspace: [server, wasm, wasm/rust-analyzer]
+        workspace: [server, server/programs, wasm, wasm/rust-analyzer]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,6 +105,7 @@ jobs:
 
   js-audit:
     name: js-audit (${{ matrix.directory }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
@@ -114,6 +116,8 @@ jobs:
             command: yarn audit
           - directory: design-system
             command: npm audit --package-lock-only
+          - directory: server/packages/polyfills
+            command: yarn audit
     defaults:
       run:
         working-directory: ${{ matrix.directory }}
