@@ -2,9 +2,17 @@ import { createLogger } from "@/shared/lib/logger";
 
 const log = createLogger("dom:translate-guard");
 
-/** Chrome marks a page it translated with `translated-ltr`/`translated-rtl` on `<html>`; extensions may not */
-const isTranslated = () =>
-  document.documentElement.className.includes("translated");
+/**
+ * Chrome marks a page it translated with `translated-ltr`/`translated-rtl` on
+ * `<html>`. Only those two count, since other classes may merely contain the
+ * word; a translator that leaves no mark is reported like any other mismatch.
+ */
+const isTranslated = () => {
+  const { classList } = document.documentElement;
+  return (
+    classList.contains("translated-ltr") || classList.contains("translated-rtl")
+  );
+};
 
 /**
  * Whether `child` is a node page translation took from under `parent`: not
@@ -30,9 +38,11 @@ let uninstall: (() => void) | undefined;
  * re-renders, and an insertion before it appends instead, so the new node
  * may sit out of order. Every other call goes to the browser unchanged.
  *
- * Each kind of mismatch (the call, on a translated page or not) is reported
- * once per page with the nodes involved, never their text: a mismatch on an
- * untranslated page points at an extension or a bug of ours.
+ * Each kind of mismatch (the call, on a translated page or not) is logged
+ * once per page with the nodes involved, never their text. On a translated
+ * page the mismatch is expected and tolerated, so it stays a breadcrumb and
+ * translation does not drown real reports; on an untranslated one it points at
+ * an extension or a bug of ours and is reported.
  *
  * Based on the workaround in React issue 11538
  * (https://github.com/facebook/react/issues/11538#issuecomment-417504600),
@@ -62,7 +72,7 @@ export const installTranslateGuard = () => {
     if (reported.has(kind)) return;
     reported.add(kind);
     log.warn(`${call} skipped a node React no longer owns`, {
-      report: true,
+      report: !translated,
       context: {
         translated,
         parent: parent.nodeName,

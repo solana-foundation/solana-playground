@@ -17,9 +17,26 @@ Dispatched from another branch, or in a fork such as `hoodieshq/solana-playgroun
 
 The run changes nothing and fails when the version is unknown or not serving, when the input is malformed, when there is nothing older to roll back to, or when an empty input meets split traffic. After a move it reads the traffic back and fails unless the target holds all of it. Its job summary shows the version before (`split` if traffic was divided) and the target, written before traffic moves, so a run that fails afterwards still names the version to go back to. Split traffic is listed with its shares. A run that fails after choosing its target also lists where traffic is now, since a failed move may still have taken.
 
-Before a rollback, see what it can choose from: run **Server: delete version** with an empty input (next section).
+Before a rollback, see what it can choose from: run **Server: delete version** with an empty input ([Listing and deleting versions](#listing-and-deleting-versions)).
 
-The steps do not touch the database or anything else: a rollback returns the code, not the data.
+The steps do not touch the database or anything else: a rollback returns the code, not the data. It also brings back the API keys that version was deployed with, or none: see [the next section](#the-servers-api-keys).
+
+## The server's API keys
+
+App Engine gives each version only the variables of the `app.yaml` it was deployed with, so keys set on one version by hand are gone from the next. **Server: deploy** therefore reads them from Secret Manager on every deploy and adds them, as `PG_API_KEYS`, to the runner's copy of `app.yaml`. gcloud uploads that file with the source, so anyone who can read the project's staging bucket can read the keys. `KEYS_SECRET` in [cicd.yml](../.github/workflows/cicd.yml) names the secret, in the server's GCP project; the repository variable `BUILD_SERVER_API_KEYS_SECRET` overrides it.
+
+A secret that is missing, empty, or closed to the deploy account does not fail the deploy of a new version, which takes no traffic. It does stop the run when the version already has keys, or when App Engine does not say: a run started by hand deploys the latest tag again, which may be the live version, and would take its keys away. The summary of every deploy says whether the version has keys, and the run fails when it passed keys and App Engine does not confirm that the version has them. **Do not release, or roll back to, a version without keys**: its `/build` and `/deploy` answer anyone who knows its address. A version deployed before a key was revoked still accepts that key, so after a revocation roll back only to a version deployed since.
+
+Setup, once, by someone with rights on the server's project (`SERVER_PROJECT_ID` and `SERVER_SA` as in [step 10 of the runbook](../client-v2/docs/production-runbook.md#step-10-the-build-servers-releases-and-its-sign-in-to-gcp)). `<secret>` is the name `KEYS_SECRET` resolves to, and `<keys file>` holds the list. Its format, and what to set on Vercel first, are in the `PG_API_KEYS` row of [the runbook](../client-v2/docs/production-runbook.md#outside-vercel):
+
+```sh
+gcloud services enable secretmanager.googleapis.com --project="$SERVER_PROJECT_ID"
+gcloud secrets create <secret> --project="$SERVER_PROJECT_ID" --replication-policy=automatic --data-file=<keys file>
+gcloud secrets add-iam-policy-binding <secret> --project="$SERVER_PROJECT_ID" \
+  --member="serviceAccount:$SERVER_SA" --role=roles/secretmanager.secretAccessor
+```
+
+If the secret exists already, only the last command is needed. To add or revoke a key, add a secret version with the whole new list (`gcloud secrets versions add <secret> --project="$SERVER_PROJECT_ID" --data-file=<keys file>`), then deploy and release: a running version keeps the keys it was deployed with. Anyone who can view the version's configuration in App Engine can read the value.
 
 ## Listing and deleting versions
 

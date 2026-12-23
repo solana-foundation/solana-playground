@@ -2,7 +2,10 @@ use std::{
     collections::HashSet,
     fs,
     io::{self, Read},
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
@@ -18,6 +21,7 @@ use regex::Regex;
 use uuid::Uuid;
 
 use crate::{
+    isolation::{self, Home},
     log::{error, info, warn},
     utils::Files,
 };
@@ -80,8 +84,9 @@ fn target_args(tools_version: Option<&str>) -> Vec<&str> {
 /// No IDL is produced: Anchor 1.x builds one only by compiling and running user code
 /// (`idl-build`), which this route does not do.
 ///
-/// The compiler runs as `builder`, which for [`Builder::User`] reads only the toolchain and writes
-/// only this program's directory and its build slot.
+/// The compiler runs as `builder` in the build slot `concurrency_id`, which no other build uses
+/// meanwhile. `program_name` is private to the client: nothing the compiler is given names it, since
+/// the sources are written into the slot and the binary is copied out of it.
 // TODO: Remove
 pub fn build(
     concurrency_id: usize,
@@ -114,42 +119,18 @@ pub fn build(
     // Keep the cleanup away from this program's directory while it builds
     let _building = Building::start(program_name);
 
-    // Copy `Cargo.toml` into a separate directory (only once)
-    let concurrency_path = Path::new(PROGRAMS_DIR).join(concurrency_id.to_string());
-    let concurrency_ready_path = concurrency_path.join("ready");
-    if !fs::exists(&concurrency_ready_path)? {
-        info!("Initializing concurrency id {concurrency_id}");
-        fs::create_dir_all(&concurrency_path)?;
-        // A slot past the ones the image warmed: the build user writes its `target` here
-        builder.share_dir(&concurrency_path)?;
-        fs::copy(
-            Path::new(PROGRAMS_DIR).join("Cargo.toml"),
-            concurrency_path.join("Cargo.toml"),
-        )?;
-        fs::write(concurrency_ready_path, [])?;
-        info!("Initialized concurrency id {concurrency_id}");
-    }
-
-    // A slot that survives an image upgrade would otherwise keep the old lock beside the new manifest
-    fs::copy(
-        Path::new(PROGRAMS_DIR).join("Cargo.lock"),
-        concurrency_path.join("Cargo.lock"),
-    )?;
-
-    // Remove existing files
-    //
-    // TODO: Compare with existing files and only remove the unused ones instead of removing all
-    let program_path = Path::new(PROGRAMS_DIR).join(program_name);
-    if let Err(e) = fs::remove_dir_all(program_path.join("src"))
+    // The image made the slot: its manifest and lock, which a build cannot change, and the folders a
+    // build writes
+    let slot_path = Path::new(PROGRAMS_DIR).join(concurrency_id.to_string());
+    let sources = slot_path.join("src");
+    if let Err(e) = fs::remove_dir_all(&sources)
         && e.kind() != io::ErrorKind::NotFound
     {
         return Err(anyhow!("Failed to remove existing files: {e}"));
     };
-
-    // Write files
+    fs::create_dir(&sources)?;
     for (path, content) in files {
-        let relative_path = path.trim_start_matches('/');
-        let item_path = program_path.join(relative_path);
+        let item_path = slot_path.join(path.trim_start_matches('/'));
 
         // Create directories when necessary
         let parent_path = item_path.parent().expect("Must have parent");
@@ -159,36 +140,27 @@ pub fn build(
         fs::write(item_path, content)?;
     }
 
-    // The build user writes the binary and its keypair here
-    builder.share_dir(&program_path)?;
-
     // Stamp the directory as used now: the cleanup counts its age from this build
+    let program_path = Path::new(PROGRAMS_DIR).join(program_name);
+    isolation::create_closed_dir(&program_path)?;
     fs::File::open(&program_path)?.set_modified(SystemTime::now())?;
 
-    // Update manifest
-    static MANIFEST: LazyLock<String> = LazyLock::new(|| {
-        fs::read_to_string(Path::new(PROGRAMS_DIR).join("Cargo.toml"))
-            .expect("Could not read manifest")
-    });
-    let manifest_path = concurrency_path.join("Cargo.toml");
-    fs::write(
-        &manifest_path,
-        MANIFEST.replacen("default", &format!("../{program_name}"), 1),
-    )?;
-
-    let mut cmd = builder.command(Some(&BuildDirs {
-        slot: &concurrency_path,
-        program: &program_path,
-    }));
+    // Its wrapper first removes what the slot's last build left
+    let mut cmd = builder.command(concurrency_id);
     cmd.args(target_args(PLATFORM_TOOLS_VERSION.as_deref()))
         .arg("--manifest-path")
-        .arg(manifest_path)
+        .arg(slot_path.join("Cargo.toml"))
         .arg("--sbf-out-dir")
-        .arg(&program_path)
+        .arg(slot_path.join("out"))
         .arg("--offline")
         .args(["--", "--locked"]);
-    let (status, stderr) = run_with_time_limit(&mut cmd, builder, time_limit, STDERR_GRACE)
-        .inspect_err(|e| warn!("Build of {program_name} in slot {concurrency_id}: {e}"))?;
+    let (status, stderr) = run_with_time_limit(
+        &mut cmd,
+        builder.slot_user(concurrency_id),
+        time_limit,
+        STDERR_GRACE,
+    )
+    .inspect_err(|e| warn!("Build of {program_name} in slot {concurrency_id}: {e}"))?;
 
     // Check output length
     if stderr.len() > MAX_STDERR_LEN {
@@ -197,13 +169,49 @@ pub fn build(
         ));
     }
 
-    let stderr = String::from_utf8(stderr)?;
-    check_build_output(status.success(), stderr)
+    let stderr = check_build_output(status.success(), String::from_utf8(stderr)?)?;
+    if status.success() {
+        store_binary(&slot_path.join("out"), &program_path)?;
+    }
+    Ok(stderr)
+}
+
+/// Name of the binary, in a slot's `out` and in the program's directory
+const PROGRAM_BINARY: &str = "solpg.so";
+
+/// Copy the binary a build left in `out` into `program`, replacing the one there in one step.
+///
+/// The build user owns what is in `out`: a link there, symbolic or hard, could name a file only the
+/// server reads, so it is refused, as is anything but a regular file.
+fn store_binary(out: &Path, program: &Path) -> anyhow::Result<()> {
+    let mut built = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(out.join(PROGRAM_BINARY))
+        .map_err(|e| anyhow!("Failed to open the program binary: {e}"))?;
+    let metadata = built.metadata()?;
+    if !metadata.is_file() || metadata.nlink() != 1 {
+        return Err(anyhow!(
+            "The program binary is not a regular file of its own"
+        ));
+    }
+    // Requests for one program may build at the same time, each in a slot of its own
+    let new = program.join(format!("{PROGRAM_BINARY}-{}", Uuid::new_v4()));
+    let stored = fs::File::create_new(&new)
+        .and_then(|mut file| io::copy(&mut built, &mut file))
+        .and_then(|_| fs::rename(&new, program.join(PROGRAM_BINARY)));
+    if stored.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    Ok(stored?)
 }
 
 /// The wrapper that runs `cargo-build-sbf` as the build user; the image installs it with the
 /// sudoers rule that lets the server run it
 const BUILD_WRAPPER: &str = "/usr/local/libexec/solpg/build-sbf";
+
+/// The wrapper that checks what the build user can read; installed with [`BUILD_WRAPPER`]
+const CHECK_WRAPPER: &str = "/usr/local/libexec/solpg/check-access";
 
 /// The wrapper that kills a build's processes as the build user; installed with [`BUILD_WRAPPER`]
 const KILL_WRAPPER: &str = "/usr/local/libexec/solpg/kill-build";
@@ -214,37 +222,39 @@ const KILLED_BUILD_GRACE: Duration = Duration::from_secs(10);
 /// Who runs the compiler for a build.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Builder {
-    /// The server's own user, without Landlock: the compiler reads whatever the server can, its files
-    /// included. For local runs; the image selects [`Builder::User`].
+    /// The server's own user: the compiler reads whatever the server can, its files included. Only
+    /// tests build with it; the server refuses to start on it.
     Server,
-    /// Another user, through `sudo` and the wrappers the image installs (`server/build-user/`),
-    /// under Landlock (`src/processes/landlock_build.rs`).
+    /// Another user, through `sudo` and the wrappers the image installs (`server/build-user/`).
     ///
-    /// Landlock lets the compiler read the toolchain and write only the build's program
-    /// directory and slot, so a source that reads a file at compile time reaches nothing else:
-    /// not the server's files or `/proc` entries, nor other programs' sources. A different uid
-    /// also cannot read the server binary (mode 700) nor signal the server, and the server's
-    /// environment is closed to every user by `isolation::hide_from_builds`.
+    /// The name is the one the slots' users share: builds in slot 3 run as `<name>-3`. The image has a
+    /// user for each slot it warmed.
+    ///
+    /// File permissions keep them from the server binary and the rest of the server's home but the
+    /// toolchain ([`isolation::close_home`]), and from each other's slots. They cannot signal the
+    /// server nor each other's builds, and the server's environment is closed to every user by
+    /// [`isolation::hide_from_builds`].
     User(String),
 }
 
-/// The directories one build writes: its build slot, which holds the manifest and `target`, and
-/// its program's directory, which holds the sources and receives the binary
-struct BuildDirs<'a> {
-    slot: &'a Path,
-    program: &'a Path,
-}
-
 impl Builder {
-    /// The command that runs `cargo-build-sbf`, before its arguments.
+    /// The user that builds in `slot`; none when the server builds itself
+    fn slot_user(&self, slot: usize) -> Option<String> {
+        match self {
+            Self::Server => None,
+            Self::User(user) => Some(format!("{user}-{slot}")),
+        }
+    }
+
+    /// The command that runs `cargo-build-sbf` in `slot`, before its arguments.
     ///
     /// [`Builder::Server`]: the environment is cleared, then only the toolchain locators `PATH`
     /// and `HOME` are set back. [`Builder::User`]: cleared, then `sudo` resets it to its own
-    /// minimal set and the wrapper sets the toolchain's `PATH` and `HOME`; Landlock lets it write
-    /// `dirs`, with the slot's `tmp` as `TMPDIR`, and nothing else.
-    fn command(&self, dirs: Option<&BuildDirs>) -> Command {
-        match self {
-            Self::Server => {
+    /// minimal set and the wrapper sets the toolchain's `PATH` and `HOME`, and the slot's `tmp` as
+    /// `TMPDIR`.
+    fn command(&self, slot: usize) -> Command {
+        match self.slot_user(slot) {
+            None => {
                 let mut cmd = Command::new("cargo-build-sbf");
                 cmd.env_clear()
                     .envs(["PATH", "HOME"].into_iter().filter_map(|key| {
@@ -255,73 +265,78 @@ impl Builder {
                     }));
                 cmd
             }
-            Self::User(user) => {
+            Some(user) => {
                 let mut cmd = Command::new("/usr/bin/sudo");
                 cmd.env_clear()
-                    .args(["-n", "-u", user, "--", BUILD_WRAPPER]);
-                if let Some(BuildDirs { slot, program }) = dirs {
-                    cmd.arg("--write")
-                        .arg(slot)
-                        .arg("--write")
-                        .arg(program)
-                        .arg("--tmp")
-                        .arg(slot.join("tmp"));
-                }
-                cmd.arg("--");
+                    .args(["-n", "-u", &user, "--", BUILD_WRAPPER, &slot.to_string()]);
                 cmd
             }
         }
     }
 
-    /// Check at startup that builds can run as configured, so a broken image shows before the
-    /// first build fails: for [`Builder::User`], that Landlock holds on this kernel, then that
-    /// the toolchain runs under it.
-    pub fn check(&self) -> anyhow::Result<()> {
-        if let Self::User(user) = self {
+    /// Check at startup, before the first build, that builds can run as configured in each of `slots`
+    /// slots: for [`Builder::User`], that the slot's user can read none of the paths `home` closes,
+    /// no other slot, this process's environment, nor a listing of the server's home, and that the
+    /// server can remove what that user writes; then that the toolchain runs.
+    pub fn check(&self, slots: usize, home: &Home) -> anyhow::Result<()> {
+        for slot in 0..slots {
+            self.check_slot(slot, home)
+                .map_err(|e| anyhow!("Build slot {slot} of {slots}: {e}"))?;
+        }
+        Ok(())
+    }
+
+    fn check_slot(&self, slot: usize, home: &Home) -> anyhow::Result<()> {
+        if let Some(user) = self.slot_user(slot) {
+            let name = slot.to_string();
             let mut cmd = Command::new("/usr/bin/sudo");
             cmd.env_clear()
-                .args(["-n", "-u", user, "--", BUILD_WRAPPER, "--check"]);
-            run_check(cmd, "the Landlock check")?;
+                .args(["-n", "-u", &user, "--", CHECK_WRAPPER, &name])
+                .arg(format!("/proc/{}/environ", std::process::id()))
+                .arg(std::env::current_exe()?)
+                .args(&home.closed)
+                .args(home.slots.iter().filter(|path| !path.ends_with(&name)));
+            run_check(cmd, "the file access check")?;
+
+            // What the check left there as the slot's user
+            let left = Path::new(PROGRAMS_DIR).join(name).join("out/check");
+            fs::remove_dir_all(&left).map_err(|e| {
+                anyhow!(
+                    "the server cannot remove {}, a build's: {e}",
+                    left.display()
+                )
+            })?;
         }
-        let mut cmd = self.command(None);
+        let mut cmd = self.command(slot);
         cmd.arg("--version");
         run_check(cmd, "`cargo-build-sbf --version`")
     }
+}
 
-    /// Make a directory the server created writable by the build user, which writes the binary
-    /// and its build output there.
-    fn share_dir(&self, dir: &Path) -> io::Result<()> {
-        match self {
-            Self::Server => Ok(()),
-            Self::User(_) => fs::set_permissions(dir, fs::Permissions::from_mode(0o775)),
-        }
-    }
-
-    /// Kill every process in the process group `group`, which a build leads.
-    ///
-    /// Used at the time limit, when stderr stays open past the build, and whenever a build is
-    /// dropped before it ends. The server cannot signal another user's processes, so for
-    /// [`Builder::User`] the kill runs as that user, through [`KILL_WRAPPER`].
-    fn kill_build(&self, group: u32) {
-        let Self::User(user) = self else {
-            kill_group(group);
-            return;
-        };
-        match Command::new("/usr/bin/sudo")
-            .env_clear()
-            .args(["-n", "-u", user, "--", KILL_WRAPPER, &group.to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .output()
-        {
-            Ok(output) if output.status.success() => {}
-            Ok(output) => error!(
-                "Failed to kill build group {group} as {user} ({}): {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr).trim()
-            ),
-            Err(e) => error!("Failed to kill build group {group} as {user}: {e}"),
-        }
+/// Kill every process in the process group `group`, which a build leads.
+///
+/// Used at the time limit, when stderr stays open past the build, and whenever a build is dropped
+/// before it ends. The server cannot signal another user's processes, so for a build run by a slot's
+/// `user` the kill runs as that user, through [`KILL_WRAPPER`].
+fn kill_build(user: Option<&str>, group: u32) {
+    let Some(user) = user else {
+        kill_group(group);
+        return;
+    };
+    match Command::new("/usr/bin/sudo")
+        .env_clear()
+        .args(["-n", "-u", user, "--", KILL_WRAPPER, &group.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .output()
+    {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => error!(
+            "Failed to kill build group {group} as {user} ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+        Err(e) => error!("Failed to kill build group {group} as {user}: {e}"),
     }
 }
 
@@ -344,7 +359,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How long stderr may stay open after the build process has exited
 const STDERR_GRACE: Duration = Duration::from_secs(5);
 
-/// Run `cmd` in a process group of its own and return its exit status and stderr.
+/// Run `cmd`, a build that runs as `user` when given, in a process group of its own and return its
+/// exit status and stderr.
 ///
 /// Once `limit` passes, the process group is killed, which stops the compiler processes `cmd`
 /// started unless one left the group, and an error saying the build timed out is returned.
@@ -354,7 +370,7 @@ const STDERR_GRACE: Duration = Duration::from_secs(5);
 /// exceeded; the rest is drained.
 fn run_with_time_limit(
     cmd: &mut Command,
-    builder: &Builder,
+    user: Option<String>,
     limit: Duration,
     grace: Duration,
 ) -> anyhow::Result<(ExitStatus, Vec<u8>)> {
@@ -366,10 +382,7 @@ fn run_with_time_limit(
         .process_group(0)
         .spawn()?;
     let stderr = child.stderr.take().expect("stderr is piped");
-    let mut group = ProcessGroup {
-        child,
-        builder: builder.clone(),
-    };
+    let mut group = ProcessGroup { child, user };
 
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || sender.send(read_capped(stderr, MAX_STDERR_LEN + 1)));
@@ -389,7 +402,7 @@ fn run_with_time_limit(
     let stderr = match receiver.recv_timeout(grace) {
         Ok(stderr) => stderr,
         Err(RecvTimeoutError::Timeout) => {
-            builder.kill_build(group.child.id());
+            kill_build(group.user.as_deref(), group.child.id());
             receiver.recv_timeout(grace).map_err(|_| output_error())?
         }
         Err(RecvTimeoutError::Disconnected) => return Err(output_error()),
@@ -406,7 +419,8 @@ fn run_with_time_limit(
 /// so no path out of [`run_with_time_limit`] leaves a build running.
 struct ProcessGroup {
     child: Child,
-    builder: Builder,
+    /// The user it runs as, when not the server's
+    user: Option<String>,
 }
 
 impl Drop for ProcessGroup {
@@ -415,8 +429,8 @@ impl Drop for ProcessGroup {
             return;
         }
         let id = self.child.id();
-        self.builder.kill_build(id);
-        if matches!(self.builder, Builder::User(_)) {
+        kill_build(self.user.as_deref(), id);
+        if self.user.is_some() {
             // The build process is `sudo`, which runs as root: the server cannot kill it, and it
             // ends once the build it ran is killed. A wait for it is bounded, so a kill that did
             // not take holds the request no longer than this
@@ -627,7 +641,9 @@ fn tail(text: &str, max_chars: usize) -> &str {
 /// before this command is executed.
 // TODO: Remove
 pub async fn get_binary(program_name: &str) -> tokio::io::Result<Vec<u8>> {
-    let binary_path = Path::new(PROGRAMS_DIR).join(program_name).join("solpg.so");
+    let binary_path = Path::new(PROGRAMS_DIR)
+        .join(program_name)
+        .join(PROGRAM_BINARY);
     tokio::fs::read(binary_path).await
 }
 
@@ -761,7 +777,7 @@ mod tests {
     fn run_with_time_limit_returns_status_and_stderr_within_the_limit() {
         let (status, stderr) = run_with_time_limit(
             Command::new("sh").args(["-c", "echo built >&2"]),
-            &Builder::Server,
+            None,
             Duration::from_secs(10),
             STDERR_GRACE,
         )
@@ -779,7 +795,7 @@ mod tests {
 
         let error = run_with_time_limit(
             Command::new("sh").args(["-c", &script]),
-            &Builder::Server,
+            None,
             Duration::from_secs(2),
             STDERR_GRACE,
         )
@@ -805,7 +821,7 @@ mod tests {
 
         let (status, stderr) = run_with_time_limit(
             Command::new("sh").args(["-c", &script]),
-            &Builder::Server,
+            None,
             Duration::from_secs(30),
             Duration::from_millis(500),
         )
@@ -905,45 +921,59 @@ mod tests {
     }
 
     #[test]
-    fn a_build_user_runs_landlock_build_through_sudo_with_no_server_env() {
-        let dirs = BuildDirs {
-            slot: Path::new("programs/0"),
-            program: Path::new("programs/p"),
-        };
-        let cmd = Builder::User("solpg-build".into()).command(Some(&dirs));
+    fn store_binary_replaces_the_programs_binary() {
+        let dir = test_dir();
+        let [out, program] = ["out", "program"].map(|name| dir.join(name));
+        fs::create_dir(&out).unwrap();
+        fs::create_dir(&program).unwrap();
+        fs::write(program.join(PROGRAM_BINARY), "old").unwrap();
+        fs::write(out.join(PROGRAM_BINARY), "new").unwrap();
+
+        store_binary(&out, &program).unwrap();
+
+        assert_eq!(fs::read(program.join(PROGRAM_BINARY)).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&program).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn store_binary_refuses_a_link_and_a_directory() {
+        let dir = test_dir();
+        let [out, program] = ["out", "program"].map(|name| dir.join(name));
+        fs::create_dir(&out).unwrap();
+        fs::create_dir(&program).unwrap();
+        fs::write(dir.join("secret"), "secret").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret"), out.join(PROGRAM_BINARY)).unwrap();
+        store_binary(&out, &program).unwrap_err();
+
+        fs::remove_file(out.join(PROGRAM_BINARY)).unwrap();
+        fs::hard_link(dir.join("secret"), out.join(PROGRAM_BINARY)).unwrap();
+        store_binary(&out, &program).unwrap_err();
+
+        fs::remove_file(out.join(PROGRAM_BINARY)).unwrap();
+        fs::create_dir(out.join(PROGRAM_BINARY)).unwrap();
+        store_binary(&out, &program).unwrap_err();
+
+        assert_eq!(fs::read_dir(&program).unwrap().count(), 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_slot_builds_as_its_own_user_through_sudo_with_no_server_env() {
+        let cmd = Builder::User("solpg-build".into()).command(3);
         assert_eq!(cmd.get_program(), "/usr/bin/sudo");
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(
             args,
-            [
-                "-n",
-                "-u",
-                "solpg-build",
-                "--",
-                BUILD_WRAPPER,
-                "--write",
-                "programs/0",
-                "--write",
-                "programs/p",
-                "--tmp",
-                "programs/0/tmp",
-                "--",
-            ]
+            ["-n", "-u", "solpg-build-3", "--", BUILD_WRAPPER, "3"]
         );
         // Cleared, and nothing set back: the wrapper sets the toolchain's own
         assert_eq!(cmd.get_envs().count(), 0);
     }
 
     #[test]
-    fn a_build_user_without_build_dirs_may_write_nothing() {
-        let cmd = Builder::User("solpg-build".into()).command(None);
-        let args: Vec<_> = cmd.get_args().collect();
-        assert_eq!(args, ["-n", "-u", "solpg-build", "--", BUILD_WRAPPER, "--"]);
-    }
-
-    #[test]
     fn the_server_runs_cargo_build_sbf_itself_with_only_toolchain_env() {
-        let cmd = Builder::Server.command(None);
+        let cmd = Builder::Server.command(0);
         assert_eq!(cmd.get_program(), "cargo-build-sbf");
         assert_eq!(cmd.get_args().count(), 0);
         for (key, _) in cmd.get_envs() {

@@ -1,9 +1,25 @@
 #!/bin/sh
-# Runs cargo-build-sbf for the build server as the build user (see sudoers), under Landlock
-# (landlock-build, src/processes/landlock_build.rs), which takes the arguments: the
-# directories the build may write, then `--` and cargo-build-sbf's. sudo resets the environment,
-# so the toolchain's is set here; the image fills in @HOME@ and @PATH@.
-# Its group is the server's, so with this umask what it writes stays writable by the server.
+# Runs cargo-build-sbf for the build server as the user of a build slot (see sudoers).
+# Usage: build-sbf <slot> <cargo-build-sbf args>, in the server's home. It first kills what an
+# earlier build of the slot left running, empties programs/<slot>/tmp, its TMPDIR, and
+# programs/<slot>/out, and removes from programs/<slot>/target all this user owns: what builds wrote,
+# which a source could name. The dependencies the image warmed are the server's, and stay. This user
+# does it, not the server: it can remove nothing outside the slot if a build left a link.
+# sudo resets the environment, so the toolchain's is set here; the image fills in @HOME@ and @PATH@.
+# The server is in this user's group, so with this umask it can remove what a build writes.
+set -eu
 umask 002
 export HOME='@HOME@' PATH='@PATH@'
-exec /usr/local/libexec/solpg/landlock-build "$@"
+case "${1:-}" in '' | *[!0-9]*) echo "usage: build-sbf <slot> <cargo-build-sbf args>" >&2; exit 2 ;; esac
+slot="programs/$1"
+shift
+# The shell's own `kill`, which spares the shell; it fails when nothing else runs
+kill -s KILL -- -1 2>/dev/null || true
+for dir in tmp out; do
+  find "$slot/$dir" -mindepth 1 -delete
+done
+find "$slot/target" -mindepth 1 -user "$(id -u)" -delete
+TMPDIR=$(realpath "$slot/tmp")
+export TMPDIR
+# No setuid program can raise what the compiler runs as
+exec /usr/bin/setpriv --no-new-privs cargo-build-sbf "$@"
