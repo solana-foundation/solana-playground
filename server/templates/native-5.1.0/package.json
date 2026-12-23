@@ -10,5 +10,11 @@
     "chai": "^5.3.3",
     "mocha": "^10.8.2",
     "typescript": "^5.0.4"
+  },
+  "overrides": {
+    "@solana/web3.js": {
+      "jayson": "^5.1.0"
+    },
+    "serialize-javascript": "^7.1.6"
   }
 }
