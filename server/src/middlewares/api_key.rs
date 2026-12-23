@@ -21,39 +21,39 @@ pub struct ApiKeys(Arc<[String]>);
 
 impl ApiKeys {
     /// The keys of `list` (`PG_API_KEYS`), comma-separated, or, only when
-    /// `list` holds none, `key` (`PG_API_KEY`), a single key; `None` when
-    /// both are unset.
+    /// `list` is unset, `key` (`PG_API_KEY`), a single key; `None` when both
+    /// are unset.
     ///
     /// The two never combine: a key left in `key` after the list is set would
     /// survive removing its entry from the list, and revoking a client would
-    /// not revoke it.
+    /// not revoke it. A blank `list` does not fall back to `key` either: an
+    /// operator who moved to the list and whose secret came out empty would
+    /// otherwise run on the old key, unnoticed.
     ///
-    /// Fails when either is set but no key comes out, rather than leaving the
-    /// routes open: whoever set one meant them guarded. Fails too on a key
-    /// with a space or a character outside visible ASCII, which a client
-    /// could never send in a header, such as a list separated by newlines.
-    /// No error names a key.
+    /// Fails when either is set but no key comes out, naming that variable,
+    /// rather than leaving the routes open: whoever set one meant them
+    /// guarded. `key` is checked even while `list` is set. Fails too on a key
+    /// with a space or a character outside visible ASCII, which a client could
+    /// never send in a header, such as a list separated by newlines. No error
+    /// names a key.
     pub fn new(list: Option<&str>, key: Option<&str>) -> Result<Option<Self>, String> {
-        let entries = list.into_iter().flat_map(|list| list.split(','));
-        let keys = match Self::from_entries(entries, "PG_API_KEYS")? {
-            Some(keys) => Some(keys),
-            None => Self::from_entries(key, "PG_API_KEY")?,
-        };
-        if keys.is_none() && (list.is_some() || key.is_some()) {
-            return Err("PG_API_KEYS or PG_API_KEY is set but holds no key; \
-                unset both to leave the build, deploy and unstable routes open"
-                .into());
-        }
-        Ok(keys)
+        let from_list = list
+            .map(|list| Self::from_entries(list.split(','), "PG_API_KEYS"))
+            .transpose()?;
+        let from_key = key
+            .map(|key| Self::from_entries([key], "PG_API_KEY"))
+            .transpose()?;
+        Ok(from_list.or(from_key))
     }
 
     /// Each entry is trimmed, since a trailing newline from a secret file
     /// would never match a header, and an empty one is dropped, since it would
-    /// admit any caller that sends an empty header.
+    /// admit any caller that sends an empty header. Fails when none is left,
+    /// since `name` is set.
     fn from_entries<'a>(
         entries: impl IntoIterator<Item = &'a str>,
         name: &str,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<Self, String> {
         let mut keys = Vec::new();
         for (n, entry) in entries.into_iter().enumerate() {
             let key = entry.trim();
@@ -69,7 +69,13 @@ impl ApiKeys {
             }
             keys.push(key.to_owned());
         }
-        Ok((!keys.is_empty()).then(|| Self(keys.into())))
+        if keys.is_empty() {
+            return Err(format!(
+                "{name} is set but holds no key; unset it to leave the build, \
+                 deploy and unstable routes open"
+            ));
+        }
+        Ok(Self(keys.into()))
     }
 
     /// How many keys are accepted; never zero, since [`ApiKeys::new`] gives
@@ -241,14 +247,18 @@ mod tests {
     }
 
     #[test]
-    fn a_variable_set_without_a_key_fails() {
-        for (list, key) in [
-            (Some(""), None),
-            (None, Some("")),
-            (Some(""), Some("")),
-            (Some(" , \n,"), Some(" \n")),
+    fn a_variable_set_without_a_key_fails_naming_it() {
+        for (list, key, named) in [
+            (Some(""), None, "PG_API_KEYS"),
+            (None, Some(""), "PG_API_KEY"),
+            (Some(" , \n,"), None, "PG_API_KEYS"),
+            (None, Some(" \n"), "PG_API_KEY"),
+            (Some(""), Some("legacy"), "PG_API_KEYS"),
+            (Some("playground"), Some(""), "PG_API_KEY"),
+            (Some("playground"), Some(" \n"), "PG_API_KEY"),
         ] {
-            assert!(ApiKeys::new(list, key).is_err(), "{list:?} {key:?}");
+            let error = ApiKeys::new(list, key).expect_err("an error");
+            assert!(error.starts_with(named), "{list:?} {key:?}: {error}");
         }
     }
 
@@ -284,12 +294,25 @@ mod tests {
     }
 
     #[test]
-    fn the_single_key_is_used_when_the_list_holds_none() {
-        for list in [None, Some(""), Some(" , \n")] {
-            let keys = keys(list, Some("legacy"));
-            assert_eq!(keys.len(), 1, "{list:?}");
-            assert!(keys.contains(b"legacy"), "{list:?}");
+    fn the_single_key_is_used_only_when_the_list_is_unset() {
+        let keys = keys(None, Some("legacy"));
+        assert_eq!(keys.len(), 1);
+        assert!(keys.contains(b"legacy"));
+    }
+
+    #[test]
+    fn a_blank_list_stops_the_server_whatever_the_single_key_holds() {
+        for list in ["", " , \n"] {
+            assert!(
+                ApiKeys::new(Some(list), Some("legacy")).is_err(),
+                "{list:?}"
+            );
         }
+    }
+
+    #[test]
+    fn the_single_key_is_checked_while_the_list_is_set() {
+        assert!(ApiKeys::new(Some("playground"), Some("two words")).is_err());
     }
 
     #[test]

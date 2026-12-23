@@ -157,15 +157,29 @@ per instance that the build server is open.
 #### Scenario: Both variables set (manual)
 
 - **WHEN** `PG_API_KEYS` holds a key and `PG_API_KEY` is set too
-- **THEN** only the list's keys pass; the value of `PG_API_KEY` gets `401`
+- **THEN** only the list's keys pass, and `PG_API_KEY` must still be valid; its
+  value gets `401`
   unless it is also an entry of the list
 
 #### Scenario: A key variable set without a key (manual)
 
 - **WHEN** `PG_API_KEYS` or `PG_API_KEY` is set but holds no key, or a key with
-  a space or a character outside visible ASCII
-- **THEN** the server stops at start with an error that names the variable and
-  no key, rather than leaving the routes open
+  a space or a character outside visible ASCII, whatever the other variable
+  holds
+- **THEN** the server stops at start with an error that names that variable and
+  no key, rather than leaving the routes open or falling back to the other
+  variable
+
+#### Scenario: A blank list beside the single key (manual)
+
+- **WHEN** `PG_API_KEYS` is set but blank and `PG_API_KEY` holds a valid key
+- **THEN** the server stops at start; it does not run on `PG_API_KEY`
+
+#### Scenario: An invalid single key beside the list (manual)
+
+- **WHEN** `PG_API_KEYS` holds a key and `PG_API_KEY` is set but blank or holds
+  an invalid key
+- **THEN** the server stops at start with an error that names `PG_API_KEY`
 
 ### Requirement: A user's builds are limited
 
