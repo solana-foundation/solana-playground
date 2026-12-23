@@ -365,7 +365,7 @@ describe("components/Wallet/KeyPanel", () => {
       />
     );
     // The hover probe holds the raised button's hover fill alone
-    const probes = [...container.querySelectorAll("span[aria-hidden]")];
+    const probes = Array.from(container.querySelectorAll("span[aria-hidden]"));
     const hover = probes
       .map((probe) => probe.className.split(" "))
       .find((classes) => classes.includes("bg-raised-hover"));

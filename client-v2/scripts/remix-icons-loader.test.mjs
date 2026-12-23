@@ -26,7 +26,7 @@ describe("remix-icons-loader", () => {
         return name;
       });
     assert.notEqual(NAMES.length, 0);
-    assert.deepEqual(exported.sort(), [...NAMES].sort());
+    assert.deepEqual(exported.sort(), NAMES.slice().sort());
   });
 
   it("gives each icon the package's own component, and nothing else", () => {

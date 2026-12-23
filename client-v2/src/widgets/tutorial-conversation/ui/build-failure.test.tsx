@@ -239,7 +239,7 @@ describe("A build refused as busy (HOO-2920)", () => {
     };
     const clock = glyph(<RiTimeLine />);
     const cross = glyph(<RiCloseCircleLine />);
-    const drawn = [...document.querySelectorAll("svg path")].map((path) =>
+    const drawn = Array.from(document.querySelectorAll("svg path"), (path) =>
       path.getAttribute("d")
     );
     expect(drawn).toContain(clock);

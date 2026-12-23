@@ -396,9 +396,9 @@ describe("the flush frame", () => {
 
   it("draws the columns' handles as the stock 1 px line, but for the gap between the two cards", () => {
     render(<BaseLayoutShell {...props("wide")} />);
-    const handlesFound = [
-      ...document.querySelectorAll('[data-slot="resizable-handle"]'),
-    ];
+    const handlesFound = Array.from(
+      document.querySelectorAll('[data-slot="resizable-handle"]')
+    );
     expect(handlesFound.length).toBeGreaterThan(1);
     // The assistant's handle is the cards' gap: its line is not drawn
     expect(handlesFound[0].className).toMatch(/\bbg-transparent\b/);
