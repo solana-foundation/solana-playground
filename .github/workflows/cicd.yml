@@ -83,12 +83,12 @@ jobs:
           credentials_json: ${{ secrets.GCP_KEY }}
           project_id: ${{ secrets.PROJECT_ID }}
 
-      # App Engine gives a version only the variables of its own app.yaml, so every deploy adds the keys, to a copy outside server/: gcloud uploads that folder, and fails on a .gcloudignore that lists app.yaml
+      # App Engine gives a version only the variables of its own app.yaml, so every deploy adds the keys to the runner's. gcloud uploads it with the source, so whoever reads the staging bucket reads the keys: it ignores --appyaml beside an app.yaml, and fails on a .gcloudignore that lists it
       - name: Add the API keys from Secret Manager
         env:
           VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
           KEYS_SECRET: ${{ vars.BUILD_SERVER_API_KEYS_SECRET || 'PG_API_KEYS' }}
-        run: client-v2/scripts/lib/release/api-keys.sh add server/app.yaml "$RUNNER_TEMP/keyed-app.yaml" "$VERSION_TAG" "$KEYS_SECRET"
+        run: client-v2/scripts/lib/release/api-keys.sh add server/app.yaml "$VERSION_TAG" "$KEYS_SECRET"
 
       - name: Deploy to App Engine with specific version (no promote)
         working-directory: server
@@ -98,15 +98,13 @@ jobs:
           # Rust release build alone is ~6m; full image build runs ~10.5m, past
           # the 600s Cloud Build default. Raise the cap so the image can be pushed.
           gcloud config set app/cloud_build_timeout 1800
-          keyed="$RUNNER_TEMP/keyed-app.yaml"
-          [ -f "$keyed" ] || keyed=
-          gcloud app deploy app.yaml ${keyed:+--appyaml="$keyed"} \
+          gcloud app deploy app.yaml \
             --version="$VERSION_TAG" \
             --no-promote \
             --quiet
 
-      # Read back from App Engine, not from the step above: this is what the version runs with
+      # Read back from App Engine, not from the step above: this is what the version runs with. Fails if that step added keys and the version is not known to have them
       - name: Report whether the version has API keys
         env:
           VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
-        run: client-v2/scripts/lib/release/api-keys.sh report "$VERSION_TAG"
+        run: client-v2/scripts/lib/release/api-keys.sh report server/app.yaml "$VERSION_TAG"

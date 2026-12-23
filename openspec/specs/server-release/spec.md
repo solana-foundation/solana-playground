@@ -137,16 +137,21 @@ A deploy SHALL read the server's API keys from Secret Manager and pass them to t
 - **THEN** the run fails before the deploy, which could remove them
 
 ### Requirement: Deploy reports a version without API keys
-After a deploy the run SHALL say whether the version App Engine holds has API keys, and SHALL NOT fail when it has none.
+After a deploy the run SHALL say whether the version App Engine holds has API keys. It SHALL fail when the deploy passed
+keys and App Engine does not say the version has them, and SHALL NOT fail when the deploy had none to pass.
 
 #### Scenario: The deployed version has keys
 - **WHEN** the deployed version has `PG_API_KEYS` or `PG_API_KEY`
 - **THEN** the run's summary says it has API keys
 
 #### Scenario: The deployed version has no keys
-- **WHEN** the deployed version has neither variable
+- **WHEN** the deploy had no keys to pass and the deployed version has neither variable
 - **THEN** the run passes, with an error annotation and a summary saying the version is deployed without API keys and must not be released
 
 #### Scenario: The deployed version cannot be read
-- **WHEN** App Engine does not answer whether the deployed version has keys
+- **WHEN** the deploy had no keys to pass and App Engine does not answer whether the deployed version has keys
 - **THEN** the run passes, with an error annotation and a summary saying it is not known whether the version has API keys
+
+#### Scenario: The deploy passed keys the version may not have
+- **WHEN** the deploy passed keys, and App Engine answers that the version has none, that it holds no such version, or nothing
+- **THEN** the run fails, with an error annotation and a summary saying which

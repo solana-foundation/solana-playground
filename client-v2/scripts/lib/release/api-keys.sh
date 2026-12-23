@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The API keys of a build server version, as cicd.yml deploys it (docs/server-release.md).
-# Usage: api-keys.sh add <app.yaml> <keyed> <version> <secret>
-#          writes <keyed>: <app.yaml> with the secret's keys, as PG_API_KEYS; no file without keys
-#        api-keys.sh report <version>
-#          says whether the deployed version has keys
+# Usage: api-keys.sh add <app.yaml> <version> <secret>
+#          adds the secret's keys to <app.yaml>, as PG_API_KEYS
+#        api-keys.sh report <app.yaml> <version>
+#          says whether the deployed version has keys; fails if <app.yaml> does and it may not
 # Needs a signed-in gcloud, and jq.
 set -euo pipefail
 
@@ -41,7 +41,7 @@ without_keys() {
 }
 
 add() {
-  local app_yaml=$1 keyed=$2 version=$3 secret=$4 key line
+  local app_yaml=$1 version=$2 secret=$3 key line
   if ! PG_API_KEYS=$(gcloud secrets versions access latest --secret="$secret"); then
     without_keys "Cannot read the secret $secret from Secret Manager."
   fi
@@ -56,11 +56,12 @@ add() {
   # A JSON string is a YAML one
   line=$(jq -rn '"  PG_API_KEYS: " + (env.PG_API_KEYS | tojson)')
   LINE=$line awk '{ print } /^env_variables:/ { print ENVIRON["LINE"]; added = 1 } END { exit !added }' \
-    "$app_yaml" >"$keyed"
+    "$app_yaml" >"$app_yaml.keyed"
+  mv "$app_yaml.keyed" "$app_yaml"
 }
 
 report() {
-  local version=$1 state message
+  local app_yaml=$1 version=$2 state message
   state=$(keys_of "$version") || state=unknown
   case "$state" in
     keys)
@@ -73,9 +74,13 @@ report() {
   esac
   echo "::error::$message"
   echo "**$message**" >>"$GITHUB_STEP_SUMMARY"
+  # The line `add` writes: keys were passed, so a version without them is a failed deploy
+  if grep -q '^  PG_API_KEYS: ' "$app_yaml"; then
+    exit 1
+  fi
 }
 
 case "${1:-}:$#" in
-  add:5 | report:2) "$@" ;;
-  *) echo "usage: api-keys.sh add <app.yaml> <keyed> <version> <secret> | report <version>" >&2; exit 2 ;;
+  add:4 | report:3) "$@" ;;
+  *) echo "usage: api-keys.sh add <app.yaml> <version> <secret> | report <app.yaml> <version>" >&2; exit 2 ;;
 esac

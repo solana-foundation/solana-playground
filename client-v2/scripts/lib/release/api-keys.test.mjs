@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -22,8 +22,8 @@ const holds = (version) => ({ list: LISTED, describe: version });
 const ABSENT = { list: [{ id: "1-2-2" }] };
 const SILENT = { list: undefined, "list only": LISTED };
 
-/** Runs the script beside a stub `gcloud`, which fails on what is undefined */
-function run(args, secret, { list, describe }) {
+/** Runs the script on `yaml` beside a stub `gcloud`, which fails on what is undefined */
+function run(args, secret, { list, describe }, yaml = APP_YAML) {
   const dir = mkdtempSync(join(tmpdir(), "api-keys-"));
   const answer = (text) =>
     text === undefined ? "exit 1" : `cat <<'STUB'\n${text}\nSTUB`;
@@ -43,13 +43,12 @@ esac
     { mode: 0o755 }
   );
   const appYaml = join(dir, "app.yaml");
-  const keyed = join(dir, "keyed-app.yaml");
   const summary = join(dir, "summary");
-  writeFileSync(appYaml, APP_YAML);
+  writeFileSync(appYaml, yaml);
   writeFileSync(summary, "");
   const { status, stdout, stderr } = spawnSync(
     "bash",
-    [SCRIPT].concat(args(appYaml, keyed)),
+    [SCRIPT].concat(args(appYaml)),
     {
       encoding: "utf8",
       env: {
@@ -63,28 +62,21 @@ esac
     stdout,
     output: stdout + stderr,
     appYaml: readFileSync(appYaml, "utf8"),
-    keyed: existsSync(keyed) ? readFileSync(keyed, "utf8") : undefined,
     summary: readFileSync(summary, "utf8"),
   };
 }
 const add = (secret, appEngine) =>
-  run(
-    (appYaml, keyed) => ["add", appYaml, keyed, "1-2-3", "PG_API_KEYS"],
-    secret,
-    appEngine
-  );
-const report = (appEngine) =>
-  run(() => ["report", "1-2-3"], undefined, appEngine);
+  run((appYaml) => ["add", appYaml, "1-2-3", "PG_API_KEYS"], secret, appEngine);
+const report = (appEngine, yaml) =>
+  run((appYaml) => ["report", appYaml, "1-2-3"], undefined, appEngine, yaml);
 
 const NO_KEYS = { missing: undefined, empty: "", separators: " ,\n" };
 
 test("server-release: The secret holds keys", () => {
-  const { status, output, appYaml, keyed } = add('key-a,k"ey-b', ABSENT);
+  const { status, output, appYaml } = add('key-a,k"ey-b', ABSENT);
   assert.equal(status, 0);
-  // The file gcloud uploads with the source stays without keys
-  assert.equal(appYaml, APP_YAML);
   assert.equal(
-    keyed,
+    appYaml,
     APP_YAML.replace(
       "env_variables:\n",
       'env_variables:\n  PG_API_KEYS: "key-a,k\\"ey-b"\n'
@@ -97,10 +89,10 @@ test("server-release: The secret holds keys", () => {
 test("server-release: No keys to pass", () => {
   for (const [name, secret] of Object.entries(NO_KEYS)) {
     for (const version of [ABSENT, holds(KEYLESS)]) {
-      const { status, stdout, keyed } = add(secret, version);
+      const { status, stdout, appYaml } = add(secret, version);
       assert.equal(status, 0, name);
       assert.match(stdout, /^::error::.*1-2-3 gets no API keys/, name);
-      assert.equal(keyed, undefined, name);
+      assert.equal(appYaml, APP_YAML, name);
     }
   }
 });
@@ -155,29 +147,49 @@ test("server-release: The deployed version has no keys", () => {
   );
 });
 
-test("report says so when the version is not there", () => {
-  const { status, stdout } = report(ABSENT);
-  assert.equal(status, 0);
-  assert.match(stdout, /^::error::App Engine holds no version 1-2-3/);
+test("server-release: The deploy passed keys the version may not have", () => {
+  const { appYaml } = add("key-a", ABSENT);
+  for (const version of KEYED) {
+    assert.equal(report(holds(version), appYaml).status, 0);
+  }
+  for (const [appEngine, message] of [
+    [holds(KEYLESS), /^::error::1-2-3 is deployed without API keys/],
+    [ABSENT, /^::error::App Engine holds no version 1-2-3/],
+    [{ list: undefined }, /^::error::App Engine does not say/],
+  ]) {
+    const { status, stdout, summary } = report(appEngine, appYaml);
+    assert.equal(status, 1, String(message));
+    assert.match(stdout, message);
+    assert.match(summary, /^\*\*/);
+  }
 });
 
-test("cicd.yml deploys with the keys it added, from outside the uploaded folder", () => {
+test("the committed app.yaml holds no key", () => {
+  // Else every deploy without keys would fail as one that lost them
+  const committed = readFileSync(
+    new URL("../../../../server/app.yaml", import.meta.url),
+    "utf8"
+  );
+  assert.equal(report(holds(KEYLESS), committed).status, 0);
+});
+
+test("cicd.yml adds the keys before the deploy and reports after it", () => {
   const steps = readFileSync(CICD, "utf8").split(/^ {6}- /m);
   const indexOf = (text) => steps.findIndex((step) => step.includes(text));
-  const addKeys = indexOf(
-    'api-keys.sh add server/app.yaml "$RUNNER_TEMP/keyed-app.yaml" '
-  );
+  const addKeys = indexOf('api-keys.sh add server/app.yaml "$VERSION_TAG" ');
   const deploy = indexOf("gcloud app deploy app.yaml ");
+  const reported = indexOf('api-keys.sh report server/app.yaml "$VERSION_TAG"');
   assert.ok(
-    addKeys > 0 && addKeys < deploy,
-    `keys ${addKeys}, deploy ${deploy}`
+    addKeys > 0 && addKeys < deploy && deploy < reported,
+    `keys ${addKeys}, deploy ${deploy}, report ${reported}`
   );
   assert.match(steps[deploy], /^ {8}working-directory: server$/m);
-  assert.match(steps[deploy], /keyed="\$RUNNER_TEMP\/keyed-app\.yaml"/);
-  assert.match(steps[deploy], /\$\{keyed:\+--appyaml="\$keyed"\}/);
+  // gcloud ignores it beside an app.yaml, and would deploy without keys
+  assert.doesNotMatch(steps[deploy], /--appyaml/);
   // Either would let the deploy run after the step failed, or without it
-  assert.doesNotMatch(steps[addKeys], /^ {8}(continue-on-error|if):/m);
-  assert.doesNotMatch(steps[deploy], /^ {8}if:/m);
+  for (const step of [addKeys, deploy, reported]) {
+    assert.doesNotMatch(steps[step], /^ {8}(continue-on-error|if):/m);
+  }
 });
 
 test("server-release: The deployed version cannot be read", () => {
