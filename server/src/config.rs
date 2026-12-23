@@ -30,8 +30,8 @@ pub struct Config {
     pub build_concurrency: usize,
     /// How many build requests may wait for a slot, and for how long
     pub build_queue: QueueLimits,
-    /// Who runs the compiler: `PG_BUILD_USER`, a user the server reaches through `sudo`, which
-    /// the image sets. Unset or empty, it reads as [`Builder::Server`], which only tests build
+    /// Who runs the compiler: `PG_BUILD_USER`, the name the build slots' users share, which the
+    /// server reaches through `sudo` and the image sets. Unset or empty, it reads as [`Builder::Server`], which only tests build
     /// with: the server refuses to start on it
     pub builder: Builder,
     /// Keys the build, deploy and unstable routes accept in `x-api-key`, if

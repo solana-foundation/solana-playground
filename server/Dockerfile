@@ -57,8 +57,8 @@ RUN cargo --version
 # Cache deps
 # Trailing slash required: Cloud Build's legacy builder rejects multi-source COPY into "."
 COPY Cargo.* ./
-RUN mkdir -p src/processes
-RUN echo "fn main() {}" > src/main.rs && cp src/main.rs src/processes/landlock_build.rs
+RUN mkdir src
+RUN echo "fn main() {}" > src/main.rs
 RUN cargo build --release --locked
 
 # Actual build
@@ -140,23 +140,33 @@ ARG USER=solpg
 # Set the workdir
 WORKDIR /home/${USER}
 
-# Builds run as a user of their own, under Landlock, so a program compiled here cannot
-# read the server's environment (PG_API_KEYS) through /proc, the server binary, nor other programs'
-# sources. The server reaches that user only through two root-owned wrappers sudo lets it run
-# (build-user/): one builds under Landlock, one kills a build at its time limit. Landlock is
-# applied after sudo, whose setuid its no_new_privs would stop. The build user's group is the server's, for the toolchain and the build slots,
-# which are made writable to that group once they are warm; what either writes, the other can.
+# Each build slot runs its builds as a user of its own, ${BUILD_USER}-<slot>, so a program compiled
+# here cannot read the server's environment (PG_API_KEYS) through /proc, the server binary, nor the
+# programs built in other slots. File permissions alone keep them apart: App Engine's kernel has no
+# Landlock. The server reaches those users only through the root-owned wrappers sudo lets it run
+# (build-user/): one builds, one checks at start what a build can read, one kills a build at its time
+# limit. A slot's folder belongs to its user's group, which the server is in; the group ${BUILD_USER}
+# holds the slots' users alone, and lets them into the home for the toolchain.
+# Match BUILD_SLOTS to `PG_BUILD_CONCURRENCY` in `app.yaml`: the server does not start with more.
+ARG BUILD_SLOTS=10
 ARG BUILD_USER=solpg-build
 USER root
 RUN apt-get update -qq && apt-get install -qq sudo procps && rm -rf /var/lib/apt/lists/*
 COPY build-user /tmp/build-user
-RUN useradd -M -d "/home/${USER}" -u 1002 -s /usr/sbin/nologin -g "${USER}" "${BUILD_USER}" \
-    && test -x /usr/bin/sudo && test -x /usr/bin/kill && test -x /usr/bin/pgrep \
+RUN groupadd -g 1002 "${BUILD_USER}" \
+    && for id in $(seq 0 $((BUILD_SLOTS - 1))); do \
+      useradd -M -d "/home/${USER}" -u $((1100 + id)) -U -G "${BUILD_USER}" -s /usr/sbin/nologin "${BUILD_USER}-$id" \
+      && usermod -a -G "${BUILD_USER}-$id" "${USER}" \
+      || exit 1; \
+    done \
+    && test -x /usr/bin/sudo && test -x /usr/bin/kill && test -x /usr/bin/pgrep && test -x /usr/bin/setpriv \
     && mkdir -p /usr/local/libexec/solpg \
     && sed -e "s|@HOME@|/home/${USER}|" -e "s|@PATH@|${PATH}|" /tmp/build-user/build-sbf \
       > /usr/local/libexec/solpg/build-sbf \
+    && sed -e "s|@HOME@|/home/${USER}|" /tmp/build-user/check-access \
+      > /usr/local/libexec/solpg/check-access \
     && cp /tmp/build-user/kill-build /usr/local/libexec/solpg/kill-build \
-    && chmod 755 /usr/local/libexec/solpg/build-sbf /usr/local/libexec/solpg/kill-build \
+    && chmod 755 /usr/local/libexec/solpg/* \
     && sed -e "s|@USER@|${USER}|g" -e "s|@BUILD_USER@|${BUILD_USER}|g" /tmp/build-user/sudoers \
       > /etc/sudoers.d/solpg-build \
     && chmod 440 /etc/sudoers.d/solpg-build \
@@ -167,7 +177,7 @@ ENV PG_BUILD_USER=${BUILD_USER}
 
 # Copy programs dir and build the default program
 COPY --chown=${USER}:${USER} programs programs
-# Cloud Build's legacy builder strips the owner write bit from context files; the server rewrites programs/<id>/Cargo.toml at runtime
+# Cloud Build's legacy builder strips the owner write bit from context files, which `cp` would keep
 RUN chmod -R u+w programs
 # Devnet, testnet and mainnet-beta refuse to deploy sBPF v0-v2 programs
 # (SIMD-0500). The same `--arch` and `--tools-version` as `program::build`:
@@ -176,18 +186,29 @@ RUN cargo-build-sbf --arch v3 --tools-version "${PLATFORM_TOOLS_VERSION}" \
       --manifest-path programs/Cargo.toml -- --locked
 
 # Warm every build slot, so a fresh instance's first builds do not compile all dependencies.
-# A slot `programs/<id>` builds into its own `target`; `program::build` skips setting up a slot
-# that has `ready`. The manifest points at `../default` as `program::build` points it at `../<uuid>`.
-# Match BUILD_SLOTS to `PG_BUILD_CONCURRENCY` in `app.yaml`.
-ARG BUILD_SLOTS=10
+# A slot `programs/<id>` holds the program at `src` and builds into its own `target`. Its builds only
+# read the slot itself, with the manifest and the lock, and write `target`, `tmp` and `out`. The
+# set-group-ID bit gives what the server writes there to the slot's group.
+# A source can have the linker write any file its build may (`--Map`), so in `target` builds add files
+# but change none of the image's: those are read-only, in sticky folders. That takes out what a build
+# must write itself, the program's output, `[lib]solpg` before nothing, a `.` or a `-`, and cargo's locks.
 RUN for id in $(seq 0 $((BUILD_SLOTS - 1))); do \
-      mkdir -p programs/$id \
+      mkdir -p programs/$id/tmp programs/$id/out \
       && cp programs/Cargo.lock programs/$id/ \
-      && sed 's|"default/|"../default/|' programs/Cargo.toml > programs/$id/Cargo.toml \
+      && sed 's|"default/|"|' programs/Cargo.toml > programs/$id/Cargo.toml \
+      && cp -r programs/default/src programs/$id/src \
       && cp -a programs/target programs/$id/target \
       && cargo-build-sbf --arch v3 --tools-version "${PLATFORM_TOOLS_VERSION}" \
         --manifest-path programs/$id/Cargo.toml --offline -- --locked \
-      && touch programs/$id/ready \
+      && find programs/$id/target -mindepth 2 -maxdepth 4 -not -path '*/deploy/*' \
+        \( -name solpg -o -name 'solpg[.-]*' -o -name libsolpg -o -name 'libsolpg[.-]*' -o -name .cargo-lock \) \
+        -prune -exec rm -r {} + \
+      && chgrp -R "${BUILD_USER}-$id" programs/$id \
+      && chmod -R g+rX,g-w programs/$id/target \
+      && find programs/$id/target -type d -exec chmod g+w,+t {} + \
+      && chmod g+rwx programs/$id/tmp programs/$id/out \
+      && chmod 2750 programs/$id \
+      && chmod 640 programs/$id/Cargo.toml programs/$id/Cargo.lock \
       || exit 1; \
     done
 
@@ -201,21 +222,23 @@ RUN for so in programs/target/deploy/solpg.so programs/*/target/deploy/solpg.so;
 RUN test "$(ls "${HOME}/.cache/solana")" = "$(printf '%s\n' "${PLATFORM_TOOLS_VERSION}" "${CRITERION_VERSION}" | sort)" \
     || { echo "the Solana SDK fetched tools other than the pinned ones:" >&2; ls "${HOME}/.cache/solana" >&2; exit 1; }
 
-# The build user writes into the slots, takes cargo's locks in CARGO_HOME and keeps its registry
-# caches; the toolchain binaries stay the server user's, and the home stays closed to others
-RUN chmod 750 "${HOME}" \
-    && chmod -R g+w programs "${HOME}/.cargo/registry" \
-    && chmod g+w "${HOME}/.cargo" \
-    && find "${HOME}/.cargo" -maxdepth 1 -type f -name '.*' -exec chmod g+w {} +
-# Applies Landlock for the build wrapper; root-owned like the wrappers
-COPY --from=build /build/target/release/landlock-build /usr/local/libexec/solpg/landlock-build
-# The build user reaches landlock-build through sudo: a broken wrapper or rule fails here. `--help`
-# applies no ruleset: this may build where Landlock is missing; the server checks it at startup
-RUN sudo -n -u "${BUILD_USER}" -- /usr/local/libexec/solpg/build-sbf --help
+# The build users pass through the home and programs/ without listing them, and take cargo's locks in
+# CARGO_HOME. The rest of the toolchain they only read, all of it: a crate may ship files only their
+# owner can read, which would fail a build that compiles its dependencies. The server closes the rest
+# of the home at start (isolation.rs)
+USER root
+RUN chgrp "${BUILD_USER}" "${HOME}" programs \
+    && chmod 710 "${HOME}" programs \
+    && chmod 644 programs/Cargo.toml programs/Cargo.lock \
+    && chmod -R o+rX "${HOME}/.cargo/registry" \
+    && find "${HOME}/.cargo" -maxdepth 1 -type f -name '.*' -exec chgrp "${BUILD_USER}" {} + -exec chmod g+w {} +
+USER ${USER}
+# The build users run the toolchain through sudo: a broken wrapper or rule fails here
+RUN sudo -n -u "${BUILD_USER}-0" -- /usr/local/libexec/solpg/build-sbf 0 --version
 
 # Start server
 COPY --from=build /build/target/release/solpg-server .
-# Restrict the server binary to its owner, so the build user cannot read it.
+# Restrict the server binary to its owner, so a build cannot read it.
 RUN chmod 700 solpg-server
 EXPOSE 8080
 CMD ["./solpg-server"]

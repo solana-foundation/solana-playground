@@ -83,6 +83,13 @@ jobs:
           credentials_json: ${{ secrets.GCP_KEY }}
           project_id: ${{ secrets.PROJECT_ID }}
 
+      # App Engine gives a version only the variables of its own app.yaml, so every deploy adds the keys to the runner's. gcloud uploads it with the source, so whoever reads the staging bucket reads the keys: it ignores --appyaml beside an app.yaml, and fails on a .gcloudignore that lists it
+      - name: Add the API keys from Secret Manager
+        env:
+          VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
+          KEYS_SECRET: ${{ vars.BUILD_SERVER_API_KEYS_SECRET || 'PG_API_KEYS' }}
+        run: client-v2/scripts/lib/release/api-keys.sh add server/app.yaml "$VERSION_TAG" "$KEYS_SECRET"
+
       - name: Deploy to App Engine with specific version (no promote)
         working-directory: server
         env:
@@ -95,3 +102,9 @@ jobs:
             --version="$VERSION_TAG" \
             --no-promote \
             --quiet
+
+      # Read back from App Engine, not from the step above: this is what the version runs with. Fails if that step added keys and the version is not known to have them
+      - name: Report whether the version has API keys
+        env:
+          VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
+        run: client-v2/scripts/lib/release/api-keys.sh report server/app.yaml "$VERSION_TAG"
