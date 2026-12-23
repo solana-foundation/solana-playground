@@ -1,0 +1,21 @@
+name: PR hygiene
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] the called workflow never checks out the PR's code
+    branches: [master]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-hygiene-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-hygiene:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: solana-foundation/github-workflows/.github/workflows/pr-hygiene.yml@92e94b40774031d2d3d988edec8ba1f64a9b7628 # v0.8.0
