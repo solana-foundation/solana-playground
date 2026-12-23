@@ -23,7 +23,7 @@ const ABSENT = { list: [{ id: "1-2-2" }] };
 const SILENT = { list: undefined, "list only": LISTED };
 
 /** Runs the script on `yaml` beside a stub `gcloud`, which fails on what is undefined */
-function run(args, secret, { list, describe }, yaml = APP_YAML) {
+function run(args, secret, { list, describe }, yaml) {
   const dir = mkdtempSync(join(tmpdir(), "api-keys-"));
   const answer = (text) =>
     text === undefined ? "exit 1" : `cat <<'STUB'\n${text}\nSTUB`;
@@ -66,7 +66,12 @@ esac
   };
 }
 const add = (secret, appEngine) =>
-  run((appYaml) => ["add", appYaml, "1-2-3", "PG_API_KEYS"], secret, appEngine);
+  run(
+    (appYaml) => ["add", appYaml, "1-2-3", "PG_API_KEYS"],
+    secret,
+    appEngine,
+    APP_YAML
+  );
 const report = (appEngine, yaml) =>
   run((appYaml) => ["report", appYaml, "1-2-3"], undefined, appEngine, yaml);
 
@@ -127,7 +132,7 @@ test("server-release: No keys and no answer from App Engine", () => {
 
 test("server-release: The deployed version has keys", () => {
   for (const version of KEYED) {
-    const { status, output, summary } = report(holds(version));
+    const { status, output, summary } = report(holds(version), APP_YAML);
     assert.equal(status, 0);
     assert.match(summary, /`1-2-3` has API keys/);
     assert.equal(output, "");
@@ -135,7 +140,7 @@ test("server-release: The deployed version has keys", () => {
 });
 
 test("server-release: The deployed version has no keys", () => {
-  const { status, stdout, summary } = report(holds(KEYLESS));
+  const { status, stdout, summary } = report(holds(KEYLESS), APP_YAML);
   assert.equal(status, 0);
   assert.match(
     stdout,
@@ -164,7 +169,7 @@ test("server-release: The deploy passed keys the version may not have", () => {
   }
 });
 
-test("the committed app.yaml holds no key", () => {
+test("keeps the committed app.yaml free of keys", () => {
   // Else every deploy without keys would fail as one that lost them
   const committed = readFileSync(
     new URL("../../../../server/app.yaml", import.meta.url),
@@ -173,7 +178,7 @@ test("the committed app.yaml holds no key", () => {
   assert.equal(report(holds(KEYLESS), committed).status, 0);
 });
 
-test("cicd.yml adds the keys before the deploy and reports after it", () => {
+test("adds the keys before the deploy and reports after it in cicd.yml", () => {
   const steps = readFileSync(CICD, "utf8").split(/^ {6}- /m);
   const indexOf = (text) => steps.findIndex((step) => step.includes(text));
   const addKeys = indexOf('api-keys.sh add server/app.yaml "$VERSION_TAG" ');
@@ -194,7 +199,7 @@ test("cicd.yml adds the keys before the deploy and reports after it", () => {
 
 test("server-release: The deployed version cannot be read", () => {
   for (const list of Object.values(SILENT)) {
-    const { status, stdout, summary } = report({ list });
+    const { status, stdout, summary } = report({ list }, APP_YAML);
     assert.equal(status, 0);
     assert.match(
       stdout,
