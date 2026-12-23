@@ -115,6 +115,7 @@ async fn main() -> Result<()> {
 
     // Before anything is built: a build must not read the keys in this process's environment
     isolation::hide_from_builds()?;
+    isolation::close_new_files();
     info!("Config loaded: {config:#?}");
 
     // Before `setup`, so a server that would refuse builds no image
@@ -147,12 +148,12 @@ async fn main() -> Result<()> {
     // or an environment that lost `PG_BUILD_USER`, fails its deploy instead of serving them
     match &config.builder {
         Builder::User(user) => {
-            let closed = isolation::close_home(&std::env::current_dir()?)?;
+            let home = isolation::close_home(&std::env::current_dir()?)?;
             config
                 .builder
-                .check(&closed)
+                .check(config.build_concurrency, &home)
                 .map_err(|e| anyhow!("Builds cannot run safely as {user}: {e}"))?;
-            info!("Builds run as {user}, which cannot read the server's files");
+            info!("Builds run as {user}-<slot>, which cannot read the server's files nor each other's");
         }
         Builder::Server => {
             return Err(anyhow!(

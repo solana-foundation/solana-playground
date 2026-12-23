@@ -17,7 +17,7 @@ automatic_scaling:
 # single key, is read only while PG_API_KEYS holds no key.
 env_variables:
   # Each cargo-build-sbf peaks ~3.7GB and ~1 core; sized with resources below for 10 concurrent builds, leaving 2 cores for serving.
-  # Keep equal to BUILD_SLOTS in the Dockerfile, which warms that many build slots.
+  # Keep equal to BUILD_SLOTS in the Dockerfile, which makes that many build slots: the server does not start with more.
   PG_BUILD_CONCURRENCY: "10"
   # Requests waiting for a build slot past this get 503 with Retry-After at once; one that waits PG_BUILD_QUEUE_WAIT_SECS without a slot gets it too. The wait plus the build must fit the proxy's 300 s (REQUEST_TIME_LIMIT, 280 s from arrival, bounds the sum).
   PG_BUILD_QUEUE_LIMIT: "10"

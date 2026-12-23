@@ -207,11 +207,11 @@ jobs:
       - name: Build image
         run: docker build --output type=cacheonly server
 
-      # Runs the image, with one build slot instead of ten, and checks that a build cannot reach
-      # the server; server/build-user/probe.sh says what it checks.
+      # Runs the image, with two build slots instead of ten, and checks that a build can reach neither
+      # the server nor the other slot's build; server/build-user/probe.sh says what it checks.
       - name: Check that builds are kept from the server
         run: |
-          docker build --build-arg BUILD_SLOTS=1 --tag solpg-server-probe server
+          docker build --build-arg BUILD_SLOTS=2 --tag solpg-server-probe server
           server/build-user/probe.sh solpg-server-probe
 
       # The per-template images the server builds under its `unstable`

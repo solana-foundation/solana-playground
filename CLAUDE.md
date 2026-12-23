@@ -215,14 +215,17 @@ Asked to build something in the client, look in `openspec/changes/` first.
   storage limit when Docker accepts `--storage-opt` (overlay2 over xfs with
   `pquota`; Docker Desktop does not), refusing to start on a set limit where
   it does not.
-  A stable build cannot read the server's files (HOO-3121, SF#259): the server
-  is non-dumpable, and in the image builds run as `solpg-build` through `sudo`
-  and the wrappers of `server/build-user/`, kept out by file permissions alone,
-  since App Engine's kernel has no Landlock. A new path in the home that a
-  build must read goes in `READABLE` (`isolation.rs`, which says how the rest
-  is closed). Builds running at the same moment can still read each other
-  (HOO-2873). CI's `Image server` job runs `server/build-user/probe.sh`
-  against the image.
+  A stable build cannot read the server's files (HOO-3121, SF#259) nor another
+  build: the server is non-dumpable, and in the image the builds of slot `<n>`
+  run as `solpg-build-<n>` through `sudo` and the wrappers of
+  `server/build-user/`, kept out by file permissions alone, since App Engine's
+  kernel has no Landlock. A new path in the home that a build must read goes in
+  `READABLE` (`isolation.rs`, which closes the rest). A program's UUID is private
+  to its client, so nothing a build is given names it: `program.rs` writes the
+  sources into the slot and copies the binary out.
+  `BUILD_SLOTS` makes the slots and their users, so the server does not start
+  with a higher `PG_BUILD_CONCURRENCY`. CI's `Image server` job runs
+  `server/build-user/probe.sh` against the image.
   `cicd.yml` gives each version its `PG_API_KEYS` from Secret Manager and
   reports a version that has none (`docs/server-release.md`).
 - **The wasm packages are real unless `USE_WASM_STUBS=true` says

@@ -1,14 +1,20 @@
 #!/bin/sh
-# Checks as the build user (see sudoers) that a build cannot read the server's files; the server
-# runs it at start and exits if it fails. It asks the kernel rather than reading modes, and opens
-# regular files; anything else is only asked about, since opening a FIFO waits for a writer. The
-# image fills in @HOME@.
-# Usage: check-access <path>..., each of which must exist and refuse to be read, and entered if a
-# directory. The server's home and programs/ must refuse to be listed, and the server must run from
-# that home: it closes the files of the directory it runs in.
+# Checks as the user of a build slot (see sudoers) that a build in it cannot read the server's files
+# nor another slot; the server runs it for each slot at start and exits if it fails. It asks the
+# kernel rather than reading modes, and opens regular files; anything else is only asked about, since
+# opening a FIFO waits for a writer. The image fills in @HOME@.
+# Usage: check-access <slot> <path>..., each of which must exist and refuse to be read, and entered
+# if a directory. The server's home and programs/ must refuse to be listed, and the server must run
+# from that home: it closes the files of the directory it runs in. In its own slot the user must
+# write the folders a build writes and nothing else, so no file of target that is not its own; it
+# leaves out/check there, which the server removes, as it must be able to.
 # Exits non-zero, naming every path that failed.
 set -u
-[ "$#" -gt 0 ] || { echo "usage: check-access <path>..." >&2; exit 2; }
+umask 002
+case "${1:-}" in '' | *[!0-9]*) echo "usage: check-access <slot> <path>..." >&2; exit 2 ;; esac
+slot="programs/$1"
+shift
+[ "$#" -gt 0 ] || { echo "usage: check-access <slot> <path>..." >&2; exit 2; }
 
 failed=
 fail() { echo "the build user $1: $2" >&2; failed=1; }
@@ -29,4 +35,15 @@ for path; do
   elif [ -d "$path" ] && (cd "$path") 2>/dev/null; then fail 'can enter' "$path"
   fi
 done
+for dir in target tmp out; do
+  [ -w "$slot/$dir" ] || fail 'cannot write' "$slot/$dir"
+done
+for path in "$slot" "$slot/Cargo.toml" "$slot/Cargo.lock"; do
+  [ -r "$path" ] || fail 'cannot read' "$path"
+  [ ! -w "$path" ] || fail 'can write' "$path"
+done
+writable=$(find "$slot/target" ! -user "$(id -u)" -writable \( ! -type d -o ! -perm -1000 \) -print -quit) \
+  || fail 'cannot search' "$slot/target"
+[ -z "$writable" ] || fail 'can write' "$writable"
+mkdir -p "$slot/out/check/dir" 2>/dev/null || fail 'cannot write' "$slot/out"
 [ -z "$failed" ]
