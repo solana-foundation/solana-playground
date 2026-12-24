@@ -35,10 +35,11 @@ jobs:
     needs: check_branch
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # A running move is never cancelled, so it cannot stop between moving traffic and checking it. GitHub keeps one waiting run: a newer dispatch replaces it.
+    # A running move is never cancelled, so it cannot stop between moving traffic and checking it. Waiting runs queue, here and in server-delete-version.yml, so neither workflow replaces the other's.
     concurrency:
       group: server-release
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write

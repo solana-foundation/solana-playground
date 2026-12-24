@@ -3,12 +3,15 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  assertDeleted,
   assertLive,
   describeTraffic,
+  describeVersions,
+  selectDeletion,
   selectTarget,
 } from "./resolve-target.mjs";
 
@@ -318,4 +321,142 @@ test("checks in verify when reached through a symlink", () => {
     env: { TARGET_VERSION: "a" },
   });
   assert.equal(status, 1);
+});
+
+describe("server-release: A version without traffic is named", () => {
+  it("picks it, stopped or serving", () => {
+    const list = [stopped("a", 1), live("b", 2), parked("c", 3)];
+    assert.equal(selectDeletion("a", list), "a");
+    assert.equal(selectDeletion("c", list), "c");
+  });
+
+  it("prints it as the step's output", () => {
+    const { status, stdout } = run("delete", { REQUESTED_VERSION: "c" });
+    assert.equal(status, 0);
+    assert.equal(stdout, "target=c\n");
+  });
+});
+
+test("server-release: A stale version is named by its tag", () => {
+  const list = [parked("v1-1-1", 1), parked("v1-1-2", 2), live("v1-1-3", 3)];
+  assert.equal(selectDeletion("v1.1.2", list), "v1-1-2");
+});
+
+describe("server-release: The last version to roll back to is named", () => {
+  it("refuses it, whatever stopped or newer versions remain", () => {
+    const list = [
+      stopped("a", 1),
+      parked("b", 2),
+      live("c", 3),
+      parked("d", 4),
+    ];
+    assert.throws(
+      () => selectDeletion("b", list),
+      /"b" is the only one to roll back to from "c"/
+    );
+  });
+
+  it("exits 1 and prints no target", () => {
+    const { status, stdout, stderr } = run("delete", {
+      REQUESTED_VERSION: "a",
+    });
+    assert.equal(status, 1);
+    assert.equal(stdout, "");
+    assert.match(stderr, /^::error::Version "a" is the only one/);
+  });
+});
+
+test("server-release: One of several versions to roll back to is named", () => {
+  const list = [parked("a", 1), parked("b", 2), live("c", 3)];
+  assert.equal(selectDeletion("b", list), "b");
+  assert.equal(selectDeletion("a", list), "a");
+});
+
+test("deletes a version without traffic while traffic is split", () => {
+  const list = [parked("a", 1), half("b", 2), half("c", 3)];
+  assert.equal(selectDeletion("a", list), "a");
+});
+
+describe("server-release: The named version receives traffic", () => {
+  it("refuses the live version, by label and by tag", () => {
+    const list = [parked("v1-1-2", 1), live("v1-1-3", 2)];
+    for (const name of ["v1-1-3", "v1.1.3"]) {
+      assert.throws(
+        () => selectDeletion(name, list),
+        /"v1-1-3" receives traffic/
+      );
+    }
+  });
+
+  it("refuses the smallest share of a split", () => {
+    const list = [
+      versionFor("SERVING")(0.001)("a", 1),
+      versionFor("SERVING")(0.999)("b", 2),
+    ];
+    assert.throws(() => selectDeletion("a", list), /"a" receives traffic/);
+  });
+
+  it("exits 1 and prints no target", () => {
+    const { status, stdout, stderr } = run("delete", {
+      REQUESTED_VERSION: "b",
+    });
+    assert.equal(status, 1);
+    assert.equal(stdout, "");
+    assert.match(stderr, /^::error::Version "b" receives traffic/);
+  });
+});
+
+test("server-release: No version receives traffic", () => {
+  const list = [parked("a", 1), parked("b", 2)];
+  assert.throws(() => selectDeletion("a", list), /the live one is unknown/);
+});
+
+test("server-release: The version to delete does not exist", () => {
+  assert.throws(() => selectDeletion("z", LIVE_B), /"z".*a, b, c/);
+});
+
+test("refuses to delete on a malformed or empty name, or an unreadable list", () => {
+  for (const bad of ["", "A-1", "a b", "$(x)", "-a"]) {
+    assert.throws(() => selectDeletion(bad, LIVE_B), /Malformed version/);
+  }
+  const noSplit = { id: "a", version: SERVING_SINCE };
+  assert.throws(
+    () => selectDeletion("a", [noSplit, live("b", 2)]),
+    /Unreadable version list/
+  );
+});
+
+test("server-release: The version is still listed after the delete", () => {
+  assert.throws(() => assertDeleted("a", LIVE_B), /"a" still exists/);
+  assert.doesNotThrow(() => assertDeleted("z", LIVE_B));
+  assert.equal(run("deleted", { TARGET_VERSION: "a" }).status, 1);
+  assert.equal(run("deleted", { TARGET_VERSION: "z" }).status, 0);
+  assert.equal(run("deleted", {}).status, 1);
+});
+
+describe("server-release: The version list is shown", () => {
+  it("gives each version's traffic, status and creation time, newest first", () => {
+    const list = [stopped("a", 1), live("b", 2), parked("c", 3)];
+    const table = [
+      "| Version | Traffic | Status | Created |",
+      "| --- | --- | --- | --- |",
+      "| `c` | 0 | SERVING | 2026-11-03T10:00:00Z |",
+      "| `b` | 1 | SERVING | 2026-11-02T10:00:00Z |",
+      "| `a` | 0 | STOPPED | 2026-11-01T10:00:00Z |",
+    ].join("\n");
+    assert.equal(describeVersions(list), table);
+    assert.equal(runWith(list)("list", {}).stdout, `${table}\n`);
+  });
+
+  it("shows a version whose record is incomplete", () => {
+    assert.match(
+      describeVersions([{ id: "a" }, live("b", 2)]),
+      /\| `a` \| \? \| \? \| \? \|/
+    );
+  });
+
+  it("says when there are none, and refuses what is not a list", () => {
+    assert.equal(describeVersions([]), "No versions.");
+    assert.throws(() => describeVersions({}), /Unreadable version list/);
+  });
 });

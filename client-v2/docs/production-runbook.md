@@ -593,6 +593,17 @@ OIDC.
      --member="serviceAccount:$SERVER_SA" --role=roles/appengine.serviceAdmin --condition=None
    ```
 
+   **Server: delete version** also needs `appengine.versions.delete`. Check each App Engine role the account holds;
+   one of them must print the permission:
+
+   ```sh
+   gcloud iam roles describe <role> --format='value(includedPermissions)' | tr ';' '\n' | grep -x appengine.versions.delete
+   ```
+
+   If none does, grant `roles/appengine.deployer` with the command above, after checking that role the same way.
+   Grant it only once the `playground-server` environment admits `master` alone and holds the GCP secrets (#201): until
+   then a workflow on any branch can sign in with `GCP_KEY`, and so could delete a version.
+
    **When `<SERVER_PROJECT_ID>` is `<PROJECT_ID>`**, the account must hold no role that reaches Cloud SQL, because
    item 3 lets every workflow run on `master` act as it: no `roles/editor`, `roles/owner` or `roles/cloudsql.*`
    (cloud-sql's Gate 1: no CI identity on the production instance). If the list shows any of them, grant what
@@ -715,6 +726,8 @@ OIDC.
   was not on `master`, or the binding's `REPO_ID` or pool differ from the provider's; compare them with item 3.
 - `does not have permission ... appengine.services.update` (or a `403` on `set-traffic`): item 2's role is
   missing.
+- `does not have permission ... appengine.versions.delete` (or a `403` on `versions delete`): item 2 says which role
+  to check. Nothing was deleted.
 - A run that refuses its target names why (unknown or stopped version, nothing older, split traffic) and moves
   nothing.
 - A run that fails after choosing its target lists in its summary where traffic is now. If it is not where it
@@ -774,10 +787,17 @@ version is the tag with dots as dashes (`1.2.3` → `1-2-3`). Nothing moves traf
   and a second empty run goes further back instead of undoing the first. When a bad version sits in between, name
   the version you want instead.
 
-Each run's summary names the version before and the target, written before traffic moves, so a run that fails
-afterwards still says which version to go back to. Run one at a time: a newer dispatch replaces a waiting one. A
-rollback returns the server's code, not its data, and brings back the API keys that version was deployed with, or none
-([The server's API keys](../../docs/server-release.md#the-servers-api-keys)). The client rolls back separately, in Vercel
+- **See the versions, or delete a stale one:** **Actions → Server: delete version → Run workflow**, on `master`. An
+  empty `version` lists every version with its traffic and status; a named one is deleted, unless it receives traffic
+  or is the last one to roll back to
+  ([Listing and deleting versions](../../docs/server-release.md#listing-and-deleting-versions)). A failed
+  **Server: deploy** run shows the same list in its summary.
+
+Each release run's summary names the version before and the target, written before traffic moves, so a run that fails
+afterwards still says which version to go back to. Run one at a time: a second dispatch waits and then runs too, so
+cancel a waiting one you no longer want. A rollback returns the server's code, not its data, and brings back the API
+keys that version was deployed with, or none ([The server's API keys](../../docs/server-release.md#the-servers-api-keys)).
+The client rolls back separately, in Vercel
 ([Deploying production](#deploying-production)).
 
 ### Migrations

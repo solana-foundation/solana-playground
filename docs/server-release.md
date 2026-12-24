@@ -17,6 +17,8 @@ Dispatched from another branch, or in a fork such as `hoodieshq/solana-playgroun
 
 The run changes nothing and fails when the version is unknown or not serving, when the input is malformed, when there is nothing older to roll back to, or when an empty input meets split traffic. After a move it reads the traffic back and fails unless the target holds all of it. Its job summary shows the version before (`split` if traffic was divided) and the target, written before traffic moves, so a run that fails afterwards still names the version to go back to. Split traffic is listed with its shares. A run that fails after choosing its target also lists where traffic is now, since a failed move may still have taken.
 
+Before a rollback, see what it can choose from: run **Server: delete version** with an empty input ([Listing and deleting versions](#listing-and-deleting-versions)).
+
 The steps do not touch the database or anything else: a rollback returns the code, not the data. It also brings back the API keys that version was deployed with, or none: see [the next section](#the-servers-api-keys).
 
 ## The server's API keys
@@ -36,9 +38,24 @@ gcloud secrets add-iam-policy-binding <secret> --project="$SERVER_PROJECT_ID" \
 
 If the secret exists already, only the last command is needed. To add or revoke a key, add a secret version with the whole new list (`gcloud secrets versions add <secret> --project="$SERVER_PROJECT_ID" --data-file=<keys file>`), then deploy and release: a running version keeps the keys it was deployed with. Anyone who can view the version's configuration in App Engine can read the value.
 
+## Listing and deleting versions
+
+**Actions → Server: delete version → Run workflow** on `master` ([server-delete-version.yml](../.github/workflows/server-delete-version.yml)):
+
+| `version` input | What the run does |
+| --------------- | ----------------- |
+| empty | Lists every version with its traffic, status and creation time in the job summary. Changes nothing. |
+| `v1.2.3` or `v1-2-3` | Lists them, then deletes that version. |
+
+The run deletes nothing and fails when the version receives any traffic, is the only one an empty-input rollback could choose, does not exist or is malformed, or when the list shows no version with traffic. App Engine refuses to delete a version with traffic too. It and **Server: release** run one at a time, and waiting runs queue: cancel one you no longer want, since a second waiting empty-input rollback goes further back. The job runs in the `playground-server` environment. After the delete it fails unless the version is gone from the list.
+
+A deleted version cannot be brought back or rolled back to; deploy its tag again instead. Keep the version that was live before the current one: the run keeps only the last version to roll back to, and cannot tell which were ever live. `SERVING` means only that a version is not stopped: one that crashes at start can have that status, and an empty-input rollback can choose it.
+
+When **Server: deploy** fails after it signed in, its job summary holds the same list. The failed version may or may not be in it. The deploy deletes nothing.
+
 ## Signing in to GCP
 
-Both workflows sign in through [gcp-auth](../.github/actions/gcp-auth/action.yml):
+The three workflows sign in through [gcp-auth](../.github/actions/gcp-auth/action.yml):
 
 - `GCP_WORKLOAD_IDENTITY_PROVIDER` repository variable set: Workload Identity Federation (OIDC). The run gets a short-lived token; `GCP_KEY` is passed to the action but ignored.
 - Variable empty: the `GCP_KEY` secret, a service-account JSON key.
