@@ -1,21 +1,26 @@
+import { Button } from "@solana/ui/button";
 import type { FC, ReactNode } from "react";
 
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
 import {
   ConsoleDrawer,
   ConsoleDrawerActions,
   ConsoleDrawerBar,
   ConsoleDrawerContent,
   ConsoleDrawerStatus,
-} from "@/shared/ui/console-drawer";
-import { CopyButton } from "@/shared/ui/copy-button";
-import { Kbd } from "@/shared/ui/kbd";
-import { StatusDot } from "@/shared/ui/status-dot";
+} from "@/shared/ds/console-drawer";
+import { CopyButton } from "@/shared/ds/copy-button";
+import { Kbd } from "@/shared/ds/kbd";
+import { StatusDot } from "@/shared/ds/status-dot";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import type { RunKind } from "../state/stage";
 import type { ConsoleStatus } from "./status";
+
+/** The status line's colour: a failure and a warning say so in their tone */
+const STATUS_TEXT: Partial<Record<ConsoleStatus["tone"], string>> = {
+  error: "text-danger",
+  warning: "text-warning",
+};
 
 /** The well's id. The Terminal button's `aria-controls` names it, and the
  * drawer's unit tests find the body by it; no e2e does. */
@@ -51,7 +56,11 @@ interface BaseConsoleDrawerProps {
 }
 
 /**
- * The console under the stage, drawn from the design system's drawer. The
+ * The console under the stage, drawn from the design system's drawer. Its
+ * strip is on the Solana design system (`data-ds`); the well round the
+ * terminal stays outside the scope, so the DS's text rules never reach the
+ * terminal, and keeps the terminal's surface, which F4's `CODE_COLORS`
+ * switch owns. The
  * layout shell owns its height (folded, it is `BOTTOM_BAR_PX` tall: the
  * strip alone) and the shortcut, so the drawer's own hotkey is off and the
  * well fills whatever height the panel has. The bar's `h-bar` is the design
@@ -76,28 +85,32 @@ const BaseConsoleDrawer: FC<BaseConsoleDrawerProps> = ({
   <ConsoleDrawer
     open={open}
     onOpenChange={onOpenChange}
-    hotkey={null}
+    hotkey={false}
     contentId={CONSOLE_BODY_ID}
     // On a phone the open console is a sheet (`BasePhonePager`): its bar
-    // rides on top as the sheet's head, under a grabber
-    className="h-full bg-surface max-md:flex-col"
+    // rides on top as the sheet's head, under a grabber, both on the well's
+    // surface, which the root draws for them
+    className="h-full bg-surface max-md:flex-col max-md:data-[state=open]:bg-surface-well"
   >
     {open && (
       <div
+        data-ds
         aria-hidden
-        className="flex shrink-0 justify-center bg-surface-well pt-2 md:hidden"
+        className="flex shrink-0 justify-center pt-xs md:hidden"
       >
-        <span className="h-1 w-9 rounded-full bg-border" />
+        <span className="h-1 w-9 rounded-full bg-border-default" />
       </div>
     )}
     <ConsoleDrawerBar
+      data-ds
       triggerLabel="Terminal"
       // A finger's 44 px on a phone, the bar and every control on it, with
       // 20 px glyphs and 14 px words; the chevron is the drawer's own, so it
       // is sized from here. Open, the bar is the sheet's head: one surface
       // with the log under it, a hairline between them, and 12 px more under
-      // its row so the words sit as far from the hairline as from the edge
-      className="relative shrink-0 max-md:h-11 max-md:px-3 max-md:text-sm max-md:[&_[data-slot=console-drawer-trigger]]:size-11 max-md:[&_[data-slot=console-drawer-trigger]_svg]:size-5 max-md:group-data-[state=open]/console-drawer:h-14 max-md:group-data-[state=open]/console-drawer:pb-3 max-md:group-data-[state=open]/console-drawer:border-t-0 max-md:group-data-[state=open]/console-drawer:border-b max-md:group-data-[state=open]/console-drawer:bg-surface-well"
+      // its row so the words sit as far from the hairline as from the edge.
+      // The words step up to 14 px on a phone on their own (type-body-xs)
+      className="relative shrink-0 max-md:h-11 max-md:px-md max-md:[&_[data-slot=console-drawer-trigger]]:size-11 max-md:[&_[data-slot=console-drawer-trigger]_svg]:size-icon-md max-md:group-data-[state=open]/console-drawer:h-14 max-md:group-data-[state=open]/console-drawer:border-t-0 max-md:group-data-[state=open]/console-drawer:border-b max-md:group-data-[state=open]/console-drawer:bg-transparent max-md:group-data-[state=open]/console-drawer:pb-md"
     >
       {progress > 0 && (
         <div
@@ -109,7 +122,7 @@ const BaseConsoleDrawer: FC<BaseConsoleDrawerProps> = ({
           className="pointer-events-none absolute inset-x-0 top-0 h-0.5"
         >
           <div
-            className="h-full bg-primary transition-[width] duration-300"
+            className="h-full bg-brand [transition:width_var(--motion-value-in)]"
             style={{ width: `${Math.min(progress, 100)}%` }}
           />
         </div>
@@ -117,21 +130,14 @@ const BaseConsoleDrawer: FC<BaseConsoleDrawerProps> = ({
       <ConsoleDrawerStatus>
         <StatusDot variant={status.tone} />
         {!bare && (
-          <span
-            data-console-label
-            className="font-label tracking-wide text-foreground"
-          >
+          <span data-console-label className="type-body-xs-strong text-strong">
             Terminal
           </span>
         )}
         {status.text && (
           <span
             data-console-status
-            className={cn(
-              "truncate",
-              status.tone === "error" && "text-error",
-              status.tone === "warning" && "text-warning"
-            )}
+            className={`truncate ${STATUS_TEXT[status.tone] ?? ""}`}
           >
             {status.text}
           </span>
@@ -150,7 +156,7 @@ const BaseConsoleDrawer: FC<BaseConsoleDrawerProps> = ({
           <CopyButton
             value={log}
             label="Copy log"
-            className="max-md:min-h-11 max-md:min-w-11 max-md:[&_svg]:size-5!"
+            className="h-6 max-md:min-h-11 max-md:min-w-11 max-md:[&_svg]:size-icon-md"
             onError={reportButtonFailure("copy the log")}
           />
         )}
@@ -160,14 +166,11 @@ const BaseConsoleDrawer: FC<BaseConsoleDrawerProps> = ({
             shows. */}
         {open && (
           <Button
-            type="button"
             variant="ghost"
             size="xs"
             disabled={!!stop}
             className={
-              stop
-                ? "max-md:hidden"
-                : "max-md:min-h-11 max-md:min-w-11 max-md:text-sm"
+              stop ? "h-6 max-md:hidden" : "h-6 max-md:min-h-11 max-md:min-w-11"
             }
             onClick={onClear}
           >
@@ -176,11 +179,10 @@ const BaseConsoleDrawer: FC<BaseConsoleDrawerProps> = ({
         )}
         {stop && (
           <Button
-            type="button"
             variant="ghost"
             size="xs"
             aria-label={`Stop ${stop.run}`}
-            className="max-md:min-h-11 max-md:min-w-11"
+            className="h-6 max-md:min-h-11 max-md:min-w-11"
             onClick={stop.onStop}
           >
             Stop
@@ -199,7 +201,7 @@ const BaseConsoleDrawer: FC<BaseConsoleDrawerProps> = ({
           so the terminal outgrows a narrowing stage and fit, which takes the
           scrollbar off that width, gets there one scrollbar per pass. */}
       {empty && (
-        <p className="shrink-0 px-4 pt-3 font-mono text-code text-muted-foreground">
+        <p data-ds className="shrink-0 px-lg pt-md type-mono-code text-subtle">
           {empty}
         </p>
       )}

@@ -262,7 +262,7 @@ it("copies the Playground link, toasts and counts it", async () => {
   expect(write).toHaveBeenCalledWith(LINK);
   expect(toast).toHaveBeenCalledTimes(1);
   expect(toast.mock.calls[0][1]).toEqual({
-    options: { name: "gist-link-copied" },
+    options: { name: "gist-link-copied", tone: "success" },
   });
   const Toast = toast.mock.calls[0][0] as ComponentType;
   expect(render(<Toast />).container.textContent).toBe("Link copied");

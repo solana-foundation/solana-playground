@@ -1,9 +1,9 @@
-import { ArrowLeft } from "lucide-react";
+import { RiArrowLeftLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import { useTutorialBeforeStart } from "@/entities/tutorial";
 import { useSignedIn } from "@/features/auth";
-import { Button } from "@/shared/ui/button";
 
 import { PgExplorer } from "../../../utils/explorer/explorer";
 import Grounding from "../../../views/sidebar/assistant/Component/Grounding";
@@ -128,7 +128,9 @@ export function Assistant({ widen, onHide, openConnect }: AssistantProps) {
   }, []);
 
   return (
-    <div className="flex h-full max-h-full min-h-0 flex-1 flex-col">
+    // On the design system (`docs/design-system.md`): the head, the thread,
+    // the composer and Sources and tools
+    <div data-ds className="flex h-full max-h-full min-h-0 flex-1 flex-col">
       <BaseAssistantHead
         // The project it acts on: the work's one bar carries no name, and the
         // composer already shows the model. With nothing open, the model,
@@ -175,14 +177,14 @@ export function Assistant({ widen, onHide, openConnect }: AssistantProps) {
       )}
       {view === "sources" && (
         <>
-          <div className="shrink-0 px-2 pt-2">
+          <div className="shrink-0 px-xs pt-xs">
             <Button
               ref={back}
               variant="ghost"
               size="sm"
+              startIcon={<RiArrowLeftLine aria-hidden="true" />}
               onClick={() => setView("chat")}
             >
-              <ArrowLeft aria-hidden="true" />
               Back
             </Button>
           </div>

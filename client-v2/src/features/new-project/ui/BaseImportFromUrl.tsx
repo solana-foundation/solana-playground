@@ -1,12 +1,19 @@
-import { Paperclip } from "lucide-react";
+import { RiAttachmentLine, RiGithubFill } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Field } from "@solana/ui/field";
 import { useId } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
+import { InputGroup, InputGroupInput } from "@/shared/ds/input-group";
+import { useIsMobile } from "@/shared/lib/hooks/use-mobile";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import { FieldError } from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
-import { Spinner } from "@/shared/ui/spinner";
+
+/**
+ * The field at the button's height, as the name field above it: the input's
+ * scale ends at `lg`, so the last step is set inline from the control
+ * scale's `xl`
+ */
+const XL_FIELD = { height: "var(--size-control-xl)" } as const;
 
 /** Where an import stands. `importing` locks the field and the button */
 export type UrlImport =
@@ -27,9 +34,9 @@ export interface BaseImportFromUrlProps {
 }
 
 /**
- * Import from GitHub, as a card of its own under Start from scratch: a GitHub
+ * Import from GitHub, as a section of its own under Start from scratch: a GitHub
  * repo or gist link and Import, with what went wrong under the field, then a
- * link to import files from this computer. Import is an outline button, so
+ * link to import files from this computer. Import is a secondary button, so
  * New project stays the one accent on the page.
  */
 const BaseImportFromUrl = ({
@@ -44,71 +51,73 @@ const BaseImportFromUrl = ({
   const isImporting = status.state === "importing";
   const error = status.state === "failed" ? status.error : undefined;
   const canImport = !isImporting && !held && url.trim() !== "";
-  const errorId = useId();
   const urlId = useId();
+  // A phone takes the next size down for the field and the button
+  const isPhone = useIsMobile();
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface-panel p-4 md:p-5">
-      <label
-        htmlFor={urlId}
-        className="min-w-0 text-control font-act text-foreground max-md:text-body"
-      >
-        Import from GitHub
-      </label>
+    // No container: it sits on the page under an "or" line, so nothing here
+    // looks like a card that opens
+    <section className="flex flex-col gap-lg">
+      <h2 className="type-heading-md text-strong">
+        <label htmlFor={urlId}>Import from GitHub</label>
+      </h2>
 
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex gap-2 max-md:flex-col">
-          <Input
-            id={urlId}
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus={autoFocus}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
-            className="min-w-0 md:flex-1 max-md:h-12 max-md:px-3.5 max-md:text-body"
-            value={url}
-            placeholder="Paste a GitHub repo or gist link"
-            disabled={isImporting}
-            onChange={(e) => onUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && canImport) onImport();
-            }}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            className="h-8 px-3.5 max-md:h-12 max-md:text-control"
-            disabled={!canImport}
-            aria-busy={isImporting || undefined}
-            onClick={onImport}
+      <div className="flex flex-col gap-md">
+        <Field.Root invalid={error !== undefined} className="min-w-0">
+          <InputGroup
+            size={isPhone ? "md" : "lg"}
+            style={isPhone ? undefined : XL_FIELD}
           >
-            {isImporting ? (
-              <>
-                <Spinner aria-hidden="true" role={undefined} />
-                Importing…
-              </>
-            ) : (
-              "Import"
-            )}
-          </Button>
-        </div>
-        <FieldError id={errorId}>{error}</FieldError>
+            <RiGithubFill aria-hidden />
+            <InputGroupInput
+              id={urlId}
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus={autoFocus}
+              value={url}
+              placeholder="Paste a GitHub repo or gist link"
+              disabled={isImporting}
+              onChange={(e) => onUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canImport) onImport();
+              }}
+            />
+          </InputGroup>
+          <Field.Error match={error !== undefined} role="alert">
+            {error}
+          </Field.Error>
+        </Field.Root>
+        <Button
+          type="button"
+          variant="secondary"
+          size={isPhone ? "md" : "xl"}
+          className="w-full"
+          disabled={!canImport}
+          aria-busy={isImporting || undefined}
+          loading={isImporting}
+          onClick={onImport}
+        >
+          {isImporting ? "Importing…" : "Import"}
+        </Button>
       </div>
 
-      {/* A link, not a button: Import above stays the card's one button */}
+      {/* The quietest of the three: Import above stays the section's button */}
       <AsyncButton
-        variant="link"
-        className="h-auto self-start px-0 text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-control"
+        type="button"
+        variant="ghost"
+        size={isPhone ? "lg" : "sm"}
+        className="self-start"
+        startIcon={<RiAttachmentLine aria-hidden />}
         disabled={isImporting || held}
         onClick={onImportFiles}
         onError={reportButtonFailure("open the file import")}
       >
-        <Paperclip aria-hidden="true" data-icon="inline-start" />
         Import files
       </AsyncButton>
-    </div>
+    </section>
   );
 };
 

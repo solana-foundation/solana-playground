@@ -20,11 +20,17 @@ const COLOR =
 const ALLOWED = [
   // The installed tokens, never edited by hand
   /^app\/styles\/playground-[a-z]+\.css$/,
+  // The design system's colours for the code surfaces as hex, written by
+  // `scripts/ds-code-colors.mjs` from `generated/tokens.json`: Monaco and
+  // xterm paint on a canvas and cannot read the design system's variables
+  /^app\/styles\/code-colors-ds\.css$/,
   // The resolver's own sentinel and transparent, and its parsing tests
   /^shared\/lib\/css-color\//,
   // Third-party logos keep their own colours on every ground
   /^languages\//,
   /^frameworks\/[a-z-]+\/icon\.svg$/,
+  // The AI makers' marks and Solana's mark, as the brands draw them
+  /^shared\/ds\/(ai-marks|solana-mark)\.tsx$/,
   // Brand art: a tutorial cover's grounds are the brand deck's own colours,
   // the same on every theme, and no token describes them
   /^entities\/tutorial\/ui\/art\//,

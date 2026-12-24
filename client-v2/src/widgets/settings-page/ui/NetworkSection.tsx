@@ -197,7 +197,7 @@ const NetworkSection = () => {
       chosen={chosen}
       onPick={handlePick}
     >
-      <div className="px-4 py-3">
+      <div className="px-lg py-5">
         <BaseCustomRpcs
           rpcs={rpcs}
           onAdd={handleAdd}

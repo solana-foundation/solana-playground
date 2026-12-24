@@ -1,7 +1,6 @@
+import { Tooltip } from "@solana/ui/tooltip";
 import type { ComponentProps, ReactElement, Ref } from "react";
 import { useRef, useState } from "react";
-
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 const OVERFLOW = "[data-overflow]";
 
@@ -20,8 +19,8 @@ const isCut = (trigger: HTMLElement | null) => {
  * stale answer.
  *
  * The rest of the props and `ref` go to the trigger, so another trigger may
- * hold this one `asChild` (the model menu's does) and keep its own
- * `data-state` and handlers: the outer trigger's props win.
+ * render this one (the model menu's does, through its `render`) and keep its
+ * own state attributes and handlers: the outer trigger's props are merged in.
  */
 export function OverflowTooltip({
   label,
@@ -33,8 +32,8 @@ export function OverflowTooltip({
   children: ReactElement;
   ref?: Ref<HTMLElement>;
 } & Omit<
-  ComponentProps<typeof TooltipTrigger>,
-  "asChild" | "children" | "ref"
+  ComponentProps<typeof Tooltip.Trigger>,
+  "render" | "children" | "ref"
 >) {
   const [open, setOpen] = useState(false);
   const element = useRef<HTMLElement | null>(null);
@@ -44,15 +43,17 @@ export function OverflowTooltip({
     else if (ref) ref.current = node;
   };
   return (
-    <Tooltip
+    <Tooltip.Root
       open={open}
       onOpenChange={(next) => setOpen(next && isCut(element.current))}
     >
-      <TooltipTrigger {...trigger} ref={setElement} asChild>
-        {children}
-      </TooltipTrigger>
-      {/* A model id has no spaces to wrap at */}
-      <TooltipContent className="break-all">{label}</TooltipContent>
-    </Tooltip>
+      <Tooltip.Trigger {...trigger} ref={setElement} render={children} />
+      <Tooltip.Portal>
+        <Tooltip.Positioner>
+          {/* A model id has no spaces to wrap at */}
+          <Tooltip.Popup className="break-all">{label}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   );
 }

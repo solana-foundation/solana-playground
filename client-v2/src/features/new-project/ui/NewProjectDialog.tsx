@@ -1,4 +1,4 @@
-import { FileCode } from "lucide-react";
+import { RiFileCodeLine } from "@remixicon/react";
 import { type ReactNode, useState } from "react";
 import rcompare from "semver/functions/rcompare";
 
@@ -44,7 +44,11 @@ const startsOf = (): StartChoice[] => [
     description: DESCRIPTIONS[f.name],
     icon: iconOf(f.name, f.icon),
   })),
-  { name: CLIENT, description: DESCRIPTIONS[CLIENT], icon: <FileCode /> },
+  {
+    name: CLIENT,
+    description: DESCRIPTIONS[CLIENT],
+    icon: <RiFileCodeLine className="size-5" />,
+  },
 ];
 
 /**

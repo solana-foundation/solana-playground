@@ -1476,6 +1476,10 @@ account controls, the row and the rail's button alike, are named
 
 ## Home (5.8)
 
+**Since changed** by the move onto the Solana design system: Home has two
+tiles and "See all" for the tutorials, and the columns start at 1180 px. The
+delta spec holds the current requirements.
+
 Decided with Slava on 2026-10-15 (HOO-2063). A visitor who starts with no
 project lands on Home instead of the gallery modal.
 
@@ -1568,6 +1572,10 @@ Kept: the gallery's `[data-gallery-modal]`, "Project name" and "Start", which
 project through the gallery seed it through Home's New project.
 
 ## The Get set up checklist (5.16)
+
+**Since changed** by the move onto the Solana design system: the list has
+three steps, since the status row shows the network, and it is dismissed from
+its menu. The delta spec holds the current requirements.
 
 Decided with Slava on 2026-10-19 (HOO-2075), from the prototype's sidebar
 (`#app`) and the design system's "Setup list" block. One PR.

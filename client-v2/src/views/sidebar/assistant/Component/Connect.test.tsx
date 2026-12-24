@@ -65,6 +65,11 @@ const signInRejects = (error: unknown) =>
       vi.fn<(scopes: string[]) => Promise<void>>().mockRejectedValue(error)
     );
 
+/** The backend a radio stands for: the design system's radio keeps its value on a hidden input beside it */
+const valueOf = (radio: HTMLElement | undefined) =>
+  radio?.parentElement?.querySelector<HTMLInputElement>('input[type="radio"]')
+    ?.value;
+
 const checked = () =>
   screen
     .getAllByRole("radio")
@@ -248,7 +253,7 @@ describe("Connect", () => {
       )
     ).toBeTruthy();
     expect(screen.queryByRole("radio", { name: /Default/ })).toBeNull();
-    expect(checked()?.getAttribute("value")).toBe("anthropic");
+    expect(valueOf(checked())).toBe("anthropic");
     // Nothing else to pick, so there is no toggle to hide the backends
     expect(
       screen.queryByRole("button", { name: "Hide other backends" })
@@ -260,8 +265,10 @@ describe("Connect", () => {
 
     expect(screen.getByText("Checking…")).toBeTruthy();
     expect(
-      screen.getByRole("radio", { name: /Default/ }).hasAttribute("disabled")
-    ).toBe(true);
+      screen
+        .getByRole("radio", { name: /Default/ })
+        .getAttribute("aria-disabled")
+    ).toBe("true");
     expect(checked()).toBeUndefined();
   });
 
@@ -270,7 +277,7 @@ describe("Connect", () => {
 
     renderConnect({ defaultBackend: "present" });
 
-    expect(checked()?.getAttribute("value")).toBe("openai");
+    expect(valueOf(checked())).toBe("openai");
     expect(
       document.querySelector<HTMLInputElement>("#assistant-api-key")?.value
     ).toBe(OWN.apiKey);
@@ -287,7 +294,7 @@ describe("Connect", () => {
       preset: { provider: "anthropic" },
     });
 
-    expect(checked()?.getAttribute("value")).toBe("anthropic");
+    expect(valueOf(checked())).toBe("anthropic");
     expect(
       document.querySelector<HTMLInputElement>("#assistant-api-key")?.value
     ).toBe("");
@@ -323,7 +330,7 @@ describe("Connect", () => {
       preset: { provider: "openrouter", model: "vendor/model-x" },
     });
 
-    expect(checked()?.getAttribute("value")).toBe("openrouter");
+    expect(valueOf(checked())).toBe("openrouter");
     expect(
       document.querySelector<HTMLInputElement>("#assistant-model")?.value
     ).toBe("vendor/model-x");
@@ -337,7 +344,7 @@ describe("Connect", () => {
       preset: { provider: OWN.id, model: "gpt-x" },
     });
 
-    expect(checked()?.getAttribute("value")).toBe(OWN.id);
+    expect(valueOf(checked())).toBe(OWN.id);
     expect(
       document.querySelector<HTMLInputElement>("#assistant-api-key")?.value
     ).toBe("");
@@ -537,12 +544,12 @@ describe("Connect", () => {
       await user.click(radio(/Anthropic/));
 
       await arrow(user, "ArrowUp");
-      expect(checked()?.getAttribute("value")).toBe("default");
+      expect(valueOf(checked())).toBe("default");
       expect(document.activeElement).toBe(checked());
       expect(screen.getAllByRole("radio")).toHaveLength(PROVIDERS.length);
 
       await arrow(user, "ArrowDown");
-      expect(checked()?.getAttribute("value")).toBe("anthropic");
+      expect(valueOf(checked())).toBe("anthropic");
       expect(document.activeElement).toBe(checked());
     });
 
@@ -562,7 +569,7 @@ describe("Connect", () => {
       ).toBe("true");
 
       await arrow(user, "ArrowDown");
-      expect(checked()?.getAttribute("value")).not.toBe("default");
+      expect(valueOf(checked())).not.toBe("default");
       expect(document.activeElement).toBe(checked());
     });
 
@@ -582,7 +589,7 @@ describe("Connect", () => {
       for (let i = 0; i < PROVIDERS.length; i++) {
         await arrow(user, "ArrowDown");
         expect(document.activeElement).toBe(checked());
-        seen.add(checked()?.getAttribute("value"));
+        seen.add(valueOf(checked()));
       }
       expect(Array.from(seen).sort()).toEqual(
         PROVIDERS.map((p) => p.id).sort()

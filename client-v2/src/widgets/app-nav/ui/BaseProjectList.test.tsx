@@ -67,7 +67,6 @@ const draw = (
     projects?: ProjectEntry[];
     loading?: boolean;
     current?: string;
-    empty?: BaseProjectListProps["empty"];
   } = {}
 ): Handlers => {
   const handlers: Handlers = {
@@ -89,7 +88,6 @@ const draw = (
           onRenameChange={handlers.onRenameChange}
           onRenameCommit={handlers.onRenameCommit}
           onRenameCancel={handlers.onRenameCancel}
-          empty={overrides.empty}
         />
       </SidebarProvider>
     </TooltipProvider>
@@ -98,10 +96,7 @@ const draw = (
 };
 
 const openMenu = (name: string) => {
-  fireEvent.pointerDown(
-    screen.getByRole("button", { name: `Actions for ${name}` }),
-    { button: 0, ctrlKey: false }
-  );
+  fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
   return screen.getByRole("menu");
 };
 
@@ -150,7 +145,7 @@ describe("BaseProjectList", () => {
     const hidden = (name: string) =>
       screen
         .getByRole("button", { name: `Actions for ${name}` })
-        .className.includes("md:pointer-fine:opacity-0");
+        .classList.contains("opacity-0");
     expect(hidden("alpha")).toBe(false);
     expect(hidden("beta")).toBe(true);
   });
@@ -248,7 +243,7 @@ describe("BaseProjectList", () => {
     expect(row.querySelector("[data-lesson-progress]")).not.toBeNull();
     expect(row.querySelector('[title="Pinned"]')).not.toBeNull();
     expect(screen.getByText("A lesson with a long name").classList).toContain(
-      "truncate"
+      "cap-trim"
     );
   });
 
@@ -400,29 +395,18 @@ describe("BaseProjectList", () => {
     );
   });
 
-  it("offers a project and the tutorials once every project is gone", () => {
-    const empty = { onStartProject: vi.fn(), onOpenTutorials: vi.fn() };
-    draw({ projects: [], empty });
-    const group = screen.getByRole("group", { name: "Projects" });
-    expect(
-      within(group).getByRole("heading", { name: "No projects" })
-    ).toBeTruthy();
-    expect(
-      within(group).getByText("Start from a template, or follow a tutorial.")
-    ).toBeTruthy();
-    fireEvent.click(
-      within(group).getByRole("button", { name: "Start a project" })
-    );
-    fireEvent.click(
-      within(group).getByRole("button", { name: "Open tutorials" })
-    );
-    expect(empty.onStartProject).toHaveBeenCalledTimes(1);
-    expect(empty.onOpenTutorials).toHaveBeenCalledTimes(1);
+  it("draws no Projects group, label included, once every project is gone", () => {
+    draw({ projects: [] });
+    expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
+    expect(screen.queryByText("Projects")).toBeNull();
   });
 
-  it("says nothing of an empty list while it loads", () => {
-    const empty = { onStartProject: vi.fn(), onOpenTutorials: vi.fn() };
-    draw({ projects: [], loading: true, empty });
+  it("keeps the group with its placeholder rows while the names load", () => {
+    draw({ projects: [], loading: true });
+    const group = screen.getByRole("group", { name: "Projects" });
+    expect(
+      group.querySelectorAll('[data-sidebar="menu-skeleton"]')
+    ).toHaveLength(3);
     expect(screen.queryByText("No projects")).toBeNull();
   });
 });

@@ -1,23 +1,31 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
 import {
-  Check,
-  ChevronRight,
-  Lightbulb,
-  PenLine,
-  SkipForward,
-  X,
-} from "lucide-react";
+  RiArrowRightSLine,
+  RiCheckLine,
+  RiCloseLine,
+  RiEditFill,
+  RiEditLine,
+  RiLightbulbFill,
+  RiLightbulbLine,
+  RiSkipForwardFill,
+  RiSkipForwardLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { Ask } from "@/entities/tutorial";
 import type { AskOutcome } from "@/features/tutorial-conversation";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
 
 import { QUESTION_BUTTONS } from "../model/card-labels";
 import { typing } from "./keys";
 import { usePhone } from "./phone";
 import { HEADING, LISTING, Prose } from "./Prose";
+
+const EditIcon = icon(RiEditLine, RiEditFill);
+const LightbulbIcon = icon(RiLightbulbLine, RiLightbulbFill);
+const SkipForwardIcon = icon(RiSkipForwardLine, RiSkipForwardFill);
 
 /** How long a right pick shows green before the card folds to its record */
 export const RIGHT_HOLD_MS = 500;
@@ -71,7 +79,7 @@ const OptionText = ({
 }) => {
   // One colour for code, as Practicum sets its options: syntax colours
   // picked out some answers over others and read as hints
-  const tone = ruled ? "text-muted-foreground" : "text-foreground";
+  const tone = ruled ? "text-subtle" : "text-strong";
   if (ask.code) {
     return (
       <code
@@ -86,7 +94,7 @@ const OptionText = ({
     );
   }
   return (
-    <span className={cn("text-[1rem] leading-[1.5rem]", tone)}>
+    <span className={cn("type-body-md", tone)}>
       <Prose text={ask.options[i]} />
     </span>
   );
@@ -122,20 +130,18 @@ export const BaseQuestionRecord = ({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="group/rec flex min-h-9 w-full items-center gap-2 rounded-control border border-border bg-surface-panel px-3 py-1.5 text-left text-caption hover:border-border-strong"
+        className="group/rec flex min-h-control-md w-full items-center gap-xs rounded-control border border-default bg-elevated px-md py-2xs text-start type-body-xs hover:border-default-hover"
       >
-        <span className="shrink-0 font-label text-[0.75rem] tabular-nums text-subtle">
+        <span className="shrink-0 type-body-xs-strong tabular-nums text-subtle">
           {label}
         </span>
         {answered ? (
-          <Check
-            strokeWidth={2.5}
+          <RiCheckLine
             className="size-3.5 shrink-0 text-success"
             aria-hidden="true"
           />
         ) : (
-          <SkipForward
-            strokeWidth={2}
+          <SkipForwardIcon
             className="size-3.5 shrink-0 text-subtle"
             aria-hidden="true"
           />
@@ -146,17 +152,17 @@ export const BaseQuestionRecord = ({
         <span className="shrink-0 text-subtle">
           · {QUALIFIER[outcome](attempts)}
         </span>
-        <ChevronRight
+        <RiArrowRightSLine
           aria-hidden="true"
           className={cn(
-            "ml-auto size-3.5 shrink-0 text-subtle transition-transform duration-150 group-hover/rec:text-foreground motion-reduce:transition-none",
+            "ms-auto size-3.5 shrink-0 text-subtle transition-transform duration-150 group-hover/rec:text-strong motion-reduce:transition-none",
             open && "rotate-90"
           )}
         />
       </button>
       {open && (
-        <div className="mt-2 flex flex-col gap-1.5">
-          <p className="px-0.5 text-caption text-muted-foreground">
+        <div className="mt-xs flex flex-col gap-2xs">
+          <p className="px-0.5 type-body-xs text-subtle">
             <Prose text={ask.question} />
           </p>
           {ROWS.map((i) => {
@@ -167,19 +173,19 @@ export const BaseQuestionRecord = ({
                 key={i}
                 data-state={rowState(right, ruled)}
                 className={cn(
-                  "flex min-h-10 items-start gap-3 rounded-lg border px-3 py-2",
-                  right && "border-success/40 bg-success/5",
-                  ruled && "border-error/25 bg-error/[0.05]",
-                  !right && !ruled && "border-border"
+                  "flex min-h-control-lg items-start gap-md rounded-control border px-md py-xs",
+                  right && "border-success bg-success-muted",
+                  ruled && "border-danger bg-danger-muted",
+                  !right && !ruled && "border-default"
                 )}
               >
-                <span className="mt-px grid size-6 shrink-0 place-items-center rounded-sm bg-muted font-act text-[0.75rem] tabular-nums text-muted-foreground">
+                <span className="mt-px grid size-6 shrink-0 place-items-center rounded-item bg-emphasized type-body-xs-strong tabular-nums text-subtle">
                   {i + 1}
                 </span>
                 <span className="min-w-0 flex-1">
                   <OptionText ask={ask} i={i} ruled={ruled} />
                   {ask.why[i] && (
-                    <span className="mt-1 block text-caption text-muted-foreground">
+                    <span className="mt-1 block type-body-xs text-subtle">
                       <Prose text={ask.why[i] ?? ""} />
                     </span>
                   )}
@@ -204,8 +210,8 @@ export const BaseQuestionWaiting = ({
   ask: Ask;
   label: string;
 }) => (
-  <p className="flex min-h-9 items-center gap-2 rounded-control border border-border px-3 py-1.5 text-caption text-muted-foreground">
-    <span className="shrink-0 font-label text-[0.75rem] tabular-nums text-subtle">
+  <p className="flex min-h-control-md items-center gap-xs rounded-control border border-default px-md py-2xs type-body-xs text-subtle">
+    <span className="shrink-0 type-body-xs-strong tabular-nums text-subtle">
       {label}
     </span>
     <span className="min-w-0 truncate">
@@ -377,24 +383,21 @@ const BaseQuestionCard = ({
       ref={box}
       tabIndex={-1}
       aria-labelledby={titleId}
-      // The ring and the shadow mark the one card that waits on the learner.
+      // The fill and the shadow mark the one card that waits on the learner.
       // As Practicum's quiz, it steps out past the text column to 8 px from
       // the panel's edges, 40 under the text before it
-      className="-mx-3 mt-[25px] rounded-panel p-5 pb-[19px] shadow-[0_8px_24px_rgb(0_0_0/0.3)] outline-none gradient-stroke [--stroke-fill:var(--surface-panel)]"
+      className="-mx-md mt-[25px] rounded-card bg-emphasized p-xl pb-[19px] shadow-elevation-2 outline-none"
     >
       {/* The quiz question, 18/26: what you answer reads as the card's own
           title, a step over the 16 px text before it */}
-      <h3
-        id={titleId}
-        className={cn(HEADING, "mb-3 text-[1.125rem] leading-[1.625rem]")}
-      >
+      <h3 id={titleId} className={cn(HEADING, "mb-md [line-height:1.625rem]")}>
         <Prose text={ask.question} chip="large" />
       </h3>
       <div
         role="group"
         aria-labelledby={titleId}
         className={cn(
-          "flex flex-col gap-2",
+          "flex flex-col gap-xs",
           disabled && "pointer-events-none opacity-50"
         )}
       >
@@ -414,54 +417,49 @@ const BaseQuestionCard = ({
               data-shake={shake?.i === i ? shake.n : undefined}
               onClick={() => pick(i)}
               className={cn(
-                "group/opt flex w-full items-start gap-3 rounded-lg border py-3 pl-3.5 pr-4 text-left outline-none transition-colors duration-100 active:translate-y-px motion-reduce:transition-none",
+                "group/opt flex w-full items-start gap-md rounded-control border py-md ps-3.5 pe-lg text-start outline-none transition-colors active:translate-y-px motion-reduce:transition-none",
                 phone ? "min-h-12" : "min-h-11",
-                isRight && "border-success/50 bg-success/10",
-                ruled && "cursor-default border-error/25 bg-error/[0.05]",
+                isRight && "border-success bg-success-muted",
+                ruled && "cursor-default border-danger bg-danger-muted",
                 !isRight &&
                   !ruled &&
-                  "border-border bg-foreground/[0.02] hover:border-foreground/25 hover:bg-foreground/[0.05] focus-visible:border-foreground/25 focus-visible:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-purple",
+                  "border-default hover:border-default-hover hover:bg-elevated-hover focus-visible:border-default-hover focus-visible:bg-elevated-hover focus-visible:focus-ring-inset",
                 lastOne === i &&
                   !isRight &&
-                  "border-foreground/30 bg-foreground/[0.04]",
+                  "border-default-selected bg-emphasized",
                 shake?.i === i && "pg-shake"
               )}
             >
               <span
                 aria-hidden="true"
                 className={cn(
-                  "grid h-6 w-[1.125rem] shrink-0 place-items-center rounded-sm"
+                  "grid h-6 w-[1.125rem] shrink-0 place-items-center rounded-item"
                 )}
               >
                 {isRight && (
-                  <span className="grid size-[1.125rem] animate-pop place-items-center rounded-[5px] bg-success text-success-foreground">
-                    <Check strokeWidth={2.75} className="size-3" />
+                  <span className="grid size-[1.125rem] animate-pop place-items-center rounded-item bg-success-strong text-on-success">
+                    <RiCheckLine className="size-icon-xs" />
                   </span>
                 )}
                 {ruled && (
-                  <span className="grid size-[1.125rem] place-items-center rounded-[5px] bg-error/15 text-error">
-                    <X strokeWidth={2.75} className="size-3" />
+                  <span className="grid size-[1.125rem] place-items-center rounded-item bg-danger-subtle text-danger">
+                    <RiCloseLine className="size-icon-xs" />
                   </span>
                 )}
                 {!isRight && !ruled && (
-                  <span className="size-4 rounded-full border-[1.5px] border-muted-foreground/70 transition-colors group-hover/opt:border-foreground group-focus-visible/opt:border-foreground" />
+                  <span className="size-4 rounded-full border-[1.5px] border-content-subtle transition-colors group-hover/opt:border-content-strong group-focus-visible/opt:border-content-strong" />
                 )}
               </span>
               <span className="min-w-0 flex-1">
-                <span
-                  className={cn(
-                    "block leading-[1.5rem]",
-                    !ask.code && "font-read"
-                  )}
-                >
+                <span className="block">
                   <OptionText ask={ask} i={i} ruled={ruled} />
                 </span>
                 {ruled && ask.why[i] && (
                   <span
                     id={`${reasonId}-${i}`}
-                    className="mt-2 block text-caption leading-5 text-foreground/80 duration-150 animate-in fade-in slide-in-from-top-1 motion-reduce:animate-none"
+                    className="mt-xs block type-body-xs text-strong duration-150 animate-in fade-in slide-in-from-top-1 motion-reduce:animate-none"
                   >
-                    <span className="font-medium text-foreground">
+                    <span className="type-body-xs-strong text-strong">
                       Not quite.
                     </span>{" "}
                     <Prose text={ask.why[i] ?? ""} chip="small" />
@@ -477,15 +475,15 @@ const BaseQuestionCard = ({
           ? `Not quite. ${ask.why[lastWrong] ?? ""}`.trim()
           : ""}
       </p>
-      <div className="-mx-2.5 mt-5 flex items-center gap-1">
+      <div className="-mx-sm mt-xl flex items-center gap-1">
         {ask.writes && onTypeIt && (
           <Button
             variant="ghost"
             size="sm"
-            className="text-muted-foreground"
+            startIcon={<EditIcon />}
+            className="text-subtle"
             onClick={onTypeIt}
           >
-            <PenLine />
             {QUESTION_BUTTONS.typeIt}
           </Button>
         )}
@@ -493,13 +491,13 @@ const BaseQuestionCard = ({
           <Button
             variant="ghost"
             size="sm"
+            startIcon={<LightbulbIcon />}
             className={cn(
-              "ml-auto text-subtle hover:text-muted-foreground",
+              "ms-auto text-subtle hover:text-strong",
               phone && "h-11"
             )}
             onClick={onHint}
           >
-            <Lightbulb />
             {QUESTION_BUTTONS.hint}
           </Button>
         )}
@@ -507,8 +505,8 @@ const BaseQuestionCard = ({
           variant="ghost"
           size="sm"
           className={cn(
-            "text-subtle hover:text-muted-foreground",
-            hinted && "ml-auto",
+            "text-subtle hover:text-strong",
+            hinted && "ms-auto",
             phone && "h-11"
           )}
           onClick={onSkip}

@@ -1,16 +1,13 @@
-import { ChevronLeft, Ellipsis } from "lucide-react";
+import { RiArrowLeftSLine, RiMoreFill, RiMoreLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Menu } from "@solana/ui/menu";
 import { useState } from "react";
-
-import { Button } from "@/shared/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
 
 import ShortcutsDialog from "./ShortcutsDialog";
 import StartOverDialog from "./StartOverDialog";
+
+const MoreIcon = icon(RiMoreLine, RiMoreFill);
 
 export interface BaseChatHeadProps {
   /** The tutorial's name */
@@ -44,42 +41,47 @@ const BaseChatHead = ({
   const [startOver, setStartOver] = useState(false);
   const [keys, setKeys] = useState(false);
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-1.5">
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-separator px-2xs">
       <Button
         variant="ghost"
-        size="sm"
-        className="gap-0.5 pl-1.5 text-muted-foreground"
+        size="xs"
+        className="text-subtle"
+        startIcon={<RiArrowLeftSLine aria-hidden />}
         onClick={onBack}
       >
-        <ChevronLeft className="size-4" aria-hidden />
         Tutorials
       </Button>
-      <h1 className="ml-2 min-w-0 flex-1 truncate text-[0.875rem] font-normal text-foreground">
+      <h1 className="ms-xs min-w-0 flex-1 truncate type-body-sm text-strong">
         {name}
       </h1>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="More"
-            className="text-muted-foreground"
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-48">
-          <DropdownMenuItem
-            disabled={!onStartOver}
-            onSelect={() => setStartOver(true)}
-          >
-            Start over…
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setKeys(true)}>
-            Keyboard shortcuts
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Menu.Root>
+        <Menu.Trigger
+          render={
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label="More"
+              className="text-subtle"
+              icon={<MoreIcon />}
+            />
+          }
+        />
+        <Menu.Portal>
+          <Menu.Positioner align="end">
+            <Menu.Popup className="min-w-48">
+              <Menu.Item
+                disabled={!onStartOver}
+                onClick={() => setStartOver(true)}
+              >
+                Start over…
+              </Menu.Item>
+              <Menu.Item onClick={() => setKeys(true)}>
+                Keyboard shortcuts
+              </Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
       {onStartOver && (
         <StartOverDialog
           open={startOver}

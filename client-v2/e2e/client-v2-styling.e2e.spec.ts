@@ -99,9 +99,9 @@ test("client-v2-styling: Editor and terminal under the reset", async ({
       "--pg-font-code"
     )
   );
-  expect(codeFont).toContain("JetBrains Mono");
+  expect(codeFont).toContain("Geist Mono");
 
   const terminal = page.locator(".xterm-rows");
   await expect(terminal).toBeVisible();
-  await expect(terminal).toHaveCSS("font-family", /JetBrains Mono/);
+  await expect(terminal).toHaveCSS("font-family", /Geist Mono/);
 });

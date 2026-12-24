@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 
-import Markdown from "@/components/Markdown";
+import { Markdown } from "@/shared/ds/markdown";
 import { cn } from "@/shared/lib/utils";
 
 import { READ } from "./Prose";
@@ -20,8 +20,8 @@ export interface BaseAnswerProps {
 /** How each tone reads: a reply as the lesson's own lines do */
 const TONE: Record<BaseAnswerProps["tone"], string> = {
   reply: READ,
-  error: "text-caption text-error",
-  notice: "text-caption text-subtle",
+  error: "type-body-xs text-danger",
+  notice: "type-body-xs text-subtle",
 };
 
 /**
@@ -48,7 +48,7 @@ const BaseAnswer = ({ text, tone, onLink }: BaseAnswerProps) => {
   };
   return (
     <div
-      className={cn("flex flex-col gap-2", TONE[tone])}
+      className={cn("flex flex-col gap-xs", TONE[tone])}
       onClickCapture={handleClickCapture}
     >
       <span className="sr-only">Assistant: </span>

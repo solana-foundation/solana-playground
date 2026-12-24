@@ -56,7 +56,7 @@ describe("reportButtonFailure", () => {
 
     expect(setToast).toHaveBeenCalledTimes(1);
     expect(setToast.mock.calls[0][1]).toEqual({
-      options: { name: "button-failed", id: "button-failed" },
+      options: { name: "button-failed", id: "button-failed", tone: "danger" },
     });
     const { container } = renderToast();
     expect(container.textContent).toBe("Could not export the project.");

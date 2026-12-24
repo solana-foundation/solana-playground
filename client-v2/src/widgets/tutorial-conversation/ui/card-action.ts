@@ -1,17 +1,18 @@
 /**
- * A card's actions, whatever their variant: one height and the heading face,
- * so a filled button and a grey one beside it line up. 40 px with a mouse, 44
- * px under a finger (the prototype's `ui/type.ts`, `f7d42bf2e`).
+ * A card's actions, whatever their variant: the design system's `lg` button
+ * (40 px), so a filled button and a grey one beside it line up. Pass these
+ * with `size={ACTION_SIZE}` and the variant below.
  */
-export const ACTION =
-  "h-10 gap-2 px-4 font-heading text-[0.9375rem] font-medium pointer-coarse:h-11";
+export const ACTION_SIZE = "lg" as const;
 
-/** The filled one brightens on hover instead of fading toward the card */
-export const ACTION_FILL = "hover:bg-(--accent-fill-hover)";
+/** The card's main action: the design system's primary button */
+export const ACTION_FILL = "primary" as const;
 
-/** The action beside it: a grey fill, no border, the text a step under */
-export const ACTION_SOFT =
-  "border-0 bg-foreground/10 text-foreground/90 shadow-none hover:bg-foreground/15 hover:text-foreground";
+/** The action beside it: the design system's secondary button, a grey fill */
+export const ACTION_SOFT = "secondary" as const;
+
+/** A card's action under a finger, 44 px, as the old kit had it */
+export const ACTION = "pointer-coarse:h-11";
 
 /**
  * A card's action on a phone, 48 px under the thumb. The coarse pointer height

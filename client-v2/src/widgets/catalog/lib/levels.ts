@@ -40,12 +40,6 @@ export const frameworkCount = (
   items: readonly { framework?: Framework }[]
 ): number => new Set(items.map((t) => t.framework).filter(Boolean)).size;
 
-/** The search field's hint: the count, or the framework while one is picked */
-export const searchHint = (count: number, framework: FrameworkFilter) =>
-  framework === "all"
-    ? `Search ${count} tutorials`
-    : `Search ${framework} tutorials`;
-
 /** The status line while searching or filtering: "3 results", or why none */
 export const resultsLine = (
   count: number,
@@ -91,11 +85,6 @@ if (import.meta.vitest) {
           at("c", "Beginner"),
         ])
       ).toBe(2);
-    });
-
-    it("hints at the count, or the framework picked", () => {
-      expect(searchHint(3, "all")).toBe("Search 3 tutorials");
-      expect(searchHint(3, "Native")).toBe("Search Native tutorials");
     });
 
     it("says how many matched, or why nothing did", () => {

@@ -10,7 +10,7 @@ export interface BaseAskedBubbleProps {
  * `BaseYouPill`'s chips are for the lesson's own short picks
  */
 const BaseAskedBubble = ({ text }: BaseAskedBubbleProps) => (
-  <p className="ml-auto w-fit max-w-[85%] rounded-panel bg-surface-raised px-3 py-2 text-[1rem] leading-[1.5rem] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+  <p className="ms-auto w-fit max-w-[85%] rounded-card bg-emphasized px-md py-xs type-body-md whitespace-pre-wrap text-strong [overflow-wrap:anywhere]">
     {text}
   </p>
 );

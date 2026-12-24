@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
+import { StatusDot } from "@/shared/ds/status-dot";
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { StatusDot } from "@/shared/ui/status-dot";
 
 import BaseSettingRow from "./BaseSettingRow";
 
@@ -148,11 +147,11 @@ const BaseAssistantStatus = ({
       phone={phone}
       small
       control={
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-md">
           {shown === "unreachable" && (
             <AsyncButton
-              variant="outline"
-              size={phone ? "default" : "sm"}
+              variant="secondary"
+              size={phone ? "lg" : "sm"}
               onClick={retry}
               onError={reportButtonFailure("ask the hosted model again")}
             >
@@ -162,10 +161,9 @@ const BaseAssistantStatus = ({
           <span
             ref={stateRef}
             tabIndex={-1}
-            className={cn(
-              "flex items-center gap-2 outline-none text-caption text-muted-foreground max-md:text-control",
-              shown === "present" && !ownKey && "text-foreground"
-            )}
+            className={`flex items-center gap-xs type-body-xs outline-none ${
+              shown === "present" && !ownKey ? "text-strong" : "text-subtle"
+            }`}
           >
             <StatusDot variant={state.dot} />
             {state.word}

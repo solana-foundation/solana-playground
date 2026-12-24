@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SETUP_REJECTED } from "@/commands/connect/setup-rejected";
 import { PgSession } from "@/features/auth";
@@ -14,7 +14,6 @@ import {
   memoryProvider,
   resetTelemetry,
 } from "@/shared/lib/telemetry";
-import { requireFor } from "@/test-utils/require-for";
 
 import { SETUP_LIST_KEY, setupMarks } from "../model/storage";
 import SetupList from "./SetupList";
@@ -128,11 +127,19 @@ const reload = (view: ReturnType<typeof render>) => {
   window.dispatchEvent(new StorageEvent("storage", { key: null }));
 };
 
+/** Whether the steps show: the card is unfolded */
 const listShown = () =>
   screen.queryByRole("button", { name: "Connect a wallet" }) !== null;
 
-const title = () => screen.queryByRole("button", { name: /^Get set up/ });
-const presentTitle = () => requireFor("the setup list's title button")(title());
+/** The card's title, which folds and unfolds it */
+const foldButton = () => screen.getByRole("button", { name: /^Get set up/ });
+
+/** The card, by its title; gone once dismissed or complete */
+const title = () => screen.queryByText("Get set up");
+/** The steps that count as done */
+const countedSteps = () =>
+  document.querySelectorAll('[data-slot="setup-list-item"][data-status="done"]')
+    .length;
 
 /** What this widget logged, without what `PgSession` logs of its own */
 const ours = () =>
@@ -155,26 +162,22 @@ const doAllFour = async () => {
   await signInAsTester();
 };
 
-it("counts the default network as done on a fresh device", () => {
+it("starts with no step done on a fresh device, and offers all three", () => {
   draw();
-  expect(title()?.textContent).toBe("Get set up· 1 of 4");
-  expect(screen.getByText("Devnet")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Choose a network" })).toBeNull();
-});
-
-it("ticks the network step before the cluster is known, with no value", () => {
-  cluster.name = null;
-  try {
-    draw();
-    expect(title()?.textContent).toBe("Get set up· 1 of 4");
-  } finally {
-    cluster.name = "devnet";
+  expect(countedSteps()).toBe(0);
+  for (const name of [
+    "Connect the assistant",
+    "Sign in with GitHub",
+    "Connect a wallet",
+  ]) {
+    expect(screen.getByRole("button", { name })).toBeTruthy();
   }
+  expect(screen.queryByText("Choose a network")).toBeNull();
 });
 
 it("stays folded after a reload", async () => {
   const { view } = draw();
-  await userEvent.click(presentTitle());
+  await userEvent.click(foldButton());
   expect(listShown()).toBe(false);
   reload(view);
   draw();
@@ -183,8 +186,8 @@ it("stays folded after a reload", async () => {
 
 it("stays unfolded after a reload once unfolded again", async () => {
   const { view } = draw();
-  await userEvent.click(presentTitle());
-  await userEvent.click(presentTitle());
+  await userEvent.click(foldButton());
+  await userEvent.click(foldButton());
   reload(view);
   draw();
   expect(listShown()).toBe(true);
@@ -203,7 +206,7 @@ it("keeps a fold from elsewhere on the device over the phone's default", () => {
 it("starts folded on a phone's menu until the user unfolds it there", async () => {
   const { view } = draw(true);
   expect(listShown()).toBe(false);
-  await userEvent.click(presentTitle());
+  await userEvent.click(foldButton());
   reload(view);
   draw(true);
   expect(listShown()).toBe(true);
@@ -212,7 +215,7 @@ it("starts folded on a phone's menu until the user unfolds it there", async () =
 it("ticks the GitHub step with the login once signed in", async () => {
   await signInAsTester();
   draw();
-  expect(title()?.textContent).toBe("Get set up· 2 of 4");
+  expect(countedSteps()).toBe(1);
   expect(screen.getByText("t")).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Sign in with GitHub" })
@@ -365,17 +368,20 @@ it("goes for good once dismissed", async () => {
   wallet.current = { publicKey: { toBase58: () => ADDRESS } };
   draw();
   await userEvent.click(
-    screen.getByRole("button", { name: "Dismiss the checklist" })
+    screen.getByRole("button", { name: "More for Get set up" })
+  );
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Dismiss" })
   );
   expect(title()).toBeNull();
-  expect(eventsNamed("setup_dismissed")).toEqual([{ done: 2 }]);
+  expect(eventsNamed("setup_dismissed")).toEqual([{ done: 1 }]);
   expect(JSON.parse(localStorage.getItem(SETUP_LIST_KEY) ?? "{}")).toEqual({
     dismissed: true,
     completed: false,
   });
 });
 
-it("never shows with all four done, and counts the completion once", async () => {
+it("never shows with all three done, and counts the completion once", async () => {
   await doAllFour();
   const { view } = draw();
   expect(title()).toBeNull();
@@ -401,100 +407,4 @@ it("stays gone after completion when a step is no longer done", async () => {
   assistant.connected = false;
   const again = draw();
   expect(again.view.container.textContent).toBe("");
-});
-
-// The network row agrees with the status row and the notice over the stage
-// (Spec 08 NET-02): a cluster that does not answer, or whose slot stalls,
-// warns instead of ticking, and ticks again once it answers
-describe("the network row", () => {
-  const networkRow = () =>
-    screen
-      .getAllByRole("listitem")
-      .find((item) => item.textContent?.startsWith("Choose a network"))!;
-
-  it.each([
-    ["does not answer", { isConnected: false, slotStalled: null }],
-    ["answers with a stalled slot", { isConnected: true, slotStalled: true }],
-  ] as const)("warns while the cluster %s", (_, reading) => {
-    health.isConnected = reading.isConnected;
-    health.slotStalled = reading.slotStalled;
-    draw();
-    expect(networkRow().getAttribute("data-status")).toBe("warn");
-    expect(networkRow().getAttribute("title")).toBe("Devnet is not responding");
-  });
-
-  it("keeps a network that does not answer in the count", () => {
-    health.isConnected = false;
-    health.slotStalled = null;
-    draw();
-    expect(networkRow().getAttribute("data-status")).toBe("warn");
-    // Chosen all the same: an outage takes no step back
-    expect(title()?.textContent).toBe("Get set up· 1 of 4");
-  });
-
-  // Counted, never complete: completing would hide the list for good on this
-  // device while the one step that still needs the user is the network
-  it.each([
-    ["does not answer", { isConnected: false, slotStalled: null }],
-    ["answers with a stalled slot", { isConnected: true, slotStalled: true }],
-  ] as const)(
-    "does not complete with the other three done while the cluster %s",
-    async (_, reading) => {
-      await doAllFour();
-      health.isConnected = reading.isConnected;
-      health.slotStalled = reading.slotStalled;
-      const { view, onConnectAssistant } = draw();
-      view.rerender(<SetupList onConnectAssistant={onConnectAssistant} />);
-      expect(title()?.textContent).toBe("Get set up· 4 of 4");
-      expect(networkRow().getAttribute("data-status")).toBe("warn");
-      expect(eventsNamed("setup_completed")).toEqual([]);
-      expect(setupMarks.get().completed).toBe(false);
-    }
-  );
-
-  it("stays gone after completion when the cluster then stops answering", async () => {
-    await doAllFour();
-    setupMarks.mark("completed");
-    health.isConnected = false;
-    draw();
-    expect(title()).toBeNull();
-    expect(eventsNamed("setup_completed")).toEqual([]);
-    expect(setupMarks.get().completed).toBe(true);
-  });
-
-  it("completes once the stalled cluster answers again", async () => {
-    await doAllFour();
-    health.isConnected = false;
-    const { view, onConnectAssistant } = draw();
-    health.isConnected = true;
-    view.rerender(<SetupList onConnectAssistant={onConnectAssistant} />);
-    expect(title()).toBeNull();
-    expect(eventsNamed("setup_completed")).toEqual([{}]);
-  });
-
-  it("ticks while the cluster has not been asked yet", () => {
-    health.isConnected = undefined;
-    health.slotStalled = undefined;
-    draw();
-    expect(networkRow().getAttribute("data-status")).toBe("done");
-  });
-
-  it("ticks again once the cluster answers", () => {
-    health.isConnected = false;
-    const { view, onConnectAssistant } = draw();
-    expect(networkRow().getAttribute("data-status")).toBe("warn");
-    health.isConnected = true;
-    view.rerender(<SetupList onConnectAssistant={onConnectAssistant} />);
-    expect(networkRow().getAttribute("data-status")).toBe("done");
-  });
-
-  it("names no cluster it does not know", () => {
-    cluster.name = null;
-    health.isConnected = false;
-    draw();
-    expect(networkRow().getAttribute("title")).toBe(
-      "The network is not responding"
-    );
-    cluster.name = "devnet";
-  });
 });

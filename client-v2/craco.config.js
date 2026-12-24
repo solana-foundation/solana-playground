@@ -23,6 +23,10 @@ const {
   SITE_URL_PLACEHOLDER,
 } = require("./scripts/site-url.mjs");
 const { isRobotsDisallowed, robotsTxt } = require("./scripts/robots.mjs");
+const {
+  DS_MODE_SCRIPT_PLACEHOLDER,
+  dsModeScriptTag,
+} = require("./scripts/ds-mode-script.mjs");
 
 // The build succeeds without these, so say in the build log what it ships without
 const warnAboutMissingObservabilityIds = () => {
@@ -397,6 +401,13 @@ module.exports = {
           resolve: { fullySpecified: false },
         },
 
+        // One module per icon, so only the icons in use ship
+        {
+          test: /[\\/]@remixicon[\\/]react[\\/]index\.mjs$/,
+          enforce: "pre",
+          loader: require.resolve("./scripts/remix-icons-loader.cjs"),
+        },
+
         // Raw imports
         {
           test: /\.(d\.ts|raw|rs|py|md|toml)$/,
@@ -694,10 +705,15 @@ module.exports = {
           `craco: ${htmlPlugin.userOptions.template} has no ${SITE_URL_PLACEHOLDER} for the share card's origin`
         );
       }
-      htmlPlugin.userOptions.templateContent = htmlTemplate.replaceAll(
-        SITE_URL_PLACEHOLDER,
-        resolveSiteUrl(process.env)
-      );
+      // The design system's mode goes on <html> before the first paint
+      if (!htmlTemplate.includes(DS_MODE_SCRIPT_PLACEHOLDER)) {
+        throw new Error(
+          `craco: ${htmlPlugin.userOptions.template} has no ${DS_MODE_SCRIPT_PLACEHOLDER} for the design system's mode`
+        );
+      }
+      htmlPlugin.userOptions.templateContent = htmlTemplate
+        .replaceAll(SITE_URL_PLACEHOLDER, resolveSiteUrl(process.env))
+        .replace(DS_MODE_SCRIPT_PLACEHOLDER, dsModeScriptTag());
 
       // The environment decides the file, so a preview or a staging project keeps crawlers out
       webpackConfig.plugins.push(new RobotsTxtPlugin(robotsTxt(process.env)));

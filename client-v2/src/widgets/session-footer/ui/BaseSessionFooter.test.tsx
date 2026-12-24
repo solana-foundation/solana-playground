@@ -1,11 +1,8 @@
+import { Menu } from "@solana/ui/menu";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
-import {
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/shared/ui/dropdown-menu";
 import { SidebarProvider } from "@/shared/ui/sidebar";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
@@ -40,9 +37,13 @@ const view = (fields: Partial<AccountView>): AccountView => ({
 });
 
 const MENU = (
-  <DropdownMenuContent>
-    <DropdownMenuItem>Item</DropdownMenuItem>
-  </DropdownMenuContent>
+  <Menu.Portal>
+    <Menu.Positioner>
+      <Menu.Popup>
+        <Menu.Item>Item</Menu.Item>
+      </Menu.Popup>
+    </Menu.Positioner>
+  </Menu.Portal>
 );
 
 const draw = (props: {
@@ -80,8 +81,9 @@ it("opens the account menu from the account row and reports it", async () => {
   await userEvent.click(
     screen.getByRole("button", { name: "Account, signed out" })
   );
-  expect(screen.getByRole("menuitem", { name: "Item" })).toBeTruthy();
-  expect(onMenuOpenChange).toHaveBeenCalledWith(true);
+  expect(await screen.findByRole("menuitem", { name: "Item" })).toBeTruthy();
+  // Base UI adds the event's details after the flag
+  expect(onMenuOpenChange).toHaveBeenCalledWith(true, expect.anything());
 });
 
 const WALLET = {
@@ -101,7 +103,7 @@ it("shows the name over the @login on the account row, and no wallet", () => {
     }),
   });
   const row = screen.getByRole("button", { name: "Account: t" });
-  expect(row.textContent).toBe("Tester@t");
+  expect(row.textContent).toBe("TTester@t");
 });
 
 it("says signed-out work is saved in this browser, with a wallet or without", () => {
@@ -122,10 +124,10 @@ it("keeps the name over the session's end in warning tone, and announces it", ()
   const row = screen.getByRole("button", {
     name: "Account: t, session ended",
   });
-  expect(row.textContent).toBe("TesterYour session ended");
+  expect(row.textContent).toBe("TTesterYour session ended");
   const line = screen.getByRole("status");
   expect(line.textContent).toBe("Your session ended");
-  expect(line.className).toContain("text-warning-ink");
+  expect(line.className).toContain("text-warning");
 });
 
 it("says signed-in work saves here while offline", () => {
@@ -139,7 +141,7 @@ it("says signed-in work saves here while offline", () => {
     }),
   });
   expect(screen.getByRole("button", { name: "Account: t" }).textContent).toBe(
-    "TesterOffline · saving here"
+    "TTesterOffline · saving here"
   );
 });
 
@@ -188,7 +190,7 @@ it("offers Cancel beside the row while signing in", async () => {
 it("draws no chevron while signing in, only Cancel", () => {
   draw({ account: view({ session: { status: "pending" } }) });
   const row = screen.getByRole("button", { name: /^Account/ });
-  expect(row.querySelector(".lucide-chevrons-up-down")).toBeNull();
+  expect(row.querySelector("[data-slot=account-chevron]")).toBeNull();
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
 });
 
@@ -197,13 +199,13 @@ it("keeps a send in flight on the row while signing in", () => {
   const row = screen.getByRole("button", { name: /^Account/ });
   expect(row.getAttribute("aria-busy")).toBe("true");
   expect(screen.getByRole("status", { name: "Sending feedback" })).toBeTruthy();
-  expect(row.querySelector(".lucide-chevrons-up-down")).toBeNull();
+  expect(row.querySelector("[data-slot=account-chevron]")).toBeNull();
 });
 
-it("keeps the chevron on the row when no sign-in is pending", () => {
+it("draws no chevron on the account card", () => {
   draw({ account: view({}) });
   const row = screen.getByRole("button", { name: "Account, signed out" });
-  expect(row.querySelector(".lucide-chevrons-up-down")).toBeTruthy();
+  expect(row.querySelector("[data-slot=account-chevron]")).toBeNull();
 });
 
 it("shows a send in flight on the account row", () => {

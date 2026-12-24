@@ -10,3 +10,5 @@
 | [Firewall](firewall.md) | Vercel Firewall rules for the `/api` routes: rate limits, the emergency switches, and how to verify them |
 | [Agent sources and tools](agent-sources-and-tools.md) | The JSON format of an MCP server entry: its fields, browser calls and CORS, and bot-protection bypasses |
 | [Running CI locally with act](local-ci-with-act.md) | The commands to run a workflow's job under act, on x86-64 and arm64 hosts and from a worktree |
+| [The Solana design system in client-v2](design-system.md) | How an area opts in to `@solana/ui` with `data-ds`, the theme, and how the scoped stylesheet works |
+| [Moving an area onto the Solana design system](design-system-migration.md) | The per-area checklist; what replaces each old component, Lucide icon, token and class; the patterns for buttons, popups, toasts, forms and modes; who builds the parts the DS lacks |

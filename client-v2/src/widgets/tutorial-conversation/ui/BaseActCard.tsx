@@ -1,16 +1,24 @@
 /* eslint-disable layers/curry-order -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import type { LucideIcon } from "lucide-react";
 import {
-  Axe,
-  Check,
-  Droplets,
-  Expand,
-  Hammer,
-  Play,
-  Rocket,
-  Send,
-  X,
-} from "lucide-react";
+  type RemixiconComponentType,
+  RiCheckLine,
+  RiCloseLine,
+  RiDropFill,
+  RiDropLine,
+  RiExpandDiagonalLine,
+  RiHammerFill,
+  RiHammerLine,
+  RiPlayFill,
+  RiPlayLine,
+  RiRocketFill,
+  RiRocketLine,
+  RiSendPlaneFill,
+  RiSendPlaneLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Input } from "@solana/ui/input";
+import { Spinner } from "@solana/ui/spinner";
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 
@@ -21,15 +29,18 @@ import type {
   Press,
   Stage,
 } from "@/features/tutorial-conversation";
+import { Kbd } from "@/shared/ds/kbd";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import { Input } from "@/shared/ui/input";
-import { Kbd } from "@/shared/ui/kbd";
-import { Spinner } from "@/shared/ui/spinner";
 
 import { summedRecord } from "../model/account-card";
 import BaseAccountView from "./BaseAccountView";
-import { ACTION, ACTION_FILL, ACTION_SOFT, PHONE_CTA } from "./card-action";
+import {
+  ACTION,
+  ACTION_FILL,
+  ACTION_SIZE,
+  ACTION_SOFT,
+  PHONE_CTA,
+} from "./card-action";
 import { phoneCtaWidth, usePhone } from "./phone";
 import { formatSeconds } from "./Prose";
 
@@ -56,19 +67,40 @@ const NARROW_CTA = "@max-[326px]/act:w-full";
 /** The key hint, where there is no room for it or no keyboard to press it */
 const NARROW_HIDE = "@max-[326px]/act:hidden pointer-coarse:hidden";
 
-const ICONS: Record<Act, LucideIcon> = {
-  airdrop: Droplets,
-  build: Hammer,
-  deploy: Rocket,
-  buildDeploy: Rocket,
-  run: Play,
-  call: Send,
+/**
+ * Remix has no axe, so the chop draws its own: 24 by 24, in the text's
+ * colour, stroked at the weight of Remix's Line glyphs
+ */
+const AxeIcon: RemixiconComponentType = ({ size, color, ...props }) => (
+  <svg
+    viewBox="0 0 24 24"
+    width={size ?? "1em"}
+    height={size ?? "1em"}
+    fill="none"
+    stroke={color ?? "currentColor"}
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...props}
+  >
+    <path d="m14 12-8.5 8.5a2.12 2.12 0 1 1-3-3L11 9" />
+    <path d="M15 13 9 7l4-4 6 6h3a8 8 0 0 1-7 7z" />
+  </svg>
+);
+
+const ICONS: Record<Act, RemixiconComponentType> = {
+  airdrop: icon(RiDropLine, RiDropFill),
+  build: icon(RiHammerLine, RiHammerFill),
+  deploy: icon(RiRocketLine, RiRocketFill),
+  buildDeploy: icon(RiRocketLine, RiRocketFill),
+  run: icon(RiPlayLine, RiPlayFill),
+  call: icon(RiSendPlaneLine, RiSendPlaneFill),
 };
 
 /** A move on an account shows what it does to it: chop, grow */
-const MOVE_ICONS: Record<AccountView["kind"], LucideIcon> = {
-  player: Axe,
-  memory: Expand,
+const MOVE_ICONS: Record<AccountView["kind"], RemixiconComponentType> = {
+  player: AxeIcon,
+  memory: RiExpandDiagonalLine,
 };
 
 /** What the record says the act did */
@@ -110,25 +142,28 @@ const PressLines = ({
   label: string;
   presses: Press[];
 }) => (
-  <ol aria-label={label} className="flex flex-col gap-1.5">
+  <ol aria-label={label} className="flex flex-col gap-2xs">
     {presses.map((press) => (
       <li
         key={press.at}
-        className="flex min-w-0 items-center gap-2 text-caption"
+        className="flex min-w-0 items-center gap-xs type-body-xs"
       >
         {press.ok ? (
-          <Check
+          <RiCheckLine
             aria-hidden="true"
             className="size-3.5 shrink-0 text-success"
           />
         ) : (
-          <X aria-hidden="true" className="size-3.5 shrink-0 text-error" />
+          <RiCloseLine
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-danger"
+          />
         )}
         <span
           title={press.line}
           className={cn(
             "min-w-0 truncate",
-            press.ok ? "text-foreground" : "text-error"
+            press.ok ? "text-strong" : "text-danger"
           )}
         >
           {press.line}
@@ -136,7 +171,7 @@ const PressLines = ({
         {press.signature && (
           <span
             title={press.signature}
-            className="ml-auto shrink-0 font-mono text-[0.75rem] text-subtle"
+            className="ms-auto shrink-0 type-mono-xs text-subtle"
           >
             {press.signature.slice(0, 4)}…{press.signature.slice(-4)}
           </span>
@@ -230,12 +265,12 @@ const BaseActCard = ({
   ) {
     const mark =
       state === "done" && presses.every((p) => p.ok) ? (
-        <Check aria-hidden="true" className="size-3.5 text-success" />
+        <RiCheckLine aria-hidden="true" className="size-3.5 text-success" />
       ) : (
         <Icon aria-hidden="true" className="size-3.5 text-subtle" />
       );
     const line = (
-      <p className="flex items-center gap-2 text-caption text-muted-foreground">
+      <p className="flex items-center gap-xs type-body-xs text-subtle">
         {mark}
         {summedRecord({
           view: account.view,
@@ -246,17 +281,17 @@ const BaseActCard = ({
     );
     // A grow keeps the map as its last press left it: that moment is the step's
     return account.view.kind === "memory" ? (
-      <div className="flex flex-col gap-3 rounded-panel border border-border bg-surface-panel p-3">
+      <div className="flex flex-col gap-md rounded-card border border-default bg-elevated p-md">
         {line}
         <BaseAccountView
           account={account}
           presses={presses}
           heap
-          className="border-t border-border pt-3"
+          className="border-t border-separator pt-md"
         />
       </div>
     ) : (
-      <div className="py-2">{line}</div>
+      <div className="py-xs">{line}</div>
     );
   }
 
@@ -268,10 +303,10 @@ const BaseActCard = ({
   ) {
     const times = presses.length === 1 ? "1 time" : `${presses.length} times`;
     return (
-      <div className="flex flex-col gap-1.5 py-2 text-caption text-muted-foreground">
-        <p className="flex items-center gap-2">
+      <div className="flex flex-col gap-2xs py-xs type-body-xs text-subtle">
+        <p className="flex items-center gap-xs">
           {state === "done" ? (
-            <Check aria-hidden="true" className="size-3.5 text-success" />
+            <RiCheckLine aria-hidden="true" className="size-3.5 text-success" />
           ) : (
             <Icon aria-hidden="true" className="size-3.5 text-subtle" />
           )}
@@ -286,9 +321,9 @@ const BaseActCard = ({
     const record = RECORDS[state];
     const seconds = took === null ? "" : formatSeconds(took / 1000);
     return (
-      <p className="flex h-9 items-center gap-2 text-caption text-muted-foreground">
+      <p className="flex h-control-md items-center gap-xs type-body-xs text-subtle">
         {state === "done" ? (
-          <Check aria-hidden="true" className="size-3.5 text-success" />
+          <RiCheckLine aria-hidden="true" className="size-3.5 text-success" />
         ) : (
           <Icon aria-hidden="true" className="size-3.5 text-subtle" />
         )}
@@ -308,18 +343,18 @@ const BaseActCard = ({
 
   const button = running ? (
     // Wraps onto a second line where the card is narrow, "n of m" with it
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-      <Spinner className="size-4 text-brand-purple" />
-      <span className="text-[0.8125rem] font-act text-foreground">
+    <span className="flex flex-wrap items-center gap-x-xs gap-y-0.5">
+      <Spinner className="size-icon-sm text-brand" />
+      <span className="type-body-xs-strong text-strong">
         {stage?.label ?? "Starting"}
       </span>
       {stage && (
-        <span className="text-[0.75rem] text-subtle tabular-nums">
+        <span className="type-body-xs text-subtle tabular-nums">
           {stage.index} of {stage.count}
         </span>
       )}
       {stage?.detail && (
-        <span className="text-[0.75rem] text-subtle tabular-nums">
+        <span className="type-body-xs text-subtle tabular-nums">
           · {stage.detail}
         </span>
       )}
@@ -327,9 +362,10 @@ const BaseActCard = ({
   ) : (
     <Button
       type="submit"
+      size={ACTION_SIZE}
+      variant={ACTION_FILL}
       className={cn(
         ACTION,
-        ACTION_FILL,
         PHONE_CTA,
         // Off the phone, only a lone button (no field, no repeat) takes a
         // narrow card's width: beside a name field it would squeeze the field
@@ -343,7 +379,7 @@ const BaseActCard = ({
       {!phone && (
         <Kbd
           aria-hidden="true"
-          className={cn("bg-white/15 text-primary-foreground/80", NARROW_HIDE)}
+          className={cn("bg-glass text-on-primary", NARROW_HIDE)}
         >
           ⌘↵
         </Kbd>
@@ -356,39 +392,35 @@ const BaseActCard = ({
       aria-label={act.title}
       onSubmit={run}
       className={cn(
-        "@container/act relative flex gap-3 overflow-hidden rounded-panel border border-border bg-surface-panel p-3",
+        "@container/act relative flex gap-md overflow-hidden rounded-card border border-default bg-elevated p-md",
         names.length || act.repeat || phone || running
           ? "flex-col items-stretch"
           : "items-center"
       )}
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-md">
         <span
           aria-hidden="true"
           className={cn(
-            "grid size-8 shrink-0 place-items-center rounded-lg",
-            running
-              ? "bg-brand-purple/14 text-brand-purple"
-              : "bg-surface-raised text-muted-foreground"
+            "grid size-8 shrink-0 place-items-center rounded-control",
+            running ? "bg-brand-subtle text-brand" : "bg-emphasized text-subtle"
           )}
         >
-          <Icon className="size-4" />
+          <Icon className="size-icon-sm" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[0.875rem] font-label text-foreground">
-            {act.title}
-          </p>
+          <p className="type-body-sm-strong text-strong">{act.title}</p>
           <p
             className={cn(
-              "text-caption",
-              note ? "text-warning-ink" : "text-muted-foreground"
+              "type-body-xs",
+              note ? "text-warning" : "text-subtle"
             )}
           >
             {note ?? (names.length && missing ? "Type any name" : act.context)}
           </p>
         </div>
         {single && !phone && !running && (
-          <div className="ml-auto shrink-0 @max-[326px]/act:basis-full">
+          <div className="ms-auto shrink-0 @max-[326px]/act:basis-full">
             {button}
           </div>
         )}
@@ -402,7 +434,7 @@ const BaseActCard = ({
           account={account}
           presses={presses}
           heap
-          className="border-t border-border pt-3"
+          className="border-t border-separator pt-md"
         />
       )}
       {presses.length > 0 && (
@@ -412,16 +444,16 @@ const BaseActCard = ({
         />
       )}
       {act.repeat && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2xs">
           {!names.length && button}
           {(until || allLanded) && (
             <Button
               type="button"
-              size="lg"
-              variant="ghost"
+              size={ACTION_SIZE}
+              variant={ACTION_SOFT}
               disabled={disabled}
               onClick={() => setUntil(!until)}
-              className={cn("shrink-0 px-3", ACTION_SOFT, PHONE_CTA)}
+              className={cn("shrink-0", PHONE_CTA)}
             >
               {until ? "Stop" : act.repeat.label}
             </Button>
@@ -431,7 +463,7 @@ const BaseActCard = ({
       {names.length > 0 && (
         <div
           className={cn(
-            "flex gap-2",
+            "flex gap-xs",
             phone && !layout.tablet ? "flex-col items-stretch" : "items-center"
           )}
         >
@@ -446,7 +478,7 @@ const BaseActCard = ({
               onChange={(e) =>
                 setValues((v) => ({ ...v, [name]: e.target.value }))
               }
-              className="h-9 flex-1"
+              className="flex-1"
             />
           ))}
           {button}
@@ -457,7 +489,7 @@ const BaseActCard = ({
           aria-hidden="true"
           data-testid="act-stage-bar"
           style={{ transform: `scaleX(${stage.index / stage.count})` }}
-          className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-brand-purple/60 transition-transform duration-300 motion-reduce:transition-none"
+          className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-brand transition-transform duration-300 motion-reduce:transition-none"
         />
       )}
     </form>

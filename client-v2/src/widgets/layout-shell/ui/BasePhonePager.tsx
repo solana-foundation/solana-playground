@@ -1,13 +1,15 @@
-import { Share } from "lucide-react";
+import { RiShareLine } from "@remixicon/react";
+import { Toggle } from "@solana/ui/toggle";
+import { ToggleGroup } from "@solana/ui/toggle-group";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { PHONE_PANE_TAB, PhoneBar } from "@/shared/ds/phone-bar";
+import { DsSheet } from "@/shared/ds/sheet";
 import { Outlet } from "@/shared/lib/outlet";
 import { pagerAttrs } from "@/shared/lib/pager";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
-import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
-import { Sheet, SheetContent, SheetTitle } from "@/shared/ui/sheet";
 import { PHONE_CONSOLE_BAR_PX } from "@/views/flow/tokens";
 
 import type { PhonePage, StagePage, WorkView } from "../model/phone-pages";
@@ -76,14 +78,6 @@ export interface PhonePagerSlots {
 
 export type BasePhonePagerProps = PhonePagerState & PhonePagerSlots;
 
-/**
- * A Chat or Code option, the prototype's `PaneOption`: filled when it shows.
- * 32 px drawn in a 40 px switch, as the stage tabs are, so the 60 px bar has
- * air above and below it; the invisible `before` keeps the tap 48 px.
- */
-const PANE_OPTION =
-  "relative h-8 rounded-lg px-3 text-control font-act data-[state=on]:bg-surface-hover before:absolute before:inset-x-0 before:-inset-y-2";
-
 /** The pages under Home: `PHONE_PAGES` without the preview, indices kept */
 const HOME_PAGES: readonly PhonePage[] = PHONE_PAGES.filter(
   (page) => page !== "preview"
@@ -101,36 +95,28 @@ const jumpTo = (el: HTMLElement, index: number) => {
   el.style.removeProperty("scroll-behavior");
 };
 
-/** The bar across the top of a page, the prototype's `PhoneBar` */
-const PhoneBar = ({
-  children,
-  isRuled = true,
-}: {
-  children: ReactNode;
-  isRuled?: boolean;
-}) => (
-  <div
-    data-testid="phone-bar"
-    className={cn(
-      "relative z-2 flex h-phone-bar shrink-0 items-center gap-1 pr-2 pl-1.5",
-      isRuled && "frosted border-b border-border"
-    )}
-  >
-    {children}
-  </div>
-);
+/**
+ * What a page of the phone stands on under its bar: the page colour, whatever
+ * the page draws itself, so Home, New project, Tutorials and Programs share
+ * one ground. `data-ds` opens the design system's colours here, round the
+ * pages that are inside it already
+ */
+const PAGE_GROUND = "flex min-h-0 flex-1 flex-col overflow-y-auto bg-page";
 
-/** The DS ghost button at a fingertip's size, as the prototype's bar buttons are */
-const BAR_BUTTON = "size-12 rounded-xl [&_svg:not([class*='size-'])]:size-6";
+/** The DS ghost button for the bar: a 40 px square with a 20 px glyph */
+const BAR_BUTTON = "size-10 rounded-lg [&_svg:not([class*='size-'])]:size-5";
 
 const BarButton = ({
   label,
   onClick,
+  compact = false,
   children,
   ...attrs
 }: {
   label: string;
   onClick: () => void;
+  /** Drawn at the Chat | Code switch's 32 px, not a fingertip's 48 */
+  compact?: boolean;
   children: ReactNode;
 } & Record<`data-${string}`, string>) => (
   <Button
@@ -138,7 +124,10 @@ const BarButton = ({
     size="icon"
     aria-label={label}
     onClick={onClick}
-    className={BAR_BUTTON}
+    className={cn(
+      BAR_BUTTON,
+      compact && "size-8 rounded-lg [&_svg:not([class*='size-'])]:size-5"
+    )}
     {...attrs}
   >
     {children}
@@ -193,8 +182,9 @@ const FilePicker = ({
  */
 const CodeHead = ({ children }: { children: ReactNode }) => (
   <div
+    data-ds
     className={cn(
-      "flex h-13 shrink-0 items-center gap-2 border-b border-border pr-1 pl-1.5",
+      "flex h-13 shrink-0 items-center gap-2 border-b border-separator pr-1 pl-1.5",
       "frosted"
     )}
   >
@@ -369,7 +359,7 @@ const BasePhonePager = (props: BasePhonePagerProps) => {
       >
         {/* A page with its own large title (its `title` empty): no name and no
             rule, since the heading right below already starts the page */}
-        <PhoneBar isRuled={screen.kind !== "page" || props.title !== ""}>
+        <PhoneBar>
           <BarButton
             label="Menu"
             // The phone's way to the navigation, as the stock Sidebar's own
@@ -384,7 +374,7 @@ const BasePhonePager = (props: BasePhonePagerProps) => {
               gives way first, down to its dot. Ten pushed the bar 17px past a
               390 screen and Run off its edge: menu, chip, Chat and Code and
               Run leave the name about 80px there */}
-          <span className="min-w-[6ch] flex-1 truncate pl-0.5 text-title font-act text-foreground">
+          <span className="min-w-[6ch] flex-1 truncate pl-0.5 type-body-sm text-strong">
             {props.title}
           </span>
           {props.status}
@@ -392,23 +382,26 @@ const BasePhonePager = (props: BasePhonePagerProps) => {
             <>
               {/* Two views of one session, one filled: the prototype's
                 `PaneSwitch`, 40 tall in the bar at the control type */}
-              <Segmented
+              <ToggleGroup
+                data-ds
+                track="outlined"
+                size="sm"
                 aria-label="Show"
-                variant="boxed"
-                className="shrink-0 gap-0.5 rounded-xl bg-surface-panel p-1"
-                value={props.view}
-                onValueChange={(v) => {
-                  if (isWorkView(v)) props.onView(v);
+                className="shrink-0"
+                value={[props.view]}
+                onValueChange={([v]) => {
+                  if (v !== undefined && isWorkView(v)) props.onView(v);
                 }}
               >
-                <SegmentedItem value="chat" className={PANE_OPTION}>
+                <Toggle value="chat" className={PHONE_PANE_TAB}>
                   Chat
-                </SegmentedItem>
-                <SegmentedItem value="code" className={PANE_OPTION}>
+                </Toggle>
+                <Toggle value="code" className={PHONE_PANE_TAB}>
                   Code
-                </SegmentedItem>
-              </Segmented>
+                </Toggle>
+              </ToggleGroup>
               <BarButton
+                compact
                 label="Preview the build"
                 onClick={() => props.onGo("preview")}
               >
@@ -418,12 +411,12 @@ const BasePhonePager = (props: BasePhonePagerProps) => {
           )}
         </PhoneBar>
         {screen.kind === "page" && (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div data-ds className={PAGE_GROUND}>
             {screen.cover.content}
           </div>
         )}
         {screen.kind === "home" && (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div data-ds className={PAGE_GROUND}>
             {screen.home.content}
           </div>
         )}
@@ -459,7 +452,7 @@ const BasePhonePager = (props: BasePhonePagerProps) => {
                       aria-label="Share as a gist"
                       onClick={props.onShare}
                     >
-                      <Share aria-hidden="true" />
+                      <RiShareLine aria-hidden="true" />
                     </Button>
                   )}
                   <Button
@@ -510,7 +503,9 @@ const BasePhonePager = (props: BasePhonePagerProps) => {
               {/* A horizontal scroller clips vertically too, at its padding
                   edge: 4 px over and under the 40 px pill keep the tabs'
                   invisible `before` whole, so each still taps at 48 px */}
-              <div className="min-w-0 flex-1 overflow-x-auto py-1">
+              {/* The pill indicator reaches 8 px past the tabs, so the strip scrolls by
+                  that much: no scrollbar for it */}
+              <div className="min-w-0 flex-1 overflow-x-auto py-1 [scrollbar-width:none]">
                 {props.stageBar}
               </div>
             </PhoneBar>
@@ -553,19 +548,18 @@ const BasePhonePager = (props: BasePhonePagerProps) => {
               </div>
             </div>
           </section>
-          <Sheet open={props.filesOpen} onOpenChange={props.onFilesOpenChange}>
-            <SheetContent
-              side="left"
-              aria-describedby={undefined}
-              // The shell's ⌘E opens and closes it from inside too (LayoutShell)
-              data-files-sheet=""
-              className="w-full p-0 data-[side=left]:w-full data-[side=left]:sm:max-w-full"
-              style={props.sheetFont}
-            >
-              <SheetTitle className="px-4 pt-4">Files</SheetTitle>
-              {props.files}
-            </SheetContent>
-          </Sheet>
+          <DsSheet
+            open={props.filesOpen}
+            onOpenChange={props.onFilesOpenChange}
+            side="left"
+            title="Files"
+            titleShown
+            // The shell's ⌘E opens and closes it from inside too (LayoutShell)
+            popupAttributes={{ "data-files-sheet": "" }}
+            style={props.sheetFont}
+          >
+            {props.files}
+          </DsSheet>
         </>
       )}
     </div>

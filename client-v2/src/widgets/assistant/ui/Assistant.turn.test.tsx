@@ -154,7 +154,7 @@ describe("Assistant's turn", () => {
 
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(
-      screen.getByRole("menuitem", { name: /Sources and tools/ })
+      await screen.findByRole("menuitem", { name: /Sources and tools/ })
     );
     expect(screen.getByText("sources")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Back" }));
@@ -184,7 +184,9 @@ describe("Assistant's turn", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("menuitem", { name: /Connect a model/ }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Connect a model/ })
+    );
 
     expect(openConnect).toHaveBeenCalledWith("menu", undefined);
   });
@@ -226,7 +228,7 @@ describe("Assistant's turn", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(
-      screen.getByRole("menuitem", { name: /Sources and tools/ })
+      await screen.findByRole("menuitem", { name: /Sources and tools/ })
     );
     expect(screen.getByText("sources")).toBeTruthy();
 
@@ -242,6 +244,7 @@ describe("Assistant's turn", () => {
     renderPanel();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Add context" }));
+    await screen.findByRole("menu");
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
 
     expect(screen.getByText("sources")).toBeTruthy();
@@ -259,7 +262,7 @@ describe("Assistant's turn", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "More" }));
     expect(
-      screen.getByRole("menuitem", { name: /Connection and key…/ })
+      await screen.findByRole("menuitem", { name: /Connection and key…/ })
     ).toBeTruthy();
   });
 });

@@ -1,14 +1,20 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
 import {
-  Check,
-  ChevronDown,
-  CircleX,
-  Clock,
-  Copy,
-  ExternalLink,
-  Eye,
-  Wallet,
-} from "lucide-react";
+  RiCheckLine,
+  RiCloseCircleFill,
+  RiCloseCircleLine,
+  RiExternalLinkLine,
+  RiEyeFill,
+  RiEyeLine,
+  RiFileCopyLine,
+  RiTimeFill,
+  RiTimeLine,
+  RiWallet3Fill,
+  RiWallet3Line,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Collapsible } from "@solana/ui/collapsible";
+import { icon as themed } from "@solana/ui/icon";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
@@ -16,6 +22,7 @@ import type {
   AccountOnCard,
   RunResult,
 } from "@/features/tutorial-conversation";
+import { AsyncButton } from "@/shared/ds/async-button";
 import { devnetExplorerUrl } from "@/shared/lib/devnet-explorer";
 import { DEVNET_FAUCET_SOL, faucetUrlWith } from "@/shared/lib/faucet";
 import { airdropCause } from "@/shared/lib/faucet-limit";
@@ -23,18 +30,16 @@ import { PROGRAM_LOG, programLogText } from "@/shared/lib/program-log";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { shortKey } from "@/shared/lib/short-key";
 import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/shared/ui/collapsible";
 
 import BaseAccountView from "./BaseAccountView";
 import FaucetSteps from "./FaucetSteps";
-import { formatSeconds, Prose, READ } from "./Prose";
+import { CHIP, formatSeconds, Prose, READ } from "./Prose";
 import WalletAddress from "./WalletAddress";
+
+const CircleX = themed(RiCloseCircleLine, RiCloseCircleFill);
+const Clock = themed(RiTimeLine, RiTimeFill);
+const Eye = themed(RiEyeLine, RiEyeFill);
+const Wallet = themed(RiWallet3Line, RiWallet3Fill);
 
 type TxResult = Extract<RunResult, { act: "run" | "call" }>;
 type Landed = Extract<TxResult, { ok: true }>;
@@ -79,55 +84,51 @@ const Shell = ({
   const status = (
     <>
       {icon}
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="shrink-0 font-heading text-[1rem] leading-[1.5rem] font-medium text-foreground">
+      <span className="flex min-w-0 flex-1 items-baseline gap-xs">
+        <span className="shrink-0 type-body-md-strong text-strong">
           {title}
         </span>
         {meta && (
-          <span className="min-w-0 truncate text-[0.875rem] leading-[1.125rem] text-muted-foreground">
+          <span className="min-w-0 truncate type-body-sm text-subtle">
             {meta}
           </span>
         )}
       </span>
     </>
   );
-  const row = "flex h-9 w-full items-center gap-2 px-3 text-left";
+  const row = "flex h-9 w-full items-center gap-xs px-md text-start";
   return (
-    <Collapsible
+    <Collapsible.Root
       open={open}
       onOpenChange={setOpen}
       className={cn(
-        "overflow-hidden rounded-control border bg-surface-panel",
-        failed ? "border-error/40" : "border-border"
+        "overflow-hidden rounded-control border bg-elevated",
+        failed ? "border-danger" : "border-default"
       )}
     >
-      <div role="status">
+      {/* A column, so the inline trigger is laid out as a block, the row's width */}
+      <div role="status" className="flex flex-col">
         {details ? (
-          <CollapsibleTrigger
+          // The design system's disclosure: its chevron comes last, turning as it opens
+          <Collapsible.Trigger
             className={cn(
               row,
-              failed && "bg-error/[0.08]",
-              "group transition-colors duration-150 hover:bg-foreground/[0.04] focus-visible:outline-2 focus-visible:outline-ring"
+              "rounded-none",
+              failed && "bg-danger-muted",
+              "hover:bg-elevated-hover focus-visible:focus-ring-inset"
             )}
           >
             {status}
             <span className="sr-only">Details</span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:text-foreground motion-reduce:transition-none",
-                open && "rotate-180"
-              )}
-            />
-          </CollapsibleTrigger>
+          </Collapsible.Trigger>
         ) : (
-          <div className={cn(row, failed && "bg-error/[0.08]")}>{status}</div>
+          <div className={cn(row, failed && "bg-danger-muted")}>{status}</div>
         )}
         {body && (
           <div
             className={cn(
-              "flex flex-col gap-3 px-3 pb-3",
-              failed && "border-t border-error/20 pt-3"
+              "flex flex-col gap-md px-md pb-md",
+              failed && "border-t border-separator pt-md"
             )}
           >
             {body}
@@ -135,25 +136,22 @@ const Shell = ({
         )}
       </div>
       {details && (
-        <CollapsibleContent>
-          <div className="mx-3 flex flex-col gap-2 border-t border-border pt-3 pb-3">
+        <Collapsible.Panel>
+          <div className="mx-md flex flex-col gap-xs border-t border-separator pt-md pb-md">
             {details}
           </div>
-        </CollapsibleContent>
+        </Collapsible.Panel>
       )}
-    </Collapsible>
+    </Collapsible.Root>
   );
 };
 
 /**
  * The quiet text controls under the details' sentence, as the prototype sets
- * them: the design system's ghost button with its box taken off
+ * them: small text with no box, subtle, brightening on hover
  */
 const QUIET =
-  "h-auto px-0 hover:bg-transparent inline-flex items-center gap-1.5 rounded-sm whitespace-nowrap text-[0.875rem] leading-[1.125rem] text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none";
-
-/** Code in the details' sentence, on the prototype's ringed chip */
-const CHIP = "bg-black/35 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.18)]";
+  "inline-flex items-center gap-2xs rounded-item whitespace-nowrap type-body-sm text-subtle transition-colors hover:text-strong focus-visible:focus-ring motion-reduce:transition-none";
 
 /** lamports as SOL, to at most four places */
 const solOf = (lamports: number) =>
@@ -184,20 +182,20 @@ const CopyText = ({
       .then(() => setCopied(true))
       .catch(reportButtonFailure(what));
   return (
-    <Button variant="ghost" size="xs" onClick={onCopy} className={QUIET}>
+    <button type="button" onClick={onCopy} className={QUIET}>
       {copied ? (
-        <Check aria-hidden="true" className="size-3.5" />
+        <RiCheckLine aria-hidden="true" className="size-3.5" />
       ) : (
-        <Copy aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
+        <RiFileCopyLine aria-hidden="true" className="size-3.5" />
       )}
       <span aria-live="polite">{copied ? "Copied" : label}</span>
-    </Button>
+    </button>
   );
 };
 
 /** The transaction's log in a well of its own, for the details' Log */
 const LogLines = ({ lines }: { lines: string[] }) => (
-  <pre className="mt-3 max-h-48 overflow-auto rounded-[6px] bg-surface-well px-3 py-3 font-mono text-[0.75rem] leading-5 whitespace-pre text-muted-foreground">
+  <pre className="mt-md max-h-48 overflow-auto rounded-control-sm bg-sunken p-md type-mono-xs whitespace-pre text-subtle">
     {lines.join("\n")}
   </pre>
 );
@@ -235,23 +233,22 @@ const LandedCard = ({
   return (
     <Shell
       icon={
-        <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
+        <RiCheckLine
+          aria-hidden="true"
+          className="size-icon-sm shrink-0 text-success"
+        />
       }
       title="Confirmed"
       meta={
-        ix ? (
-          <code className="font-mono text-[0.8125rem]">{ix}</code>
-        ) : (
-          SENT_FROM[result.act]
-        )
+        ix ? <code className="type-mono-xs">{ix}</code> : SENT_FROM[result.act]
       }
       body={
         (said !== null || account) && (
           <>
             {said !== null && (
-              <p className="border-l-2 border-success pl-3 font-mono text-[0.8125rem] leading-[1.6] break-words">
-                <span className="text-muted-foreground">{PROGRAM_LOG}</span>
-                <span className="text-foreground">{said}</span>
+              <p className="border-s-2 border-success ps-md type-mono-code break-words">
+                <span className="text-subtle">{PROGRAM_LOG}</span>
+                <span className="text-strong">{said}</span>
               </p>
             )}
             {account && <BaseAccountView account={account} still />}
@@ -259,11 +256,11 @@ const LandedCard = ({
         )
       }
       details={
-        <Collapsible open={showLog} onOpenChange={setShowLog}>
+        <Collapsible.Root open={showLog} onOpenChange={setShowLog}>
           <p className={cn(READ, "text-pretty")}>
             <Prose text={sentence} codeClassName={CHIP} />
           </p>
-          <div className="mt-2 flex items-center gap-4">
+          <div className="mt-xs flex items-center gap-lg">
             {signature && (
               <>
                 <CopyText
@@ -271,41 +268,30 @@ const LandedCard = ({
                   label="Copy signature"
                   what="copy the signature"
                 />
-                <Button variant="ghost" size="xs" asChild className={QUIET}>
-                  <a
-                    href={devnetExplorerUrl({ kind: "tx", value: signature })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink
-                      aria-hidden="true"
-                      strokeWidth={1.75}
-                      className="size-3.5"
-                    />
-                    Explorer
-                  </a>
-                </Button>
+                <a
+                  href={devnetExplorerUrl({ kind: "tx", value: signature })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={QUIET}
+                >
+                  <RiExternalLinkLine aria-hidden="true" className="size-3.5" />
+                  Explorer
+                </a>
               </>
             )}
             {receipt.log && (
-              <CollapsibleTrigger className={cn(QUIET, "group ml-auto")}>
+              // The design system's disclosure draws the turning chevron
+              <Collapsible.Trigger className="ms-auto type-body-sm">
                 Log
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn(
-                    "size-4 transition-transform duration-150 motion-reduce:transition-none",
-                    showLog && "rotate-180"
-                  )}
-                />
-              </CollapsibleTrigger>
+              </Collapsible.Trigger>
             )}
           </div>
           {receipt.log && (
-            <CollapsibleContent>
+            <Collapsible.Panel>
               <LogLines lines={receipt.log} />
-            </CollapsibleContent>
+            </Collapsible.Panel>
           )}
-        </Collapsible>
+        </Collapsible.Root>
       }
     />
   );
@@ -339,7 +325,10 @@ const FundsCard = ({
     <Shell
       failed
       icon={
-        <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />
+        <CircleX
+          aria-hidden="true"
+          className="size-icon-sm shrink-0 text-danger"
+        />
       }
       title="Not enough devnet SOL"
       meta={null}
@@ -352,11 +341,11 @@ const FundsCard = ({
           </p>
           <FaucetSteps />
           {/* As the deploy's card: the whole address, Copy right after it */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
-            <span className="shrink-0 text-muted-foreground">Your wallet</span>
+          <div className="flex flex-wrap items-center gap-x-md gap-y-1 type-body-xs">
+            <span className="shrink-0 text-subtle">Your wallet</span>
             <WalletAddress address={address}>
               {/* 44 px tall under a finger, without growing the row */}
-              <span className="ml-2 inline-block align-middle pointer-coarse:[&>button]:-my-3 pointer-coarse:[&>button]:min-h-11">
+              <span className="ms-xs inline-block align-middle pointer-coarse:[&>button]:-my-3 pointer-coarse:[&>button]:min-h-11">
                 <CopyText
                   value={address}
                   label="Copy"
@@ -365,19 +354,27 @@ const FundsCard = ({
               </span>
             </WalletAddress>
           </div>
-          <div className="flex flex-wrap gap-2 max-sm:flex-col max-sm:items-stretch">
-            <Button variant="outline" asChild>
-              <a
-                href={faucetUrlWith(DEVNET_FAUCET_SOL)("devnet")(address)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open the web faucet
-                <ExternalLink aria-hidden="true" className="size-4" />
-              </a>
+          <div className="flex flex-wrap gap-2xs max-sm:flex-col max-sm:items-stretch">
+            <Button
+              variant="tertiary"
+              nativeButton={false}
+              render={
+                // The Button's label fills it; Base UI gives a non-native
+                // button the button role, and this one is a link
+                // eslint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/no-redundant-roles -- see above
+                <a
+                  href={faucetUrlWith(DEVNET_FAUCET_SOL)("devnet")(address)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  role="link"
+                />
+              }
+              endIcon={<RiExternalLinkLine aria-hidden="true" />}
+            >
+              Open the web faucet
             </Button>
             {onFund && (
-              <Button variant="outline" onClick={onFund}>
+              <Button variant="tertiary" onClick={onFund}>
                 Send from your wallet
               </Button>
             )}
@@ -408,7 +405,7 @@ const UnconfirmedCard = ({
       icon={
         <Clock
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
+          className="size-icon-sm shrink-0 text-subtle"
         />
       }
       title="Not confirmed yet"
@@ -416,14 +413,14 @@ const UnconfirmedCard = ({
         // The link alone: the body already says why, and on a ~400 px card
         // any words beside it truncated (design alignment, 7 Nov)
         last && (
-          <span className="flex items-baseline gap-2">
+          <span className="flex items-baseline gap-xs">
             <span aria-hidden="true">·</span>
             <a
               href={devnetExplorerUrl({ kind: "tx", value: last.signature })}
               target="_blank"
               rel="noopener noreferrer"
               title={last.signature}
-              className="shrink-0 font-mono underline-offset-2 hover:underline"
+              className="shrink-0 type-mono-sm underline-offset-2 hover:underline"
             >
               {`${shortKey(last.signature)} ↗`}
             </a>
@@ -435,7 +432,9 @@ const UnconfirmedCard = ({
           <p className={READ}>{result.message}</p>
           {onRecheck && (
             <div className="flex">
-              <Button onClick={onRecheck}>Check again</Button>
+              <Button variant="primary" onClick={onRecheck}>
+                Check again
+              </Button>
             </div>
           )}
         </>
@@ -466,14 +465,15 @@ const FailedCard = ({
     return (
       <Shell
         icon={
-          <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
+          <RiCheckLine
+            aria-hidden="true"
+            className="size-icon-sm shrink-0 text-success"
+          />
         }
         title="Already exists"
         meta={
           "exists" in result && result.exists ? (
-            <code className="font-mono text-[0.8125rem]">
-              {result.exists.account}
-            </code>
+            <code className="type-mono-xs">{result.exists.account}</code>
           ) : null
         }
         body={
@@ -490,7 +490,7 @@ const FailedCard = ({
         icon={
           <Eye
             aria-hidden="true"
-            className="size-4 shrink-0 text-muted-foreground"
+            className="size-icon-sm shrink-0 text-subtle"
           />
         }
         title="No transaction"
@@ -515,14 +515,17 @@ const FailedCard = ({
     <Shell
       failed
       icon={
-        <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />
+        <CircleX
+          aria-hidden="true"
+          className="size-icon-sm shrink-0 text-danger"
+        />
       }
       title={title}
       meta={meta}
       body={
         <>
           {errorLine && (
-            <p className="border-l-2 border-error/40 pl-3 font-mono text-[0.8125rem] leading-[1.6] break-words text-foreground/90">
+            <p className="border-s-2 border-danger ps-md type-mono-code break-words text-strong">
               {errorLine}
             </p>
           )}
@@ -532,12 +535,13 @@ const FailedCard = ({
           {result.reason === "no_wallet" && onCreateWallet && (
             <div className="flex max-sm:flex-col max-sm:items-stretch">
               <AsyncButton
+                variant="primary"
                 onClick={async () => {
                   await onCreateWallet();
                 }}
                 onError={reportButtonFailure("create the wallet")}
+                startIcon={<Wallet aria-hidden="true" />}
               >
-                <Wallet aria-hidden="true" className="size-4" />
                 Create wallet
               </AsyncButton>
             </div>

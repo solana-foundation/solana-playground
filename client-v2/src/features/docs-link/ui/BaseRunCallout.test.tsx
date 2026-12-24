@@ -164,10 +164,10 @@ describe("BaseRunCallout", () => {
     expect(
       screen.getByRole("link", { name: "Get devnet SOL" }).getAttribute("href")
     ).toBe("https://faucet.solana.com/?walletAddress=Wa11et&cluster=devnet");
-    // Thumb sized on a phone, as the actions beside it are
+    // In the row of actions, sized as the actions beside it are
     expect(
-      screen.getByRole("button", { name: "Copy address" }).className
-    ).toContain("max-md:size-11");
+      screen.getByRole("button", { name: "Copy address" }).parentElement
+    ).toBe(screen.getByRole("button", { name: "Check again" }).parentElement);
 
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
@@ -183,10 +183,10 @@ describe("BaseRunCallout", () => {
       needed: 0.02,
       previous: { kind: "idle" },
     });
-    const classes = (name: string) =>
-      screen.getByRole("button", { name }).className.split(" ");
+    const variant = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("data-variant");
 
-    expect(classes("Not now")).toContain("bg-transparent");
-    expect(classes("Check again")).not.toContain("bg-transparent");
+    expect(variant("Not now")).toBe("ghost");
+    expect(variant("Check again")).not.toBe("ghost");
   });
 });

@@ -1,8 +1,8 @@
-import { FrownIcon, InfoIcon } from "lucide-react";
+import { RiEmotionUnhappyFill, RiInformationFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
 import { useEffect } from "react";
 
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { ModalFrame, useModalId } from "@/widgets/overlays";
+import { DsModalFrame, useModalId } from "@/widgets/overlays";
 
 import Markdown from "../../../components/Markdown";
 import { PgCommon, PgConnection, PgView } from "../../../utils";
@@ -51,26 +51,28 @@ export const Local = ({ surfpool = false }: { surfpool?: boolean }) => {
   }, [id]);
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="localnet-unreachable"
       title={`Connect to ${network}`}
-      // No field to land on, so Radix would ring the header's Close on open
+      // No field to land on, so the header's Close would be ringed on open
       openFocus="dialog"
     >
-      <Callout variant="error">
-        <FrownIcon />
-        <CalloutDescription>Unable to connect to {network}</CalloutDescription>
-      </Callout>
+      <Alert.Root tone="danger" role="alert">
+        <RiEmotionUnhappyFill aria-hidden="true" />
+        <Alert.Description className="type-body-sm">
+          Unable to connect to {network}
+        </Alert.Description>
+      </Alert.Root>
 
-      <div className="pt-4 pb-2">
-        <div className="text-[0.875rem] font-bold">How to connect</div>
-        <div className="mt-2 text-[0.75rem] text-[var(--text-secondary)]">
+      <div className="pt-lg pb-xs">
+        <div className="type-body-sm-strong">How to connect</div>
+        <div className="mt-xs type-body-xs text-subtle">
           Here are the steps for connecting to {network} from Playground.
         </div>
 
         {/* The markdown sheet resets its own margin, unlayered, so the gap
             sits on a wrapper */}
-        <div className="mt-6">
+        <div className="mt-2xl">
           <Markdown codeFontOnly>
             {surfpool
               ? SURFPOOL_STEPS
@@ -87,7 +89,7 @@ export const Local = ({ surfpool = false }: { surfpool?: boolean }) => {
 
         <Issues />
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };
 
@@ -97,10 +99,13 @@ const Issues = () => {
   if (browser === "Firefox") return null;
 
   return (
-    <div className="mt-4">
-      <Callout variant="info">
-        <InfoIcon />
-        <CalloutDescription className="[&_p+p]:mt-4">
+    <div className="mt-lg">
+      <Alert.Root tone="info" role="note">
+        <RiInformationFill aria-hidden="true" />
+        <Alert.Description
+          render={<div />}
+          className="flex flex-col gap-lg type-body-sm"
+        >
           <p>
             If you have a running test validator, it means your browser is
             blocking localhost access and you'll need to enable it in order to
@@ -113,8 +118,8 @@ const Issues = () => {
               website.
             </p>
           )}
-        </CalloutDescription>
-      </Callout>
+        </Alert.Description>
+      </Alert.Root>
     </div>
   );
 };

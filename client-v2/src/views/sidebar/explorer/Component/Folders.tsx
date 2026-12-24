@@ -1,25 +1,29 @@
+import {
+  RiAddLine,
+  RiArrowRightSLine,
+  RiFlaskFill,
+  RiFlaskLine,
+  RiHammerFill,
+  RiHammerLine,
+  RiPlayFill,
+  RiPlayLine,
+  RiRocketFill,
+  RiRocketLine,
+} from "@remixicon/react";
+import { icon } from "@solana/ui/icon";
 import type {
   ComponentPropsWithoutRef,
   CSSProperties,
   FC,
   MouseEvent,
-  ReactElement,
+  ReactNode,
 } from "react";
-import {
-  cloneElement,
-  forwardRef,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { forwardRef, useCallback, useMemo, useRef, useState } from "react";
 
-import { usePgTheme } from "@/shared/lib/hooks/use-pg-theme";
+import { AsyncButton } from "@/shared/ds/async-button";
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Icon } from "@/shared/ui/icon";
 
 import type { DragEndEvent, DragStartEvent } from "../../../../components/Dnd";
 import Dnd from "../../../../components/Dnd";
@@ -29,7 +33,6 @@ import {
   ExplorerLimitError,
   PgCommon,
   PgExplorer,
-  PgTheme,
   PgView,
 } from "../../../../utils";
 import { PgFlow } from "../../../flow/state/stage";
@@ -53,17 +56,16 @@ import { useResetCtxSelected } from "./useResetCtxSelected";
  * The tree in greys, the brand colour kept for focus: purple names, a purple
  * hover and a purple selection made a column of colour next to the code.
  * Folders a step under the files, so the files read first.
- * TODO(design-system): the kit's tree, then drop this
  */
 const ROOT_CLASSES = cn(
-  "py-1.5",
-  "[&_:is(.folder,.file)]:mx-1.5 [&_:is(.folder,.file)]:flex [&_:is(.folder,.file)]:items-center",
-  "[&_:is(.folder,.file)]:cursor-pointer [&_:is(.folder,.file)]:rounded-[0.5rem]",
+  "py-2xs",
+  "[&_:is(.folder,.file)]:mx-2xs [&_:is(.folder,.file)]:flex [&_:is(.folder,.file)]:items-center",
+  "[&_:is(.folder,.file)]:cursor-pointer [&_:is(.folder,.file)]:rounded-control-sm",
   "[&_:is(.folder,.file)]:border [&_:is(.folder,.file)]:border-transparent",
-  "[&_:is(.folder,.file)]:px-2.5 [&_:is(.folder,.file)]:py-[0.3125rem] [&_:is(.folder,.file)]:text-[0.75rem]",
-  "[&_:is(.folder,.file).selected]:bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)]",
-  "[&_:is(.folder,.file).ctx-selected]:bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)] [&_:is(.folder,.file).ctx-selected]:border-[color-mix(in_srgb,var(--text-primary)_39%,transparent)] [&_:is(.folder,.file).ctx-selected]:rounded-[12px]",
-  "[&_:is(.folder,.file):hover]:bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)]",
+  "[&_:is(.folder,.file)]:h-control-sm [&_:is(.folder,.file)]:px-sm [&_:is(.folder,.file)]:type-body-xs",
+  "[&_:is(.folder,.file).selected]:bg-emphasized-selected",
+  "[&_:is(.folder,.file).ctx-selected]:bg-emphasized-selected [&_:is(.folder,.file).ctx-selected]:border-default",
+  "[&_:is(.folder,.file):hover]:bg-emphasized-hover",
   "[&_:is(.folder,.file)>*]:shrink-0 [&_:is(.folder,.file)>span]:whitespace-nowrap"
 );
 
@@ -74,10 +76,14 @@ const ROOT_CLASSES = cn(
 const indentOf = (depth: number) => `${depth * 1.375}rem`;
 
 const SECTION_TOP_CLASSES =
-  "mb-1 ml-4 flex items-center text-[color:var(--text-secondary)] not-first:mt-4 [&>button]:ml-2 [&>button:nth-child(2)]:ml-3";
+  "mb-1 ms-lg flex items-center gap-xs text-subtle not-first:mt-lg";
 
-const SECTION_HEADER_CLASSES =
-  "text-[0.7rem] font-semibold tracking-[0.1em] uppercase";
+const SECTION_HEADER_CLASSES = "type-caption uppercase";
+
+const BuildIcon = icon(RiHammerLine, RiHammerFill);
+const DeployIcon = icon(RiRocketLine, RiRocketFill);
+const RunIcon = icon(RiPlayLine, RiPlayFill);
+const TestIcon = icon(RiFlaskLine, RiFlaskFill);
 const log = createLogger("explorer:folders");
 
 const Folders = () => {
@@ -129,7 +135,7 @@ const Folders = () => {
                     onClick={ctxMenu.runBuild}
                     failureAction="build"
                     disabled={ctxMenu.buildLoading}
-                    icon={<Icon name="build" />}
+                    glyph={<BuildIcon />}
                   >
                     Build
                   </SectionButton>
@@ -137,7 +143,7 @@ const Folders = () => {
                     onClick={ctxMenu.runDeploy}
                     failureAction="deploy"
                     disabled={ctxMenu.deployState !== "ready"}
-                    icon={<Icon name="deploy" />}
+                    glyph={<DeployIcon />}
                   >
                     Deploy
                   </SectionButton>
@@ -146,7 +152,7 @@ const Folders = () => {
                 <SectionButton
                   onClick={ctxMenu.addProgram}
                   failureAction="add a program"
-                  icon={<Icon name="add" />}
+                  glyph={<RiAddLine />}
                 >
                   Add
                 </SectionButton>
@@ -166,7 +172,7 @@ const Folders = () => {
                 <SectionButton
                   onClick={ctxMenu.runClientFolder}
                   failureAction="run the client"
-                  icon={<Icon name="run" />}
+                  glyph={<RunIcon />}
                   title="Run All (in client dir)"
                 >
                   Run
@@ -175,7 +181,7 @@ const Folders = () => {
                 <SectionButton
                   onClick={ctxMenu.addClient}
                   failureAction="add a client"
-                  icon={<Icon name="add" />}
+                  glyph={<RiAddLine />}
                 >
                   Add client
                 </SectionButton>
@@ -185,7 +191,7 @@ const Folders = () => {
                 <SectionButton
                   onClick={ctxMenu.runTestFolder}
                   failureAction="run the tests"
-                  icon={<Icon name="test" />}
+                  glyph={<TestIcon />}
                   title="Test All (in tests dir)"
                 >
                   Test
@@ -194,7 +200,7 @@ const Folders = () => {
                 <SectionButton
                   onClick={ctxMenu.addTests}
                   failureAction="add tests"
-                  icon={<Icon name="add" />}
+                  glyph={<RiAddLine />}
                 >
                   Add tests
                 </SectionButton>
@@ -315,29 +321,28 @@ const ExplorerDndContext: FC<React.PropsWithChildren<unknown>> = ({
 };
 
 interface SectionButtonProps
-  extends Omit<ComponentPropsWithoutRef<typeof AsyncButton>, "onError"> {
-  icon: ReactElement<{ "data-icon"?: string }>;
+  extends Omit<
+    ComponentPropsWithoutRef<typeof AsyncButton>,
+    "onError" | "startIcon"
+  > {
+  glyph: ReactNode;
   /** What did not happen when the click fails, completing "Could not …" */
   failureAction: string;
 }
 
 const SectionButton: FC<SectionButtonProps> = ({
-  icon,
+  glyph,
   failureAction,
   children,
-  className,
   ...props
 }) => (
   <AsyncButton
     variant="ghost"
     size="xs"
-    className={cn("text-muted-foreground hover:text-foreground", className)}
+    startIcon={glyph}
     onError={reportButtonFailure(failureAction)}
     {...props}
   >
-    {/* Each icon spreads its props onto its <svg>, which is how the data-icon
-        reaches the element the button sizes */}
-    {cloneElement(icon, { "data-icon": "inline-start" })}
     {children}
   </AsyncButton>
 );
@@ -403,13 +408,10 @@ const RecursiveFolder: FC<React.PropsWithChildren<RecursiveFolderProps>> = ({
     PgExplorer.openFolder(el.firstChild as HTMLDivElement);
   }, []);
 
-  const theme = usePgTheme();
+  // The hover fill a row takes, for the folder a drag is over
   const overStyle: CSSProperties = useMemo(
-    () => ({
-      background: PgTheme.alpha(theme.colors.default.textPrimary, "low"),
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [theme.name]
+    () => ({ background: "var(--surface-emphasized-hover)" }),
+    []
   );
 
   return (
@@ -478,18 +480,16 @@ const Folder = forwardRef<HTMLDivElement, FolderProps>(
       data-path={path}
       className={cn(
         // The chevron turns from the row, which knows whether it is open
-        "[&_svg]:[transition:transform_50ms_linear]",
+        "[&_svg]:[transition:transform_var(--motion-collapse-out)]",
+        "[&.open_svg]:[transition:transform_var(--motion-collapse-in)]",
         "[&.open_svg]:[transform:rotate(90deg)]",
         className
       )}
       {...props}
     >
       <div className="h-full" style={{ width: indentOf(depth) }} />
-      <Icon
-        name="chevron-right"
-        className="size-4 text-[color:var(--text-secondary)]"
-      />
-      <span className="ml-2 text-[color:var(--text-secondary)]">{name}</span>
+      <RiArrowRightSLine aria-hidden className="size-icon-sm text-subtle" />
+      <span className="ms-xs text-subtle">{name}</span>
     </div>
   )
 );
@@ -501,12 +501,12 @@ const File = forwardRef<HTMLDivElement, FileProps>(
     <div
       ref={ref}
       data-path={path}
-      className={cn("[&_img]:ml-0.5", className)}
+      className={cn("[&_img]:ms-0.5", className)}
       {...props}
     >
       <div className="h-full" style={{ width: indentOf(depth) }} />
       <LangIcon path={path} />
-      <span className="ml-1.5 text-[color:var(--text-primary)]">{name}</span>
+      <span className="ms-2xs text-strong">{name}</span>
     </div>
   )
 );

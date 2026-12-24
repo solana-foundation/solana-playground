@@ -1,0 +1,107 @@
+/* The colours of the code surfaces: the Monaco editor, the xterm terminal and
+ * the merge editor.
+ *
+ * Monaco and xterm paint on a canvas and read each colour through
+ * `resolveColor`, so what they need is one name per colour that either look
+ * can fill. These `--code-*` names are that. Here they point at the tokens
+ * these surfaces have always used (the old look). `code-colors-ds.css`,
+ * generated from the design system's tokens, sets them to the design
+ * system's colours under `:root[data-code-colors="ds"]`, which
+ * `applyThemeMode` puts on `<html>` when `CODE_COLORS` (`themes/code-colors.ts`)
+ * is `"ds"`. The design system's own variables do not exist outside a
+ * `data-ds` area, and these surfaces sit in areas that have not moved, which
+ * is why the colours are copied out as hex.
+ *
+ * The terminal's normal ANSI colours have no entry here: in the old look
+ * xterm draws them itself (`xtermTheme`). */
+
+:root {
+  --code-bg: transparent;
+  --code-textmate-bg: var(--surface-base);
+  --code-fg: var(--text-primary);
+  --code-cursor: var(--text-secondary);
+  --code-selection: color-mix(in srgb, var(--primary) 39%, transparent);
+  --code-selection-inactive: color-mix(
+    in srgb,
+    var(--text-secondary) 39%,
+    transparent
+  );
+  --code-line-highlight: var(--surface-hover);
+  --code-gutter: var(--syntax-comment);
+  --code-gutter-active: var(--text-secondary);
+  --code-terminal-bg: var(--surface-well);
+  --code-terminal-fg: var(--text-primary);
+  --code-terminal-selection: var(--text-secondary);
+
+  --code-syntax-keyword: var(--syntax-keyword);
+  --code-syntax-type: var(--syntax-type);
+  --code-syntax-function: var(--syntax-function);
+  --code-syntax-string: var(--syntax-string);
+  --code-syntax-number: var(--syntax-number);
+  --code-syntax-comment: var(--syntax-comment);
+  --code-syntax-plain: var(--text-primary);
+
+  --code-ansi-black: var(--text-secondary);
+  --code-ansi-bright-black: var(--text-secondary);
+
+  --code-diff-added-bg: color-mix(in srgb, var(--success) 10%, transparent);
+  --code-diff-added-mark: color-mix(in srgb, var(--success) 22%, transparent);
+  --code-diff-added-edge: var(--success);
+  --code-diff-removed-bg: color-mix(in srgb, var(--error) 12%, transparent);
+  --code-diff-removed-mark: color-mix(in srgb, var(--error) 24%, transparent);
+  --code-diff-removed-edge: var(--error);
+  --code-diff-changed-bg: color-mix(in srgb, var(--info) 10%, transparent);
+  --code-diff-changed-mark: color-mix(in srgb, var(--info) 22%, transparent);
+  --code-diff-changed-edge: var(--info);
+  --code-diff-dismissed-bg: color-mix(
+    in srgb,
+    var(--muted-foreground) 8%,
+    transparent
+  );
+  --code-diff-dismissed-edge: var(--muted-foreground);
+}
+
+/* The merge editor's lines, spacers and ribbon bands, in the design system's
+ * colours. The old look is `mergeHunkVariants` (`shared/ui/merge.tsx`), which
+ * `index.css` restates for Monaco's decorations; these rules replace its
+ * colours and leave its shape. */
+:root[data-code-colors="ds"] .pg-merge-hunk-conflict {
+  background-color: var(--code-diff-removed-bg);
+  box-shadow: inset 2px 0 0 var(--code-diff-removed-edge);
+}
+:root[data-code-colors="ds"] .pg-merge-hunk-changed {
+  background-color: var(--code-diff-changed-bg);
+  box-shadow: inset 2px 0 0 var(--code-diff-changed-edge);
+}
+:root[data-code-colors="ds"] .pg-merge-hunk-resolved {
+  background-color: var(--code-diff-added-bg);
+  box-shadow: inset 2px 0 0 var(--code-diff-added-edge);
+}
+:root[data-code-colors="ds"] .pg-merge-hunk-dismissed {
+  background-color: var(--code-diff-dismissed-bg);
+  box-shadow: inset 2px 0 0 var(--code-diff-dismissed-edge);
+}
+:root[data-code-colors="ds"]
+  [data-slot="merge-ribbon"]
+  g[data-state="conflict"] {
+  fill: var(--code-diff-removed-bg);
+  stroke: var(--code-diff-removed-edge);
+}
+:root[data-code-colors="ds"]
+  [data-slot="merge-ribbon"]
+  g[data-state="changed"] {
+  fill: var(--code-diff-changed-bg);
+  stroke: var(--code-diff-changed-edge);
+}
+:root[data-code-colors="ds"]
+  [data-slot="merge-ribbon"]
+  g[data-state="resolved"] {
+  fill: var(--code-diff-added-bg);
+  stroke: var(--code-diff-added-edge);
+}
+:root[data-code-colors="ds"]
+  [data-slot="merge-ribbon"]
+  g[data-state="dismissed"] {
+  fill: var(--code-diff-dismissed-bg);
+  stroke: var(--code-diff-dismissed-edge);
+}

@@ -1,23 +1,34 @@
 import {
-  ChevronDown,
-  CircleCheck,
-  ExternalLink,
-  Files,
-  InfoIcon,
-  Lock,
-  TriangleAlert,
-} from "lucide-react";
+  RiAlertFill,
+  RiArrowDownSLine,
+  RiCheckboxCircleFill,
+  RiCheckboxCircleLine,
+  RiErrorWarningFill,
+  RiExternalLinkLine,
+  RiFileCopy2Fill,
+  RiFileCopy2Line,
+  RiInformationFill,
+  RiLockFill,
+  RiLockLine,
+} from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { icon } from "@solana/ui/icon";
+import { Input } from "@solana/ui/input";
+import { Link } from "@solana/ui/link";
+import { Radio } from "@solana/ui/radio";
+import { RadioGroup } from "@solana/ui/radio-group";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
 import { cn } from "@/shared/lib/utils";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { Input } from "@/shared/ui/input";
-import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group";
 
 import { MANIFEST_NAME, titleFileName } from "../lib/format";
 import type { ExportFailure } from "../model/export";
 import type { GistVisibility } from "../model/telemetry";
+
+const FilesIcon = icon(RiFileCopy2Line, RiFileCopy2Fill);
+const LockIcon = icon(RiLockLine, RiLockFill);
+const CreatedIcon = icon(RiCheckboxCircleLine, RiCheckboxCircleFill);
 
 /** Why a share ended without a gist, as the dialog words it */
 export type ShareFailure = ExportFailure | "scope-not-granted";
@@ -181,16 +192,13 @@ const WhoCanOpen = ({
   onChange: (visibility: GistVisibility) => void;
   locked: boolean;
 }) => (
-  <div className="flex flex-col gap-2">
-    <p
-      id="share-gist-visibility-label"
-      className="text-caption font-act text-foreground"
-    >
+  <div className="flex flex-col gap-xs">
+    <p id="share-gist-visibility-label" className="type-label-md-strong">
       Who can open it
     </p>
     <RadioGroup
       aria-labelledby="share-gist-visibility-label"
-      className="grid-cols-1 sm:grid-cols-2"
+      className="grid grid-cols-1 gap-xs sm:grid-cols-2"
       value={visibility}
       onValueChange={(value) => onChange(value as GistVisibility)}
       disabled={locked}
@@ -199,28 +207,30 @@ const WhoCanOpen = ({
         <label
           key={id}
           className={cn(
-            "flex cursor-pointer gap-2.5 rounded-xl border border-border p-3 transition-colors has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/10",
+            "flex cursor-pointer gap-sm rounded-card border border-default p-md transition-colors has-data-checked:border-default-selected has-data-checked:bg-brand-subtle",
             locked && "cursor-default opacity-60"
           )}
         >
           {/* Named by its title alone, the detail its description */}
-          <RadioGroupItem
+          <Radio.Root
             id={`share-gist-visibility-${id}`}
             value={id}
             className="mt-0.5"
             aria-labelledby={`share-gist-visibility-${id}-title`}
             aria-describedby={`share-gist-visibility-${id}-detail`}
-          />
+          >
+            <Radio.Indicator />
+          </Radio.Root>
           <span className="flex flex-col gap-0.5">
             <span
               id={`share-gist-visibility-${id}-title`}
-              className="text-body font-act text-foreground"
+              className="type-body-sm-strong text-strong"
             >
               {VISIBILITY[id].title}
             </span>
             <span
               id={`share-gist-visibility-${id}-detail`}
-              className="text-body font-read text-muted-foreground"
+              className="type-body-sm text-subtle"
             >
               {VISIBILITY[id].detail}
             </span>
@@ -245,30 +255,30 @@ const WhatGoes = ({
 }) => {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-border">
+    <div className="flex flex-col overflow-hidden rounded-card border border-default">
       <button
         type="button"
-        // The ring follows the box's top corners, which clip it otherwise
-        className="flex items-center gap-2.5 rounded-t-xl px-3 py-2.5 text-left text-control font-read text-foreground outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset disabled:cursor-default"
+        // The ring sits inside the box, which clips it otherwise
+        className="flex items-center gap-sm px-md py-sm text-start type-control-md text-strong outline-none transition-colors hover:bg-elevated-hover focus-visible:focus-ring-inset disabled:cursor-default"
         aria-expanded={open}
         disabled={!files}
         onClick={() => setOpen((o) => !o)}
       >
-        <Files className="size-4 text-muted-foreground" aria-hidden="true" />
+        <FilesIcon className="size-icon-sm text-subtle" aria-hidden="true" />
         <span className="flex-1">
           {files
             ? `${files.paths.length} files go to the gist`
             : "Reading the project…"}
         </span>
         {files && (
-          <span className="text-body font-read text-muted-foreground">
+          <span className="type-body-sm text-subtle">
             {sizeLabel(files.bytes)}
           </span>
         )}
-        <ChevronDown
+        <RiArrowDownSLine
           aria-hidden="true"
           className={cn(
-            "size-4 text-muted-foreground transition-transform",
+            "size-icon-sm text-subtle transition-transform",
             open && "rotate-180"
           )}
         />
@@ -277,22 +287,22 @@ const WhatGoes = ({
           and the title and manifest are named, so no file on GitHub comes
           unannounced */}
       {open && files && (
-        <ul className="flex max-h-40 list-none flex-col gap-1 overflow-y-auto border-t border-border py-2.5 pr-3 pl-[2.375rem] text-caption">
+        <ul className="flex max-h-40 list-none flex-col gap-1 overflow-y-auto border-t border-separator py-sm pe-md ps-[2.375rem] type-body-xs">
           {files.paths.map((path) => (
-            <li key={path} className="font-mono text-muted-foreground">
+            <li key={path} className="type-mono-xs text-subtle">
               {path}
             </li>
           ))}
-          <li className="mt-1 font-read text-muted-foreground">
-            plus <span className="font-mono">{titleFileName(name)}</span>, which
-            titles the gist, and{" "}
-            <span className="font-mono">{MANIFEST_NAME}</span>, so Playground
-            can open it again
+          <li className="mt-1 text-subtle">
+            plus <span className="type-mono-inline">{titleFileName(name)}</span>
+            , which titles the gist, and{" "}
+            <span className="type-mono-inline">{MANIFEST_NAME}</span>, so
+            Playground can open it again
           </li>
         </ul>
       )}
-      <p className="flex items-center gap-2.5 border-t border-border px-3 py-2.5 text-caption font-read text-muted-foreground">
-        <Lock className="size-4 shrink-0" aria-hidden="true" />
+      <p className="flex items-center gap-sm border-t border-separator px-md py-sm type-body-xs text-subtle">
+        <LockIcon className="size-icon-sm shrink-0" aria-hidden="true" />
         Stays in this browser: the program keypair and workspace settings
       </p>
     </div>
@@ -313,17 +323,17 @@ const Created = ({
   visibility: GistVisibility;
   copyFailed: boolean;
 }) => (
-  <div className="flex flex-col gap-4" data-testid="share-gist-created">
-    <div className="flex gap-3">
-      <CircleCheck
-        className="mt-0.5 size-5 shrink-0 text-success"
+  <div className="flex flex-col gap-lg" data-testid="share-gist-created">
+    <div className="flex gap-md">
+      <CreatedIcon
+        className="mt-0.5 size-icon-md shrink-0 text-success"
         aria-hidden="true"
       />
       <p className="flex flex-col gap-0.5">
-        <span className="text-body font-act text-foreground">
+        <span className="type-body-sm-strong text-strong">
           {name} opens in Playground from this link
         </span>
-        <span className="text-body font-read text-muted-foreground">
+        <span className="type-body-sm text-subtle">
           {visibility === "secret"
             ? "Anyone with this link can open it. It isn't on your GitHub profile."
             : "It's on your GitHub profile. Anyone with this link can open it."}
@@ -335,27 +345,28 @@ const Created = ({
     <Input
       readOnly
       aria-label="Playground link"
-      className="w-full font-mono"
+      className="w-full type-mono-sm"
       value={link}
       onFocus={(event) => event.currentTarget.select()}
     />
     {copyFailed && (
-      <Callout variant="error">
-        <TriangleAlert />
-        <CalloutDescription>
+      <Alert.Root tone="danger" role="alert" data-slot="callout">
+        <RiErrorWarningFill aria-hidden="true" />
+        <Alert.Description className="type-body-sm">
           Could not copy the link. Select it above and copy it by hand.
-        </CalloutDescription>
-      </Callout>
+        </Alert.Description>
+      </Alert.Root>
     )}
-    <a
+    <Link
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1.5 self-start text-caption font-read text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+      color="neutral"
+      className="inline-flex items-center gap-2xs self-start type-body-xs"
     >
       Open the gist on GitHub
-      <ExternalLink className="size-3.5" aria-hidden="true" />
-    </a>
+      <RiExternalLinkLine className="size-icon-xs" aria-hidden="true" />
+    </Link>
   </div>
 );
 
@@ -392,17 +403,17 @@ const BaseShareGist = ({
     (state.step === "waiting" && state.for === "grant");
   if (isGranting) {
     return (
-      <div className="flex gap-3" data-testid="share-gist">
+      <div className="flex gap-md" data-testid="share-gist">
         {/* 18, a step under the 20 outline icons: a filled mark reads
-            larger at one size. Centred on the heading's 24 px line */}
-        <span className="mt-[3px] shrink-0 text-foreground [&_svg]:size-[18px]">
+            larger at one size. Centred on the heading's first line */}
+        <span className="mt-[1px] shrink-0 text-strong [&_svg]:size-[18px]">
           {githubMark}
         </span>
         <p className="flex flex-col gap-0.5">
-          <span className="text-body font-act text-foreground">
+          <span className="type-body-sm-strong text-strong">
             One more step on GitHub
           </span>
-          <span className="text-body font-read text-muted-foreground">
+          <span className="type-body-sm text-subtle">
             GitHub asks you once to let Playground create gists on your account.
             Then the {visibility} gist is created right away.
           </span>
@@ -424,9 +435,10 @@ const BaseShareGist = ({
   }
   // A session that ended is the user's to mend, not a fault: a warning
   const isSignInStep = state.step === "sign-in";
+  const isWarning = !!problem && (problem.warn || isSignInStep);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="share-gist">
+    <div className="flex flex-col gap-lg" data-testid="share-gist">
       <WhoCanOpen
         visibility={visibility}
         onChange={onVisibilityChange}
@@ -434,30 +446,38 @@ const BaseShareGist = ({
       />
       <WhatGoes name={name} files={files} />
       {notice && (
-        <p role="status" className="text-body font-read text-muted-foreground">
+        <p role="status" className="type-body-sm text-subtle">
           {notice}
         </p>
       )}
       {problem && (
-        <Callout variant={problem.warn || isSignInStep ? "warning" : "error"}>
-          {isSignInStep ? <InfoIcon /> : <TriangleAlert />}
-          <CalloutDescription>
+        <Alert.Root
+          tone={isWarning ? "warning" : "danger"}
+          role="alert"
+          data-slot="callout"
+        >
+          {isSignInStep ? (
+            <RiInformationFill aria-hidden="true" />
+          ) : (
+            <RiAlertFill aria-hidden="true" />
+          )}
+          <Alert.Description className="type-body-sm">
             {problem.text}
             {state.step === "failed" && state.reason === "request-failed" && (
               <>
                 {" "}
-                <a
+                <Link
                   href="https://gist.github.com/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-act underline underline-offset-4"
+                  color="neutral"
                 >
                   Your gists
-                </a>
+                </Link>
               </>
             )}
-          </CalloutDescription>
-        </Callout>
+          </Alert.Description>
+        </Alert.Root>
       )}
     </div>
   );

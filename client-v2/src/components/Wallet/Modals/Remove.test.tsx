@@ -37,7 +37,7 @@ vi.mock("../KeyPanel", () => ({
 
 vi.mock("@/widgets/overlays", () => ({
   useBlockDismiss: () => () => () => {},
-  ModalFrame: ({
+  DsModalFrame: ({
     children,
     buttonProps,
   }: {

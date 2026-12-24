@@ -1,4 +1,7 @@
+import { CopyButton } from "@/shared/ds/copy-button";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+// TODO(B1): the DS `CodeBlock` (B1, the assistant thread) replaces the old
+// kit's once it lands; until then the block keeps its old look
 import {
   CodeBlock,
   CodeBlockActions,
@@ -6,7 +9,6 @@ import {
   CodeBlockHeader,
   CodeBlockTitle,
 } from "@/shared/ui/code-block";
-import { CopyButton } from "@/shared/ui/copy-button";
 
 interface CodeResultProps {
   children: string;

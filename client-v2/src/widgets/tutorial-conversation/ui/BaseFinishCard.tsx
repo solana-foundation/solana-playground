@@ -1,21 +1,22 @@
-import { ArrowRight, Check } from "lucide-react";
+import { RiArrowRightLine, RiCheckLine } from "@remixicon/react";
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
+import { Collapsible } from "@solana/ui/collapsible";
 
 import type { Text } from "@/entities/tutorial";
 import type { LandedCall } from "@/features/tutorial-conversation";
+import { CopyButton } from "@/shared/ds/copy-button";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
-import { CopyButton } from "@/shared/ui/copy-button";
-import { Tag } from "@/shared/ui/tag";
 
 import { BaseDrawnCheck } from "./BaseDrawnCheck";
 import BaseReceipt, { receiptText } from "./BaseReceipt";
-import { ACTION, ACTION_FILL, ACTION_SOFT, PHONE_CTA } from "./card-action";
+import {
+  ACTION,
+  ACTION_FILL,
+  ACTION_SIZE,
+  ACTION_SOFT,
+  PHONE_CTA,
+} from "./card-action";
 import { usePhone } from "./phone";
 import { formatTook, HEADLINE, noStop, Prose, READ } from "./Prose";
 
@@ -73,14 +74,14 @@ const BaseFinishCard = ({
   return (
     <section
       aria-label="Finished"
-      className="flex items-start gap-3 rounded-card border border-border bg-surface-panel p-5"
+      className="flex items-start gap-md rounded-overlay border border-default bg-elevated p-xl"
     >
       <BaseDrawnCheck draw />
       {/* One column beside the check, as on the win card, so every part of
         the card starts where the headline does */}
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Tag className="w-fit">{FINISH_TAG}</Tag>
+      <div className="flex min-w-0 flex-1 flex-col gap-lg">
+        <div className="flex flex-col gap-2xs">
+          <Badge className="w-fit">{FINISH_TAG}</Badge>
           <h2 className={HEADLINE}>
             <Prose text={noStop(headline, phone)} />
           </h2>
@@ -90,38 +91,36 @@ const BaseFinishCard = ({
         </div>
 
         {receipt && receiptText(receipt) && (
-          <Collapsible className="flex flex-col gap-2 rounded-control border border-border bg-surface-well/50 px-3 py-2">
-            <div className="flex items-center gap-2">
-              <CollapsibleHeading className="text-caption">
-                <CollapsibleChevron />
+          <Collapsible.Root className="gap-xs rounded-control border border-default bg-sunken px-md py-xs">
+            <div className="flex items-center gap-xs">
+              {/* The design system's disclosure: its chevron after the label */}
+              <Collapsible.Trigger className="type-label-sm-strong">
                 Transaction details
-              </CollapsibleHeading>
+              </Collapsible.Trigger>
               <CopyButton
                 value={receiptText(receipt)}
                 label="Copy receipt"
                 onClickCapture={onCopyReceipt}
                 onError={onCopyError}
-                className="ml-auto"
+                className="ms-auto"
               />
             </div>
-            <CollapsibleContent>
+            <Collapsible.Panel>
               <BaseReceipt call={receipt} onCopyError={onCopyError} />
-            </CollapsibleContent>
-          </Collapsible>
+            </Collapsible.Panel>
+          </Collapsible.Root>
         )}
 
         {learned.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-caption font-label text-muted-foreground">
-              What you learned
-            </h3>
-            <ul className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-xs">
+            <h3 className="type-label-sm text-subtle">What you learned</h3>
+            <ul className="flex flex-col gap-2xs">
               {learned.map((item) => (
                 <li
                   key={item}
-                  className="flex items-start gap-2 text-control text-foreground"
+                  className="flex items-start gap-xs type-control-md text-strong"
                 >
-                  <Check
+                  <RiCheckLine
                     aria-hidden="true"
                     className="mt-0.5 size-3.5 shrink-0 text-success"
                   />
@@ -132,23 +131,26 @@ const BaseFinishCard = ({
           </div>
         )}
 
-        <p className="text-caption text-subtle tabular-nums">
+        <p className="type-body-xs text-subtle tabular-nums">
           {finishMeta(steps, seconds)}
         </p>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2xs">
           {next && (
             <Button
-              className={cn(ACTION, ACTION_FILL, PHONE_CTA)}
+              size={ACTION_SIZE}
+              variant={ACTION_FILL}
+              className={cn(ACTION, PHONE_CTA)}
               onClick={onNext}
+              endIcon={<RiArrowRightLine aria-hidden="true" />}
             >
               Next: {next}
-              <ArrowRight aria-hidden="true" />
             </Button>
           )}
           <Button
-            variant="ghost"
-            className={cn(ACTION, ACTION_SOFT, PHONE_CTA)}
+            size={ACTION_SIZE}
+            variant={ACTION_SOFT}
+            className={cn(ACTION, PHONE_CTA)}
             onClick={onAllTutorials}
           >
             All tutorials

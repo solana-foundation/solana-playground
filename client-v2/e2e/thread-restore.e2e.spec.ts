@@ -113,7 +113,7 @@ test("a tutorial conversation is restored after a reload", async ({ page }) => {
 
   await expect(home(page)).toBeVisible(LONG);
   await homeRegion(page)
-    .getByRole("button", { name: "Open Hello Anchor" })
+    .getByRole("button", { name: "Hello Anchor", exact: true })
     .click();
   await expect(page).toHaveURL(/\/tutorials\/hello-anchor/, LONG);
 

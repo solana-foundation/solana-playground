@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -56,11 +56,10 @@ describe("client-v2-layout: The three starts", () => {
     draw({ versions: ["1.1.2"] });
 
     const group = screen.getByRole("radiogroup", { name: "Start" });
-    expect(
-      Array.from(group.querySelectorAll('[role="radio"]')).map((r) =>
-        r.getAttribute("value")
-      )
-    ).toEqual(["Anchor", "Native", "TypeScript client"]);
+    const starts = ["Anchor", "Native", "TypeScript client"];
+    expect(within(group).getAllByRole("radio")).toEqual(
+      starts.map((name) => within(group).getByRole("radio", { name }))
+    );
     expect(
       screen.getByRole("radio", { name: "Anchor" }).getAttribute("aria-checked")
     ).toBe("true");

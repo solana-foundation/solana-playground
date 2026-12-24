@@ -1,9 +1,15 @@
-import { FilePlus2, TriangleAlert } from "lucide-react";
+import {
+  RiAlertFill,
+  RiAlertLine,
+  RiFileAddFill,
+  RiFileAddLine,
+} from "@remixicon/react";
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
 import { useState } from "react";
 
 import type { Wrote } from "@/features/tutorial-conversation";
-import { Button } from "@/shared/ui/button";
-import { Tag } from "@/shared/ui/tag";
 
 import BaseResetStepDialog from "./BaseResetStepDialog";
 
@@ -26,6 +32,9 @@ export interface BaseWroteCardProps {
   /** An act runs: Reset waits for it */
   resetDisabled?: boolean;
 }
+
+const AlertIcon = icon(RiAlertLine, RiAlertFill);
+const FileAddIcon = icon(RiFileAddLine, RiFileAddFill);
 
 /** How many written lines the card shows before "N more lines" */
 const PREVIEW_LINES = 3;
@@ -66,9 +75,9 @@ const BaseWroteCard = ({
     return (
       <p
         role="status"
-        className="flex items-center gap-2 rounded-control border border-border bg-surface-panel px-3 py-2 text-caption text-warning-ink"
+        className="flex items-center gap-xs rounded-control border border-default bg-elevated px-md py-xs type-body-xs text-warning"
       >
-        <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />I
+        <AlertIcon aria-hidden="true" className="size-3.5 shrink-0" />I
         couldn&apos;t write that block, so it is not in your file.
       </p>
     );
@@ -81,16 +90,11 @@ const BaseWroteCard = ({
         type="button"
         aria-label={`Show ${wrote.file}`}
         onClick={() => onShow(wrote.file, first)}
-        className="flex h-8 w-full items-center gap-2 rounded-control border border-border bg-surface-panel px-3 text-left outline-none hover:border-border-strong focus-visible:outline-2 focus-visible:outline-brand-purple"
+        className="flex h-control-sm w-full items-center gap-xs rounded-control border border-default bg-elevated px-md text-start outline-none hover:border-default-hover focus-visible:focus-ring"
       >
-        <FilePlus2
-          aria-hidden="true"
-          className="size-3.5 text-muted-foreground"
-        />
-        <span className="font-mono text-[0.75rem] text-foreground">
-          Created {wrote.file}
-        </span>
-        <Tag className="ml-auto">New file</Tag>
+        <FileAddIcon aria-hidden="true" className="size-3.5 text-subtle" />
+        <span className="type-mono-xs text-strong">Created {wrote.file}</span>
+        <Badge className="ms-auto">New file</Badge>
       </button>
     );
   }
@@ -103,21 +107,21 @@ const BaseWroteCard = ({
       type="button"
       aria-label={`Show ${range} in ${wrote.file}`}
       onClick={() => onShow(wrote.file, first)}
-      className="w-full overflow-hidden rounded-control border border-border bg-surface-panel text-left outline-none hover:border-border-strong focus-visible:outline-2 focus-visible:outline-brand-purple"
+      className="w-full overflow-hidden rounded-control border border-default bg-elevated text-start outline-none hover:border-default-hover focus-visible:focus-ring"
     >
       {/* The file's path alone: the numbers under it say which lines, and
           the whole card opens them */}
-      <span className="flex h-8 items-center px-3">
-        <span className="min-w-0 truncate font-mono text-[0.75rem] text-foreground">
+      <span className="flex h-control-sm items-center px-md">
+        <span className="min-w-0 truncate type-mono-xs text-strong">
           {wrote.file}
         </span>
       </span>
       {/* Two columns: the numbers start 12 in, under the path, and hold
           still; only the code beside them scrolls sideways */}
-      <span className="flex pb-2 font-mono text-[0.75rem] leading-5">
+      <span className="flex pb-xs type-mono-xs [line-height:1.25rem]">
         <span
           aria-hidden="true"
-          className="w-[1.625rem] shrink-0 pl-3 text-subtle tabular-nums select-none"
+          className="w-[1.625rem] shrink-0 ps-md text-subtle tabular-nums select-none"
         >
           {shown.map((_, i) => (
             <span key={i} className="block">
@@ -125,12 +129,12 @@ const BaseWroteCard = ({
             </span>
           ))}
         </span>
-        <span className="block min-w-0 flex-1 overflow-x-auto pr-3 pl-2">
+        <span className="block min-w-0 flex-1 overflow-x-auto ps-xs pe-md">
           {shown.map((line, i) => (
             <span
               key={i}
               // A blank line keeps its row, so the numbers stay beside their code
-              className="block min-h-5 whitespace-pre text-foreground"
+              className="block min-h-5 whitespace-pre text-strong"
             >
               {line}
             </span>
@@ -140,14 +144,14 @@ const BaseWroteCard = ({
       {/* What is left of the run, as the listing's last row: an ellipsis in
           the numbers' column, the words on the code's edge */}
       {more > 0 && (
-        <span className="-mt-1 flex pb-2 text-[0.75rem] leading-5 text-subtle">
+        <span className="-mt-1 flex pb-xs type-body-xs text-subtle">
           <span
             aria-hidden="true"
-            className="w-[1.625rem] shrink-0 pl-3 font-mono select-none"
+            className="w-[1.625rem] shrink-0 ps-md type-mono-xs select-none"
           >
             ⋯
           </span>
-          <span className="pl-2">
+          <span className="ps-xs">
             {more} more {more === 1 ? "line" : "lines"}
           </span>
         </span>
@@ -156,15 +160,15 @@ const BaseWroteCard = ({
   );
   if (!wrote.appended) return card;
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-xs">
       {card}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <p className="text-caption text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-md gap-y-2xs">
+        <p className="type-body-xs text-subtle">
           I put it at the end: your own lines are kept.
         </p>
         {onReset && (
           <Button
-            variant="outline"
+            variant="tertiary"
             size="xs"
             disabled={resetDisabled}
             onClick={() => setConfirming(true)}

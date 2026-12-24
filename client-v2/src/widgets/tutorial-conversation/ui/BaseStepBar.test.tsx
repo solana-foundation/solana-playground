@@ -110,7 +110,7 @@ describe("BaseStepBar", () => {
     const onJump = vi.fn();
     render(<BaseStepBar {...props({ onJump })} />);
     await userEvent.click(trigger());
-    const items = screen.getAllByRole("menuitem");
+    const items = await screen.findAllByRole("menuitem");
     expect(items.map((i) => i.textContent)).toEqual([
       "ProgramDone",
       "Build & DeployDone",

@@ -196,7 +196,7 @@ describe("BaseCallPanel", () => {
     });
     expect(screen.getByText("Failed")).toBeTruthy();
     expect(screen.getByText("Not enough energy").className).toContain(
-      "text-error"
+      "text-danger"
     );
   });
 
@@ -220,7 +220,7 @@ describe("BaseCallPanel", () => {
       screen.getByText(
         "player already exists on devnet, so nothing was created."
       ).className
-    ).not.toContain("text-error");
+    ).not.toContain("text-danger");
   });
 
   it("says why Call is off, over it", () => {

@@ -19,12 +19,23 @@ const BG_BASE = "var(--surface-base)", // chrome: rail, topbar, status bar, term
   INFO = "var(--info)",
   SUCCESS = "var(--success)",
   DISABLED_BG = "var(--muted)",
-  SYNTAX_KEYWORD = "var(--syntax-keyword)",
-  SYNTAX_TYPE = "var(--syntax-type)",
-  SYNTAX_FUNCTION = "var(--syntax-function)",
-  SYNTAX_STRING = "var(--syntax-string)",
-  SYNTAX_NUMBER = "var(--syntax-number)",
-  SYNTAX_COMMENT = "var(--syntax-comment)";
+  // The code surfaces read `--code-*`, which `code-colors.css` points at the
+  // tokens above, or at the design system's colours (`themes/code-colors.ts`)
+  CODE_BG = "var(--code-bg)",
+  CODE_FG = "var(--code-fg)",
+  CODE_CURSOR = "var(--code-cursor)",
+  CODE_SELECTION = "var(--code-selection)",
+  CODE_SELECTION_INACTIVE = "var(--code-selection-inactive)",
+  CODE_LINE_HIGHLIGHT = "var(--code-line-highlight)",
+  CODE_GUTTER = "var(--code-gutter)",
+  CODE_GUTTER_ACTIVE = "var(--code-gutter-active)",
+  SYNTAX_KEYWORD = "var(--code-syntax-keyword)",
+  SYNTAX_TYPE = "var(--code-syntax-type)",
+  SYNTAX_FUNCTION = "var(--code-syntax-function)",
+  SYNTAX_STRING = "var(--code-syntax-string)",
+  SYNTAX_NUMBER = "var(--code-syntax-number)",
+  SYNTAX_COMMENT = "var(--code-syntax-comment)",
+  SYNTAX_PLAIN = "var(--code-syntax-plain)";
 
 /**
  * Corner radius of every floating panel: the frame's columns
@@ -80,15 +91,22 @@ const PALETTE: ThemeParam = {
   components: {
     editor: {
       default: {
-        bg: "transparent",
+        bg: CODE_BG,
+        color: CODE_FG,
+        cursorColor: CODE_CURSOR,
         // A faint fill rather than an outline: two rules round the line read
         // as a box under a notice or a selection
-        activeLine: { bg: BG_HOVER, borderColor: BG_HOVER },
+        activeLine: {
+          bg: CODE_LINE_HIGHLIGHT,
+          borderColor: CODE_LINE_HIGHLIGHT,
+        },
+        selection: { bg: CODE_SELECTION },
+        searchMatch: { bg: CODE_SELECTION_INACTIVE },
       },
       gutter: {
         bg: "transparent",
-        color: SYNTAX_COMMENT,
-        activeColor: TEXT_SECONDARY,
+        color: CODE_GUTTER,
+        activeColor: CODE_GUTTER_ACTIVE,
       },
       wrapper: { bg: BG_SURFACE },
       peekView: {
@@ -285,13 +303,13 @@ const PALETTE: ThemeParam = {
 
   highlight: {
     typeName: { color: SYNTAX_TYPE, fontStyle: "italic" },
-    variableName: { color: TEXT_PRIMARY },
-    constant: { color: TEXT_PRIMARY },
+    variableName: { color: SYNTAX_PLAIN },
+    constant: { color: SYNTAX_PLAIN },
     namespace: { color: SYNTAX_TYPE },
     macroName: { color: SYNTAX_FUNCTION },
     functionCall: { color: SYNTAX_FUNCTION },
     functionDef: { color: SYNTAX_FUNCTION },
-    functionArg: { color: TEXT_PRIMARY },
+    functionArg: { color: SYNTAX_PLAIN },
     definitionKeyword: { color: SYNTAX_KEYWORD },
     moduleKeyword: { color: SYNTAX_KEYWORD },
     modifier: { color: SYNTAX_KEYWORD },

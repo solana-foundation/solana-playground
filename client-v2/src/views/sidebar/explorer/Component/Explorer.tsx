@@ -18,7 +18,7 @@ const Explorer = () => {
   }
 
   return (
-    <div className="flex w-full flex-col select-none">
+    <div data-ds className="flex w-full flex-col select-none">
       <Workspaces />
       <Folders />
     </div>

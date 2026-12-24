@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/shared/ui/tooltip";
 import { requireFor } from "@/test-utils/require-for";
+import { findPopupText } from "@/test-utils/tooltip";
 
 import type { ComposerContextChip } from "./BaseAssistantComposer";
 import { BaseAssistantComposer } from "./BaseAssistantComposer";
@@ -82,7 +83,7 @@ const input = () =>
  * submenu closes it first
  */
 const openAddFile = async (user: ReturnType<typeof userEvent.setup>) => {
-  screen.getByRole("menuitem", { name: "Add a file" }).focus();
+  (await screen.findByRole("menuitem", { name: "Add a file" })).focus();
   await user.keyboard("{ArrowRight}");
 };
 
@@ -91,7 +92,7 @@ const pickFile = async (
   user: ReturnType<typeof userEvent.setup>,
   path: string
 ) => {
-  screen.getByRole("menuitem", { name: path }).focus();
+  (await screen.findByRole("menuitem", { name: path })).focus();
   await user.keyboard("{Enter}");
 };
 
@@ -185,6 +186,27 @@ describe("BaseAssistantComposer", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it("keeps the typed draft when a blocked send is tried by Enter or Send", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const { onSend, user } = setup({
+      value: "Explain this build error",
+      sendBlocked: "Connect a model to send",
+    });
+    await user.type(input(), "{Enter}");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).not.toHaveBeenCalled();
+    expect((input() as HTMLTextAreaElement).value).toBe(
+      "Explain this build error"
+    );
+  });
+
   it("names why Send is disabled to the input, for a screen reader", () => {
     setup({ sendBlocked: "Connect a model to send" });
     const reason = input().getAttribute("aria-describedby");
@@ -224,9 +246,7 @@ describe("BaseAssistantComposer", () => {
     await user.tab();
     const send = screen.getByRole("button", { name: "Send" });
     expect(document.activeElement).toBe(send);
-    expect((await screen.findByRole("tooltip")).textContent).toBe(
-      "Connect a model to send"
-    );
+    expect(await findPopupText("Connect a model to send")).toBeTruthy();
   });
 
   it("renders each chip focusable, explained by a tooltip on focus", async () => {
@@ -383,10 +403,12 @@ describe("BaseAssistantComposer", () => {
     it("offers Add a file and Sources and tools, and no Connect", async () => {
       const { user, onSources } = setup();
       await user.click(screen.getByRole("button", { name: "Add context" }));
-      const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
+      const items = (await screen.findAllByRole("menuitem")).map(
+        (i) => i.textContent
+      );
       expect(items).toEqual(["Add a file", "Sources and tools"]);
       await user.click(
-        screen.getByRole("menuitem", { name: /Sources and tools/ })
+        await screen.findByRole("menuitem", { name: /Sources and tools/ })
       );
       expect(onSources).toHaveBeenCalledTimes(1);
     });
@@ -426,7 +448,7 @@ describe("BaseAssistantComposer", () => {
     await user.click(screen.getByRole("button", { name: "Add context" }));
     await openAddFile(user);
     expect(
-      screen.getByRole("menuitem", { name: "client/client.ts" })
+      await screen.findByRole("menuitem", { name: "client/client.ts" })
     ).toBeTruthy();
     await pickFile(user, "tests/anchor.test.ts");
 

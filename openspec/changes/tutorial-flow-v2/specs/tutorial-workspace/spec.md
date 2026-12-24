@@ -11,14 +11,14 @@ IDL. Visual values follow Almaz's `SPEC.md` sections 4, 5 and 8.
 
 ### Requirement: Rail, chat, workspace, in that order
 
-On a desktop from 1152 px wide, a conversation tutorial SHALL lay out the
+On a desktop from 1180 px wide, a conversation tutorial SHALL lay out the
 navigation rail, the chat column and the workspace, left to right, with no
 horizontal scroll. Their heads SHALL share one 44 px line. The chat head holds
 a back button "Tutorials", the tutorial's name and a ⋯ menu with "Start
 over…" and "Keyboard shortcuts". The chat column SHALL default, for a
 window W px wide, to `400 − (1280 − W) × 0.3125` under 1280 and
-`400 + (W − 1280) × 0.134` from 1280, rounded and held to 360–480 px (360 at
-1152, 400 at 1280, 421 at 1440). It SHALL be resizable from 340 to 560 px by a
+`400 + (W − 1280) × 0.134` from 1280, rounded and held to 360–480 px (369 at
+1180, 400 at 1280, 421 at 1440). It SHALL be resizable from 340 to 560 px by a
 handle on its right edge, never leaving the workspace under 560 px; the
 focused handle takes the arrow keys (16 px, 64 with Shift), Home and End, and
 a double click resets it. A picked width SHALL be kept on the device until

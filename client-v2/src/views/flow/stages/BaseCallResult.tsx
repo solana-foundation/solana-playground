@@ -1,15 +1,10 @@
-import { ExternalLink } from "lucide-react";
+import { RiExternalLinkLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Collapsible } from "@solana/ui/collapsible";
 
+import { CopyButton } from "@/shared/ds/copy-button";
+import { StatusDot } from "@/shared/ds/status-dot";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { Button } from "@/shared/ui/button";
-import {
-  Collapsible,
-  CollapsibleChevron,
-  CollapsibleContent,
-  CollapsibleHeading,
-} from "@/shared/ui/collapsible";
-import { CopyButton } from "@/shared/ui/copy-button";
-import { StatusDot } from "@/shared/ui/status-dot";
 
 import type { CallOutcome } from "./call-outcome";
 
@@ -32,37 +27,35 @@ const BaseCallResult = ({
   <section
     aria-label="Call result"
     aria-live="polite"
-    className="flex flex-col gap-3 rounded-xl border border-border bg-surface-panel p-4"
+    className="flex flex-col gap-md rounded-card border border-default bg-elevated p-lg"
   >
-    <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div className="flex flex-wrap items-center gap-xs type-body-sm">
       <StatusDot variant={outcome.ok ? "success" : "error"} size="lg" />
-      <span className="font-medium text-foreground">
+      <span className="type-body-sm-strong text-strong">
         {outcome.ok ? "Succeeded" : "Failed"}
       </span>
-      <span className="font-mono text-xs text-muted-foreground">
-        {outcome.instruction}
-      </span>
+      <span className="type-mono-xs text-subtle">{outcome.instruction}</span>
     </div>
 
     {!outcome.ok && outcome.failingLine && (
-      <p className="m-0 rounded-lg border border-error/20 bg-error/[0.07] px-3 py-2 font-mono text-xs break-words text-foreground">
+      <p className="m-0 rounded-control bg-danger-muted px-md py-xs type-mono-xs break-words text-strong">
         {outcome.failingLine}
       </p>
     )}
 
     {!outcome.ok && (
       <div>
-        <Button size="sm" variant="outline" onClick={() => onExplain(outcome)}>
+        <Button size="sm" variant="tertiary" onClick={() => onExplain(outcome)}>
           Explain this failure
         </Button>
       </div>
     )}
 
     {outcome.signature && (
-      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-base px-3 py-2">
-        <span className="shrink-0 text-caption text-subtle">Signature</span>
+      <div className="flex flex-wrap items-center gap-xs rounded-control bg-emphasized px-md py-xs">
+        <span className="shrink-0 type-body-xs text-subtle">Signature</span>
         <code
-          className="min-w-0 flex-1 truncate font-mono text-code text-foreground"
+          className="min-w-0 flex-1 truncate type-mono-sm text-strong"
           title={outcome.signature}
         >
           {outcome.signature}
@@ -72,31 +65,35 @@ const BaseCallResult = ({
           label="Copy signature"
           onError={reportButtonFailure("copy the signature")}
         />
-        <Button size="sm" variant="ghost" asChild>
-          <a
-            href={txUrl(outcome.signature)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View on Explorer ({cluster})
-            <ExternalLink data-icon="inline-end" />
-          </a>
+        <Button
+          size="sm"
+          variant="ghost"
+          nativeButton={false}
+          role="link"
+          endIcon={<RiExternalLinkLine />}
+          render={
+            // eslint-disable-next-line jsx-a11y/anchor-has-content -- the Button gives the link its label
+            <a
+              href={txUrl(outcome.signature)}
+              target="_blank"
+              rel="noopener noreferrer"
+            />
+          }
+        >
+          View on Explorer ({cluster})
         </Button>
       </div>
     )}
 
     {outcome.logs.length > 0 && (
-      <Collapsible>
-        <CollapsibleHeading className="text-xs">
-          <CollapsibleChevron />
-          Show all logs
-        </CollapsibleHeading>
-        <CollapsibleContent className="mt-2">
-          <pre className="m-0 max-h-72 overflow-auto rounded-lg bg-surface-base p-3 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+      <Collapsible.Root>
+        <Collapsible.Trigger>Show all logs</Collapsible.Trigger>
+        <Collapsible.Panel>
+          <pre className="m-0 mt-xs max-h-72 overflow-auto rounded-control bg-emphasized p-md type-mono-xs whitespace-pre-wrap text-subtle">
             {outcome.logs.join("\n")}
           </pre>
-        </CollapsibleContent>
-      </Collapsible>
+        </Collapsible.Panel>
+      </Collapsible.Root>
     )}
   </section>
 );

@@ -1,11 +1,8 @@
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
 import { useMemo } from "react";
 
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { Badge } from "@/shared/ui/badge";
-import { BrandButton } from "@/shared/ui/brand-button";
-import { Button } from "@/shared/ui/button";
-import { CopyButton } from "@/shared/ui/copy-button";
+import { CopyButton } from "@/shared/ds/copy-button";
 import {
   Diff,
   DiffContent,
@@ -14,7 +11,8 @@ import {
   DiffLine,
   DiffStat,
   DiffTitle,
-} from "@/shared/ui/diff";
+} from "@/shared/ds/diff";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import {
   diffLines,
@@ -68,17 +66,31 @@ const outcomeTone = ({
   stranded: boolean;
 }) => {
   if (stranded) return "text-warning";
-  if (status === "failed") return "text-destructive";
+  if (status === "failed") return "text-danger";
   if (status === "allowed" && !undone) return "text-success";
-  return "text-muted-foreground";
+  return "text-subtle";
+};
+
+/** The badge's look by status: the open question in the brand's colour */
+const badgeLook = ({
+  status,
+  undone,
+}: {
+  status: ApprovalStatus;
+  undone: boolean;
+}) => {
+  if (status === "pending") return { color: "purple" } as const;
+  if (status === "failed") return { tone: "danger" } as const;
+  if (status === "allowed" && !undone) return { tone: "success" } as const;
+  return { tone: "neutral" } as const;
 };
 
 // The answers sit in one row of thumb-sized targets on a phone, where the
 // card is most likely to end up half under the keyboard
-const ANSWER = "h-11 md:h-8";
+const ANSWER = "max-md:h-11";
 
 // A question is read whole, so it wraps instead of truncating
-const QUESTION_TITLE = "font-sans text-sm whitespace-normal text-foreground";
+const QUESTION_TITLE = "type-body-sm whitespace-normal text-strong";
 
 /** The card's title: the command's question, else the file or command name */
 const cardTitle = (request: ApprovalItem["request"]) => {
@@ -97,7 +109,7 @@ const CommandBody = ({
   request: Exclude<ApprovalItem["request"], PatchApproval>;
 }) => (
   // A pre holds phrasing content only, so its lines are block spans
-  <span className="block px-3">
+  <span className="block px-md">
     {request.type === "tool" ? (
       <>
         {/* No "$": an MCP call is not a terminal command */}
@@ -106,7 +118,7 @@ const CommandBody = ({
         </code>
         <code
           data-tool-input
-          className="block pt-1.5 text-foreground [overflow-wrap:anywhere] whitespace-pre-wrap"
+          className="block pt-2xs text-strong [overflow-wrap:anywhere] whitespace-pre-wrap"
         >
           {request.input}
         </code>
@@ -148,17 +160,11 @@ export const BaseApprovalCard = ({
   const title = cardTitle(request);
 
   return (
-    <Diff data-status={status} className={cn(pending && "border-primary")}>
+    <Diff data-status={status} className={pending ? "border-brand" : ""}>
       <DiffHeader>
         <DiffTitle className={title.className}>{title.text}</DiffTitle>
-        {patch ? <PatchStat request={request} /> : <span className="ml-auto" />}
-        <Badge
-          variant={pending ? "default" : "outline"}
-          className={cn(
-            status === "allowed" && !undone && "text-success",
-            status === "failed" && "text-destructive"
-          )}
-        >
+        {patch ? <PatchStat request={request} /> : <span className="ms-auto" />}
+        <Badge {...badgeLook({ status, undone })}>
           {undone ? "Undone" : labels[status]}
         </Badge>
       </DiffHeader>
@@ -174,7 +180,7 @@ export const BaseApprovalCard = ({
       {/* Outside the scroll: long arguments must not push where they go, and
           whether credentials go with them, out of view of Allow (A7) */}
       {request.type !== "patch" && (
-        <p className="px-3 pt-1.5 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="px-md pt-2xs pb-xs type-body-xs text-subtle [overflow-wrap:anywhere]">
           {request.effect}
         </p>
       )}
@@ -182,16 +188,16 @@ export const BaseApprovalCard = ({
       <DiffFooter>
         {pending ? (
           <>
-            <BrandButton
-              variant="accent"
+            <Button
+              variant="primary"
               size="sm"
-              className={cn("flex-1", ANSWER)}
+              className={`flex-1 ${ANSWER}`}
               onClick={() => onAnswer("allow")}
             >
               {patch ? "Apply" : "Allow"}
-            </BrandButton>
+            </Button>
             <Button
-              variant="outline"
+              variant="tertiary"
               size="sm"
               className={ANSWER}
               onClick={() => onAnswer("deny")}
@@ -202,10 +208,11 @@ export const BaseApprovalCard = ({
         ) : (
           <>
             <span
-              className={cn(
-                "text-xs",
-                outcomeTone({ status, undone, stranded })
-              )}
+              className={`type-body-xs ${outcomeTone({
+                status,
+                undone,
+                stranded,
+              })}`}
             >
               {item.outcome ?? OUTCOME[status]}
             </span>
@@ -213,19 +220,18 @@ export const BaseApprovalCard = ({
               <CopyButton
                 value={original}
                 label="Copy the original"
-                className="ml-auto size-11 md:size-8"
+                size="sm"
+                className="ms-auto max-md:size-11"
                 onError={reportButtonFailure("copy the original")}
               />
             )}
             {onUndo && (
               <Button
-                variant="outline"
+                variant="tertiary"
                 size="sm"
-                className={cn(
-                  "min-w-11 md:min-w-0",
-                  original === undefined && "ml-auto",
-                  ANSWER
-                )}
+                className={`max-md:min-w-11 ${
+                  original === undefined ? "ms-auto" : ""
+                } ${ANSWER}`}
                 onClick={onUndo}
               >
                 Undo patch

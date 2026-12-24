@@ -82,9 +82,10 @@ it("draws the three indicators as buttons with a dot and words, the AI off grey"
     name: "Rust analyzer, starting, 12 seconds",
   });
   expect([network.textContent, ai.textContent, rust.textContent]).toEqual([
-    "Devnet",
-    "AI · Off",
-    "Rust · Starting 12 s",
+    // The label, then the value, side by side as the sidebar draws them
+    "NetworkDevnet",
+    "AIOff",
+    "Rust analyzerStarting 12 s",
   ]);
   expect([dotOf(network), dotOf(ai), dotOf(rust)]).toEqual([
     "success",
@@ -115,7 +116,7 @@ it("says a cluster that is down is not responding, in words and a warning dot", 
   const network = screen.getByRole("button", {
     name: "Change cluster, currently devnet, not responding",
   });
-  expect(network.textContent).toBe("Devnet · Not responding");
+  expect(network.textContent).toBe("NetworkDevnet · Not responding");
   expect(dotOf(network)).toBe("warning");
 });
 
@@ -218,16 +219,16 @@ it("labels each rail dot with its state in the row's words, on focus", async () 
       </SidebarProvider>
     </TooltipProvider>
   );
+  // The DS tooltip's popup has no tooltip role: it is found by its words,
+  // in Base UI's portal
+  const tip = async (words: string) =>
+    (await screen.findByText(words)).closest("[data-base-ui-portal]");
   await userEvent.tab();
-  expect((await screen.findByRole("tooltip")).textContent).toBe(
-    "Devnet · Ready"
-  );
+  expect(await tip("Devnet · Ready")).toBeTruthy();
   await userEvent.tab();
-  expect((await screen.findByRole("tooltip")).textContent).toBe("AI · Off");
+  expect(await tip("AI · Off")).toBeTruthy();
   await userEvent.tab();
-  expect((await screen.findByRole("tooltip")).textContent).toBe(
-    "Rust · Starting 12 s"
-  );
+  expect(await tip("Rust · Starting 12 s")).toBeTruthy();
 });
 
 it("opens the analyzer's panel from its rail dot, as the row does", async () => {
@@ -491,10 +492,7 @@ it("leaves focus where the user put it while Try again was asking", async () => 
 it("opens a panel on the AI's limit, whose Add an API key opens Connect a model", async () => {
   const { onPick, onAction } = drawRow([UP, AI_LIMIT, STARTING]);
   const ai = screen.getByRole("button", { name: "AI, limit reached" });
-  expect([ai.textContent, dotOf(ai)]).toEqual([
-    "AI · Limit reached",
-    "warning",
-  ]);
+  expect([ai.textContent, dotOf(ai)]).toEqual(["AILimit reached", "warning"]);
   await userEvent.click(ai);
   // Named by its title, so a reader of the page finds it as the AI's panel
   const panel = await screen.findByRole("dialog", { name: "AI" });
@@ -514,7 +512,7 @@ it("opens a panel on the AI's limit, whose Add an API key opens Connect a model"
 it("reads a hosted model that does not answer red, with Try again", async () => {
   const { onRetry } = drawRow([UP, AI_DOWN, STARTING]);
   const ai = screen.getByRole("button", { name: "AI, not responding" });
-  expect([ai.textContent, dotOf(ai)]).toEqual(["AI · Not responding", "error"]);
+  expect([ai.textContent, dotOf(ai)]).toEqual(["AINot responding", "error"]);
   await userEvent.click(ai);
   const panel = await screen.findByRole("dialog");
   await userEvent.click(

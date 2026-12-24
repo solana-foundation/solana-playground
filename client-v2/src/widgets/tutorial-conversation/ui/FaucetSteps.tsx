@@ -10,16 +10,14 @@ import { READ } from "./Prose";
 const FaucetSteps = () => (
   <ol
     aria-label="Get devnet SOL from the web faucet"
-    className="flex flex-col gap-1.5"
+    className="flex flex-col gap-2xs"
   >
     {webFaucetSteps(
       DEVNET_FAUCET_SOL,
       "Come back here and press Try again"
     ).map((step, i) => (
-      <li key={step} className={cn("flex gap-2", READ)}>
-        <span className="w-3 shrink-0 text-muted-foreground tabular-nums">
-          {i + 1}
-        </span>
+      <li key={step} className={cn("flex gap-xs", READ)}>
+        <span className="w-3 shrink-0 text-subtle tabular-nums">{i + 1}</span>
         {step}
       </li>
     ))}

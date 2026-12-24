@@ -8,12 +8,12 @@ Sizes are rounded: to 10 B under 1 kB, up to the next 10 kB under 1000 kB, and t
 
 | Files | Count | Raw | Gzipped |
 | --- | --- | --- | --- |
-| `*.js` | 201 | 32.10 MB | 8.60 MB |
-| `*.css` | 3 | 390 kB | 70 kB |
+| `*.js` | 201 | 32.63 MB | 8.78 MB |
+| `*.css` | 3 | 1.01 MB | 140 kB |
 
 | Chunk | Count | Gzipped |
 | --- | --- | --- |
-| `main` | 1 | 170 kB |
+| `main` | 1 | 220 kB |
 | `sandbox` | 1 | 270 kB |
 | `wallet-keys` | 1 | 20 kB |
 | `worker:css` | 1 | 240 kB |
@@ -21,4 +21,4 @@ Sizes are rounded: to 10 B under 1 kB, up to the next 10 kB under 1000 kB, and t
 | `worker:html` | 1 | 190 kB |
 | `worker:json` | 1 | 130 kB |
 | `worker:ts` | 1 | 1.25 MB |
-| `other chunks` | 193 | 6.29 MB |
+| `other chunks` | 193 | 6.42 MB |

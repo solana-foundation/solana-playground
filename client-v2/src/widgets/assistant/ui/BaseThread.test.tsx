@@ -32,8 +32,8 @@ vi.mock("@/shared/ui/message-scroller", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../components/Markdown", () => ({
-  default: ({ children }: { children: string }) => <p>{children}</p>,
+vi.mock("@/shared/ds/markdown", () => ({
+  Markdown: ({ children }: { children: string }) => <p>{children}</p>,
 }));
 
 const CREATED = "2026-10-19T00:00:00.000Z";
@@ -101,6 +101,19 @@ const threadOf = (items: readonly ChatItem[], working: boolean) => (
     onAnswer={vi.fn()}
   />
 );
+
+// The DS's thinking mark watches its own visibility; jsdom has no
+// IntersectionObserver (setupTests leaves it out on purpose)
+beforeEach(() => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+});
 
 describe("BaseThread: following a message the user sends", () => {
   beforeEach(() => scrollToEnd.mockClear());

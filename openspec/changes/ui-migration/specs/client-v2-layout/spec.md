@@ -193,12 +193,12 @@ creating a file with or without a tab open included, SHALL focus the editor.
 
 ### Requirement: Four columns and no header
 
-From 1024 px wide the product SHALL show, left to right, the navigation, the
+From 1180 px wide the product SHALL show, left to right, the navigation, the
 assistant, the files column, and the stage over the console, with the stage
 bar (`flow-stage-tab-*`: Write, Build, Deploy, Interact) across the files
 column and the stage. There SHALL be no top header: the project list
 SHALL be in the navigation and the session footer, a cluster row and an
-account row, at its foot. Between 768 and 1023 px the navigation SHALL start
+account row, at its foot. Between 768 and 1179 px the navigation SHALL start
 as a rail on every load and the
 assistant a Sheet opened by "Expand assistant". The rail's footer SHALL hold
 the cluster's dot, coloured by whether the cluster answers and named "Cluster:
@@ -257,20 +257,21 @@ apart from the files.
 
 ### Requirement: The frame is flush, with a bar over each column
 
-From 768 px wide the product SHALL draw its columns edge to edge on one
-background, separated by 1 px lines, with no inset and no gaps. Each column
-SHALL start with a 44 px bar: the navigation's head, the assistant's head,
-and over the files column and the stage a bar with "Collapse project panel"
-/ "Expand project panel", the assistant's toggle and "Documentation". The
-stage tabs SHALL sit in a full-width row under that bar. A hidden assistant
+From 768 px wide the product SHALL draw the assistant and the work as cards
+4 px in from the frame, beside the navigation, which starts at the window's
+left edge. No line SHALL be drawn between the columns: the cards' own inset
+separates them. The assistant's head and the stage tabs' row SHALL each be
+44 px tall and start level; the stage tabs' row also holds the work's controls
+(`client-v2-editor-head`). The navigation SHALL be 280 px wide, 52 px as the
+rail. A hidden assistant
 or files column SHALL take no width.
 
 #### Scenario: The frame at 1440
 
 - **WHEN** a user opens a project on a 1440 px wide window
-- **THEN** the navigation starts at the window's left edge, every column
-  bar is 44 px tall with its top at the window's top, and the four stage
-  tabs together span the files column and the stage
+- **THEN** the navigation starts at the window's left edge and is 280 px wide,
+  and the assistant's head and the stage tabs' row are 44 px tall with their
+  tops 4 px under the window's top
 
 #### Scenario: Hiding the assistant from the stage bar
 
@@ -347,39 +348,32 @@ entries are measured by `features/feedback`.
 ### Requirement: The Get set up checklist
 
 From 768 px wide, and on a phone's menu page, the navigation SHALL show
-"Get set up · <n> of 4" above the session footer, with four steps in order:
-"Connect the assistant", "Choose a network", "Sign in with GitHub" and
-"Connect a wallet". The first SHALL be done while a model is connected, the
-second always (the default network counts as chosen), the third while
-signed in, and the fourth while a wallet is connected. A done step SHALL show a tick and its
-value (the cluster's name, the login, the wallet's shortened address); a
+"Get set up · <n> of 3" above the session footer, with three steps in order:
+"Connect the assistant", "Sign in with GitHub" and "Connect a wallet". The
+first SHALL be done while a model is connected, the second while signed in,
+and the third while a wallet is connected. The network SHALL NOT be a step:
+the status row shows it. A done step SHALL show a tick and its
+value (the login, the wallet's shortened address); a
 step to do SHALL run its action when clicked: open Connect a model, start
 the GitHub sign-in, connect the wallet. The title SHALL fold the list, and
 the user's last fold SHALL be kept on the device across a reload, one fold
 for the device wherever it was made; until the user has folded or unfolded
 it, a phone's menu page SHALL show it folded.
-"Dismiss the checklist" SHALL hide it for good on the device, and so SHALL
-all four steps being done at once. The rail SHALL show no checklist.
+"Dismiss", in the menu "More for Get set up", SHALL hide it for good on the device, and so SHALL
+all three steps being done at once. The rail SHALL show no checklist.
 
 The checklist SHALL send `setup_item_picked` with `item` (`assistant`,
 `github` or `wallet`) each time a user clicks a step to do,
 `setup_dismissed` with `done` (how many steps were done) when it is
-dismissed, and `setup_completed` the first time all four steps are done
+dismissed, and `setup_completed` the first time all three steps are done
 together on the device.
 
 #### Scenario: Counting the steps
 
 - **WHEN** a signed-out user with a wallet connected and no model connected
   opens the product
-- **THEN** the navigation shows "Get set up · 2 of 4", with "Choose a
-  network" ticked and the cluster's name beside it, and "Connect a wallet"
-  ticked and the wallet's shortened address beside it
-
-#### Scenario: The default network counts
-
-- **WHEN** a user opens the product for the first time on a device
-- **THEN** the navigation shows "Get set up · 1 of 4", with "Choose a
-  network" ticked and "devnet" beside it
+- **THEN** the navigation shows "Get set up · 1 of 3", with "Connect a
+  wallet" ticked and the wallet's shortened address beside it
 
 #### Scenario: The fold survives a reload
 
@@ -400,12 +394,12 @@ together on the device.
 
 #### Scenario: Dismissing the checklist
 
-- **WHEN** a user clicks "Dismiss the checklist", then reloads
+- **WHEN** a user opens "More for Get set up", picks "Dismiss", then reloads
 - **THEN** the checklist is gone, and stays gone after the reload
 
 #### Scenario: Finishing the checklist
 
-- **WHEN** the last of the four steps is done, and the user later opens the
+- **WHEN** the last of the three steps is done, and the user later opens the
   product in a new tab where no model is connected
 - **THEN** the checklist is gone, and does not come back in the new tab
 
@@ -650,10 +644,11 @@ assistant and the work, with the navigation beside it (on a phone, its menu
 page), and SHALL NOT open the gallery. Home SHALL hold the question "Where
 should we begin?" and a composer that takes a question and hands it to the
 assistant. In the desktop and tablet layouts it
-SHALL hold three tiles, New project, Follow a tutorial and Open a program,
-and four tutorial cards; New project SHALL open the New project dialog,
-and the other two SHALL open the Tutorials and Programs pages. In the phone layout it SHALL hold quick starts for a new Anchor
-project and a beginner tutorial, a Browse row that opens the Tutorials
+SHALL hold two tiles, New project and Open a program, and a Tutorials list
+of the start ladder's three with "See all"; New project SHALL open the
+New project dialog, Open a program the Programs page, and "See all" the
+Tutorials page. In the phone layout it SHALL hold quick starts for a new Anchor
+project and a beginner tutorial, a "Browse tutorials" row that opens the Tutorials
 page, and the composer at its foot. Home SHALL give way to the work once a
 project is created or opened or a tutorial opens; projects listed
 with none open SHALL still show Home. Until the projects are known Home's
@@ -664,8 +659,8 @@ shows with no project open.
 #### Scenario: An empty install
 
 - **WHEN** a user with no project opens `/` on a 1280 px wide window
-- **THEN** Home shows "Where should we begin?", the composer, the three
-  tiles and four tutorial cards, no gallery opens, and no editor is mounted
+- **THEN** Home shows "Where should we begin?", the composer, the two
+  tiles and the three tutorials, no gallery opens, and no editor is mounted
 
 #### Scenario: New project from Home
 
@@ -676,7 +671,7 @@ shows with no project open.
 
 #### Scenario: A tutorial from Home
 
-- **WHEN** a user on Home opens a tutorial card
+- **WHEN** a user on Home opens a tutorial's row
 - **THEN** the tutorial opens in the work, with its step in the stage
 
 #### Scenario: Tiles that open a page
@@ -702,8 +697,9 @@ shows with no project open.
 
 - **WHEN** no model can answer the user on Home, because they are signed out
   or the deployment offers no hosted model
-- **THEN** a line beside Send says what a send needs ("Sign in or add a key
-  to send", or "Add a key to send"), and the box stays usable
+- **THEN** a line in the box says what a send needs ("Sign in or add a key to
+  send" when signed out, or "Add an API key to ask an AI model" when the
+  deployment has no hosted model), and the box stays usable
 
 ### Requirement: Home is reachable from an open project
 
@@ -787,15 +783,16 @@ drop its unsaved copy.
 Home SHALL send `home_shown` with `via` (`start`, `nav`, `last-deleted` or
 `back`) when it shows; `home_left` with `via` (`current-project`,
 `continue`, `open` or `nav`) when the work replaces it; `home_tile_opened` with `tile`
-(`new-project`, `tutorials` or `programs`) when a user opens a tile;
-`home_tutorial_opened` when a user opens a tutorial card;
+(`new-project`, `tutorials` or `programs`) when a user opens a tile,
+`tutorials` from the list's "See all";
+`home_tutorial_opened` when a user opens a tutorial's row;
 `home_quickstart_opened` with `id` (`continue`, `new` or `tutorial`) when a
 user picks a quick start on a phone; and `home_composer_opened` when a user
 sends a question from its composer.
 
 #### Scenario: Opening a tile
 
-- **WHEN** a user on Home clicks Follow a tutorial
+- **WHEN** a user on Home clicks "See all" beside Tutorials
 - **THEN** `home_tile_opened` is sent with `tile` `tutorials`
 
 ### Requirement: The navigation is measured

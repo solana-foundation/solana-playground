@@ -1,8 +1,7 @@
+import { Menu } from "@solana/ui/menu";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-
-import { DropdownMenu, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
 
 import type {
   AccountView,
@@ -42,11 +41,11 @@ const open = async (
   } = {}
 ) => {
   render(
-    <DropdownMenu>
-      <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+    <Menu.Root>
+      <Menu.Trigger>Open</Menu.Trigger>
       <BaseAccountMenu
         account={account}
-        feedback={<div role="menuitem">Report a bug</div>}
+        feedback={<Menu.Item>Report a bug</Menu.Item>}
         side="top"
         settingsShortcut="⌘,"
         onPick={onPick}
@@ -58,9 +57,11 @@ const open = async (
         onDeleteAccountCancel={vi.fn()}
         onExportProject={vi.fn()}
       />
-    </DropdownMenu>
+    </Menu.Root>
   );
   await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  // Base UI mounts the popup after the press, not within it
+  await screen.findByRole("menu");
   return onPick;
 };
 
@@ -380,12 +381,12 @@ it("offers no funding before the Playground wallet is set up", async () => {
 
 const openPage = async (account: AccountView, onPick = vi.fn()) => {
   render(
-    <DropdownMenu>
-      <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+    <Menu.Root>
+      <Menu.Trigger>Open</Menu.Trigger>
       <BaseAccountMenu
         page
         account={account}
-        feedback={<div role="menuitem">Report a bug</div>}
+        feedback={<Menu.Item>Report a bug</Menu.Item>}
         side="top"
         settingsShortcut="⌘,"
         onPick={onPick}
@@ -397,9 +398,11 @@ const openPage = async (account: AccountView, onPick = vi.fn()) => {
         onDeleteAccountCancel={vi.fn()}
         onExportProject={vi.fn()}
       />
-    </DropdownMenu>
+    </Menu.Root>
   );
   await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  // Base UI mounts the popup after the press, not within it
+  await screen.findByRole("menu");
   return onPick;
 };
 
@@ -444,7 +447,9 @@ it("as a phone's page, signed in, has no foot", async () => {
 it("as a phone's page, does not sign in on the release of the press that opened it", async () => {
   const onPick = await openPage(view({}));
   // The page covers the account row, so the finger that opened it lifts over
-  // the foot's button: a release with no press on it
+  // the foot's button: a release with no press on it. Base UI's menu item
+  // picks on a click, so this release alone starts nothing; the old kit's
+  // drag-to-select guard is no longer in the component
   const signIn = screen.getByRole("menuitem", { name: "Sign in with GitHub" });
   fireEvent.pointerUp(signIn, { pointerType: "touch" });
   expect(onPick).not.toHaveBeenCalled();
@@ -500,11 +505,11 @@ const openDeleteQuestion = async (state: DeleteAccountState) => {
     onExport: vi.fn(),
   };
   render(
-    <DropdownMenu>
-      <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+    <Menu.Root>
+      <Menu.Trigger>Open</Menu.Trigger>
       <BaseAccountMenu
         account={signedIn}
-        feedback={<div role="menuitem">Report a bug</div>}
+        feedback={<Menu.Item>Report a bug</Menu.Item>}
         side="top"
         settingsShortcut="⌘,"
         onPick={vi.fn()}
@@ -516,9 +521,11 @@ const openDeleteQuestion = async (state: DeleteAccountState) => {
         onDeleteAccountCancel={handlers.onCancel}
         onExportProject={handlers.onExport}
       />
-    </DropdownMenu>
+    </Menu.Root>
   );
   await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  // Base UI mounts the popup after the press, not within it
+  await screen.findByRole("menu");
   return handlers;
 };
 
@@ -534,7 +541,7 @@ it("asks Delete your Playground account? in place, Export first, focus on Cancel
   ).toBeTruthy();
   expect(items()).toEqual(["Exportthisproject", "Cancel", "Deleteaccount"]);
   const destructive = screen.getByRole("menuitem", { name: "Delete account" });
-  expect(destructive.getAttribute("data-variant")).toBe("destructive");
+  expect(destructive.getAttribute("data-variant")).toBe("danger");
   const cancel = screen.getByRole("menuitem", { name: "Cancel" });
   await waitFor(() => expect(document.activeElement).toBe(cancel));
 
@@ -618,4 +625,25 @@ it("says how many projects stayed after the deletion, as after a sign-out", asyn
       "1 project stayed in this browser because it wasn't saved to your account."
     )
   ).toBeTruthy();
+});
+
+it("says the sign-out is running, as the spinner is only drawn", async () => {
+  await open(signedIn, vi.fn(), {
+    state: { status: "asking" },
+    onConfirm: () => new Promise<void>(() => {}),
+  });
+  // There before the wait: a screen reader reads a change, not a new region
+  const live = document.querySelector("[aria-live=polite].sr-only");
+  expect(live?.textContent).toBe("");
+  const signOut = screen.getByRole("menuitem", { name: "Sign out" });
+  await userEvent.click(signOut);
+  await waitFor(() => expect(live?.textContent).toBe("Signing out"));
+  // A busy element's changes may be held back
+  expect(signOut.contains(live)).toBe(false);
+});
+
+it("closes once a link is picked", async () => {
+  await open(view({}));
+  await userEvent.click(screen.getByRole("menuitem", { name: /^Docs/ }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });

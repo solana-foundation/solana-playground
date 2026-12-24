@@ -7,7 +7,7 @@ type SetupEvents = {
   setup_item_picked: { item: SetupStep };
   /** A user dismissed the checklist; `done` is how many steps were done. */
   setup_dismissed: { done: number };
-  /** All four steps were done together for the first time on this device. */
+  /** All three steps were done together for the first time on this device. */
   setup_completed: NoParams;
   /**
    * A user picked Try again on the wallet step while the wallet could not be

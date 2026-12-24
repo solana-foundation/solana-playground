@@ -102,7 +102,7 @@ editor head are all that sit over the stage. The project's name SHALL be
 shown in the assistant's head instead. Home and the cover pages SHALL keep
 their bar, titled as before. The assistant's toggle SHALL NOT be in the
 editor head while the assistant is shown, wide or as the Sheet below
-1024 px.
+1180 px.
 
 #### Scenario: No stage bar in a project
 
@@ -146,7 +146,7 @@ Rust source, and Export downloads it as is (`project-export`).
 ### Requirement: New project opens as a dialog
 
 The "New project" navigation button, Home's New project tile and the empty
-project list's "Start a project" SHALL show the `/new` page, with New
+editor's "Start a project" SHALL show the `/new` page, with New
 project marked current in the navigation, and SHALL open no dialog. A "New
 project" button on the `/new` page SHALL open a modal dialog titled "New
 project". In the phone layout the dialog SHALL fill the screen. The `/new`

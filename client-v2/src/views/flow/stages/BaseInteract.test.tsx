@@ -169,6 +169,7 @@ describe("BaseInteract", () => {
         container.querySelector('[data-slot="callout"]')
       ).textContent
     ).toContain("corrupted IDL");
+    expect(screen.getByRole("alert").textContent).toContain("corrupted IDL");
   });
 
   it("a refused Anchor 1.x IDL names the reason", () => {
@@ -210,9 +211,12 @@ describe("BaseInteract", () => {
         })}
       />
     );
-    fireEvent.change(screen.getByLabelText("Deployment"), {
-      target: { value: "b" },
-    });
+    // The DS Select: open it, then press the option (Base UI commits a
+    // press that started on the item)
+    fireEvent.click(screen.getByLabelText("Deployment"));
+    const option = screen.getByRole("option", { name: "devnet · 9xQeWv…" });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
     expect(onPick).toHaveBeenCalledWith("b");
   });
 
