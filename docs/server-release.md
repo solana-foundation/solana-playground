@@ -6,10 +6,10 @@ How a deployed version of the server goes live, how to roll it back, and how the
 
 A tagged commit on `master` deploys a parked version with no traffic ([cicd.yml](../.github/workflows/cicd.yml)). Traffic moves only through **Actions → Server: release → Run workflow** on `master` ([server-release.yml](../.github/workflows/server-release.yml)):
 
-| `version` input | What the run does |
-| --------------- | ----------------- |
-| `1.2.3` or `1-2-3` | Sends all traffic to that version. |
-| empty | Rolls back: sends all traffic to the newest serving version created before the live one. |
+| `version` input    | What the run does                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `1.2.3` or `1-2-3` | Sends all traffic to that version.                                                       |
+| empty              | Rolls back: sends all traffic to the newest serving version created before the live one. |
 
 App Engine does not record which versions were ever live, so an empty input goes by creation time. A version that was parked and never went live counts, and a second rollback goes further back rather than undoing the first. If a bad version sits between the two, name the version you want.
 
@@ -35,6 +35,36 @@ gcloud secrets add-iam-policy-binding <secret> --project="$SERVER_PROJECT_ID" \
 ```
 
 If the secret exists already, only the last command is needed. To add or revoke a key, add a secret version with the whole new list (`gcloud secrets versions add <secret> --project="$SERVER_PROJECT_ID" --data-file=<keys file>`), then deploy and release: a running version keeps the keys it was deployed with. Anyone who can view the version's configuration in App Engine can read the value.
+
+## After the move: smoke and checklist
+
+A run that moved traffic, a rollback included, starts two jobs:
+
+- **`smoke`** runs **Server: smoke** ([server-smoke.yml](../.github/workflows/server-smoke.yml)).
+- **`ticket`** files the release checklist as a Linear issue ([linear-ticket.mjs](../client-v2/scripts/lib/release/linear-ticket.mjs)). Walk it ([testing.md, section 12](testing.md#12-server-release-smoke)) and close it.
+
+A run that changed nothing starts neither.
+
+## Server smoke
+
+**Server: smoke** checks that the production build server builds a program and that the program deploys to devnet and testnet ([server-smoke.mjs](../client-v2/scripts/server-smoke.mjs)). It runs on a schedule, after each release, and by hand from **Actions → Server: smoke → Run workflow**.
+
+A red run alerts and a green run with a warning is a notice. Either way, act on the report's first line, in the run's summary or in Slack: it says whether deploys may be broken, which is an incident, or what to fix first (`headingFor` in server-smoke.mjs), and the line below names the step.
+
+Fund each smoke wallet by hand with a few SOL from [faucet.solana.com](https://faucet.solana.com) or another wallet: the public RPC faucets are closed. The report says when a wallet needs more.
+
+Set in the repository's Actions settings:
+
+| Name                                            | Kind               | What                                                                                                                                    |
+| ----------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `SMOKE_SERVER_URL`                              | variable, optional | A build server to check instead of production. Unset, the job finds production through GCP, so no file in the repository names its host |
+| `SMOKE_SERVER_API_KEY`                          | secret             | A key of the job's own, added to the server's `PG_API_KEYS`                                                                             |
+| `SMOKE_DEVNET_KEYPAIR`, `SMOKE_TESTNET_KEYPAIR` | secret             | Each wallet's keypair, the JSON byte array `solana-keygen new` writes; one per cluster                                                  |
+| `SMOKE_DEVNET_RPC_URL`, `SMOKE_TESTNET_RPC_URL` | secret, optional   | An RPC to use instead of the public one; a secret because a private RPC's URL carries its key                                           |
+| `SLACK_BOT_TOKEN`                               | secret, optional   | A Slack app's bot token with `chat:write`, the app invited to both channels                                                             |
+| `SLACK_ALERTS_CHANNEL`, `SLACK_NOTICES_CHANNEL` | variable, optional | Channel IDs                                                                                                                             |
+| `LINEAR_API_KEY`                                | secret             | A Linear API key that can create issues in the team `HOO`                                                                               |
+| `LINEAR_ASSIGNEES`                              | secret, optional   | JSON from GitHub login to Linear email, such as `{"octocat":"octo@example.com"}`; a secret because the run logs are public              |
 
 ## Signing in to GCP
 
