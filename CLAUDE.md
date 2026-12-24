@@ -126,6 +126,14 @@ under `openspec/changes/`, which hold work with tasks left. Finished changes
 are archived under `openspec/changes/archive/` and are a record, not work.
 Asked to build something in the client, look in `openspec/changes/` first.
 
+## Docs
+
+A doc says how to run, set up or operate something, and why. It never describes
+how the code works: no walk-through of a script's steps, a function's logic or a
+module's flow. Name the file and let the reader open it; write down only what
+the code cannot show, such as a reason or an outside constraint. The full rules
+are the gates under `.agents/gates/writing/`.
+
 ## Gotchas
 
 - **Production runs one database, Postgres,** for conversation and project
