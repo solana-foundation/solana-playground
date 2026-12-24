@@ -7,6 +7,14 @@ import type { PlaygroundBridge } from "../bridge/playground-bridge";
 import { PgAssistant } from "../store";
 import { createTools } from "./tools";
 
+// `utils/settings.ts` reads this boot-time global as the `utils` barrel loads,
+// which `@/features/deploy` reaches through its connected stage modules
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
+
 // A second file for `tools.ts`: these cases need the real skill tools, which
 // `tools.test.ts` mocks away for the whole file
 vi.mock("./mcp-tools", () => ({ createMcpTools: () => [] }));
@@ -32,6 +40,7 @@ const recordingBridge = () => {
       cost: null,
       network: "devnet",
       playground: true,
+      isKora: false,
     }),
   } as unknown as PlaygroundBridge;
   return { bridge, changes };

@@ -12,6 +12,14 @@ import { type AssistantMode, PgAssistant } from "../store";
 import { READING_TOOLS } from "./reading-tools";
 import { createTools, notInContext } from "./tools";
 
+// `utils/settings.ts` reads this boot-time global as the `utils` barrel loads,
+// which `@/features/deploy` reaches through its connected stage modules
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
+
 vi.mock("./skill-tools", () => ({ createSkillTools: () => [] }));
 vi.mock("./mcp-tools", () => ({ createMcpTools: () => [] }));
 // Only the default value is needed here; reaching the real one drags in the
@@ -336,6 +344,7 @@ describe("build and deploy", () => {
         network: "devnet",
         cost: null,
         playground: false,
+        isKora: false,
       })),
       getProjectContext: () => ({ buildError, cluster: "devnet" }),
     } as unknown as PlaygroundBridge);
@@ -421,28 +430,33 @@ describe("build and deploy approvals", () => {
     network: "devnet",
     cost: 1_420_000_000,
     playground: true,
+    isKora: false,
   };
   const CONNECTED_WALLET: Quote = {
     network: "devnet",
     cost: 1_420_000_000,
     playground: false,
+    isKora: false,
   };
   const NO_NETWORK: Quote = {
     network: undefined,
     cost: 1_420_000_000,
     playground: true,
+    isKora: false,
   };
   const NO_COST: Quote = {
     network: "devnet",
     // eslint-disable-next-line unicorn/no-null -- `quoteDeploy().cost` is `number | null`, null meaning no estimate
     cost: null,
     playground: true,
+    isKora: false,
   };
   const NO_NETWORK_NO_COST: Quote = {
     network: undefined,
     // eslint-disable-next-line unicorn/no-null -- `quoteDeploy().cost` is `number | null`, null meaning no estimate
     cost: null,
     playground: true,
+    isKora: false,
   };
 
   /** A bridge whose deploy quote is the one given */
@@ -478,6 +492,18 @@ describe("build and deploy approvals", () => {
   it("asks whether to deploy the program to the network, naming the cost", async () => {
     expect(await askedWith("deploy", commandBridge(PRICED))).toBe(
       "Deploy hello_anchor to devnet? It costs about 1.42 devnet SOL from your Playground wallet."
+    );
+  });
+
+  it("says it is free, paid by Kora, when the deploy takes the Kora path", async () => {
+    const KORA: Quote = {
+      network: "devnet",
+      cost: 1_420_000_000,
+      playground: true,
+      isKora: true,
+    };
+    expect(await askedWith("deploy", commandBridge(KORA))).toBe(
+      "Deploy hello_anchor to devnet? It's free, paid by Kora."
     );
   });
 
@@ -655,6 +681,7 @@ describe("deploy", () => {
           network: "devnet",
           cost: 1_420_000_000,
           playground: true,
+          isKora: false,
         }),
         deploy: async () => {
           throw new NetworkRefusedError(

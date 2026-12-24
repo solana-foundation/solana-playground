@@ -2,10 +2,22 @@ import { lazy, Suspense, useEffect, useState } from "react";
 
 import { NETWORKS } from "@/constants";
 import { payingAccountName } from "@/entities/wallet";
-import { isSignInFailure, PgSession } from "@/features/auth";
+import { isSignInFailure, PgSession, useSignedIn } from "@/features/auth";
 import type { GuideFrom } from "@/features/cli-deploy";
 import { CliDeployGuide } from "@/features/cli-deploy";
-import { PgStageDeploy, useDeployRun, useStageDeploy } from "@/features/deploy";
+import {
+  formatClosingDate,
+  formatSol,
+  isClosingSoonWith,
+  PgProgramCloses,
+  PgStageDeploy,
+  pickDeployPathFor,
+  trackClosingWarnedFor,
+  useDeployPath,
+  useDeployRun,
+  useProgramCloses,
+  useStageDeploy,
+} from "@/features/deploy";
 import { fundFor } from "@/features/fund-wallet";
 import { IdlBuildGuide } from "@/features/idl-build-guide";
 import { ProgramKeypair } from "@/features/program-keypair";
@@ -117,6 +129,8 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
   const deployState = useRenderOnChange(PgGlobal.onDidChangeDeployState);
   const networkHold = useNetworkHold();
   useRenderOnChange(PgConnection.onDidChangeCluster);
+  const deployPath = useDeployPath(useSignedIn() === true);
+  const [ownCost, setOwnCost] = useState<string>();
 
   useEffect(() => {
     const refresh = () => setHistory(readHistory());
@@ -203,6 +217,35 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
     flow.build === "done" ||
     (flow.build === "failed" && Boolean(programInfo.uuid));
   const programId = programInfo.pk?.toBase58();
+  const closesAt = useProgramCloses(programId);
+
+  // The date is read when the stage opens on the program, and again after a
+  // deploy or a call (`PgProgramCloses.init`)
+  useEffect(() => {
+    void PgProgramCloses.refresh();
+  }, [programId]);
+  const closesOn =
+    closesAt === undefined ? undefined : formatClosingDate(closesAt);
+  const closingWarning =
+    closesAt !== undefined && isClosingSoonWith(Date.now())(closesAt)
+      ? closesOn
+      : undefined;
+  useEffect(() => {
+    if (closingWarning && programId) trackClosingWarnedFor(programId);
+  }, [closingWarning, programId]);
+
+  // The cost the "Change" menu quotes: read when it opens, since it asks the
+  // build server for the binary
+  const handleOpenPathMenu = () => {
+    void import("@/commands/deploy/estimate")
+      .then(({ estimateDeployCostWithin }) => estimateDeployCostWithin())
+      .then((cost) => setOwnCost(cost === null ? undefined : formatSol(cost)))
+      .catch((error: unknown) =>
+        log.warn("could not read the own-SOL cost", {
+          context: { error: String(error) },
+        })
+      );
+  };
 
   // A deploy typed in the terminal sets `deployState` to "loading" while the
   // stage's phase stays where its last run left it; the view reads both, so
@@ -271,6 +314,17 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
           <ProgramKeypair key={PgExplorer.currentWorkspaceName ?? ""} />
         }
         onOpenCliGuide={setGuide}
+        deployPath={deployPath}
+        ownCost={ownCost}
+        onPickPath={(path, redeploy) =>
+          pickDeployPathFor(PgExplorer.currentWorkspaceName ?? "")(
+            path,
+            redeploy
+          )
+        }
+        onOpenPathMenu={handleOpenPathMenu}
+        closesOn={closesOn}
+        closingWarning={closingWarning}
       />
       <CliDeployGuide
         from={guide}

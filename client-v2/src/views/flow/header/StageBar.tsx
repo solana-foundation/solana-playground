@@ -1,6 +1,7 @@
 import type { FC } from "react";
 import { useEffect, useState } from "react";
 
+import { ProgramCloses } from "@/features/deploy";
 import { PgClientRun, RunButton } from "@/features/docs-link";
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
 import { cn } from "@/shared/lib/utils";
@@ -72,6 +73,7 @@ const StageBar: FC = () => {
         fill={row}
         phone={!row}
       />
+      <ProgramCloses />
       {!state.hasProgram && (
         <>
           <Badge variant="outline" id="flow-client-project">

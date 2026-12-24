@@ -4,10 +4,8 @@ import { createLogger } from "@/shared/lib/logger";
 
 import { additionalProgramLen } from "../../../../commands/deploy/additional-len";
 import { BpfLoaderUpgradeable } from "../../../../commands/deploy/bpf-loader-upgradeable";
-import {
-  fetchDeployableBytesFor,
-  sendAndConfirmTxWithRetriesFor,
-} from "../../../../commands/deploy/deploy";
+import { sendAndConfirmTxWithRetriesFor } from "../../../../commands/deploy/deploy";
+import { fetchDeployableBytesFor } from "../../../../commands/deploy/deployable-bytes";
 import { RebuildNeededError } from "../../../../commands/deploy/rebuild-needed";
 import { refusedWriteLine } from "../../../../commands/deploy/refused-write";
 import { unclosedBufferLineFor } from "../../../../commands/deploy/stopped";

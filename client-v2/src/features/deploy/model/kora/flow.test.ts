@@ -1,0 +1,1071 @@
+// @vitest-environment node -- web3's keys reject jsdom's Uint8Array
+// A file of its own: the flow drives several modules and pulls in the legacy `@/utils` barrel, which this test replaces
+import { Keypair, Transaction } from "@solana/web3.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PgDeployRun } from "@/commands/deploy/run";
+import { Endpoint } from "@/entities/cluster";
+import { StoppedError } from "@/utils/stopped";
+
+import { fakeChainFor } from "./__fixtures__/fake-chain";
+import { fakeKoraFor } from "./__fixtures__/fake-transport";
+import type { KoraWallet } from "./flow";
+import {
+  CLOSED_BUFFER_LINE,
+  DEVNET_ONLY_SENTENCE,
+  getKeypairNeededSentence,
+  getNetworkUnreadSentence,
+  getUnconfirmedSentence,
+  KoraUnconfirmedError,
+  NOT_OWNER_SENTENCE,
+  runKoraDeployWith,
+  UNCONFIRMED_STEP_SENTENCE,
+} from "./flow";
+import {
+  BPF_LOADER_UPGRADEABLE_ID,
+  getRegistryEntryAddress,
+  getWriteInstruction,
+} from "./instructions";
+import { runKoraDeployWithQuotaWith } from "./quota";
+import { getBuildTransport, KoraRefusedError } from "./transport";
+import { KORA_WRITE_CHUNK_SIZE, PACKET_SIZE } from "./writer";
+
+vi.mock("@/utils", () => import("./__fixtures__/mock-utils"));
+
+const USER_ID = "grant-user-id";
+
+const payerKeypair = Keypair.generate();
+const PAYER = payerKeypair.publicKey;
+
+/** A Playground wallet: signs the transaction it is handed */
+const playgroundWallet = (keypair: Keypair) =>
+  ({
+    publicKey: keypair.publicKey,
+    signTransaction: async (tx: Transaction) => {
+      tx.partialSign(keypair);
+      return tx;
+    },
+  } as unknown as KoraWallet);
+
+/** An extension wallet: signs a copy it parsed from the bytes it was sent, and hands that back */
+const extensionWallet = (keypair: Keypair) =>
+  ({
+    publicKey: keypair.publicKey,
+    signTransaction: async (tx: Transaction) => {
+      const copy = Transaction.from(
+        tx.serialize({ requireAllSignatures: false, verifySignatures: false })
+      );
+      copy.partialSign(keypair);
+      return copy;
+    },
+  } as unknown as KoraWallet);
+
+const binary = (length: number) =>
+  Uint8Array.from({ length }, (_, i) => (i * 7) % 251);
+
+/** A deploy against a fresh chain and a recording deployer, scripted by `answer` */
+const setup = (endpoint: string) => {
+  const chain = fakeChainFor(endpoint);
+  const kora = fakeKoraFor(PAYER);
+  const lines: string[] = [];
+  const abort = new AbortController();
+  kora.answerSendsWith(({ txBase64, number }) => {
+    chain.apply(txBase64, PAYER);
+    return `sig-${number}`;
+  });
+  const runWith = (wallet: KoraWallet) =>
+    runKoraDeployWith({
+      transport: kora.transport,
+      connection: chain.connection,
+      bufferConnection: chain.connection,
+      wallet,
+      onLine: (line) => lines.push(line),
+    });
+  return { chain, kora, lines, abort, runWith };
+};
+
+const inputFor =
+  (signal: AbortSignal) => (program: Keypair, bytes: Uint8Array) => ({
+    userId: USER_ID,
+    programId: program.publicKey,
+    programKeypair: program,
+    bytes,
+    signal,
+    lockStop: () => undefined,
+  });
+
+/** The pubkeys that signed `tx`, the payer's empty slot left out */
+const signersOf = (tx: Transaction) =>
+  tx.signatures.filter((s) => s.signature).map((s) => s.publicKey.toBase58());
+
+/** A transaction of one buffer `Write` */
+const isWriteTx = (tx: Transaction) =>
+  tx.instructions.length === 1 &&
+  tx.instructions[0].programId.equals(BPF_LOADER_UPGRADEABLE_ID) &&
+  tx.instructions[0].data.readUInt32LE(0) === 1;
+
+/** The loader variants a transaction carries (`InitializeBuffer` is 0, `DeployWithMaxDataLen` 2) */
+const loaderVariantsOf = (txBase64: string) =>
+  Transaction.from(Buffer.from(txBase64, "base64"))
+    .instructions.filter((ix) => ix.programId.equals(BPF_LOADER_UPGRADEABLE_ID))
+    .map((ix) => ix.data.readUInt32LE(0));
+
+/** A transaction of one buffer `Close` */
+const isCloseTx = (tx: Transaction) =>
+  tx.instructions.length === 1 &&
+  tx.instructions[0].programId.equals(BPF_LOADER_UPGRADEABLE_ID) &&
+  tx.instructions[0].data.readUInt32LE(0) === 5;
+
+afterEach(() => {
+  PgDeployRun.reset();
+});
+
+describe("features/deploy/model/kora/flow", () => {
+  describe("first deploy", () => {
+    it.each([
+      ["a Playground wallet", playgroundWallet],
+      ["an extension wallet", extensionWallet],
+    ])(
+      "deploys with %s, the payer fee payer and authority of everything",
+      async (_name, walletFor) => {
+        const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+        const owner = Keypair.generate();
+        const program = Keypair.generate();
+        const bytes = binary(2000);
+
+        const result = await runWith(walletFor(owner))(
+          inputFor(abort.signal)(program, bytes)
+        );
+
+        expect(result).toEqual({
+          signature: expect.stringMatching(/^fake-signature|^sig-/),
+          cost: 0,
+          upgraded: false,
+          path: "kora",
+          cluster: "devnet",
+        });
+        // The payer is fee payer of every transaction (the chain refuses another) and the program's upgrade authority
+        expect(chain.applied.length).toBeGreaterThan(3);
+        for (const tx of chain.applied)
+          expect(tx.feePayer?.equals(PAYER)).toBe(true);
+        const state = await import("../path").then((m) =>
+          m.fetchProgramStateWith(chain.connection)(program.publicKey)
+        );
+        expect(state).toMatchObject({ kind: "deployed" });
+        expect(
+          state.kind === "deployed" && state.authority?.equals(PAYER)
+        ).toBe(true);
+        expect(
+          Buffer.from(chain.getProgramBinary(program.publicKey) ?? [])
+        ).toEqual(Buffer.from(bytes));
+        // The wallet signed only the deploy, with the registration
+        const withOwner = chain.applied.filter((tx) =>
+          signersOf(tx).includes(owner.publicKey.toBase58())
+        );
+        expect(withOwner).toHaveLength(1);
+        const deploy = withOwner[0];
+        expect(signersOf(deploy)).toContain(owner.publicKey.toBase58());
+        expect(signersOf(deploy)).toContain(program.publicKey.toBase58());
+        expect(signersOf(deploy)).toHaveLength(3);
+        expect(chain.has(getRegistryEntryAddress(program.publicKey))).toBe(
+          true
+        );
+        // The first request asked for the payer
+        expect(kora.requests[0]).toEqual({ method: "getPayer" });
+      }
+    );
+
+    it("signs every write with the buffer and takes the payer for the authority", async () => {
+      const { chain, runWith, abort } = setup(Endpoint.DEVNET);
+      await runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(2000))
+      );
+
+      const writes = chain.applied.filter(isWriteTx);
+      expect(writes.length).toBeGreaterThanOrEqual(3);
+      for (const tx of writes) {
+        expect(signersOf(tx)).toHaveLength(1);
+        expect(tx.instructions).toHaveLength(1);
+        const [bufferMeta, authorityMeta] = tx.instructions[0].keys;
+        expect(bufferMeta.isSigner).toBe(true);
+        expect(authorityMeta.pubkey.equals(PAYER)).toBe(true);
+      }
+    });
+
+    it("reports the buffer, write and deploy steps, the write with its percent", async () => {
+      const { runWith, abort } = setup(Endpoint.DEVNET);
+      const seen: Array<[string | null, number]> = [];
+      const listener = PgDeployRun.onDidChange((state) =>
+        seen.push([state.step, state.percent])
+      );
+
+      await runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(2000))
+      );
+      listener.dispose();
+
+      const steps = Array.from(new Set(seen.map(([step]) => step)));
+      expect(steps).toEqual(["buffer", "write", "deploy"]);
+      const percents = seen
+        .filter(([step]) => step === "write")
+        .map(([, p]) => p);
+      expect(percents.at(-1)).toBe(100);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Requests of one deploy", () => {
+    it("carries the grant's user id on every request", async () => {
+      const { chain, kora, abort } = setup(Endpoint.DEVNET);
+      // The quota route's grant is where the user id comes from
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        const { action } = JSON.parse(String(init?.body));
+        return action === "reserve"
+          ? Response.json({
+              grant: "grant-1",
+              userId: USER_ID,
+              tier: "newcomer",
+            })
+          : new Response(undefined, { status: 204 });
+      });
+
+      await runKoraDeployWithQuotaWith({
+        transport: kora.transport,
+        connection: chain.connection,
+        bufferConnection: chain.connection,
+        wallet: playgroundWallet(Keypair.generate()),
+        onLine: () => undefined,
+      })(inputFor(abort.signal)(Keypair.generate(), binary(2000)));
+
+      const sends = kora.requests.filter((r) => r.method === "signAndSend");
+      expect(sends.length).toBeGreaterThan(3);
+      expect(kora.getSentUserIds()).toEqual(sends.map(() => USER_ID));
+    });
+  });
+
+  describe("client-v2-kora-deploy: Called on testnet", () => {
+    it("ends with the devnet-only sentence and sends nothing", async () => {
+      const { kora, runWith, abort } = setup(Endpoint.TESTNET);
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(Keypair.generate(), binary(100))
+        )
+      ).rejects.toThrow("Kora deploys run on devnet only.");
+
+      expect(DEVNET_ONLY_SENTENCE).toBe("Kora deploys run on devnet only.");
+      expect(kora.requests).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Network not read", () => {
+    it("ends with the sentence naming the RPC and sends nothing", async () => {
+      // A custom RPC: its genesis read goes through `fetch`, which the tests make throw
+      const endpoint = "https://rpc.custom.test";
+      const { kora, runWith, abort } = setup(endpoint);
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(Keypair.generate(), binary(100))
+        )
+      ).rejects.toThrow(
+        "Could not tell which network https://rpc.custom.test serves, so nothing was sent to the Kora paymaster. Check the RPC, or deploy with your own SOL."
+      );
+
+      expect(getNetworkUnreadSentence(endpoint)).toContain(endpoint);
+      expect(kora.requests).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Create answer lost", () => {
+    it("closes the buffer the create made when the deploy fails", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const lost = new KoraRefusedError("unreachable", {
+        message: "The Kora paymaster did not answer.",
+        cause: undefined,
+      });
+      kora.answerSendsWith(({ txBase64, number }) => {
+        // The create lands, and its answer never comes back
+        chain.apply(txBase64, PAYER);
+        if (loaderVariantsOf(txBase64).includes(0)) throw lost;
+        return `sig-${number}`;
+      });
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(Keypair.generate(), binary(2000))
+        )
+      ).rejects.toBe(lost);
+
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Create unconfirmed", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("closes the buffer and ends with a failure, not an unconfirmed deploy", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      kora.answerSendsWith(({ txBase64, number }) => {
+        chain.apply(txBase64, PAYER);
+        // The create lands, and devnet tells nothing of it while its blockhash still holds
+        if (loaderVariantsOf(txBase64).includes(0))
+          chain.forget(`sig-${number}`);
+        return `sig-${number}`;
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+      let ended: unknown;
+      const run = runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(2000))
+      ).then(
+        () => (ended = "deployed"),
+        (e: unknown) => (ended = e)
+      );
+      while (ended === undefined) await vi.advanceTimersByTimeAsync(1000);
+      await run;
+
+      expect(ended).toBeInstanceOf(Error);
+      expect(ended).not.toBeInstanceOf(KoraUnconfirmedError);
+      expect((ended as Error).message).toBe(UNCONFIRMED_STEP_SENTENCE);
+      expect(chain.variants).not.toContain(2);
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Expired final transaction", () => {
+    it("sends the deploy again and succeeds with the second send's signature", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      let deploySends = 0;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          deploySends += 1;
+          if (deploySends === 1) {
+            // Lost on its way: devnet never sees it, and its blockhash runs out
+            chain.forget("sig-lost");
+            chain.expireBlockhashes();
+            return "sig-lost";
+          }
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+      const bytes = binary(2000);
+
+      const result = await runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(program, bytes)
+      );
+
+      expect(deploySends).toBe(2);
+      expect(result.signature).not.toBe("sig-lost");
+      expect(result.signature).toMatch(/^sig-\d+$/);
+      expect(chain.getProgramBinary(program.publicKey)).toEqual(bytes);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Unconfirmed final transaction", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("ends with the sentence naming its signature and keeps the buffer", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // Sent, and devnet tells nothing of it while its blockhash still holds
+          chain.forget("sig-pending");
+          return "sig-pending";
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+      let ended: unknown;
+      const run = runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(2000))
+      ).then(
+        () => (ended = "deployed"),
+        (e: unknown) => (ended = e)
+      );
+      while (ended === undefined) await vi.advanceTimersByTimeAsync(1000);
+      await run;
+
+      expect(ended).toBeInstanceOf(KoraUnconfirmedError);
+      expect((ended as Error).message).toBe(
+        "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: sig-pending. Look it up in the explorer before deploying again."
+      );
+      expect(getUnconfirmedSentence("sig-pending")).toBe(
+        (ended as Error).message
+      );
+      expect(chain.variants).not.toContain(5);
+      expect(lines).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Final answer lost after it landed", () => {
+    it("succeeds with the signature devnet holds for the deploy and keeps the buffer closed by the deploy", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      kora.answerSendsWith(({ txBase64, number }) => {
+        chain.apply(txBase64, PAYER);
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // The deploy lands, and its answer never comes back
+          throw new KoraRefusedError("unreachable", {
+            message: "The Kora paymaster did not answer.",
+            cause: undefined,
+          });
+        }
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+      const bytes = binary(2000);
+
+      const result = await runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(program, bytes)
+      );
+
+      expect(result.signature).toBe(chain.getLastSignature());
+      expect(chain.getProgramBinary(program.publicKey)).toEqual(bytes);
+      expect(chain.variants).not.toContain(5);
+      expect(lines).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Final answer lost before it landed", () => {
+    it("ends with the no-answer sentence and closes the buffer once the blockhash expired", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const lost = new KoraRefusedError("unreachable", {
+        message:
+          "The Kora paymaster did not answer. Try again, or deploy with your own SOL.",
+        cause: undefined,
+      });
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // Lost on its way: devnet never sees it, and its blockhash runs out
+          chain.expireBlockhashes();
+          throw lost;
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(program, binary(2000))
+        )
+      ).rejects.toThrow(
+        "The Kora paymaster did not answer. Try again, or deploy with your own SOL."
+      );
+
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(chain.has(program.publicKey)).toBe(false);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Final answer lost on a lagging read", () => {
+    it("ends with the no-answer sentence and closes the buffer, taking no write for the deploy", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const lost = new KoraRefusedError("unreachable", {
+        message:
+          "The Kora paymaster did not answer. Try again, or deploy with your own SOL.",
+        cause: undefined,
+      });
+      // Once the deploy is sent, the connection's own commitment shows no
+      // buffer yet, while a confirmed read does
+      let isLagging = false;
+      const read = chain.connection.getAccountInfo;
+      chain.connection.getAccountInfo = ((address, commitment) =>
+        isLagging && commitment !== "confirmed"
+          ? // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for no account
+            Promise.resolve(null)
+          : read(address, commitment)) as typeof read;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // Lost on its way: devnet never sees it, and its blockhash runs out
+          isLagging = true;
+          chain.expireBlockhashes();
+          throw lost;
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(program, binary(2000))
+        )
+      ).rejects.toBe(lost);
+
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(chain.has(program.publicKey)).toBe(false);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Stopped during the wallet's approval", () => {
+    it("hands nothing to the deployer, closes the buffer and ends as stopped", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const owner = Keypair.generate();
+      const lockStop = vi.fn();
+      // The person stops while the approval is open, and the wallet then approves
+      const approvingAfterStop = {
+        publicKey: owner.publicKey,
+        signTransaction: async (tx: Transaction) => {
+          abort.abort();
+          tx.partialSign(owner);
+          return tx;
+        },
+      } as unknown as KoraWallet;
+      const program = Keypair.generate();
+
+      await expect(
+        runWith(approvingAfterStop)({
+          userId: USER_ID,
+          programId: program.publicKey,
+          programKeypair: program,
+          bytes: binary(2000),
+          signal: abort.signal,
+          lockStop,
+        })
+      ).rejects.toBeInstanceOf(StoppedError);
+
+      const sent = kora.requests.flatMap((r) =>
+        r.method === "signAndSend" ? [loaderVariantsOf(r.txBase64)] : []
+      );
+      expect(sent.some((variants) => variants.includes(2))).toBe(false);
+      expect(chain.has(program.publicKey)).toBe(false);
+      expect(chain.variants.at(-1)).toBe(5);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(lockStop).not.toHaveBeenCalled();
+    });
+
+    it("locks the stop as the final deploy is handed off", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const lockStop = vi.fn();
+      let lockedAtDeploySend: boolean | undefined;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          lockedAtDeploySend = lockStop.mock.calls.length > 0;
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+
+      await runWith(playgroundWallet(Keypair.generate()))({
+        userId: USER_ID,
+        programId: program.publicKey,
+        programKeypair: program,
+        bytes: binary(2000),
+        signal: abort.signal,
+        lockStop,
+      });
+
+      expect(lockedAtDeploySend).toBe(true);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Stalled confirmation", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("ends with the sentence naming its signature once the wait ends and keeps the buffer", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const answer = chain.connection.getSignatureStatuses;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (loaderVariantsOf(txBase64).includes(2)) {
+          // Devnet stops answering the reads of the deploy's confirmation
+          chain.connection.getSignatureStatuses = (() =>
+            new Promise(() => undefined)) as typeof answer;
+          return "sig-stalled";
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+      let ended: unknown;
+      const run = runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(2000))
+      ).then(
+        () => (ended = "deployed"),
+        (e: unknown) => (ended = e)
+      );
+      // Past the two-minute wait with room to spare; a stalled read never ends without its bound
+      for (let tick = 0; tick < 300 && ended === undefined; tick++) {
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      chain.connection.getSignatureStatuses = answer;
+      await Promise.race([run, Promise.resolve()]);
+
+      expect(ended).toBeInstanceOf(KoraUnconfirmedError);
+      expect((ended as Error).message).toBe(
+        getUnconfirmedSentence("sig-stalled")
+      );
+      expect(chain.variants).not.toContain(5);
+      expect(lines).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Rate-limited write", () => {
+    it("sends the write again and goes on with the deploy", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      let isRefused = false;
+      kora.answerSendsWith(({ txBase64, number }) => {
+        if (!isRefused && loaderVariantsOf(txBase64).includes(1)) {
+          isRefused = true;
+          throw new KoraRefusedError("rate-limit", {
+            message:
+              "The Kora paymaster is busy. Try again in a minute, or deploy with your own SOL.",
+            cause: { code: -32030 },
+          });
+        }
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+      const bytes = binary(2000);
+
+      await runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(program, bytes)
+      );
+
+      expect(isRefused).toBe(true);
+      expect(chain.getProgramBinary(program.publicKey)).toEqual(bytes);
+    });
+  });
+
+  describe("closed program", () => {
+    it("refuses before any transaction", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const program = Keypair.generate();
+      chain.seedClosed(program.publicKey);
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(program, binary(100))
+        )
+      ).rejects.toThrow(/This program was closed/);
+      expect(kora.getSentUserIds()).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Upgrade by another wallet", () => {
+    it("ends with the owner sentence and sends nothing", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const program = Keypair.generate();
+      const walletA = Keypair.generate();
+      const walletB = Keypair.generate();
+      chain.seedDeployed({
+        program: program.publicKey,
+        authority: PAYER,
+        owner: walletA.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+
+      await expect(
+        runWith(playgroundWallet(walletB))(
+          inputFor(abort.signal)(program, binary(100))
+        )
+      ).rejects.toThrow(NOT_OWNER_SENTENCE);
+
+      expect(NOT_OWNER_SENTENCE).toBe(
+        "Only the wallet that first deployed this program can upgrade it."
+      );
+      expect(kora.getSentUserIds()).toEqual([]);
+    });
+
+    it("refuses a program with no registry entry the same way", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const program = Keypair.generate();
+      chain.seedDeployed({
+        program: program.publicKey,
+        authority: PAYER,
+        owner: undefined,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(program, binary(100))
+        )
+      ).rejects.toThrow(NOT_OWNER_SENTENCE);
+      expect(kora.getSentUserIds()).toEqual([]);
+    });
+
+    it("refuses a program whose authority is not the paymaster", async () => {
+      const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const program = Keypair.generate();
+      const wallet = Keypair.generate();
+      chain.seedDeployed({
+        program: program.publicKey,
+        authority: wallet.publicKey,
+        owner: wallet.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+
+      await expect(
+        runWith(playgroundWallet(wallet))(
+          inputFor(abort.signal)(program, binary(100))
+        )
+      ).rejects.toThrow(/upgrade authority is your wallet/);
+      expect(kora.getSentUserIds()).toEqual([]);
+    });
+  });
+
+  describe("upgrade", () => {
+    it("upgrades a binary that fits, signed by the owner and the buffer", async () => {
+      const { chain, runWith, abort } = setup(Endpoint.DEVNET);
+      const program = Keypair.generate();
+      const owner = Keypair.generate();
+      chain.seedDeployed({
+        program: program.publicKey,
+        authority: PAYER,
+        owner: owner.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+      const bytes = binary(1500);
+
+      const result = await runWith(playgroundWallet(owner))(
+        inputFor(abort.signal)(program, bytes)
+      );
+
+      expect(result.upgraded).toBe(true);
+      expect(chain.variants.at(-1)).toBe(3);
+      expect(
+        Buffer.from(chain.getProgramBinary(program.publicKey) ?? [])
+      ).toEqual(Buffer.from(bytes));
+      const upgrade = chain.applied.at(-1);
+      expect(upgrade && signersOf(upgrade)).toHaveLength(2);
+      expect(upgrade && signersOf(upgrade)).toContain(
+        owner.publicKey.toBase58()
+      );
+      for (const tx of chain.applied)
+        expect(tx.feePayer?.equals(PAYER)).toBe(true);
+    });
+
+    it("upgrades a binary that outgrew the program data with no extend, the loader resizing it", async () => {
+      const { chain, runWith, abort } = setup(Endpoint.DEVNET);
+      const program = Keypair.generate();
+      const owner = Keypair.generate();
+      chain.seedDeployed({
+        program: program.publicKey,
+        authority: PAYER,
+        owner: owner.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 100,
+      });
+      const bytes = binary(1000);
+
+      const result = await runWith(extensionWallet(owner))(
+        inputFor(abort.signal)(program, bytes)
+      );
+
+      expect(result.upgraded).toBe(true);
+      expect(chain.variants).not.toContain(6);
+      expect(chain.variants).not.toContain(9);
+      expect(chain.variants.at(-1)).toBe(3);
+      expect(
+        Buffer.from(chain.getProgramBinary(program.publicKey) ?? [])
+      ).toEqual(Buffer.from(bytes));
+    });
+  });
+
+  describe("client-v2-kora-deploy: Upgrade at a custom id", () => {
+    it("upgrades the program at the id with no keypair, and creates or changes nothing else", async () => {
+      const { chain, runWith, abort } = setup(Endpoint.DEVNET);
+      const custom = Keypair.generate().publicKey;
+      const owner = Keypair.generate();
+      chain.seedDeployed({
+        program: custom,
+        authority: PAYER,
+        owner: owner.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+      // The stored keypair names another program, which must stay untouched
+      const stored = Keypair.generate();
+      const bytes = binary(1500);
+
+      const result = await runWith(playgroundWallet(owner))({
+        userId: USER_ID,
+        programId: custom,
+        programKeypair: stored,
+        bytes,
+        signal: abort.signal,
+        lockStop: () => undefined,
+      });
+
+      expect(result.upgraded).toBe(true);
+      expect(chain.getProgramBinary(custom)).toEqual(bytes);
+      expect(chain.has(stored.publicKey)).toBe(false);
+      for (const tx of chain.applied) {
+        expect(signersOf(tx)).not.toContain(stored.publicKey.toBase58());
+      }
+    });
+
+    it("upgrades with no program keypair at all", async () => {
+      const { chain, runWith, abort } = setup(Endpoint.DEVNET);
+      const custom = Keypair.generate().publicKey;
+      const owner = Keypair.generate();
+      chain.seedDeployed({
+        program: custom,
+        authority: PAYER,
+        owner: owner.publicKey,
+        payer: PAYER,
+        programDataLen: 45 + 5000,
+      });
+
+      const result = await runWith(playgroundWallet(owner))({
+        userId: USER_ID,
+        programId: custom,
+        programKeypair: undefined,
+        bytes: binary(1500),
+        signal: abort.signal,
+        lockStop: () => undefined,
+      });
+
+      expect(result.upgraded).toBe(true);
+    });
+  });
+
+  describe("client-v2-kora-deploy: First deploy without the keypair", () => {
+    it("ends with the keypair sentence naming the id and sends nothing", async () => {
+      const { kora, runWith, abort } = setup(Endpoint.DEVNET);
+      const custom = Keypair.generate().publicKey;
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))({
+          userId: USER_ID,
+          programId: custom,
+          programKeypair: Keypair.generate(),
+          bytes: binary(100),
+          signal: abort.signal,
+          lockStop: () => undefined,
+        })
+      ).rejects.toThrow(
+        `A first deploy through Kora needs the keypair of program ${custom.toBase58()}, and only its address is set. Import its keypair, or pick a new program id.`
+      );
+      expect(getKeypairNeededSentence(custom.toBase58())).toContain(
+        custom.toBase58()
+      );
+      expect(kora.getSentUserIds()).toEqual([]);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Stopped while writing", () => {
+    it("closes the buffer through the paymaster and prints the line", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      kora.answerSendsWith(({ txBase64, number }) => {
+        chain.apply(txBase64, PAYER);
+        // The create is the first send; stop on the first write
+        if (chain.variants.filter((v) => v === 1).length === 1) abort.abort();
+        return `sig-${number}`;
+      });
+      const program = Keypair.generate();
+
+      const run = runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(program, binary(3000))
+      );
+
+      await expect(run).rejects.toBeInstanceOf(StoppedError);
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(CLOSED_BUFFER_LINE).toBe("Closed the unfinished buffer.");
+      expect(chain.variants.at(-1)).toBe(5);
+      const close = chain.applied.at(-1);
+      expect(close && signersOf(close)).toHaveLength(1);
+      expect(chain.has(program.publicKey)).toBe(false);
+      expect(kora.getSentUserIds().every((id) => id === USER_ID)).toBe(true);
+    });
+  });
+
+  describe("failed run", () => {
+    it("closes the buffer after a refused write and keeps the refusal", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const refusal = new KoraRefusedError("rejected", {
+        message: "The Kora paymaster refused the transaction: no",
+        cause: undefined,
+      });
+      kora.answerSendsWith(({ txBase64, number }) => {
+        const isWrite = isWriteTx(
+          Transaction.from(Buffer.from(txBase64, "base64"))
+        );
+        if (isWrite) throw refusal;
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(Keypair.generate(), binary(2000))
+        )
+      ).rejects.toBe(refusal);
+
+      expect(lines).toEqual(["Closed the unfinished buffer."]);
+      expect(chain.variants.at(-1)).toBe(5);
+    });
+
+    it("keeps the original error and prints no line when the close fails too", async () => {
+      const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const refusal = new KoraRefusedError("rejected", {
+        message: "The Kora paymaster refused the transaction: no",
+        cause: undefined,
+      });
+      kora.answerSendsWith(({ txBase64, number }) => {
+        const tx = Transaction.from(Buffer.from(txBase64, "base64"));
+        if (isWriteTx(tx) || isCloseTx(tx)) throw refusal;
+        chain.apply(txBase64, PAYER);
+        return `sig-${number}`;
+      });
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(Keypair.generate(), binary(2000))
+        )
+      ).rejects.toBe(refusal);
+
+      expect(lines).toEqual([]);
+    });
+
+    it("closes no buffer when the create itself is refused", async () => {
+      const { kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
+      const refusal = new KoraRefusedError("usage-limit", {
+        message: "limit",
+        cause: undefined,
+      });
+      kora.answerSendsWith(() => {
+        throw refusal;
+      });
+
+      await expect(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(Keypair.generate(), binary(2000))
+        )
+      ).rejects.toBe(refusal);
+
+      expect(kora.getSentUserIds()).toEqual([USER_ID]);
+      expect(lines).toEqual([]);
+    });
+  });
+
+  describe("chunk size", () => {
+    it("fills a legacy transaction of two signatures up to the packet limit", () => {
+      const payer = Keypair.generate().publicKey;
+      const buffer = Keypair.generate();
+      const sizeOf = (length: number) => {
+        const tx = new Transaction({
+          feePayer: payer,
+          recentBlockhash: Keypair.generate().publicKey.toBase58(),
+        }).add(
+          getWriteInstruction({
+            buffer: buffer.publicKey,
+            payer,
+            offset: 1_000_000,
+            bytes: new Uint8Array(length),
+          })
+        );
+        tx.partialSign(buffer);
+        return tx.serialize({ requireAllSignatures: false }).length;
+      };
+
+      expect(PACKET_SIZE).toBe(1232);
+      expect(sizeOf(KORA_WRITE_CHUNK_SIZE)).toBe(PACKET_SIZE);
+      // One byte more does not serialize at all
+      expect(() => sizeOf(KORA_WRITE_CHUNK_SIZE + 1)).toThrow(/too large/);
+    });
+  });
+});
+
+/**
+ * A deploy on devnet through the build's own transport, with the deployer's
+ * address answering through `fetch`: `answerSend` plays the deployer's answer
+ * to a send, after the chain applied it
+ */
+const deployThroughFetch = (
+  answerSend: (applied: { signature: string }) => Response
+) => {
+  const chain = fakeChainFor(Endpoint.DEVNET);
+  const urls: string[] = [];
+  let sends = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    urls.push(String(url));
+    const { method, params } = JSON.parse(String(init?.body));
+    if (method === "getPayerSigner") {
+      return Response.json({ result: { signer_address: PAYER.toBase58() } });
+    }
+    sends += 1;
+    chain.apply(params.transaction, PAYER);
+    return answerSend({ signature: `sig-${sends}` });
+  });
+  const run = () =>
+    runKoraDeployWith({
+      transport: getBuildTransport(),
+      connection: chain.connection,
+      bufferConnection: chain.connection,
+      wallet: playgroundWallet(Keypair.generate()),
+      onLine: () => undefined,
+    })(inputFor(new AbortController().signal)(Keypair.generate(), binary(100)));
+  return { run, urls };
+};
+
+describe("client-v2-kora-deploy: Deployer address from the build", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("sends every request of the deploy to the configured address", async () => {
+    vi.stubEnv("REACT_APP_KORA_URL", "https://deployer.example.test");
+    const { run, urls } = deployThroughFetch(({ signature }) =>
+      Response.json({ result: { signature } })
+    );
+
+    await run();
+
+    expect(urls.length).toBeGreaterThan(3);
+    expect(new Set(urls)).toEqual(new Set(["https://deployer.example.test"]));
+  });
+});
+
+describe("client-v2-kora-deploy: Deployer unreachable", () => {
+  it("ends the deploy with the no-answer sentence", async () => {
+    const { run } = deployThroughFetch(() => Response.json({}));
+    // The address answers nothing, from the first request on
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new TypeError("Failed to fetch")
+    );
+
+    await expect(run()).rejects.toMatchObject({
+      message:
+        "The Kora paymaster did not answer. Try again, or deploy with your own SOL.",
+    });
+  });
+});
+
+describe("client-v2-kora-deploy: Rejected transaction", () => {
+  it("ends the deploy with the deployer's message in the sentence", async () => {
+    const { run } = deployThroughFetch(() =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32000, message: "Invalid transaction" },
+      })
+    );
+
+    await expect(run()).rejects.toMatchObject({
+      message:
+        "The Kora paymaster refused the transaction: Invalid transaction",
+    });
+  });
+});

@@ -367,3 +367,13 @@ export const authEnv = () => ({
 export const cronEnv = () => ({
   CRON_SECRET: read("CRON_SECRET"),
 });
+
+/**
+ * `KORA_DEPLOY_MAX_LAMPORTS_*`: the most rent in lamports one Kora deploy may
+ * reserve, per tier (`api/deploy-quota.mjs`). Raw strings: unset means no cap,
+ * and `allowancesFrom` (features/deploy) rejects a malformed one.
+ */
+export const koraDeployEnv = () => ({
+  MAX_LAMPORTS_NEWCOMER: read("KORA_DEPLOY_MAX_LAMPORTS_NEWCOMER"),
+  MAX_LAMPORTS_ESTABLISHED: read("KORA_DEPLOY_MAX_LAMPORTS_ESTABLISHED"),
+});

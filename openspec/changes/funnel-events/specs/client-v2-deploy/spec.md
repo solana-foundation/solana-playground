@@ -6,15 +6,17 @@
 
 The `features/deploy` slice SHALL emit, with prefix `deploy`:
 
-- `deploy_started` when a deploy starts, with `cluster`, `kind` and `via`;
-- `deploy_succeeded` when the program is deployed, with `cluster`, `kind`
-  and `via`; a deploy whose endpoint cannot name its network sends none,
-  since the network selected now may not be the one it ran on;
+- `deploy_started` when a deploy starts, with `cluster`, `kind`, `via` and
+  `path`;
+- `deploy_succeeded` when the program is deployed, with `cluster`, `kind`,
+  `via` and `path`; a deploy whose endpoint cannot name its network sends
+  none, since the network selected now may not be the one it ran on;
 - `deploy_failed` when the deploy stops with an error, with `cluster`,
-  `kind`, `via` and `step` (`checks`, `funding`, `buffer`, `write`,
-  `authority`, `deploy`);
+  `kind`, `via`, `path` and `step` (`checks`, `funding`, `buffer`, `write`,
+  `authority`, `deploy`, `quota`);
 - `deploy_sol_needed_shown` when the "Not enough SOL" card shows, with
-  `cluster` and `reason` (`signed_out`, `no_faucet`, `airdrop_failed`);
+  `cluster` and `reason` (`signed_out`, `no_faucet`, `airdrop_off`,
+  `airdrop_failed`);
 - `deploy_backup_shown`, `deploy_backup_saved` and `deploy_backup_dismissed`
   for the backup line, with no parameters.
 
@@ -22,10 +24,10 @@ The `features/deploy` slice SHALL emit, with prefix `deploy`:
 for an endpoint the Playground offers, and `custom` for any other endpoint,
 with nothing derived from its URL. `kind` is `first`, or `upgrade` when the
 program is already on the cluster. `via` is `stage`, `terminal` or
-`assistant`. `step` is `checks` for the wallet and program checks, and
+`assistant`. `path` is `kora` or `own_sol`, the path the deploy ran on. `step` is `checks` for the wallet and program checks, and
 `authority` for the transaction that hands the buffer's authority to a
 paying extension wallet, which then becomes the program's upgrade
-authority. A stop or a cancelled stale-build question sends no
+authority, and `quota` for a Kora deploy's grant. A stop or a cancelled stale-build question sends no
 `deploy_failed`.
 
 No event SHALL carry an address, a program id, a signature, an RPC URL or an

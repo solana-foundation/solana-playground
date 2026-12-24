@@ -6,6 +6,7 @@ import {
   render as rtlRender,
   screen,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,6 +62,9 @@ const mocks = vi.hoisted(() => ({
   keyPanel: vi.fn(),
   /** The network the deploy's endpoint answers for, read before any send */
   endpointCluster: "devnet",
+  /** The path the command's own resolution answers the stage */
+  /** What the command's resolution answers: a path, or the refusal it throws */
+  deployPath: "own_sol" as "kora" | "own_sol" | Error,
   /** Runs while the network is read, as a user acting during a slow read */
   duringNetworkRead: undefined as (() => void) | undefined,
 }));
@@ -96,90 +100,35 @@ vi.mock("../../../utils", async () => ({
   PgView: {},
   PgWallet: mocks.wallet,
 }));
-// The key page's own Save keypair, which saves on its click and says so
-vi.mock("../../../components/Wallet/KeyPanel", () => ({
-  KeyPanel: (props: { onExported: () => void }) => {
-    mocks.keyPanel(props);
-    return (
-      <button type="button" onClick={props.onExported}>
-        Save keypair
-      </button>
-    );
-  },
-}));
-// The real check reads the endpoint's genesis hash; here the endpoint
-// answers for `mocks.endpointCluster`
-vi.mock("@/commands/deploy/check-not-mainnet", async () => {
-  const { MainnetDeployRefusedError } = await import(
-    "@/commands/deploy/mainnet-block"
-  );
-  return {
-    checkNotMainnet: async () => {
-      mocks.duringNetworkRead?.();
-      if (mocks.endpointCluster === "mainnet") {
-        throw new MainnetDeployRefusedError();
-      }
-      if (mocks.endpointCluster === "unread") {
-        throw new Error("Could not read which network the endpoint serves");
-      }
-    },
-  };
-});
-vi.mock("@/features/auth", () => ({
-  PgSession: { signInFor: mocks.signInFor },
-  isSignInFailure: () => false,
-}));
-vi.mock("../../../hooks", () => ({
-  useBlockExplorer: () => ({
-    getAddressUrl: (id: string) => `https://explorer.test/address/${id}`,
-    getTxUrl: (sig: string) => `https://explorer.test/tx/${sig}`,
-    opens: () => true,
-  }),
-  useProgramInfo: () => mocks.programInfo,
-  useWallet: () => mocks.wallet.current,
-  useBalance: () => 4.2,
-  useRenderOnChange: (event: string) =>
-    event === "deployState" ? mocks.deployState : undefined,
-}));
-vi.mock("../state/stage", () => ({
-  PgFlow: {
-    get state() {
-      return mocks.flow;
-    },
-    onDidChange: mocks.noop,
-    setStage: mocks.setStage,
-  },
-}));
+// The real pick refuses while a deploy or an `anchor idl` write holds the
+// network (pick-network.test.ts); the stage only hands it the URL. The settings
+// page's barrel pulls the router and the GitHub import, which the partial
+// `utils` mock above cannot serve
+vi.mock("@/widgets/settings-page", () => ({ pickNetwork: mocks.pickNetwork }));
+// The layout shell's barrel pulls the panel tree and the router, which the
+// partial `utils` mock above cannot serve; the stage reads only `requestConsole`
 vi.mock("@/widgets/layout-shell", () => ({
   requestConsole: mocks.requestConsole,
 }));
-vi.mock("../state/deploy-history", () => ({
-  PgDeployHistory: { list: () => mocks.history, onDidChange: mocks.noop },
-}));
-vi.mock("@/widgets/status", () => ({ useNetworkHold: () => mocks.hold }));
-// The real pick refuses while a deploy or an `anchor idl` write holds the
-// network (pick-network.test.ts); the stage only hands it the URL
-vi.mock("@/widgets/settings-page", () => ({ pickNetwork: mocks.pickNetwork }));
-vi.mock("./IdlActions", () => ({
-  default: () => null,
-  useIdlName: () => undefined,
-  loadIdlFile: async () => true,
-  openInteract: () => undefined,
-}));
-vi.mock("@/shared/lib/report-button-failure", () => ({
-  reportButtonFailure: (action: string) =>
-    action === "deploy" ? mocks.report : vi.fn(),
-  markFailureShown: mocks.markShown,
-  markUnavailableHere: mocks.markUnavailable,
-}));
 
-import { PgStageDeploy } from "@/features/deploy";
+import * as auth from "@/features/auth";
+import {
+  deployPathPicks,
+  formatClosingDate,
+  PgProgramCloses,
+  PgStageDeploy,
+} from "@/features/deploy";
 import { onDidRequestFundDialog } from "@/features/fund-wallet";
+import * as reportButtonFailure from "@/shared/lib/report-button-failure";
 import { TooltipProvider } from "@/shared/ui/tooltip";
+import * as status from "@/widgets/status";
 
+import * as checkNotMainnet from "../../../commands/deploy/check-not-mainnet";
+import * as deployPath from "../../../commands/deploy/deploy-path";
 import {
   MAINNET_DEPLOY_BLOCKED,
   MAINNET_DEPLOY_WAY_OUT,
+  MainnetDeployRefusedError,
 } from "../../../commands/deploy/mainnet-block";
 import { RebuildNeededError } from "../../../commands/deploy/rebuild-needed";
 import {
@@ -187,8 +136,13 @@ import {
   DeployFundingError,
   PgDeployRun,
 } from "../../../commands/deploy/run";
+import * as keyPanel from "../../../components/Wallet/KeyPanel";
+import * as hooks from "../../../hooks";
 import { FRESH_WALLET, WALLET } from "../__fixtures__/addresses";
+import * as deployHistory from "../state/deploy-history";
+import * as stage from "../state/stage";
 import Deploy from "./Deploy";
+import * as idlActions from "./IdlActions";
 
 const pgWallet = () => ({ isPg: true, publicKey: { toBase58: () => WALLET } });
 
@@ -203,7 +157,92 @@ const becomeCurrent = () => {
   for (const cb of mocks.walletListeners) cb(mocks.wallet.current);
 };
 
+/** What the stage reads from the modules that load in a test, answered from `mocks` */
+const spyOnStageDependencies = () => {
+  // The key page's own Save keypair, which saves on its click and says so
+  vi.spyOn(keyPanel, "KeyPanel").mockImplementation((props) => {
+    mocks.keyPanel(props);
+    // Only the export action's props carry it
+    const { onExported } = props as { onExported?: () => void };
+    return (
+      <button type="button" onClick={onExported}>
+        Save keypair
+      </button>
+    );
+  });
+  // The real check reads the endpoint's genesis hash; here the endpoint
+  // answers for `mocks.endpointCluster`
+  vi.spyOn(checkNotMainnet, "checkNotMainnet").mockImplementation(async () => {
+    mocks.duringNetworkRead?.();
+    if (mocks.endpointCluster === "mainnet") {
+      throw new MainnetDeployRefusedError();
+    }
+    if (mocks.endpointCluster === "unread") {
+      throw new Error("Could not tell which network the endpoint serves");
+    }
+  });
+  // The real resolution reads the chain and the session; here it answers `mocks.deployPath`
+  vi.spyOn(deployPath, "resolveDeployPath").mockImplementation(async () => {
+    if (mocks.deployPath instanceof Error) throw mocks.deployPath;
+    return { path: mocks.deployPath, state: { kind: "absent" } };
+  });
+  vi.spyOn(auth.PgSession, "signInFor").mockImplementation(
+    mocks.signInFor as unknown as typeof auth.PgSession.signInFor
+  );
+  vi.spyOn(auth, "isSignInFailure").mockReturnValue(false);
+  vi.spyOn(auth, "useSignedIn").mockReturnValue(false);
+  vi.spyOn(hooks, "useBlockExplorer").mockImplementation(
+    () =>
+      ({
+        getAddressUrl: (id: string) => `https://explorer.test/address/${id}`,
+        getTxUrl: (sig: string) => `https://explorer.test/tx/${sig}`,
+        opens: () => true,
+      } as unknown as ReturnType<typeof hooks.useBlockExplorer>)
+  );
+  vi.spyOn(hooks, "useProgramInfo").mockImplementation(
+    () =>
+      mocks.programInfo as unknown as ReturnType<typeof hooks.useProgramInfo>
+  );
+  vi.spyOn(hooks, "useWallet").mockImplementation(
+    () => mocks.wallet.current as unknown as ReturnType<typeof hooks.useWallet>
+  );
+  vi.spyOn(hooks, "useBalance").mockReturnValue(4.2);
+  vi.spyOn(hooks, "useRenderOnChange").mockImplementation(((event: string) =>
+    event === "deployState"
+      ? mocks.deployState
+      : undefined) as unknown as typeof hooks.useRenderOnChange);
+  vi.spyOn(stage.PgFlow, "state", "get").mockImplementation(
+    () => mocks.flow as unknown as typeof stage.PgFlow.state
+  );
+  vi.spyOn(stage.PgFlow, "onDidChange").mockImplementation(mocks.noop);
+  vi.spyOn(stage.PgFlow, "setStage").mockImplementation(mocks.setStage);
+  vi.spyOn(deployHistory.PgDeployHistory, "list").mockImplementation(
+    () => mocks.history as ReturnType<typeof deployHistory.PgDeployHistory.list>
+  );
+  vi.spyOn(deployHistory.PgDeployHistory, "onDidChange").mockImplementation(
+    mocks.noop
+  );
+  vi.spyOn(status, "useNetworkHold").mockImplementation(
+    () => mocks.hold as ReturnType<typeof status.useNetworkHold>
+  );
+  // eslint-disable-next-line unicorn/no-null -- a component that draws nothing returns `null`
+  vi.spyOn(idlActions, "default").mockImplementation(() => null);
+  vi.spyOn(idlActions, "useIdlName").mockReturnValue(undefined);
+  vi.spyOn(idlActions, "loadIdlFile").mockResolvedValue(true);
+  vi.spyOn(idlActions, "openInteract").mockImplementation(() => undefined);
+  vi.spyOn(reportButtonFailure, "reportButtonFailure").mockImplementation(
+    (action: string) => (action === "deploy" ? mocks.report : vi.fn())
+  );
+  vi.spyOn(reportButtonFailure, "markFailureShown").mockImplementation(
+    mocks.markShown
+  );
+  vi.spyOn(reportButtonFailure, "markUnavailableHere").mockImplementation(
+    mocks.markUnavailable
+  );
+};
+
 beforeEach(() => {
+  spyOnStageDependencies();
   mocks.wallet.addFirst.mockImplementation(becomeCurrent);
   mocks.signInFor.mockReturnValue(mocks.signIn);
   sent = memoryProvider();
@@ -223,8 +262,10 @@ afterEach(() => {
   mocks.wallet.currentIndex = -1;
   mocks.wallet.hasKeysInPage.mockReturnValue(true);
   mocks.endpointCluster = "devnet";
+  mocks.deployPath = "own_sol";
   mocks.duringNetworkRead = undefined;
   resetTelemetry();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -607,7 +648,11 @@ describe("Deploy stage", () => {
     await pressDeploy();
 
     const failed = sent.events.find((e) => e.name === "deploy_failed");
-    expect(failed?.params).toEqual({ cluster: "devnet", step: "write" });
+    expect(failed?.params).toEqual({
+      cluster: "devnet",
+      step: "write",
+      path: "own_sol",
+    });
   });
 
   it("reports a success on the network the deploy ran on", async () => {
@@ -616,6 +661,7 @@ describe("Deploy stage", () => {
       signature: "sig",
       cost: 1,
       upgraded: false,
+      path: "own_sol",
       cluster: "testnet",
     });
     render(<Deploy onChangeNetwork={() => {}} />);
@@ -623,7 +669,11 @@ describe("Deploy stage", () => {
     await pressDeploy();
 
     const succeeded = sent.events.find((e) => e.name === "deploy_succeeded");
-    expect(succeeded?.params).toEqual({ cluster: "testnet", redeploy: false });
+    expect(succeeded?.params).toEqual({
+      cluster: "testnet",
+      redeploy: false,
+      path: "own_sol",
+    });
   });
 
   it("reports no success event when the deploy could not name its network", async () => {
@@ -1061,7 +1111,75 @@ describe("Deploy stage", () => {
     await pressDeploy();
 
     const failed = sent.events.find((e) => e.name === "deploy_failed");
-    expect(failed?.params).toEqual({ cluster: "devnet", step: "checks" });
+    expect(failed?.params).toEqual({
+      cluster: "devnet",
+      step: "checks",
+      path: "own_sol",
+    });
+  });
+
+  it("sends the path the command will take on the started, succeeded and failed events", async () => {
+    mocks.wallet.current = pgWallet();
+    mocks.deployPath = "kora";
+    mocks.execute.mockResolvedValueOnce({
+      signature: "sig",
+      cost: 0,
+      upgraded: false,
+      path: "kora",
+      cluster: "devnet",
+    });
+    mocks.execute.mockRejectedValueOnce(new Error("not built"));
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+    await pressDeploy();
+
+    const paths = sent.events
+      .filter((e) => e.name.startsWith("deploy_") && "path" in e.params)
+      .map((e) => [e.name, (e.params as { path: string }).path]);
+    expect(paths).toEqual([
+      ["deploy_started", "kora"],
+      ["deploy_succeeded", "kora"],
+      ["deploy_started", "kora"],
+      ["deploy_failed", "kora"],
+    ]);
+  });
+
+  it("sends no deploy event for a deploy whose path the command refuses", async () => {
+    mocks.wallet.current = pgWallet();
+    mocks.deployPath = new Error("This program was closed.");
+    mocks.execute.mockRejectedValue(new Error("This program was closed."));
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+
+    expect(mocks.execute).toHaveBeenCalledOnce();
+    expect(
+      sent.events.filter(
+        (e) => e.name === "deploy_started" || e.name === "deploy_failed"
+      )
+    ).toEqual([]);
+  });
+
+  it("names the quota as the step of a deploy the quota refused, and sends no more", async () => {
+    mocks.wallet.current = pgWallet();
+    mocks.deployPath = "kora";
+    const { KoraQuotaRefusedError } = await import(
+      "@/features/deploy/model/kora/quota-refused"
+    );
+    mocks.execute.mockRejectedValue(
+      new KoraQuotaRefusedError("over_allowance", "newcomer")
+    );
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+
+    const failed = sent.events.find((e) => e.name === "deploy_failed");
+    expect(failed?.params).toEqual({
+      cluster: "devnet",
+      step: "quota",
+      path: "kora",
+    });
   });
 
   it("gives up on a wallet that never connects, says so, and leaves nothing listening", async () => {
@@ -1155,5 +1273,79 @@ describe("Deploy stage", () => {
       utils.PgConnection.cluster = "devnet";
       utils.PgExplorer.currentWorkspaceName = "counter";
     }
+  });
+});
+
+describe("client-v2-deploy: Warning shown twice", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  it("sends deploy_closing_warned once when the stage is shown again", () => {
+    mocks.programInfo = {
+      // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for a failed chain read
+      onChain: null,
+      pk: { toBase58: () => "ProgramShownTwice" },
+      // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for no build
+      uuid: null,
+    } as unknown as typeof mocks.programInfo;
+    // The date read is the closing window's, 1 day away
+    const closesAt = Date.now() + DAY_MS;
+    vi.spyOn(PgProgramCloses, "get").mockReturnValue(closesAt);
+
+    const first = render(<Deploy onChangeNetwork={() => {}} />);
+    expect(
+      screen.getByText(
+        `This program closes on ${formatClosingDate(
+          closesAt
+        )}. After that, deploying gets a new program id. Send it a transaction to keep it.`
+      )
+    ).toBeTruthy();
+    first.unmount();
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    expect(events().filter((name) => name === "deploy_closing_warned")).toEqual(
+      ["deploy_closing_warned"]
+    );
+  });
+});
+
+describe("client-v2-deploy: Pick events", () => {
+  beforeEach(() => {
+    vi.stubEnv("REACT_APP_KORA_DEPLOY", "true");
+    // Radix's popper measures with it; jsdom has none
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    deployPathPicks.set("counter", undefined);
+  });
+
+  it("sends deploy_path_picked with own_sol and redeploy false for a new program", async () => {
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Change who pays" })
+    );
+    const items = await screen.findAllByRole("menuitemradio");
+    const own = items.find((i) =>
+      i.textContent?.startsWith("Deploy with your own wallet")
+    );
+    if (!own) throw new Error("the menu has no own-wallet item");
+    await userEvent.click(own);
+
+    expect(sent.events.filter((e) => e.name === "deploy_path_picked")).toEqual([
+      expect.objectContaining({
+        name: "deploy_path_picked",
+        params: { path: "own_sol", redeploy: false },
+      }),
+    ]);
+    expect(deployPathPicks.get("counter")).toBe("own_sol");
   });
 });

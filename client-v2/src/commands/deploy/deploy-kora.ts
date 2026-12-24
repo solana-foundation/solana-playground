@@ -1,0 +1,58 @@
+import {
+  getBuildTransport,
+  runKoraDeployWithQuotaWith,
+} from "@/features/deploy";
+
+import { PgConnection, PgProgramInfo, PgTerminal, PgWallet } from "../../utils";
+import { fetchDeployableBytesFor } from "./deployable-bytes";
+import type { DeployResult } from "./run";
+
+/** Where the binary comes from: an imported file, else the build server's build */
+const getDeploySource = () => {
+  const imported = PgProgramInfo.importedProgram?.bytes;
+  if (imported) return { imported };
+  const { uuid } = PgProgramInfo;
+  if (uuid) return { uuid };
+  throw new Error("The program is not built.");
+};
+
+/**
+ * Deploy the current program through Kora: the paymaster pays, so nothing is
+ * funded and no airdrop is asked. The binary and the program id come from
+ * where `processDeploy` takes them; the program's keypair signs a first
+ * deploy only.
+ *
+ * @param lockStop called as the final transaction leaves, after which a stop
+ * cannot undo it
+ * @param signal a stop closes the buffer and ends the run
+ */
+export const processKoraDeploy = async (
+  lockStop: () => void,
+  signal: AbortSignal
+): Promise<DeployResult> => {
+  // The run keeps the connection it starts with, as `processDeploy` does, and
+  // the binary is checked on it: a refused binary stops here, before the
+  // paymaster pays for a buffer
+  const connection = PgConnection.current;
+  const bytes = await fetchDeployableBytesFor(connection, getDeploySource());
+  const programId = PgProgramInfo.pk;
+  if (!programId) throw new Error("The program has no program id.");
+  const wallet = PgWallet.current;
+  if (!wallet) throw new Error("Connect a wallet to deploy.");
+
+  return runKoraDeployWithQuotaWith({
+    transport: getBuildTransport(),
+    connection,
+    bufferConnection: PgConnection.getReadBufferConnection(connection),
+    wallet,
+    onLine: (line) => {
+      PgTerminal.println(line);
+    },
+  })({
+    programId,
+    programKeypair: PgProgramInfo.kp ?? undefined,
+    bytes,
+    signal,
+    lockStop,
+  });
+};

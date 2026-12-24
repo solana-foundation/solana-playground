@@ -234,6 +234,7 @@ describe("deploy run", () => {
       signature: "sig-deploy",
       cost: 1_000_000_000,
       upgraded: false,
+      path: "own_sol",
       cluster: "devnet",
     });
     expect(PgDeployRun.state.step).toBeNull();
@@ -251,6 +252,7 @@ describe("deploy run", () => {
       signature: "sig-deploy",
       cost: undefined,
       upgraded: false,
+      path: "own_sol",
       cluster: "devnet",
     });
   });
@@ -328,38 +330,6 @@ describe("deploy run", () => {
       }
     }
   );
-
-  it("takes an extend as confirmed from the program data on its own network, not the one picked", async () => {
-    const { PgTx } = await import("../../utils");
-    const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
-    // The picked network's program info still says the program needs room
-    Object.assign(PgProgramInfo, {
-      onChain: { deployed: true, upgradable: true, programDataLen: 10 },
-    });
-    const { start, restore } = await switchNetworkOnFirstRead(10_000_000_000);
-    // On the run's own network the extend landed: the program data has room
-    const programDataPk = new Uint8Array(32).fill(7);
-    const program = { data: Buffer.concat([Buffer.alloc(4), programDataPk]) };
-    const extended = { data: Buffer.alloc(1000) };
-    const read = start.getAccountInfo;
-    Object.assign(start, {
-      getAccountInfo: async (key: { bytes?: Uint8Array }) =>
-        key?.bytes ? extended : program,
-    });
-    // The extend's confirmation reports an error, so the probe decides
-    vi.mocked(PgTx.confirm).mockResolvedValueOnce({ err: "timeout" } as never);
-
-    let result;
-    try {
-      result = await handleDeploy();
-    } finally {
-      restore();
-      Object.assign(start, { getAccountInfo: read });
-    }
-
-    expect(BpfLoaderUpgradeable.extendProgram).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({ signature: "sig-upgrade", upgraded: true });
-  });
 
   it("asks no faucet when the network changed since the run started", async () => {
     const { restore } = await switchNetworkOnFirstRead(0);
@@ -601,6 +571,18 @@ describe("deploy run", () => {
 
     expect(result).toMatchObject({ signature: "sig-upgrade", upgraded: true });
     expect(upgrades).toContain(true);
+  });
+
+  it("sends no extend on an upgrade to a binary that outgrew the program data", async () => {
+    const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
+    Object.assign(PgProgramInfo, {
+      onChain: { deployed: true, upgradable: true, programDataLen: 10 },
+    });
+
+    const result = await handleDeploy();
+
+    expect(result).toMatchObject({ signature: "sig-upgrade", upgraded: true });
+    expect(BpfLoaderUpgradeable.extendProgram).not.toHaveBeenCalled();
   });
 
   it.each([
