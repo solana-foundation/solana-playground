@@ -26,6 +26,9 @@ export const DROPPED_OPS = [
 ] as const;
 export type DroppedOpParam = typeof DROPPED_OPS[number] | "other";
 
+/** Why a sync request did not come back: the connection, or our time limit */
+export type DroppedCauseParam = "connection" | "timeout";
+
 /** Who found a project over a limit: the client's check, or a 413 */
 export type LimitByParam = "client" | "server";
 
@@ -101,12 +104,14 @@ type PersistenceEvents = {
     projects: number;
   };
   /**
-   * A sync request lost its connection (`isNetworkFailure`), which
-   * diagnostics warns of instead of reporting. `op` is the first word of the
-   * failed operation (`DROPPED_OPS`, else `other`), never an id, so a fault
-   * that drops every user's requests still shows up as a rise in this count.
+   * A sync request lost its connection (`isNetworkFailure`, `cause:
+   * "connection"`) or ran out of time (`cause: "timeout"`), which diagnostics
+   * warns of instead of reporting. `op` is the first word of the failed
+   * operation (`DROPPED_OPS`, else `other`), never an id, so a fault that
+   * drops or stalls every user's requests still shows up as a rise in this
+   * count.
    */
-  sync_request_dropped: { op: DroppedOpParam };
+  sync_request_dropped: { op: DroppedOpParam; cause: DroppedCauseParam };
 };
 
 export const persistenceTelemetry = createTracker<PersistenceEvents>();

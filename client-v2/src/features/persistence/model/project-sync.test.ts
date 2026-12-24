@@ -2327,7 +2327,135 @@ describe("a project over a sync limit", () => {
     ]);
   });
 
-  it("answers a 400 as refused and a 5xx as skipped", async () => {
+  const nameOf = (error: unknown) => (error as { name?: unknown }).name;
+
+  // `unsent` is the one answer the editor's effect tries again on its own:
+  // the request may pass on the next attempt with nothing changed here
+  const unsent: [string, () => StubResponse][] = [
+    [
+      "it ran out of time",
+      () => {
+        throw new DOMException("signal timed out", "TimeoutError");
+      },
+    ],
+    [
+      "the connection dropped",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+    [
+      "the server failed",
+      () => ({ ok: false, status: 503, json: async () => ({}) }),
+    ],
+    [
+      "the server asked it to slow down",
+      () => ({ ok: false, status: 429, json: async () => ({}) }),
+    ],
+  ];
+  for (const [when, answer] of unsent) {
+    // eslint-disable-next-line jest/valid-title -- a table test: one case per way the request does not get through
+    it(`answers unsent, recording nothing, when ${when}`, async () => {
+      await agreedOn("p1", "mine", many(2));
+      const agreed = await PgSyncMark.read("p1");
+      answering(answer);
+
+      expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+        "unsent"
+      );
+      expect(await PgSyncMark.read("p1")).toEqual(agreed);
+    });
+  }
+
+  it("reads an abort its own time limit caused as a timeout, on an engine that drops the reason", async () => {
+    // Older engines reject a timed-out `fetch` with a bare AbortError rather
+    // than the signal's TimeoutError. The limit has passed all the same
+    const limit = new AbortController();
+    limit.abort();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    await agreedOn("p1", "mine", many(2));
+    clearFailures();
+    answering(() => {
+      throw new DOMException("The user aborted a request.", "AbortError");
+    });
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "unsent"
+    );
+    // Recorded as the timeout it was, which is warned and counted, not
+    // reported (`report`)
+    expect(getFailures().map(({ error }) => nameOf(error))).toEqual([
+      "TimeoutError",
+    ]);
+  });
+
+  it("still reports an abort that its time limit did not cause", async () => {
+    await agreedOn("p1", "mine", many(2));
+    clearFailures();
+    answering(() => {
+      throw new DOMException("aborted", "AbortError");
+    });
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "skipped"
+    );
+    expect(getFailures().map(({ error }) => nameOf(error))).toEqual([
+      "AbortError",
+    ]);
+  });
+
+  // Titled as the spec scenario it checks: the scenario-coverage check
+  // (`yarn gates:check`) finds its test by that title
+  it("client-v2-account: An outage is reported once", async () => {
+    // The editor tries an `unsent` upload again every two minutes, and an
+    // outage reported every time would be one event per tab per attempt
+    await agreedOn("p1", "mine", many(2));
+    clearFailures();
+    answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
+    for (const count of [3, 4, 5]) {
+      expect(
+        await PgProjectSync.push("p1", { files: many(count) }, "mine")
+      ).toBe("unsent");
+    }
+    expect(getFailures().map(({ what }) => what)).toEqual([
+      "push project p1: HTTP 503",
+    ]);
+
+    answering(() => ({ ok: true, json: async () => ({ updatedAt: "t2" }) }));
+    expect(await PgProjectSync.push("p1", { files: many(6) }, "mine")).toBe(
+      "ok"
+    );
+    answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
+    await PgProjectSync.push("p1", { files: many(7) }, "mine");
+    expect(getFailures().map(({ what }) => what)).toEqual([
+      "push project p1: HTTP 503",
+      "push project p1: HTTP 503",
+    ]);
+  });
+
+  it("answers a failure of our own as skipped, not unsent: it would only fail again", async () => {
+    await agreedOn("p1", "mine", many(2));
+    answering(() => {
+      throw new TypeError("x.json is not a function");
+    });
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "skipped"
+    );
+  });
+
+  it("answers a session the server no longer knows as skipped, not unsent", async () => {
+    // Asking again cannot help until the person signs in again, which the
+    // session effect handles
+    await agreedOn("p1", "mine", many(2));
+    answering(() => ({ ok: false, status: 401, json: async () => ({}) }));
+
+    expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
+      "skipped"
+    );
+  });
+
+  it("answers a 400 as refused and a 5xx as unsent", async () => {
     await agreedOn("p1", "mine", many(2));
     answering(() => ({
       ok: false,
@@ -2339,7 +2467,7 @@ describe("a project over a sync limit", () => {
     );
     answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
     expect(await PgProjectSync.push("p1", { files: many(4) }, "mine")).toBe(
-      "skipped"
+      "unsent"
     );
   });
 

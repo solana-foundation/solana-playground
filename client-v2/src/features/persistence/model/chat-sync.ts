@@ -2,7 +2,7 @@
 import { PgSession } from "@/features/auth";
 import { isNetworkFailure } from "@/shared/lib/ai";
 import { createLogger } from "@/shared/lib/logger";
-import { timeoutSignal } from "@/shared/lib/timeout-signal";
+import { timeoutErrorOf, timeoutSignal } from "@/shared/lib/timeout-signal";
 
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
 import { batchPush, MAX_BATCH_BYTES } from "./chat-batch.mjs";
@@ -215,14 +215,12 @@ export class PgChatSync {
    * means. `offered` is how many items the server sent before decoding.
    */
   private static async _pull(threadId: string): Promise<Pulled> {
+    // An account deletion waits on every thread's read (`syncedThreads`)
+    const deadline = timeoutSignal(LOCKED_REQUEST_MS);
     try {
       const response = await PgSession.fetchAuthed(
         `/api/conversations?threadId=${encodeURIComponent(threadId)}`,
-        {
-          credentials: "include",
-          cache: "no-store",
-          signal: timeoutSignal(LOCKED_REQUEST_MS), // An account deletion waits on every thread's read (`syncedThreads`)
-        }
+        { credentials: "include", cache: "no-store", signal: deadline }
       );
       if (response.status === 404) return { kind: "missing" };
       if (!response.ok) return { kind: "refused", status: response.status };
@@ -233,7 +231,7 @@ export class PgChatSync {
         offered: Array.isArray(body?.items) ? body.items.length : 0,
       };
     } catch (error) {
-      return { kind: "failed", error };
+      return { kind: "failed", error: timeoutErrorOf(error, deadline) };
     }
   }
 
@@ -429,15 +427,16 @@ export class PgChatSync {
     { threadId, userId }: { threadId: string; userId: string },
     body: string
   ): Promise<PushOutcome> {
+    // Sent under the sync lock (`push`): a stalled request would hold every
+    // tab's sync with it
+    const deadline = timeoutSignal(LOCKED_REQUEST_MS);
     try {
       const response = await PgSession.fetchAuthed("/api/conversations", {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
         body,
-        // Sent under the sync lock (`push`): a stalled request would hold
-        // every tab's sync with it
-        signal: timeoutSignal(LOCKED_REQUEST_MS),
+        signal: deadline,
       });
       if (response.ok) return "pushed";
       // Not a failure: the server has decided about this thread, and the
@@ -472,7 +471,7 @@ export class PgChatSync {
       report(`push ${threadId}: HTTP ${response.status}`, null);
       return "failed";
     } catch (e) {
-      report(`push ${threadId}`, e);
+      report(`push ${threadId}`, timeoutErrorOf(e, deadline));
       return "failed";
     }
   }
@@ -2155,7 +2154,7 @@ if (import.meta.vitest) {
         ]);
       });
 
-      it("keeps a thread whose read is still out at its time limit, and reports it", async () => {
+      it("keeps a thread whose read is still out at its time limit, and records it", async () => {
         await signedIn();
         await PgChatStorage.write(threadId, [item(1)]);
         // The limit in the test's hands: `AbortSignal.timeout` keeps real time
