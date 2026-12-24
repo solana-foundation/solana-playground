@@ -225,15 +225,16 @@ other database on any instance.
   `solpg_preview_br_*` remain; and it lists
   databases on `solpg-preview` only, never connecting to `solpg`
 
-### Requirement: No preview or CI identity holds a role on the production instance
+### Requirement: No preview identity and no CI identity but the production migration's holds a role on the production instance
 
-Neither the service account a Preview deployment's token maps to nor the one a
-GitHub Actions job's token maps to SHALL hold any Cloud SQL role on instance
-`solpg`. This is one of four checks that each, alone, keep a preview off
+Neither `vercel-preview` nor `github-ci` SHALL hold any Cloud SQL role on
+instance `solpg`; only `github-migrate-production` may, and only an approved
+production migration can impersonate it (`client-v2-production-database`).
+This is one of four checks that each, alone, keep a preview off
 database `solpg`; the others are the grants below, the naming below, and the
 `cloud-sql` provider's refusal (`client-v2-database-provider`).
 
-#### Scenario: No preview or CI identity has a role on the production instance (manual)
+#### Scenario: Neither vercel-preview nor github-ci has a role on the production instance (manual)
 
 - **WHEN** the IAM policy bindings of `vercel-preview` and `github-ci` are
   listed
@@ -243,15 +244,15 @@ database `solpg`; the others are the grants below, the naming below, and the
 ### Requirement: Only the production user may connect to the production database
 
 `CONNECT` on database `solpg` SHALL be revoked from `PUBLIC` and granted to
-the production IAM user alone, which the operators reach through membership of
-its role.
+the production IAM user alone, which the operators and
+`github-migrate-production` reach through membership of its role.
 
 #### Scenario: Only the production user may connect (manual)
 
 - **WHEN** `\l solpg` is run on the instance through the proxy
 - **THEN** the access privileges column shows `CONNECT` for the production IAM
   user and no entry for `PUBLIC`, and `\du` shows no member of the production
-  user's role other than the operators
+  user's role other than the operators and `github-migrate-production`
 
 ### Requirement: No input names a preview's database
 
