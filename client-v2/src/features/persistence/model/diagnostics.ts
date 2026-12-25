@@ -127,7 +127,7 @@ export const report = (what: string, error: unknown) => {
  * when it sent any.
  *
  * A 401 is recorded and warned of only: `PgSession.fetchAuthed` has the session
- * read again, which ends it here, and sync stops until the next sign-in. The
+ * read again, and if that finds nobody, sync stops until the next sign-in. The
  * server also answers 401 when its own session lookup fails, and reports that
  * itself (`readSession` in `auth.mjs`).
  */
@@ -143,7 +143,7 @@ export const reportRefused = (
   }
   // eslint-disable-next-line unicorn/no-null -- as above
   record(refusal, null);
-  log.warn(`${refusal}: signed out`, {
+  log.warn(`${refusal}, so the session is read again`, {
     context: { what: `${what} failed`, status },
   });
 };

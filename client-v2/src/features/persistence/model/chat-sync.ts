@@ -1967,9 +1967,7 @@ if (import.meta.vitest) {
             logged.entries
               .filter((e) => e.ns === "persistence:diagnostics")
               .map((e) => [e.level, e.message])
-          ).toEqual([
-            ["warn", expect.stringContaining(": HTTP 401: signed out")],
-          ]);
+          ).toEqual([["warn", expect.stringContaining(": HTTP 401, so")]]);
           await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
           expect(logged.entries.filter((e) => e.report)).toEqual([]);
         }
