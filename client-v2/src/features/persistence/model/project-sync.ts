@@ -823,11 +823,10 @@ export class PgProjectSync {
         // only be refused again.
         const passing = response.status >= 500 || response.status === 429;
         if (!passing || !PgProjectSync._serverFailing.has(projectId)) {
-          reportRefused(
-            `push project ${projectId}`,
-            response.status,
-            typeof said === "string" ? said : undefined
-          );
+          reportRefused(`push project ${projectId}`, {
+            status: response.status,
+            said: typeof said === "string" ? said : undefined,
+          });
         }
         if (passing) {
           PgProjectSync._serverFailing.add(projectId);
@@ -887,7 +886,7 @@ export class PgProjectSync {
         signal: deadline,
       });
       if (!response.ok) {
-        reportRefused("list projects", response.status);
+        reportRefused("list projects", { status: response.status });
         return null;
       }
       const body = await response.json();
@@ -943,7 +942,9 @@ export class PgProjectSync {
       );
       if (response.status === 404) return "gone";
       if (!response.ok) {
-        reportRefused(`fetch project ${projectId}`, response.status);
+        reportRefused(`fetch project ${projectId}`, {
+          status: response.status,
+        });
         return null;
       }
 
@@ -976,7 +977,9 @@ export class PgProjectSync {
         { method: "DELETE", credentials: "include" }
       );
       if (!response.ok) {
-        reportRefused(`delete project ${projectId}`, response.status);
+        reportRefused(`delete project ${projectId}`, {
+          status: response.status,
+        });
         return false;
       }
       return true;

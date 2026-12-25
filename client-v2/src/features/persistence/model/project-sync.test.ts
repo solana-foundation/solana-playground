@@ -384,8 +384,30 @@ describe("PgProjectSync", () => {
     });
     afterEach(() => resetLogger());
 
+    const refusedWarnedOf = async (
+      what: string,
+      request: () => Promise<unknown>
+    ) => {
+      stubFetch((url: string) =>
+        Promise.resolve(
+          url === "/api/sync"
+            ? okProbe
+            : { ok: false, status: 401, json: async () => ({}) }
+        )
+      );
+      await signedIn();
+
+      await request();
+
+      expect(getFailures().map((f) => f.what)).toEqual([`${what}: HTTP 401`]);
+      await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
+      expect(logged.entries.filter((e) => e.report)).toEqual([]);
+    };
+
+    it("client-v2-logging: The project list answers 401", () =>
+      refusedWarnedOf("list projects", () => PgProjectSync.list()));
+
     const requests: [string, () => Promise<unknown>][] = [
-      ["list projects", () => PgProjectSync.list()],
       ["fetch project p1", () => PgProjectSync.read("p1")],
       ["delete project p1", () => PgProjectSync.remove("p1")],
       [
@@ -395,22 +417,7 @@ describe("PgProjectSync", () => {
     ];
     it.each(requests)(
       "ends the session on a 401 to %s, and reports nothing",
-      async (what, request) => {
-        stubFetch((url: string) =>
-          Promise.resolve(
-            url === "/api/sync"
-              ? okProbe
-              : { ok: false, status: 401, json: async () => ({}) }
-          )
-        );
-        await signedIn();
-
-        await request();
-
-        expect(getFailures().map((f) => f.what)).toEqual([`${what}: HTTP 401`]);
-        await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
-        expect(logged.entries.filter((e) => e.report)).toEqual([]);
-      }
+      refusedWarnedOf
     );
   });
 

@@ -123,14 +123,18 @@ export const report = (what: string, error: unknown) => {
 };
 
 /**
- * `report` for a sync route's non-2xx answer; `said` is the server's own words.
+ * `report` for a sync route's non-2xx answer; `said` is the server's own words,
+ * when it sent any.
  *
  * A 401 is recorded and warned of only: `PgSession.fetchAuthed` has the session
  * read again, which ends it here, and sync stops until the next sign-in. The
  * server also answers 401 when its own session lookup fails, and reports that
  * itself (`readSession` in `auth.mjs`).
  */
-export const reportRefused = (what: string, status: number, said?: string) => {
+export const reportRefused = (
+  what: string,
+  { status, said }: { status: number; said?: string }
+) => {
   const refusal = `${what}: HTTP ${status}${said ? ` (${said})` : ""}`;
   if (status !== 401) {
     // eslint-disable-next-line unicorn/no-null -- `report` records `null` for a failure with no exception
@@ -324,7 +328,7 @@ if (import.meta.vitest) {
     // A signed-out request: `PgSession.fetchAuthed` has the session re-read and
     // the account row says it ended (SOLANA-PLAYGROUND-4G, -51, -55)
     it("records, but does not report, a 401", () => {
-      reportRefused("list projects", 401);
+      reportRefused("list projects", { status: 401 });
 
       expect(getLastFailure()?.what).toBe("list projects: HTTP 401");
       expect(logged.entries).toEqual([
@@ -339,7 +343,7 @@ if (import.meta.vitest) {
     });
 
     it.each([400, 403, 500])("still reports a %i", (status) => {
-      reportRefused("list projects", status, "no such column");
+      reportRefused("list projects", { status, said: "no such column" });
 
       expect(logged.entries).toEqual([
         expect.objectContaining({ level: "error", report: true }),

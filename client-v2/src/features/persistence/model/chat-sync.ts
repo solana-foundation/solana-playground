@@ -186,7 +186,7 @@ export class PgChatSync {
       case "missing":
         return "missing";
       case "refused":
-        reportRefused(`pull ${threadId}`, pulled.status);
+        reportRefused(`pull ${threadId}`, { status: pulled.status });
         return null;
       case "failed":
         report(`pull ${threadId}`, pulled.error);
@@ -468,7 +468,7 @@ export class PgChatSync {
           return "over-limit";
         }
       }
-      reportRefused(`push ${threadId}`, response.status);
+      reportRefused(`push ${threadId}`, { status: response.status });
       return "failed";
     } catch (e) {
       report(`push ${threadId}`, timeoutErrorOf(e, deadline));
@@ -542,7 +542,7 @@ export class PgChatSync {
         { credentials: "include", cache: "no-store" }
       );
       if (!response.ok) {
-        reportRefused(`threads of ${workspaceId}`, response.status);
+        reportRefused(`threads of ${workspaceId}`, { status: response.status });
         return null;
       }
       threads = (await response.json())?.threads;
