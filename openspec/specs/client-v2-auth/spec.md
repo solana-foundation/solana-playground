@@ -71,3 +71,24 @@ Pinned by `client-v2/src/features/auth/model/telemetry.test.ts`, under `yarn tes
 - **WHEN** the deletion request is refused or does not reach the server
 - **THEN** `auth_account_deleted` is not tracked, the user stays signed in, and
   the error reaches the caller
+
+### Requirement: A session read that times out is counted, and a sign-in outlives one
+
+A session read that gets no answer within its time limit SHALL be logged at
+`warn`, not reported to Sentry, and SHALL track `auth_session_read_timed_out`
+with no parameters. After the popup reports success, a session read that fails
+(no answer, or a failing status) SHALL be tried once more before the sign-in
+counts as failed.
+
+#### Scenario: A session read times out on load
+
+- **WHEN** the page's session read gets no answer within its time limit
+- **THEN** `auth_session_read_timed_out` is tracked, a `warn` entry without
+  `report` is logged, and the user stays as they were
+
+#### Scenario: The session read after the popup times out once
+
+- **WHEN** the popup reports success, the session read that follows times out,
+  and the next one finds the user
+- **THEN** `auth_session_read_timed_out` and then `auth_signed_in` are
+  tracked, and the user is signed in
