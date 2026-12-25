@@ -25,7 +25,7 @@ App Engine gives each version only the variables of the `app.yaml` it was deploy
 
 A secret that is missing, empty, or closed to the deploy account does not fail the deploy of a new version, which takes no traffic. It does stop the run when the version already has keys, or when App Engine does not say: a run started by hand deploys the latest tag again, which may be the live version, and would take its keys away. The summary of every deploy says whether the version has keys, and the run fails when it passed keys and App Engine does not confirm that the version has them. **Do not release, or roll back to, a version without keys**: its `/build` and `/deploy` answer anyone who knows its address. A version deployed before a key was revoked still accepts that key, so after a revocation roll back only to a version deployed since.
 
-Setup, once, by someone with rights on the server's project (`SERVER_PROJECT_ID` and `SERVER_SA` as in [step 10 of the runbook](../client-v2/docs/production-runbook.md#step-10-the-build-servers-releases-and-its-sign-in-to-gcp)). `<secret>` is the name `KEYS_SECRET` resolves to, and `<keys file>` holds the list. Its format, and what to set on Vercel first, are in the `PG_API_KEYS` row of [the runbook](../client-v2/docs/production-runbook.md#outside-vercel):
+Setup, once, by someone with rights on the server's project (`SERVER_PROJECT_ID` and `SERVER_SA` as in [Build server](build-server.md#releases-from-actions-and-sign-in-through-oidc)). `<secret>` is the name `KEYS_SECRET` resolves to, and `<keys file>` holds the list. Its format, and what to set on Vercel first, are in the `PG_API_KEYS` row of [Build server, "Values"](build-server.md#values):
 
 ```sh
 gcloud services enable secretmanager.googleapis.com --project="$SERVER_PROJECT_ID"
@@ -47,7 +47,7 @@ Both workflows sign in through [gcp-auth](../.github/actions/gcp-auth/action.yml
 
 ### Setting up OIDC, and retiring the key
 
-The one-time setup is step 10 of the [production runbook](../client-v2/docs/production-runbook.md#step-10-the-build-servers-releases-and-its-sign-in-to-gcp):
+The one-time setup is in [Build server](build-server.md#releases-from-actions-and-sign-in-through-oidc):
 the role that lets the service account move traffic, the Workload Identity pool `github-server` and its provider,
 the variable, the checks, and deleting the key.
 
