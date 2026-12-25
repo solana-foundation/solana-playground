@@ -97,16 +97,24 @@ const isFullFailure = (error: unknown) => {
   );
 };
 
+/** How many causes deep `isStorageFull` looks: a retry's, then an upgrade's */
+const MAX_CAUSES = 4;
+
 /**
- * Whether `error`, or what caused it, is the browser having no room left to
+ * Whether `error`, or anything that caused it, is the browser having no room left to
  * store anything (HOO-3109): a `QuotaExceededError` from an open or a write,
  * or Chrome closing the connection for `FILE_ERROR_NO_SPACE`, after which a
  * retry can fail with an error that no longer names the disk (`withCause`).
  * The visitor's machine, not a defect.
  */
-export const isStorageFull = (error: unknown) =>
-  isFullFailure(error) ||
-  isFullFailure((error as { cause?: unknown } | null | undefined)?.cause);
+export const isStorageFull = (error: unknown) => {
+  let current = error;
+  for (let depth = 0; depth <= MAX_CAUSES; depth += 1) {
+    if (isFullFailure(current)) return true;
+    current = (current as { cause?: unknown } | null | undefined)?.cause;
+  }
+  return false;
+};
 
 /** The name an IndexedDB open that answered too late for its caller rejects with */
 const OPEN_TIMEOUT = "DatabaseOpenTimeoutError";
@@ -242,6 +250,11 @@ if (import.meta.vitest) {
       expect(isStorageFull(noSpace)).toBe(true);
       expect(
         isStorageFull(withCause(namedError("UnknownError", "x"), noSpace))
+      ).toBe(true);
+      // A failed upgrade, then a retry that failed another way
+      const upgrade = withCause(namedError("AbortError", "x"), noSpace);
+      expect(
+        isStorageFull(withCause(namedError("UnknownError", "x"), upgrade))
       ).toBe(true);
     });
 

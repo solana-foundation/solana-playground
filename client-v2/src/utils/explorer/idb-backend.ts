@@ -131,11 +131,11 @@ const openFilesDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
     };
     const request = openDatabase(dbName);
     // Why creating the store failed: the open itself says only `AbortError`
-    let upgradeError: DOMException | null | undefined;
+    let upgradeError: DOMException | undefined;
     request.onupgradeneeded = () => {
       const upgrade = request.transaction;
       upgrade?.addEventListener("abort", () => {
-        upgradeError = upgrade.error;
+        upgradeError = upgrade.error ?? undefined;
       });
       const refusal = onMissing(request);
       if (!refusal) return;
@@ -311,7 +311,11 @@ class ReopeningIdbBackend implements IdbBackend {
     );
   }
 
-  /** Everything in the store, read in one transaction, so its parts agree */
+  /**
+   * Everything in the store, read in one transaction, so its parts agree.
+   * Waits for the open however long it takes: a tree save can depend on it
+   * (`OpenWait`).
+   */
   async readAll(): Promise<Map<IDBValidKey, unknown>> {
     let keys: IDBRequest<IDBValidKey[]> | undefined;
     const values = await this._run<unknown[]>({
@@ -320,7 +324,7 @@ class ReopeningIdbBackend implements IdbBackend {
         return store.getAll();
       },
       mode: "readonly",
-      wait: "limited",
+      wait: "unlimited",
     });
     return new Map(keys?.result.map((key, index) => [key, values[index]]));
   }
@@ -367,19 +371,24 @@ class ReopeningIdbBackend implements IdbBackend {
    * tells the page (`noticeStorageLost`, which reports the first and shows
    * the notice again at most once a minute) before it rejects. So does a
    * full disk or quota, named `DatabaseFullError` with the browser's error as
-   * its cause (HOO-3109); a refusal keeps its own name, whatever failed first.
+   * its cause (HOO-3109), and so does a database not written because it has no
+   * marker (`unverified`), when lack of room closed the last connection: it
+   * may still be read, so its files can move to memory. One deleted or
+   * replaced keeps its own name, whatever failed first.
    */
   private async _run<T>(step: Step<T>) {
     try {
       return await this._runOnce(step);
     } catch (error) {
-      const isUnnamedFull = !isStorageLost(error) && isStorageFull(error);
-      const failure = isUnnamedFull
-        ? withCause(
-            storageLostErrorFor("full")(`No room left for ${this._dbName}`),
-            error
-          )
-        : error;
+      const cause = storageLostCauseOf(error);
+      const isReadable = cause === undefined || cause === "unverified";
+      const failure =
+        isReadable && isStorageFull(error)
+          ? withCause(
+              storageLostErrorFor("full")(`No room left for ${this._dbName}`),
+              error
+            )
+          : error;
       if (isStorageLost(failure)) noticeStorageLost(failure);
       throw failure;
     }
@@ -491,7 +500,13 @@ class ReopeningIdbBackend implements IdbBackend {
           message: (error as { message?: unknown }).message,
         },
       });
-      return transactWith(readMarker, "readonly")(db, this._storeName);
+      try {
+        return await transactWith(readMarker, "readonly")(db, this._storeName);
+      } catch (readError) {
+        // No space can close the connection too, and the read then fails for
+        // that alone: keep what the write failed with
+        throw withCause(readError, error);
+      }
     }
   }
 
@@ -619,8 +634,9 @@ class ReopeningIdbBackend implements IdbBackend {
 
 /**
  * The files kept in this page's memory, for a browser that refuses
- * IndexedDB or has no room left for it, starting from `_values`. Values are cloned in and out, as IndexedDB does: lightning-fs
- * goes on changing the tree it saved.
+ * IndexedDB or has no room left for it, starting from `_values`. Values are
+ * cloned in and out, as IndexedDB does: lightning-fs goes on changing the tree
+ * it saved.
  */
 class MemoryBackend implements IdbBackend {
   constructor(private readonly _values: Map<IDBValidKey, unknown>) {}
@@ -704,7 +720,9 @@ class FallingBackIdbBackend implements IdbBackend {
   /** Requests `primary` has not answered, which a copy of it waits for */
   private readonly _unanswered = new Set<Promise<unknown>>();
   /** The newest write of each key, so an older one is not run again over it */
-  private readonly _newestWrite = new Map<IDBValidKey, symbol>();
+  private readonly _newestWrite = new Map<IDBValidKey, BackendRequest<void>>();
+  /** The newest writes that failed on `primary`, which memory starts with */
+  private readonly _failedWrites = new Map<IDBValidKey, BackendRequest<void>>();
 
   constructor(
     private readonly _primary: ReopeningIdbBackend,
@@ -718,11 +736,11 @@ class FallingBackIdbBackend implements IdbBackend {
   }
 
   loadSuperblock() {
-    return this._run((backend) => backend.loadSuperblock());
+    return this._read((backend) => backend.loadSuperblock());
   }
 
   readFile(inode: number) {
-    return this._run((backend) => backend.readFile(inode));
+    return this._read((backend) => backend.readFile(inode));
   }
 
   writeFile(inode: number, data: Uint8Array) {
@@ -749,28 +767,51 @@ class FallingBackIdbBackend implements IdbBackend {
   }
 
   /** Run a write, skipped in memory when a newer one to `key` was made meanwhile */
-  private _write(key: IDBValidKey, request: BackendRequest<void>) {
-    const id = Symbol("write");
-    this._newestWrite.set(key, id);
-    const isNewest = () => this._newestWrite.get(key) === id;
-    return this._runOr(request, async (memory) => {
-      if (isNewest()) await request(memory);
-    }).finally(() => {
+  private async _write(key: IDBValidKey, request: BackendRequest<void>) {
+    this._newestWrite.set(key, request);
+    const isNewest = () => this._newestWrite.get(key) === request;
+    try {
+      await this._runOr(request, {
+        onFailed: () => {
+          if (isNewest()) this._failedWrites.set(key, request);
+        },
+        inMemory: async (memory) => {
+          if (isNewest()) await request(memory);
+        },
+      });
+    } finally {
       if (isNewest()) this._newestWrite.delete(key);
-    });
-  }
-
-  private _run<T>(request: BackendRequest<T>) {
-    return this._runOr(request, request);
+      if (this._failedWrites.get(key) === request) {
+        this._failedWrites.delete(key);
+      }
+    }
   }
 
   /**
-   * @param inMemory what to run once the files are in memory, when `request`
-   * failed on `primary`
+   * Run a read, again in memory when the files moved there meanwhile: the
+   * disk may lack a write made before the read
+   */
+  private async _read<T>(request: BackendRequest<T>) {
+    if (this._memory) return request(this._memory);
+    const found = await this._run(request);
+    if (this._moving) await this._moving;
+    return this._memory ? request(this._memory) : found;
+  }
+
+  private _run<T>(request: BackendRequest<T>) {
+    return this._runOr(request, {
+      onFailed: () => undefined,
+      inMemory: request,
+    });
+  }
+
+  /**
+   * @param fallback what to do as soon as `request` fails on `primary`, and
+   * what to run once the files are in memory after that
    */
   private async _runOr<T>(
     request: BackendRequest<T>,
-    inMemory: BackendRequest<T>
+    fallback: { onFailed: () => void; inMemory: BackendRequest<T> }
   ) {
     // A write made during the copy would land on neither side of it
     if (this._moving) await this._moving;
@@ -784,9 +825,10 @@ class FallingBackIdbBackend implements IdbBackend {
       this._hasServed = true;
       return result;
     } catch (error) {
+      fallback.onFailed();
       const memory = await this._memoryAfter(error);
       if (!memory) throw error;
-      return inMemory(memory);
+      return fallback.inMemory(memory);
     }
   }
 
@@ -812,8 +854,12 @@ class FallingBackIdbBackend implements IdbBackend {
   private async _copyToMemory(noRoom: unknown) {
     await Promise.allSettled([...this._unanswered]);
     try {
-      const values = await this._primary.readAll();
-      this._keepInMemory(new MemoryBackend(values), noRoom);
+      const memory = new MemoryBackend(await this._primary.readAll());
+      // Before any request waiting for the move, which may read them
+      await Promise.allSettled(
+        [...this._failedWrites.values()].map((write) => write(memory))
+      );
+      this._keepInMemory(memory, noRoom);
     } catch (error) {
       log.warn(`${this._dbName} has no room left and cannot be read`, {
         context: { error: String(error) },

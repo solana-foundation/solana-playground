@@ -1000,20 +1000,125 @@ describe("utils/explorer/idb-backend", () => {
       expect((await fs.readdir("/")).sort()).toEqual(["new.rs", "old.rs"]);
     });
 
-    it("keeps the newest of the writes made while room ran out", async () => {
+    /** Make only the next `put` fail for lack of room */
+    const fillStoreOnce = () => {
+      const filled = fillStore();
+      const failingPut = filled.getMockImplementation();
+      filled.mockRestore();
+      if (!failingPut) throw new Error("fillStore mocked no put");
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(
+        failingPut
+      );
+    };
+
+    it("never puts a write that found no room over a newer one that did", async () => {
       const backend = idbBackend(DB_NAME, STORE_NAME);
       await backend.writeFile(1, Uint8Array.of(0));
-      fillStore();
+      fillStoreOnce();
 
       await Promise.all([
         backend.writeFile(1, Uint8Array.of(1)),
         backend.writeFile(1, Uint8Array.of(2)),
-        backend.writeFile(1, Uint8Array.of(3)),
-        backend.writeFile(2, Uint8Array.of(7)),
       ]);
 
-      expect(await bytesOf(backend.readFile(1))).toEqual([3]);
-      expect(await bytesOf(backend.readFile(2))).toEqual([7]);
+      expect(await bytesOf(backend.readFile(1))).toEqual([2]);
+    });
+
+    it("never brings back a file deleted after a write that found no room", async () => {
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      await backend.writeFile(1, Uint8Array.of(0));
+      fillStoreOnce();
+
+      await Promise.all([
+        backend.writeFile(1, Uint8Array.of(1)),
+        backend.unlink(1),
+      ]);
+
+      expect(await backend.readFile(1)).toBeUndefined();
+    });
+
+    it("reads what was written before it, while the files move to memory", async () => {
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      await backend.writeFile(1, Uint8Array.of(1));
+      fillStore();
+      const getAll = IDBObjectStore.prototype.getAll;
+      let during: Promise<Uint8Array | undefined> = Promise.resolve(undefined);
+      vi.spyOn(IDBObjectStore.prototype, "getAll").mockImplementationOnce(
+        function (this: IDBObjectStore) {
+          during = backend.readFile(2);
+          return getAll.call(this);
+        }
+      );
+
+      const write = backend.writeFile(2, Uint8Array.of(2));
+      const behind = backend.readFile(2);
+      await write;
+
+      expect(await bytesOf(behind)).toEqual([2]);
+      expect(await bytesOf(during)).toEqual([2]);
+    });
+
+    /** Fail every write as Chrome does, closing the connection for no space */
+    const dropWrites = () => {
+      const transaction = IDBDatabase.prototype.transaction;
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(
+        function (this: IDBDatabase, ...args) {
+          if (args[1] !== "readwrite") return transaction.apply(this, args);
+          this.close();
+          throw noSpace();
+        }
+      );
+    };
+
+    it("goes on in memory when no space closes the connection as the marker is written", async () => {
+      dropWrites();
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+
+      await backend.writeFile(1, Uint8Array.of(1));
+
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+      expect(reported()).toHaveLength(1);
+    });
+
+    it("moves the files to memory however long the reopen for it takes", async () => {
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      await backend.writeFile(1, Uint8Array.of(1));
+      dropWrites();
+      const factory = indexedDB;
+      const held = holdingOpens();
+      let opens = 0;
+      const open = (name: string) => {
+        opens += 1;
+        // The first reopen is the failed save's own retry
+        return opens === 1 ? factory.open(name) : held.factory.open(name);
+      };
+      vi.stubGlobal("indexedDB", { open });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+      const save = settled(backend.saveSuperblock(new Map([["/", 1]])));
+      while (opens < 2) await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(6000);
+      vi.useRealTimers();
+      held.release();
+
+      expect(await save).not.toBeInstanceOf(Error);
+      expect(await backend.loadSuperblock()).toEqual(new Map([["/", 1]]));
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+    });
+
+    it("moves the files to memory from a database it could not mark", async () => {
+      const show = vi.fn();
+      setStorageLostNotice(show);
+      const filled = fillStore();
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      expect(await backend.loadSuperblock()).toBeUndefined();
+      filled.mockRestore();
+      dropWrites();
+
+      await backend.writeFile(1, Uint8Array.of(1));
+
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+      expect(show).toHaveBeenCalledWith("full", expect.any(Function));
     });
 
     it("shows a closed notice again on a write a minute later", async () => {

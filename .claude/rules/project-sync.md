@@ -336,8 +336,8 @@ when a session reads a file matching the `paths` in the frontmatter.
   the files backend names it `DatabaseFullError`, shows the storage-lost notice
   and reports one warning per page; the logger reports no other copy, and the
   wallet store only warns. The files then move to memory until a reload: from a
-  whole copy of the database when it can still be read, empty when it never
-  opened. Never read through to the disk from there: another tab goes on
+  whole copy of the database when it can still be read, empty when no request
+  on it had succeeded. Never read through to the disk from there: another tab goes on
   changing it, and a mark from one tab beside files from the other reads as a
   file deleted here, which the next push would delete from the account.
   A request that ran out of time (`TimeoutError`) is still reported, but
