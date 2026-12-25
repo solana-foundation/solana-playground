@@ -332,16 +332,17 @@ when a session reads a file matching the `paths` in the frontmatter.
   reported, since it is a browser setting. The Home start's watchdog (`useStartView`) warns the same way of a
   start held by a files-database open the browser has not answered
   (`isFilesOpenPending`), unless the files lock may be held by another tab.
-  A full disk or quota (`isStorageFull`, HOO-3109) is the visitor's machine:
-  the files backend names it `DatabaseFullError`, shows the storage-lost notice
-  and reports one warning per page; the logger reports no other copy, and the
-  wallet store only warns. The files then move to memory until a reload: from a
-  whole copy of the database when it can still be read, empty when no request
-  on it had succeeded. Never read through to the disk from there: another tab goes on
-  changing it, and a mark from one tab beside files from the other reads as a
-  file deleted here, which the next push would delete from the account.
   A request that ran out of time (`TimeoutError`) is still reported, but
   as an error named by what timed out, with the bare DOMException as its
   `cause`: bare, every sync timeout shared one Sentry issue. In the browser
   console, `__pgSyncDiagnostics.failures()` lists them. A
   missing file is not a failure and is deliberately silent.
+- **On a full disk or quota the files move to memory** (`isStorageFull`,
+  HOO-3109), until a reload. The files backend names the failure
+  `DatabaseFullError`, shows the storage-lost notice and reports one warning
+  per page; the logger reports no other copy, and the wallet store only warns:
+  it is the visitor's machine. Memory starts from a whole copy of the database
+  when it can still be read, empty when no request on it had succeeded. Never
+  read through to the disk from there: another tab goes on changing it, and a
+  mark from one tab beside files from the other reads as a file deleted here,
+  which the next push would delete from the account.
