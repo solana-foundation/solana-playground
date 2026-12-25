@@ -6,16 +6,9 @@ interface TextModel {
 }
 
 /**
- * Keeps an editor's question and the text it is about together.
- *
- * The analyzer answers from the one text it was last sent, and a position past
- * that text panics, which stops it for the session. The editor's text runs
- * ahead of it: an edit is sent only once the crates the code names have loaded,
- * and a click meanwhile asked about a position the analyzer did not have
- * (SOLANA-PLAYGROUND-4Z). A question with no position, such as the folding
- * ranges, was answered for another text or file. So a question sends the
- * model's text first when the analyzer holds another one. The worker answers calls in the order they were
- * posted, so the question always finds that text.
+ * Sends a model's text before a question about it when the analyzer holds
+ * another text: a position past the held text panics and stops the analyzer
+ * for the session.
  *
  * @param update the analyzer's `update`, which makes a file the open one and
  * replaces its text, and ignores a path it was not given by `loadLocalFiles`
