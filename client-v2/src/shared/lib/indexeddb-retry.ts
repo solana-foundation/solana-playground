@@ -39,18 +39,20 @@ export const namedError = (name: string, message: string) =>
 
 /**
  * Why the files backend (`utils/explorer/idb-backend`) refuses a database
- * that is no longer the one the page loaded: it was deleted under the page
- * (`deleted`), another tab created it afresh (`replaced`), or a reopen has no
- * marker to tell it from one recreated, because the first open had no room
- * to write one (`unverified`)
+ * that is no longer the one the page loaded, or fails a request on it: it was
+ * deleted under the page (`deleted`), another tab created it afresh
+ * (`replaced`), a reopen has no marker to tell it from one recreated, because
+ * the first open had no room to write one (`unverified`), or the disk or the
+ * browser's quota is full (`full`)
  */
-export type StorageLostCause = "deleted" | "replaced" | "unverified";
+export type StorageLostCause = "deleted" | "replaced" | "unverified" | "full";
 
 /** The error name of each cause, which error tracking groups by */
 const STORAGE_LOST_NAMES: Readonly<Record<StorageLostCause, string>> = {
   deleted: "DatabaseDeletedError",
   replaced: "DatabaseReplacedError",
   unverified: "DatabaseUnverifiedError",
+  full: "DatabaseFullError",
 };
 
 /** The error the files backend refuses a database with for `cause` */
@@ -71,13 +73,39 @@ export const storageLostCauseOf = (
 
 /**
  * Whether `error` is the files backend refusing a database that is no longer
- * the page's, or that it cannot tell from one recreated. Until a reload no
- * write is saved (`unverified` still reads), so the page reports the first
- * refusal once and keeps the user told (`shared/lib/storage-lost`), and the
+ * the page's, or that it cannot tell from one recreated, or having no room
+ * left. Until a reload no write is saved (`unverified` still reads, and
+ * `full` saves again once there is room), so the page reports the first
+ * failure once and keeps the user told (`shared/lib/storage-lost`), and the
  * logger reports no other copy
  */
 export const isStorageLost = (error: unknown) =>
   storageLostCauseOf(error) !== undefined;
+
+/** What Chrome's `UnknownError` says when the disk, not the request, is at fault */
+const NO_SPACE_MESSAGE = /FILE_ERROR_NO_SPACE|full disk/i;
+
+const saysFull = (error: unknown) => {
+  if (typeof error !== "object" || error === null) return false;
+  const { name, message } = error as { name?: unknown; message?: unknown };
+  return (
+    name === "QuotaExceededError" ||
+    (name === "UnknownError" &&
+      typeof message === "string" &&
+      NO_SPACE_MESSAGE.test(message))
+  );
+};
+
+/**
+ * Whether `error`, or what caused it, is the browser having no room left to
+ * store anything (HOO-3109): a `QuotaExceededError` from an open or a write,
+ * or Chrome closing the connection for `FILE_ERROR_NO_SPACE`, after which a
+ * retry can fail with an error that no longer names the disk (`withCause`).
+ * The visitor's machine, not a defect.
+ */
+export const isStorageFull = (error: unknown) =>
+  saysFull(error) ||
+  saysFull((error as { cause?: unknown } | null | undefined)?.cause);
 
 /** The name an IndexedDB open that answered too late for its caller rejects with */
 const OPEN_TIMEOUT = "DatabaseOpenTimeoutError";
@@ -202,6 +230,26 @@ if (import.meta.vitest) {
       expect(isConnectionLost(namedError("DataCloneError", "x"))).toBe(false);
       expect(isConnectionLost(new Error("x"))).toBe(false);
       expect(isConnectionLost(undefined)).toBe(false);
+    });
+
+    it("reads a quota, no space on the disk, or either as the cause, as full", () => {
+      const noSpace = namedError(
+        "UnknownError",
+        "Connection is closing because of: IO error: FILE_ERROR_NO_SPACE"
+      );
+      expect(isStorageFull(namedError("QuotaExceededError", ""))).toBe(true);
+      expect(isStorageFull(noSpace)).toBe(true);
+      expect(
+        isStorageFull(withCause(namedError("UnknownError", "x"), noSpace))
+      ).toBe(true);
+    });
+
+    it("reads no other failure as full, whatever its message says", () => {
+      expect(isStorageFull(namedError("UnknownError", "Internal error"))).toBe(
+        false
+      );
+      expect(isStorageFull(new Error("full disk"))).toBe(false);
+      expect(isStorageFull(undefined)).toBe(false);
     });
 
     it("tells an open that took too long from any other failure", () => {

@@ -1,4 +1,8 @@
-import { isOpenRefused, isOpenTimeout } from "../../shared/lib/indexeddb-retry";
+import {
+  isOpenRefused,
+  isOpenTimeout,
+  isStorageFull,
+} from "../../shared/lib/indexeddb-retry";
 import { createLogger, toError } from "../../shared/lib/logger";
 import { PgCommon } from "../common";
 import { PgWeb3 } from "../web3";
@@ -89,7 +93,8 @@ const isMessageSafe = (error: unknown) =>
  * A store that did not open in time is warned of, not reported: a slow
  * device or a stalled browser, not a defect (Sentry SOLANA-PLAYGROUND-1P).
  * Nor is a store the browser refuses because it blocks site data
- * (HOO-3243): a setting, which would otherwise report on every start.
+ * (HOO-3243): a setting, which would otherwise report on every start. Nor
+ * is one with no room left (HOO-3109): the visitor's disk or quota.
  * What follows is the caller's, as for any store failure (`migrate`,
  * `write`); where it asks the store again, the store's open is still pending
  * and serves that call once it answers.
@@ -106,6 +111,10 @@ const reportFailureWith =
       log.warn(`${what}: the browser blocks this site's storage`, {
         context,
       });
+      return;
+    }
+    if (isStorageFull(error)) {
+      log.warn(`${what}: the browser has no room left`, { context });
       return;
     }
     const original = toError(error);
@@ -1759,6 +1768,24 @@ if (import.meta.vitest) {
           level: "warn",
           message:
             "Wallet store unavailable: the browser blocks this site's storage",
+        }),
+      ]);
+      expect(logged.entries[0].report).not.toBe(true);
+    });
+
+    it("warns of a store with no room left, never reporting it", async () => {
+      const store = memoryStore(undefined);
+      store.read.mockRejectedValue(new DOMException("", "QuotaExceededError"));
+
+      const read = await walletStorageWith(store)(
+        memoryLocal(undefined)
+      ).read();
+
+      expect(read).toEqual(UNAVAILABLE);
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          message: "Wallet store unavailable: the browser has no room left",
         }),
       ]);
       expect(logged.entries[0].report).not.toBe(true);

@@ -4,8 +4,10 @@
  * afresh. The files backend refuses that database from then on, so nothing
  * the page writes is saved until a reload (HOO-3087); a database the backend
  * cannot tell from a recreated one still reads, but takes no write either.
- * Every write fails the same way, so the page reports the first refusal
- * once, here, and keeps the user told.
+ * A full disk or quota fails writes too, or the open itself, and then the
+ * page runs on files kept in memory (HOO-3109). Every write fails the same
+ * way, so the page reports the first failure once, here, and keeps the user
+ * told.
  */
 import type { StorageLostCause } from "@/shared/lib/indexeddb-retry";
 import { storageLostCauseOf } from "@/shared/lib/indexeddb-retry";
@@ -23,7 +25,17 @@ export const STORAGE_LOST_MESSAGE: Readonly<Record<StorageLostCause, string>> =
     // The first open had no room for the marker: storage may be intact
     unverified:
       "Playground can't confirm your browser kept this site's storage, so the open files are no longer being saved. Copy your work, then reload.",
+    // The open can fail for it too, and then no saved project shows
+    full: "This browser is out of storage space, so it isn't saving your changes, and saved projects may not show. Copy your work, free up some space, then reload.",
   };
+
+/** What the page's one report says, by cause; error tracking groups by it */
+const REPORT: Readonly<Record<StorageLostCause, string>> = {
+  deleted: "The files database is no longer the one the page loaded",
+  replaced: "The files database is no longer the one the page loaded",
+  unverified: "The files database is no longer the one the page loaded",
+  full: "The browser has no room left for the files database",
+};
 
 /** What the notice adds for someone signed in */
 export const STORAGE_LOST_SYNCED_MESSAGE =
@@ -87,7 +99,7 @@ export const noticeStorageLost = (error: unknown) => {
   if (!cause) return;
   if (state.kind === "fine") {
     state = { kind: "notice-due", cause };
-    log.warn("The files database is no longer the one the page loaded", {
+    log.warn(REPORT[cause], {
       report: true,
       context: { cause, ...detailsOf(error) },
     });
@@ -165,6 +177,19 @@ if (import.meta.vitest) {
             name: "DatabaseDeletedError",
             message: "x was deleted",
           },
+        }),
+      ]);
+    });
+
+    it("reports a full disk as its own message, not a lost database", () => {
+      noticeStorageLost(retry.storageLostErrorFor("full")("no room"));
+
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          report: true,
+          message: "The browser has no room left for the files database",
+          context: expect.objectContaining({ cause: "full" }),
         }),
       ]);
     });
