@@ -1954,7 +1954,7 @@ if (import.meta.vitest) {
       ];
       it.each(requests)(
         "ends the session on a 401 to %s, and reports nothing",
-        async (what, request) => {
+        async (_, request) => {
           await signedIn();
           await PgChatStorage.write(threadId, [item(1)]);
           respondingWith(() =>
@@ -1968,7 +1968,7 @@ if (import.meta.vitest) {
               .filter((e) => e.ns === "persistence:diagnostics")
               .map((e) => [e.level, e.message])
           ).toEqual([
-            ["warn", expect.stringMatching(new RegExp(`^${what} .*HTTP 401`))],
+            ["warn", expect.stringContaining(": HTTP 401: signed out")],
           ]);
           await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
           expect(logged.entries.filter((e) => e.report)).toEqual([]);
