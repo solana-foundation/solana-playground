@@ -118,9 +118,15 @@ export const session = (): Disposable => {
       if (fence.settled) {
         // Before the dump: it would upload a thread minted while signed out
         // as a conversation of its own, and the account's would never be
-        // found
-        await PgChatSync.adoptAccountThreads();
-        await PgChatSync.pushAll();
+        // found. Held for the same reason when the account's threads could not
+        // be read; a thread's next turn or the next load uploads it instead
+        let adopted = false;
+        try {
+          adopted = await PgChatSync.adoptAccountThreads();
+        } catch (e) {
+          report("adopt chats", e);
+        }
+        if (adopted) await PgChatSync.pushAll();
       }
       result = await reconcile();
     } finally {
