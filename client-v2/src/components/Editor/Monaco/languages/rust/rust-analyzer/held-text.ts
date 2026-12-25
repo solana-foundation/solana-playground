@@ -10,10 +10,11 @@ interface TextModel {
  *
  * The analyzer answers from the one text it was last sent, and a position past
  * that text panics, which stops it for the session. The editor's text runs
- * ahead of it: `update` waits for the crates the code names before it sends the
- * text, and a click meanwhile asked about a position the analyzer did not have
- * (SOLANA-PLAYGROUND-4Z). So a question sends the model's text first when the
- * analyzer holds another one. The worker answers calls in the order they were
+ * ahead of it: an edit is sent only once the crates the code names have loaded,
+ * and a click meanwhile asked about a position the analyzer did not have
+ * (SOLANA-PLAYGROUND-4Z). A question with no position, such as the folding
+ * ranges, was answered for another text or file. So a question sends the
+ * model's text first when the analyzer holds another one. The worker answers calls in the order they were
  * posted, so the question always finds that text.
  *
  * @param update the analyzer's `update`, which makes a file the open one and
@@ -81,8 +82,8 @@ if (import.meta.vitest) {
       return model;
     };
 
-    /** The calls the worker gets, in the order they are posted */
     const setUp = () => {
+      /** The calls the worker gets, in the order they are posted */
       const posted: string[] = [];
       const heldText = heldTextWith((_path, text) => {
         posted.push(`update ${text}`);
@@ -102,6 +103,20 @@ if (import.meta.vitest) {
       await expect(heldText.askAbout(model)(ask)).resolves.toBe("answer");
       await heldText.askAbout(model)(ask);
       expect(posted).toEqual(["update a", "ask", "ask"]);
+    });
+
+    it("posts the text and the question together, so no edit comes between", async () => {
+      const { posted, heldText, ask } = setUp();
+      const answer = heldText.askAbout(modelOf("a"))(ask);
+      expect(posted).toEqual(["update a", "ask"]);
+      await answer;
+    });
+
+    it("sends the text of a new model of the same file and version", async () => {
+      const { posted, heldText, ask } = setUp();
+      await heldText.askAbout(modelOf("a"))(ask);
+      await heldText.askAbout(modelOf("b"))(ask);
+      expect(posted).toEqual(["update a", "ask", "update b", "ask"]);
     });
 
     it("sends nothing more for a text `send` already sent", async () => {
