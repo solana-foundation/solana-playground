@@ -320,7 +320,12 @@ when a session reads a file matching the `paths` in the frontmatter.
   write must not take the panel down. Every failure still goes through
   `model/diagnostics.ts`, which logs each one under `persistence:diagnostics`
   with `report: true`, so the failure reaches Sentry once a DSN is configured.
-  Two exceptions are recorded and warned of, never reported: a request that
+  Three exceptions are recorded and warned of, never reported: a sync
+  route's 401 (`reportRefused`), since `PgSession.fetchAuthed` has the session
+  read again outside a sign-out or a deletion, and either the account row says it ended or, when a route goes on
+  refusing a user the read still finds, that is reported once -- except the thread
+  reads an account deletion waits on (`_syncedThread`), which report a 401
+  because it keeps a conversation on the device; a request that
   did not come back (`transportCause`: a dropped connection, Safari's "Load
   failed" or Chrome's "Failed to fetch", or our own time limit, a
   `TimeoutError`, or an `AbortError` once that limit has fired, which

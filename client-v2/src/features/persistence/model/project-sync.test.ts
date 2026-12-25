@@ -4,6 +4,11 @@ import { checkProjectLimits } from "@/entities/project";
 // TODO(ui-migration 1.4): a feature importing a feature; the code under test syncs only for a signed-in session
 import { PgSession } from "@/features/auth";
 import {
+  initLogger,
+  memoryProvider as loggerMemoryProvider,
+  resetLogger,
+} from "@/shared/lib/logger";
+import {
   initTelemetry,
   memoryProvider,
   resetTelemetry,
@@ -367,6 +372,92 @@ describe("PgProjectSync", () => {
       expect(await PgProjectSync.list()).toBeNull();
     });
   }
+
+  describe("a session the server no longer knows", () => {
+    let logged: ReturnType<typeof loggerMemoryProvider>;
+    beforeEach(() => {
+      clearFailures();
+      // Drops what earlier tests left for the first provider to replay
+      resetLogger();
+      logged = loggerMemoryProvider();
+      initLogger({ providers: [logged] });
+    });
+    afterEach(() => resetLogger());
+
+    const expectWarnedOnly = async (
+      request: () => Promise<unknown>,
+      what: string
+    ) => {
+      stubFetch((url: string) =>
+        Promise.resolve(
+          url === "/api/sync"
+            ? okProbe
+            : { ok: false, status: 401, json: async () => ({}) }
+        )
+      );
+      await signedIn();
+
+      await request();
+
+      expect(getFailures().map((f) => f.what)).toEqual([`${what}: HTTP 401`]);
+      expect(logged.entries).toContainEqual(
+        expect.objectContaining({
+          level: "warn",
+          message: expect.stringContaining(`${what}: HTTP 401`),
+        })
+      );
+      await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
+      expect(logged.entries.filter((e) => e.report)).toEqual([]);
+    };
+
+    describe("client-v2-logging: The project list answers 401", () => {
+      it("warns, reports nothing, and has the session read again", () =>
+        expectWarnedOnly(() => PgProjectSync.list(), "list projects"));
+    });
+
+    describe("client-v2-logging: A route keeps refusing a signed-in user", () => {
+      it("reports it once, naming the route", async () => {
+        stubFetch((url: string) => {
+          if (url === "/api/sync") return Promise.resolve(okProbe);
+          if (url === "/api/auth/get-session") {
+            return Promise.resolve({
+              ok: true,
+              json: async () => ({ user: { id: "u1" } }),
+            });
+          }
+          return Promise.resolve({ ok: false, status: 401 });
+        });
+        await signedIn();
+
+        for (let i = 0; i < 5; i++) {
+          await PgProjectSync.list();
+          // The read the refusal started, before the next request
+          await PgSession.refresh();
+        }
+
+        expect(PgSession.get()?.id).toBe("u1");
+        expect(logged.entries.filter((e) => e.report)).toEqual([
+          expect.objectContaining({
+            ns: "auth:session",
+            context: { route: "/api/projects", refusals: 3 },
+          }),
+        ]);
+      });
+    });
+
+    const requests: [string, () => Promise<unknown>][] = [
+      ["fetch project p1", () => PgProjectSync.read("p1")],
+      ["delete project p1", () => PgProjectSync.remove("p1")],
+      [
+        "push project p1",
+        () => PgProjectSync.push("p1", { files: { "a.rs": "1" } }, "mine"),
+      ],
+    ];
+    it.each(requests)(
+      "ends the session on a 401 to %s, and reports nothing",
+      (what, request) => expectWarnedOnly(request, what)
+    );
+  });
 
   it("lists an account that holds nothing as empty", async () => {
     listAnswers(() =>
@@ -2464,6 +2555,9 @@ describe("a project over a sync limit", () => {
     }));
     expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
       "refused"
+    );
+    expect(getFailures().map(({ what }) => what)).toContain(
+      "push project p1: HTTP 400 (A path under .workspace/ is not synced)"
     );
     answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
     expect(await PgProjectSync.push("p1", { files: many(4) }, "mine")).toBe(
