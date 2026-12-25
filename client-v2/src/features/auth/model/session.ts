@@ -1,6 +1,6 @@
 import { isNetworkFailure } from "@/shared/lib/ai";
 import { createLogger } from "@/shared/lib/logger";
-import { timeoutSignal } from "@/shared/lib/timeout-signal";
+import { timeoutErrorOf, timeoutSignal } from "@/shared/lib/timeout-signal";
 
 import type { Disposable } from "../../../utils/types";
 import {
@@ -246,8 +246,7 @@ const nameOf = (error: unknown) =>
  * Whether a session read rejected because the user's side dropped it: the
  * connection failed (`isNetworkFailure`), or the browser aborted the request
  * (`AbortError`), as on leaving the page. Running out of `READ_TIMEOUT_MS`
- * (`TimeoutError`) is not one: a route of ours that hangs times out for
- * every reader, so it is still reported.
+ * (`TimeoutError`) is not one: unlike a dropped read, it is also counted.
  */
 const isDroppedRead = (error: unknown) =>
   isNetworkFailure(error) || nameOf(error) === "AbortError";
@@ -397,9 +396,10 @@ export class PgSession {
    * Re-read the session cookie.
    *
    * Never throws. A read that fails (see `ReadState`) keeps the user it had,
-   * signed out on a first read; no answer, a 5xx other than the
-   * not-configured 503, or JSON that does not parse is reported, any other
-   * failing status only logged. A 401, a 404 and an HTML page (no auth route
+   * signed out on a first read; a 5xx other than the not-configured 503, or
+   * JSON that does not parse is reported; a dropped or timed-out read and any
+   * other failing status are logged, not reported, and a timed-out one is
+   * counted. A 401, a 404 and an HTML page (no auth route
    * here) are answers -- nobody -- except while a user is known, when the
    * last two are a proxy's and fail. Only a 401 or JSON with no user can say a
    * session expired (`expiredUser`).
@@ -516,12 +516,13 @@ export class PgSession {
     let failed = false;
     // The route itself saying nobody: not a host without one, not a proxy
     let isNobody = false;
+    const limit = timeoutSignal(READ_TIMEOUT_MS);
 
     try {
       const response = await fetch("/api/auth/get-session", {
         credentials: "include",
         cache: "no-store",
-        signal: timeoutSignal(READ_TIMEOUT_MS),
+        signal: limit,
       });
       if (response.ok) {
         if (isPage(response)) {
@@ -569,8 +570,9 @@ export class PgSession {
           context: { status: response.status },
         });
       }
-    } catch (error) {
+    } catch (thrown) {
       failed = true;
+      const error = timeoutErrorOf(thrown, limit);
       if (isDroppedRead(error)) {
         // Offline or aborted: the user's network, not a defect to report
         log.warn("session read got no answer", {
@@ -581,20 +583,21 @@ export class PgSession {
           },
         });
       } else if (nameOf(error) === "TimeoutError") {
-        // Reported by what timed out: the bare `DOMException` says only
-        // "signal timed out" and carries no frame of ours to title it by
-        log.error(
-          new Error(`session read timed out after ${READ_TIMEOUT_MS} ms`, {
-            cause: error,
-          }),
-          { report: true, context: { step: "refresh" } }
-        );
+        // Likely a stalled connection to our origin: in 3 of the 12 events
+        // Sentry had, `/api/ai/status` timed out within a second of this read,
+        // and in others another host had just answered (HOO-3212). A route of
+        // ours that hangs is reported by the server (`api/auth.mjs`)
+        log.warn(`session read timed out after ${READ_TIMEOUT_MS} ms`, {
+          context: { step: "refresh" },
+        });
+        authTelemetry.track("auth_session_read_timed_out", {});
       } else {
         log.error(error, { report: true, context: { step: "refresh" } });
       }
     }
 
     // A failed read keeps the user it had: it says nothing new about them
+    PgSession._hasLastReadFailed = failed;
     if (failed) {
       PgSession._setRead("failed", PgSession._user);
       return;
@@ -623,7 +626,8 @@ export class PgSession {
    * Nothing secret crosses the channel. Better Auth sets an HttpOnly session
    * cookie on our origin during its callback, and cookies are per-origin
    * rather than per-window, so the reply only has to say "finished" and this
-   * side re-reads the session. Rejects when that read finds nobody signed in.
+   * side re-reads the session, once more if that read fails. Rejects when
+   * nobody is signed in afterwards.
    */
   static signIn(): Promise<void> {
     return PgSession._signInWith(undefined, []);
@@ -803,6 +807,9 @@ export class PgSession {
     }
 
     await PgSession.refresh();
+    // GitHub has answered and the cookie is set, so one failed read (see
+    // `ReadState`) must not undo the sign-in: it is read once more
+    if (PgSession._hasLastReadFailed) await PgSession.refresh();
     // `refresh` never throws, so a failed read would otherwise pass for a sign-in
     if (!PgSession.get()) {
       throw new SignInFailed("request-failed", DID_NOT_FINISH);
@@ -1143,6 +1150,7 @@ export class PgSession {
     PgSession._pendingScopes = [];
     PgSession._signInState = IDLE;
     PgSession._readState = "unread";
+    PgSession._hasLastReadFailed = false;
     PgSession._readWaiters.clear();
     PgSession._reading = undefined;
   }
@@ -1173,6 +1181,8 @@ export class PgSession {
   private static readonly _readWaiters = new Set<() => void>();
   /** How session reads have gone, sticky once `answered`; see `readState` */
   private static _readState: ReadState = "unread";
+  /** Whether the last read to settle failed, which a sticky `answered` hides */
+  private static _hasLastReadFailed = false;
   private static _reading: Promise<void> | undefined;
   private static _signInState: SignInState = IDLE;
 
@@ -1528,7 +1538,7 @@ if (import.meta.vitest) {
         ]);
       });
 
-      it("reports a read that timed out, by what timed out", async () => {
+      it("warns, without reporting, of a read that timed out", async () => {
         const logs = memoryProvider();
         initLogger({ providers: [logs] });
         const timeout = new DOMException("signal timed out", "TimeoutError");
@@ -1536,11 +1546,16 @@ if (import.meta.vitest) {
 
         await PgSession.refresh();
 
-        const [entry] = logs.entries.filter((e) => e.report);
-        expect(entry.error?.message).toBe(
-          "session read timed out after 10000 ms"
-        );
-        expect(entry.error?.cause).toBe(timeout);
+        expect(PgSession.readState).toBe("failed");
+        expect(logs.entries).toEqual([
+          expect.objectContaining({
+            level: "warn",
+            message: expect.stringContaining(
+              "session read timed out after 10000 ms"
+            ),
+            report: false,
+          }),
+        ]);
       });
 
       it("reports a read that rejected with a programming error", async () => {

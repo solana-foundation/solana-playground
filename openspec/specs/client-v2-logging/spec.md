@@ -302,7 +302,10 @@ persistence diagnostics, logged at `warn` as `<what> timed out` and counted
 with `cause` `timeout`, so a route of ours that stalls for everyone shows as
 a rise in that count. An `AbortError` from a sync request whose time limit
 has fired SHALL be read as that `TimeoutError`: some engines drop the signal's
-reason. A `TimeoutError` anywhere else, such as the session read, any other
+reason. A session read that ran out of time SHALL be logged at `warn` without
+`report` and counted as `auth_session_read_timed_out` (see `client-v2-auth`),
+an `AbortError` once its limit has fired included; one the browser aborted
+before that SHALL be logged at `warn`. A `TimeoutError` anywhere else, any other
 `AbortError` and any other error SHALL still be reported, and SHALL send no
 `sync_request_dropped`.
 

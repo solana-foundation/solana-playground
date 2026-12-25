@@ -24,6 +24,11 @@ type AuthEvents = {
    */
   auth_session_expired: NoParams;
   /**
+   * A session read got no answer within its time limit. The browser does not
+   * report it to Sentry; the server reports a read it is slow to answer.
+   */
+  auth_session_read_timed_out: NoParams;
+  /**
    * Sent instead of `auth_signed_out` when the server accepted the deletion;
    * a failed deletion sends nothing.
    */
