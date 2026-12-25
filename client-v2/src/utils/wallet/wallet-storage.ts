@@ -750,7 +750,10 @@ export const walletStorageWith =
       } catch (error) {
         // The key page holds them; the next read moves them again, which
         // adds no copy, and clears them then
-        reportFailure("Moved keys left in the set-aside record", error);
+        reportStoreFailureWith({})(
+          "Moved keys left in the set-aside record",
+          error
+        );
         return false;
       }
     };
@@ -838,11 +841,14 @@ export const walletStorageWith =
         .concat(stored?.damaged ?? [])
         .concat(misshapen);
       if (damaged.length > 0) {
-        const reportDamaged = reportFailureWith({ accounts: damaged.length });
+        const context = { accounts: damaged.length };
         try {
           await store.setAside(damaged);
         } catch (error) {
-          reportDamaged("Damaged wallet accounts not set aside", error);
+          reportStoreFailureWith(context)(
+            "Damaged wallet accounts not set aside",
+            error
+          );
           keepAsideLocally(fromLocal, fromStore);
           // A store record that could not be set aside, and no copy to fall
           // back to: not degraded, so Try again asks the store again
@@ -856,7 +862,10 @@ export const walletStorageWith =
           degradeAfterRead();
           return foundOrNone(merged);
         }
-        reportDamaged("Damaged wallet accounts set aside", new Error("shape"));
+        reportFailureWith(context)(
+          "Damaged wallet accounts set aside",
+          new Error("shape")
+        );
       }
       const found = foundOrNoneWith(damaged.length);
 
@@ -872,7 +881,7 @@ export const walletStorageWith =
           } catch (error) {
             // The next load sets them aside again, which adds no copy, and
             // moves the keys again, which the key page already holds
-            reportFailureFor(merged)(
+            reportStoreFailureWith({ accounts: merged.accounts.length })(
               "Wallet not rewritten without its damaged accounts or keys",
               error
             );
@@ -1801,6 +1810,25 @@ if (import.meta.vitest) {
         expect.objectContaining({
           level: "warn",
           message: "Wallet store unavailable: the browser has no room left",
+        }),
+      ]);
+      expect(logged.entries[0].report).not.toBe(true);
+    });
+
+    it("warns of damaged accounts a full store cannot set aside, never reporting it", async () => {
+      const store = memoryStore(undefined);
+      store.read.mockResolvedValue({ accounts: "corrupt" } as never);
+      store.setAside.mockRejectedValue(
+        new DOMException("", "QuotaExceededError")
+      );
+
+      await walletStorageWith(store)(memoryLocal(undefined)).read();
+
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          message:
+            "Damaged wallet accounts not set aside: the browser has no room left",
         }),
       ]);
       expect(logged.entries[0].report).not.toBe(true);
