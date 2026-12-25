@@ -6,7 +6,7 @@ import {
   initServerLogger,
   resetServerLogger,
 } from "../src/shared/lib/logger/server.mjs";
-import { authHandler } from "./auth.mjs";
+import { handleWith } from "./auth.mjs";
 
 const makeRes = () => ({ statusCode: 0, setHeader() {}, end() {} });
 
@@ -28,7 +28,7 @@ const send = (path) => {
   const build = Promise.withResolvers();
   const res = makeRes();
   const headers = { cookie: "__Secure-better-auth.session_token=abc" };
-  const answered = authHandler({ getAuth: () => build.promise })(
+  const answered = handleWith({ getAuth: () => build.promise })(
     { method: "GET", url: `/api/auth/${path}`, headers },
     res
   );
