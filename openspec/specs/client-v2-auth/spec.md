@@ -66,8 +66,8 @@ rather than answering that nobody is signed in, SHALL be tried once more before
 the sign-in counts as failed.
 
 Telemetry counts only visitors who allowed it, so the server SHALL report to
-Sentry a session read it has not answered within 8 s, before the browser's
-10 s limit.
+Sentry a session read it has not answered 8 s after the route began handling
+it.
 
 #### Scenario: A session read times out on load
 

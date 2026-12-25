@@ -62,9 +62,10 @@ export const restorePath = (req) => {
 
 /**
  * Whether the request reads the session (`get-session`). Called after
- * `restorePath`, so the path is the one the browser asked for. The dev servers (`scripts/api-route.mjs`) mount the routes on `/api` and
- * leave the rest in `req.url`, so the mount is put back in front. The path is
- * Better Auth's default `basePath` with its endpoint; `getAuth` sets none.
+ * `restorePath`, so the path is the one the browser asked for. The dev
+ * servers (`scripts/api-route.mjs`) mount the routes on `/api` and leave the
+ * rest in `req.url`, so the mount is put back in front. The path is Better
+ * Auth's default `basePath` with its endpoint; `getAuth` sets none.
  *
  * @param {import("node:http").IncomingMessage & { baseUrl?: string }} req
  */
@@ -132,7 +133,7 @@ const answerWith = (deps) => async (req, res) => {
  *
  * @param {{ getAuth: typeof getAuth }} deps
  */
-export const authHandler = (deps) => async (req, res) => {
+export const handleWith = (deps) => async (req, res) => {
   warnAboutMissingObservabilityIds();
   restorePath(req);
   // Every visitor's page reads the session, signed in or not. Answered here,
@@ -162,4 +163,4 @@ export const authHandler = (deps) => async (req, res) => {
   }
 };
 
-export default withObservability("auth", authHandler({ getAuth }));
+export default withObservability("auth", handleWith({ getAuth }));
