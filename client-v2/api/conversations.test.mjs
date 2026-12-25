@@ -511,4 +511,28 @@ describe("/api/conversations", () => {
       assert.equal(mod.isValidItem(null), false);
     });
   });
+
+  describe("describeQuery", () => {
+    const describeOf = async (query) => {
+      const { describeQuery } = await load();
+      return describeQuery(new URLSearchParams(query));
+    };
+
+    it("reads one thread, one project, or the whole account", async () => {
+      assert.deepEqual(await describeOf("threadId=t1"), {
+        kind: "thread",
+        threadId: "t1",
+      });
+      assert.deepEqual(await describeOf("projectId=p1"), {
+        kind: "project",
+        projectId: "p1",
+      });
+      assert.deepEqual(await describeOf(""), { kind: "account" });
+    });
+
+    it("never takes an empty parameter for the whole account", async () => {
+      assert.deepEqual(await describeOf("threadId="), { kind: "empty" });
+      assert.deepEqual(await describeOf("projectId="), { kind: "empty" });
+    });
+  });
 });

@@ -5,6 +5,7 @@ import { before, beforeEach, describe, it } from "node:test";
 import {
   appendMessages,
   getThread,
+  listAccountThreads,
   listMessages,
   listThreads,
   NotYours,
@@ -376,6 +377,31 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
     it("lists nobody else's", async () => {
       await appendMessages(userId, on(1), [item(1)]);
       assert.deepEqual(await listThreads(other, "p1"), []);
+    });
+
+    it("lists the whole account's newest first, each with its project", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      await appendMessages(userId, { threadId: thread(2), projectId: "p2" }, [
+        item(2),
+      ]);
+
+      const threads = await listAccountThreads(userId);
+      assert.deepEqual(
+        threads.map((t) => [t.id, t.projectId]),
+        [
+          [thread(2), "p2"],
+          [thread(1), "p1"],
+        ]
+      );
+      assert.ok(!("items" in threads[0]));
+      assert.deepEqual(await listAccountThreads(other), []);
+    });
+
+    it("leaves a deleted project's threads out of the account's list", async () => {
+      await appendMessages(userId, on(1), [item(1)]);
+      await deleteProject(userId, "p1");
+
+      assert.deepEqual(await listAccountThreads(userId), []);
     });
   });
 
