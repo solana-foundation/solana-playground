@@ -92,8 +92,8 @@ mod tests {
     use super::*;
     use crate::to_proto;
 
-    /// `é` is one UTF-16 unit and two UTF-8 bytes, `🎉` is two and four
-    const TEXT: &str = "fn main() {\n    let s = \"é🎉\"; s.\n}\n";
+    /// An accented `e` is one UTF-16 unit and two UTF-8 bytes, a party popper emoji is two and four
+    const TEXT: &str = "fn main() {\n    let s = \"\u{e9}\u{1F389}\"; s.\n}\n";
 
     /// The one-based column Monaco has for the first `needle` on the second line
     fn monaco_column(needle: &str) -> u32 {
@@ -107,7 +107,7 @@ mod tests {
         let (analysis, file_id) = Analysis::from_single_file(TEXT.into());
         let line_index = analysis.file_line_index(file_id).unwrap();
 
-        for needle in ["let", "é", "🎉", "\";", "s."] {
+        for needle in ["let", "\u{e9}", "\u{1F389}", "\";", "s."] {
             let pos = get_file_position(2, monaco_column(needle), &line_index, file_id);
             assert!(
                 TEXT[usize::from(pos.offset)..].starts_with(needle),
@@ -130,13 +130,13 @@ mod tests {
         let line_index = analysis.file_line_index(file_id).unwrap();
 
         // From before the non-ASCII text to after it, so the two ends shift differently
-        let start = TextSize::from(TEXT.find("é").unwrap() as u32);
+        let start = TextSize::from(TEXT.find("\u{e9}").unwrap() as u32);
         let end = TextSize::from(TEXT.find("s.").unwrap() as u32);
         let range = to_proto::text_range(ide::TextRange::new(start, end), &line_index);
 
         assert_eq!(
             (range.start_line_number, range.start_column),
-            (2, monaco_column("é"))
+            (2, monaco_column("\u{e9}"))
         );
         assert_eq!(
             (range.end_line_number, range.end_column),
