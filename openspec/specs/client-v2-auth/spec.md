@@ -61,15 +61,24 @@ listed:
 
 A session read that gets no answer within its time limit SHALL be logged at
 `warn`, not reported to Sentry, and SHALL track `auth_session_read_timed_out`
-with no parameters. After the popup reports success, a session read that fails
-(no answer, or a failing status) SHALL be tried once more before the sign-in
-counts as failed.
+with no parameters. After the popup reports success, a session read that fails,
+rather than answering that nobody is signed in, SHALL be tried once more before
+the sign-in counts as failed.
+
+Telemetry counts only visitors who allowed it, so the server SHALL report to
+Sentry a session read it has not answered within 8 s, before the browser's
+10 s limit.
 
 #### Scenario: A session read times out on load
 
 - **WHEN** the page's session read gets no answer within its time limit
 - **THEN** `auth_session_read_timed_out` is tracked, a `warn` entry without
   `report` is logged, and the user stays as they were
+
+#### Scenario: The server is slow to answer a session read
+
+- **WHEN** a session read with a session cookie is still unanswered after 8 s
+- **THEN** the server logs an error with `report`
 
 #### Scenario: The session read after the popup times out once
 

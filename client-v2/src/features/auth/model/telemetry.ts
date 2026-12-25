@@ -24,8 +24,8 @@ type AuthEvents = {
    */
   auth_session_expired: NoParams;
   /**
-   * A session read got no answer within its time limit. Counted, not reported
-   * to Sentry: one is a stalled connection, a rise is a route of ours hanging.
+   * A session read got no answer within its time limit. The browser does not
+   * report it to Sentry; the server reports a read it is slow to answer.
    */
   auth_session_read_timed_out: NoParams;
   /**

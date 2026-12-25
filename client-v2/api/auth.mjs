@@ -24,6 +24,17 @@ import {
   isKnownSignedOut,
   missingConfig,
 } from "../src/features/auth/server.mjs";
+import { createServerLogger } from "../src/shared/lib/logger/server.mjs";
+
+const log = createServerLogger("api:auth");
+
+/**
+ * How long a session read may take before it is reported. Under the browser's
+ * own limit (`READ_TIMEOUT_MS` in `features/auth/model/session.ts`), which only
+ * counts the read it gives up on: that may be the visitor's connection, while a
+ * read slow here is ours (HOO-3212).
+ */
+const SLOW_READ_MS = 8_000;
 
 /**
  * Put the requested path back on the request.
@@ -50,46 +61,37 @@ export const restorePath = (req) => {
 };
 
 /**
- * Whether the request is a session read Better Auth would answer with nobody
- * without reading a row or setting a cookie: `get-session`, known signed out
- * (`isKnownSignedOut`), with no session-data cookie for it to clear.
- * Called after `restorePath`, so the path is the one the browser asked for.
- * The dev servers (`scripts/api-route.mjs`) mount the routes on `/api` and
+ * Whether the request reads the session (`get-session`). Called after
+ * `restorePath`, so the path is the one the browser asked for. The dev servers (`scripts/api-route.mjs`) mount the routes on `/api` and
  * leave the rest in `req.url`, so the mount is put back in front. The path is
  * Better Auth's default `basePath` with its endpoint; `getAuth` sets none.
  *
  * @param {import("node:http").IncomingMessage & { baseUrl?: string }} req
  */
-const isAnonymousSessionRead = (req) =>
+const isSessionRead = (req) =>
   req.method === "GET" &&
   new URL(`${req.baseUrl ?? ""}${req.url ?? "/"}`, "http://localhost")
-    .pathname === "/api/auth/get-session" &&
-  isKnownSignedOut(req) &&
-  !hasSessionDataCookie(req);
+    .pathname === "/api/auth/get-session";
 
 /**
- * Exported for tests only; `handler` below is the route.
+ * Whether the request is a session read Better Auth would answer with nobody
+ * without reading a row or setting a cookie: known signed out
+ * (`isKnownSignedOut`), with no session-data cookie for it to clear.
  *
- * @param {import("node:http").IncomingMessage} req
- * @param {import("node:http").ServerResponse} res
+ * @param {import("node:http").IncomingMessage & { baseUrl?: string }} req
  */
-async function handler(req, res) {
-  warnAboutMissingObservabilityIds();
-  restorePath(req);
-  // Every visitor's page reads the session, signed in or not. Answered here,
-  // a signed-out read never waits for the pool, which a cold function builds
-  // first (HOO-3067). Status, body and headers are Better Auth's own for the
-  // same read, which `auth-shortcut.test.mjs` compares.
-  if (isAnonymousSessionRead(req)) {
-    res.statusCode = 200;
-    res.setHeader("content-type", "application/json");
-    res.setHeader("cache-control", "no-store");
-    res.setHeader("pragma", "no-cache");
-    return res.end("null");
-  }
+const isAnonymousSessionRead = (req) =>
+  isSessionRead(req) && isKnownSignedOut(req) && !hasSessionDataCookie(req);
+
+/**
+ * Better Auth's answer, or a 503 where auth cannot be built or is not set up
+ *
+ * @param {{ getAuth: typeof getAuth }} deps
+ */
+const answerWith = (deps) => async (req, res) => {
   let auth;
   try {
-    auth = await getAuth();
+    auth = await deps.getAuth();
   } catch (e) {
     // The pool could not be built: the Cloud SQL gate refused, or the token
     // exchange or the connector failed. The cause is in the function log
@@ -123,6 +125,41 @@ async function handler(req, res) {
   }
 
   return toNodeHandler(auth)(req, res);
-}
+};
 
-export default withObservability("auth", handler);
+/**
+ * The route, with the auth builder injected so a test can hold it open.
+ *
+ * @param {{ getAuth: typeof getAuth }} deps
+ */
+export const authHandler = (deps) => async (req, res) => {
+  warnAboutMissingObservabilityIds();
+  restorePath(req);
+  // Every visitor's page reads the session, signed in or not. Answered here,
+  // a signed-out read never waits for the pool, which a cold function builds
+  // first (HOO-3067). Status, body and headers are Better Auth's own for the
+  // same read, which `auth-shortcut.test.mjs` compares.
+  if (isAnonymousSessionRead(req)) {
+    res.statusCode = 200;
+    res.setHeader("content-type", "application/json");
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("pragma", "no-cache");
+    return res.end("null");
+  }
+  const answer = answerWith(deps);
+  if (!isSessionRead(req)) return answer(req, res);
+
+  // Reported while it hangs: a function killed at its limit reports nothing
+  const slow = setTimeout(() => {
+    log.error(new Error(`session read unanswered after ${SLOW_READ_MS} ms`), {
+      report: true,
+    });
+  }, SLOW_READ_MS);
+  try {
+    return await answer(req, res);
+  } finally {
+    clearTimeout(slow);
+  }
+};
+
+export default withObservability("auth", authHandler({ getAuth }));
