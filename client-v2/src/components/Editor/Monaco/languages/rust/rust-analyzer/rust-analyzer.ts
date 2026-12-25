@@ -13,6 +13,7 @@ import {
 } from "../../../../../../utils";
 import { importTypes } from "../../common";
 import { crateLoadersWith, type CrateStatus } from "./crate-loads";
+import { heldTextWith } from "./held-text";
 import { PgAnalyzerStatus, trackStartWith } from "./status";
 import { callsWith, quietWhenDown } from "./worker-calls";
 
@@ -27,6 +28,9 @@ const cachedNames: Map<string, CrateStatus> = new Map();
 
 /** Rust Analyzer world state */
 let state: AsyncMethods<WorldState>;
+
+/** The text the analyzer holds; see `heldTextWith` */
+const heldText = heldTextWith((path, text) => state.update(path, text));
 
 /** Generated crates that load only as a dependency of another crate, such as proc macros */
 let transitiveCrates: string[] = [];
@@ -263,6 +267,7 @@ const loadLocalFiles = async () => {
   const files = Object.keys(PgExplorer.files)
     .filter((path) => path.endsWith(".rs"))
     .map((path) => [path, PgExplorer.getFileContent(path)]);
+  heldText.replaceFiles(files.map(([path]) => path));
   await state.loadLocalFiles(files);
 };
 
@@ -297,7 +302,7 @@ const update = async (model: monaco.editor.IModel) => {
   }
 
   if (model.isDisposed()) return;
-  const { diagnostics } = await state.update(model.uri.path, model.getValue());
+  const { diagnostics } = await heldText.send(model);
   if (model.isDisposed()) return;
   monaco.editor.setModelMarkers(model, LANGUAGE_ID, diagnostics);
 };
@@ -350,14 +355,19 @@ const registerQuietly = (register, provider) =>
 const registerProviders = (): Disposable => {
   const disposables = [
     registerQuietly(monaco.languages.registerHoverProvider, {
-      provideHover: async (_, pos) => {
-        return await state.hover(pos.lineNumber, pos.column);
+      provideHover: async (model, pos) => {
+        return await heldText.askAbout(model)(() =>
+          state.hover(pos.lineNumber, pos.column)
+        );
       },
     }),
 
     registerQuietly(monaco.languages.registerCodeLensProvider, {
       provideCodeLenses: async (model) => {
-        const codeLenses = await state.codeLenses();
+        const codeLenses = await heldText.askAbout(model)(() =>
+          state.codeLenses()
+        );
+        if (!codeLenses) return;
         return {
           lenses: codeLenses.map(({ range, command }) => {
             const position = {
@@ -385,10 +395,8 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerReferenceProvider, {
       provideReferences: async (model, pos, { includeDeclaration }) => {
-        const references = await state.references(
-          pos.lineNumber,
-          pos.column,
-          includeDeclaration
+        const references = await heldText.askAbout(model)(() =>
+          state.references(pos.lineNumber, pos.column, includeDeclaration)
         );
         if (references) {
           return references.map(({ range }) => ({ uri: model.uri, range }));
@@ -397,8 +405,9 @@ const registerProviders = (): Disposable => {
     }),
 
     registerQuietly(monaco.languages.registerInlayHintsProvider, {
-      provideInlayHints: async () => {
-        const hints = await state.inlayHints();
+      provideInlayHints: async (model) => {
+        const hints = await heldText.askAbout(model)(() => state.inlayHints());
+        if (!hints) return;
         return {
           hints: hints.map((hint) => {
             switch (hint.hintType) {
@@ -433,14 +442,18 @@ const registerProviders = (): Disposable => {
     }),
 
     registerQuietly(monaco.languages.registerDocumentHighlightProvider, {
-      provideDocumentHighlights: async (_, pos) => {
-        return await state.references(pos.lineNumber, pos.column, true);
+      provideDocumentHighlights: async (model, pos) => {
+        return await heldText.askAbout(model)(() =>
+          state.references(pos.lineNumber, pos.column, true)
+        );
       },
     }),
 
     registerQuietly(monaco.languages.registerRenameProvider, {
       provideRenameEdits: async (model, pos, newName) => {
-        const edits = await state.rename(pos.lineNumber, pos.column, newName);
+        const edits = await heldText.askAbout(model)(() =>
+          state.rename(pos.lineNumber, pos.column, newName)
+        );
         if (edits) {
           return {
             edits: edits.map((edit) => ({
@@ -450,64 +463,78 @@ const registerProviders = (): Disposable => {
           };
         }
       },
-      resolveRenameLocation: async (_, pos) => {
-        return state.prepareRename(pos.lineNumber, pos.column);
+      resolveRenameLocation: async (model, pos) => {
+        return await heldText.askAbout(model)(() =>
+          state.prepareRename(pos.lineNumber, pos.column)
+        );
       },
     }),
 
     registerQuietly(monaco.languages.registerCompletionItemProvider, {
       triggerCharacters: [".", ":", "="],
-      provideCompletionItems: async (_, pos) => {
-        const suggestions = await state.completions(pos.lineNumber, pos.column);
+      provideCompletionItems: async (model, pos) => {
+        const suggestions = await heldText.askAbout(model)(() =>
+          state.completions(pos.lineNumber, pos.column)
+        );
         if (suggestions) return { suggestions };
       },
     }),
 
     registerQuietly(monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: ["(", ","],
-      provideSignatureHelp: async (_, pos) => {
-        const value = await state.signatureHelp(pos.lineNumber, pos.column);
+      provideSignatureHelp: async (model, pos) => {
+        const value = await heldText.askAbout(model)(() =>
+          state.signatureHelp(pos.lineNumber, pos.column)
+        );
         if (value) return { value, dispose: () => {} };
       },
     }),
 
     registerQuietly(monaco.languages.registerDefinitionProvider, {
       provideDefinition: async (model, pos) => {
-        const list = await state.definition(pos.lineNumber, pos.column);
+        const list = await heldText.askAbout(model)(() =>
+          state.definition(pos.lineNumber, pos.column)
+        );
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
       },
     }),
 
     registerQuietly(monaco.languages.registerTypeDefinitionProvider, {
       provideTypeDefinition: async (model, pos) => {
-        const list = await state.typeDefinition(pos.lineNumber, pos.column);
+        const list = await heldText.askAbout(model)(() =>
+          state.typeDefinition(pos.lineNumber, pos.column)
+        );
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
       },
     }),
 
     registerQuietly(monaco.languages.registerImplementationProvider, {
       provideImplementation: async (model, pos) => {
-        const list = await state.goToImplementation(pos.lineNumber, pos.column);
+        const list = await heldText.askAbout(model)(() =>
+          state.goToImplementation(pos.lineNumber, pos.column)
+        );
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
       },
     }),
 
     registerQuietly(monaco.languages.registerDocumentSymbolProvider, {
-      provideDocumentSymbols: async () => {
-        return await state.documentSymbols();
+      provideDocumentSymbols: async (model) => {
+        return await heldText.askAbout(model)(() => state.documentSymbols());
       },
     }),
 
     registerQuietly(monaco.languages.registerOnTypeFormattingEditProvider, {
       autoFormatTriggerCharacters: [".", "="],
-      provideOnTypeFormattingEdits: async (_, pos, ch) => {
-        return await state.typeFormatting(pos.lineNumber, pos.column, ch);
+      provideOnTypeFormattingEdits: async (model, pos, ch) => {
+        return await heldText.askAbout(model)(() =>
+          state.typeFormatting(pos.lineNumber, pos.column, ch)
+        );
       },
     }),
 
     registerQuietly(monaco.languages.registerFoldingRangeProvider, {
-      provideFoldingRanges: async () => {
-        return await state.foldingRanges();
+      provideFoldingRanges: async (model) => {
+        return await heldText.askAbout(model)(() => state.foldingRanges());
       },
     }),
   ];
