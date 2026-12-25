@@ -1,5 +1,7 @@
 /** A session read the server is slow to answer is reported while it hangs (HOO-3212) */
 import assert from "node:assert/strict";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import {
@@ -40,6 +42,35 @@ const send = (path) => {
   return { finish };
 };
 
+/** Reads the session with auth built; `finish` lets Better Auth's handler answer */
+const readWithAuthBuilt = async () => {
+  const response = Promise.withResolvers();
+  const reached = Promise.withResolvers();
+  const auth = {
+    handler: () => {
+      reached.resolve();
+      return response.promise;
+    },
+  };
+  const req = Object.assign(new IncomingMessage(new Socket()), {
+    method: "GET",
+    url: "/api/auth/get-session",
+    headers: {
+      host: "localhost",
+      cookie: "__Secure-better-auth.session_token=abc",
+    },
+  });
+  const res = new ServerResponse(req);
+  const answered = handleWith({ getAuth: async () => auth })(req, res);
+  await reached.promise;
+  const finish = async () => {
+    response.resolve(Response.json({ user: { id: "u1" } }));
+    await answered;
+    return res;
+  };
+  return { finish };
+};
+
 const reported = () => entries.filter((entry) => entry.report);
 
 describe("client-v2-auth: The server is slow to answer a session read", () => {
@@ -56,9 +87,29 @@ describe("client-v2-auth: The server is slow to answer a session read", () => {
     );
     await request.finish();
   });
+
+  it("reports it when auth is built and the read itself hangs", async () => {
+    const request = await readWithAuthBuilt();
+
+    mock.timers.tick(7_999);
+    assert.deepEqual(reported(), []);
+    mock.timers.tick(1);
+
+    assert.equal(reported().length, 1);
+    await request.finish();
+  });
 });
 
-it("reports nothing once the read is answered", async () => {
+it("reports nothing once the read has succeeded", async () => {
+  const request = await readWithAuthBuilt();
+  const res = await request.finish();
+  mock.timers.tick(60_000);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(reported(), []);
+});
+
+it("reports nothing once the read has failed", async () => {
   const res = await send("get-session").finish();
   mock.timers.tick(60_000);
 
