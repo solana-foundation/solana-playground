@@ -29,7 +29,7 @@ const cachedNames: Map<string, CrateStatus> = new Map();
 /** Rust Analyzer world state */
 let state: AsyncMethods<WorldState>;
 
-/** The text the analyzer holds; see `heldTextWith` */
+/** Tracks which text the analyzer holds; see `heldTextWith` */
 const heldText = heldTextWith((path, text) => state.update(path, text));
 
 /** Generated crates that load only as a dependency of another crate, such as proc macros */
@@ -180,8 +180,9 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
     LANGUAGE_ID
   );
 
-  // Register providers at the end in order to avoid out of bound errors due to
-  // a possible mismatch between the LSP and the client files before initialization
+  // Registered last, once the workspace files are loaded. The editor's text
+  // still runs ahead of the analyzer's later on, so every provider asks through
+  // `heldText.askAbout`: a position past the analyzer's text is a panic
   const { dispose: disposeProviders } = registerProviders();
 
   stop = () => {

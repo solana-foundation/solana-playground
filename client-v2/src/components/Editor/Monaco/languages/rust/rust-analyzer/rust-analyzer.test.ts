@@ -72,6 +72,9 @@ vi.mock("../../../../../../utils", async () => {
   };
 });
 
+/** Every method the worker was called with */
+const calledMethods: string[] = [];
+
 /** The texts `references` was answered from */
 const answeredFrom: { path: string; text: string }[] = [];
 
@@ -91,6 +94,7 @@ class FakeWorker {
   terminate() {}
 
   postMessage({ id, method, args }: WorkerCall) {
+    calledMethods.push(method);
     const reply = this.answerWith(id)(method, args);
     queueMicrotask(() => this.onmessage?.({ data: reply }));
   }
@@ -110,7 +114,7 @@ class FakeWorker {
         return { id, kind: "result", result: { diagnostics: [] } };
       }
       if (method === "references") {
-        // Every text here is one line, so the column is the offset
+        // Every text here is one line, so the offset is `column - 1`
         const [, column] = args as [number, number];
         const text = this.files.get(this.openPath) ?? "";
         if (column - 1 > text.length) {
@@ -161,6 +165,7 @@ describe("initRustAnalyzer", () => {
     crateRequests.length = 0;
     explorer.createListeners.length = 0;
     answeredFrom.length = 0;
+    calledMethods.length = 0;
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -213,6 +218,29 @@ describe("initRustAnalyzer", () => {
 
     expect(getStatus()).toEqual({ kind: "ready" });
     expect(answeredFrom).toEqual([]);
+  });
+
+  // Each provider asks on its own, so one that skips `heldText` would panic alone
+  it("asks nothing from any provider about a file the analyzer was never given", async () => {
+    await startWith({ "/src/lib.rs": "mod a;" });
+    const model = modelOf("/src/new.rs", "fn a_much_longer_file() {}");
+    const methods = Array.from(providers).flatMap(([name, provider]) =>
+      Object.entries(provider)
+        .filter(([key]) => /^(provide|resolve)/.test(key))
+        .map(([key, ask]) => ({ name: `${name}.${key}`, ask }))
+    );
+    expect(methods.length).toBeGreaterThanOrEqual(providers.size);
+    calledMethods.length = 0;
+
+    const answers = await Promise.all(
+      methods.map(async ({ name, ask }) => ({
+        name,
+        answer: await ask(model, { lineNumber: 1, column: 20 }, {}),
+      }))
+    );
+
+    expect(answers.filter(({ answer }) => answer !== undefined)).toEqual([]);
+    expect(calledMethods).toEqual([]);
   });
 
   it("answers from unsaved text after a new file reloads the saved ones", async () => {
