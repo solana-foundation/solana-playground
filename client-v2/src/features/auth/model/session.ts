@@ -232,6 +232,9 @@ const ANSWERS = new Set([401, 404]);
  */
 const MAX_KEPT_REFUSALS = 3;
 
+/** One route's run of 401s after which the session read still found the user */
+type KeptRefusals = { route: string; refusals: number };
+
 /**
  * Whether a sync route's answer may come from before it looked the user up, so
  * it does not show that the route accepts them: a cross-origin refusal, a rate
@@ -491,7 +494,7 @@ export class PgSession {
   }
 
   /**
-   * Read the session after `route` refused its user, and count the refusals
+   * Read the session after routes refused its user, and count the refusals
    * after which the read still found them. One can be innocent: another tab
    * signing in between, or a failed lookup the server reports itself. Several
    * in a row mean sync has stopped for a signed-in user, which nothing else
@@ -499,31 +502,38 @@ export class PgSession {
    * count: a 401 behind a session read that answers 403, 404, 429 or a page
    * is only warned of, here and in `_read`.
    */
-  private static async _readRefused(route: string) {
-    const refused = PgSession._user?.id;
+  private static async _readRefused(refused: Set<KeptRefusals>) {
     await PgSession.refresh();
     if (PgSession._hasLastReadFailed) return;
-    if (!refused || PgSession._user?.id !== refused) return;
-    const refusals = (PgSession._keptRefusals.get(route) ?? 0) + 1;
-    PgSession._keptRefusals.set(route, refusals);
-    if (refusals !== MAX_KEPT_REFUSALS) return;
-    log.error(new Error("a route keeps refusing a signed-in user"), {
-      report: true,
-      context: { route, refusals },
-    });
+    for (const kept of refused) {
+      // An accepted answer or another user, during the read, ended this run
+      if (PgSession._keptRefusals.get(kept.route) !== kept) continue;
+      kept.refusals += 1;
+      if (kept.refusals !== MAX_KEPT_REFUSALS) continue;
+      log.error(new Error("a route keeps refusing a signed-in user"), {
+        report: true,
+        context: { ...kept },
+      });
+    }
   }
 
   private static _readAfterCurrent(route: string) {
+    const kept = PgSession._keptRefusals.get(route) ?? { route, refusals: 0 };
+    PgSession._keptRefusals.set(route, kept);
     if (!PgSession._reading) {
-      void PgSession._readRefused(route);
+      void PgSession._readRefused(new Set([kept]));
       return;
     }
-    if (PgSession._isReadQueued) return;
-    PgSession._isReadQueued = true;
+    if (PgSession._queuedRefusals) {
+      PgSession._queuedRefusals.add(kept);
+      return;
+    }
+    const queued = new Set([kept]);
+    PgSession._queuedRefusals = queued;
     void PgSession._reading.then(() => {
-      PgSession._isReadQueued = false;
+      PgSession._queuedRefusals = undefined;
       if (PgSession._user && !PgSession._ending) {
-        void PgSession._readRefused(route);
+        void PgSession._readRefused(queued);
       }
     });
   }
@@ -1175,7 +1185,7 @@ export class PgSession {
     PgSession._user = undefined;
     PgSession._expiredUser = undefined;
     PgSession._isResuming = false;
-    PgSession._isReadQueued = false;
+    PgSession._queuedRefusals = undefined;
     PgSession._keptRefusals.clear();
     PgSession._hasLastReadFailed = false;
     isRememberedUserUnwritten = false;
@@ -1209,9 +1219,10 @@ export class PgSession {
   private static _user: SessionUser | undefined;
   private static _expiredUser: SessionUser | undefined;
   private static _isResuming = false;
-  private static _isReadQueued = false;
+  /** The refusals waiting for the read that follows the one under way */
+  private static _queuedRefusals: Set<KeptRefusals> | undefined;
   /** Per route, the 401s in a row after which the read still found the user */
-  private static readonly _keptRefusals = new Map<string, number>();
+  private static readonly _keptRefusals = new Map<string, KeptRefusals>();
   /** `_readState` stays `answered` after a later read fails; this does not */
   private static _hasLastReadFailed = false;
   private static _signingInFrom: SignInOrigin | undefined;
@@ -2265,6 +2276,62 @@ if (import.meta.vitest) {
               expect(reported()).toEqual([]);
             }
           );
+
+          it("counts every route refused while a read is queued", async () => {
+            const { ask, reported } = await readKeepsUser({
+              "/api/projects": 401,
+              "/api/conversations": 401,
+            });
+
+            // The first starts a read, the second queues one, the third joins it
+            await Promise.all([
+              PgSession.fetchAuthed("/api/projects", {}),
+              PgSession.fetchAuthed("/api/projects", {}),
+              PgSession.fetchAuthed("/api/conversations", {}),
+            ]);
+            await new Promise((resolve) => setTimeout(resolve));
+            await ask("/api/conversations");
+            await ask("/api/conversations");
+
+            expect(reported()).toEqual([
+              expect.objectContaining({
+                context: { route: "/api/conversations", refusals: 3 },
+              }),
+            ]);
+          });
+
+          it("drops a refusal the route followed with an accepted answer during the read", async () => {
+            const { ask, reported } = await readKeepsUser({
+              "/api/projects": 401,
+            });
+            let finishRead: () => void = () => undefined;
+            const slow = new Promise<void>((resolve) => {
+              finishRead = resolve;
+            });
+            const answers = [401, 200];
+            vi.mocked(globalThis.fetch).mockImplementation((async (
+              url: string
+            ) => {
+              if (url === "/api/auth/get-session") {
+                await slow;
+                return { ok: true, json: async () => ({ user: ADA }) };
+              }
+              const status = answers.shift() ?? 401;
+              return { ok: status < 400, status };
+            }) as unknown as typeof fetch);
+
+            await PgSession.fetchAuthed("/api/projects", {});
+            await PgSession.fetchAuthed("/api/projects", {});
+            finishRead();
+            await PgSession.whenRead();
+            await new Promise((resolve) => setTimeout(resolve));
+            await ask("/api/projects");
+            await ask("/api/projects");
+            expect(reported()).toEqual([]);
+
+            await ask("/api/projects");
+            expect(reported()).toHaveLength(1);
+          });
 
           it("counts each route on its own", async () => {
             const { ask, reported } = await readKeepsUser({
