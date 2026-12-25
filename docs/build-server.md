@@ -46,8 +46,9 @@ the production origins in it for a server without keys.
 | Vercel, Production | `PG_BUILD_SERVER_URL` | The build server's `https://` origin, no trailing slash |
 | Vercel, Production | `PG_BUILD_SERVER_API_KEY` | This deployment's entry of the build server's `PG_API_KEYS` |
 | The build server's environment | `PG_API_KEYS` | A comma-separated list of keys, one per client of the server. It lives in the Secret Manager secret that `KEYS_SECRET` in [cicd.yml](../.github/workflows/cicd.yml) names, in the server's project, never in `app.yaml`; each **Server: deploy** run passes it to the new version ([server-release.md](server-release.md#the-servers-api-keys) has the setup commands). Generate each key with `openssl rand -hex 32`, so every key has one length and holds no space or comma. `PG_BUILD_SERVER_API_KEY` is one entry. Set, the server answers `401` to `/build`, `/deploy` and `/unstable/*` unless `x-api-key` matches an entry, so only a client holding a key gets in. Removing an entry, then deploying and releasing the server, revokes that client alone: the server reads its keys once, at start. After a change, check each client's key with the `curl` of [D-9](testing.md#d-9-the-server-builds-a-program-without-a-client): a listed key passes, a removed one gets `401`. `PG_API_KEY`, a single key, is read only while `PG_API_KEYS` holds no key: once the list is set, the old key stops working unless it is also an entry, so put the Playground's key in the list and unset `PG_API_KEY` after the move. Either variable set without a key, or with a key holding a space or a character outside visible ASCII, stops the server at start. Both unset, those routes stay open and the server logs an error at start, the one level App Engine prints without `RUST_LOG`. Set `PG_BUILD_SERVER_API_KEY` on Vercel first: a key on the server alone refuses every build, while a key Vercel sends to a server without one is ignored |
-| The build server's environment | `PG_CLIENT_URLS` | The production origins, `https://<VERCEL_APP_DOMAIN>` and `https://<CUSTOM_DOMAIN>`. Production's own builds go through `/api/build-server` and do not need it. A user who picks the build server directly in Settings needs it, and only while the server holds no `PG_API_KEYS`; with keys set, such a call gets `401` |
-| GitHub, `solana-foundation/solana-playground` → Settings → Secrets and variables → Actions → Repository variables | `GCP_WORKLOAD_IDENTITY_PROVIDER` | The full resource name of the server's Workload Identity provider. Set, the server's deploys and releases sign in to GCP through OIDC; empty, through the `GCP_KEY` secret. The secrets `GCP_KEY`, `SERVICE_ACCOUNT` and `PROJECT_ID` already exist there |
+| The build server's environment | `PG_CLIENT_URLS` | The production origins, `https://<VERCEL_APP_DOMAIN>` and `https://<CUSTOM_DOMAIN>`. It is set in `server/app.yaml`, so a change takes a commit, a deploy and a release. Production's own builds go through `/api/build-server` and do not need it. A user who picks the build server directly in Settings needs it, and only while the server holds no `PG_API_KEYS`; with keys set, such a call gets `401` |
+| GitHub, `solana-foundation/solana-playground` → Settings → Secrets and variables → Actions → Repository variables | `BUILD_SERVER_API_KEYS_SECRET` | Optional: the name of the Secret Manager secret that holds `PG_API_KEYS`, when it is not `PG_API_KEYS` |
+| The same page | `GCP_WORKLOAD_IDENTITY_PROVIDER` | The full resource name of the server's Workload Identity provider. Set, the server's deploys and releases sign in to GCP through OIDC; empty, through the `GCP_KEY` secret. The secrets `GCP_KEY`, `SERVICE_ACCOUNT` and `PROJECT_ID` already exist there |
 
 The production runbook says in which of its steps each Vercel value is set and who sets the server's side.
 
@@ -214,8 +215,10 @@ In one shell:
 3. **The next release.** After the next tagged commit on `master`, the **Server: deploy** run's annotations say
    `GCP sign-in: Workload Identity Federation` and the new version appears, parked, in the version list. The deploy
    step finishes only once the new instances pass App Engine's health check, so a green run also proves the runtime
-   account's roles. Move traffic to it as [Server release](server-release.md#going-live-and-rolling-back) says, then build
-   a program in the client: the build log shows no error.
+   account's roles. It does not prove the version has API keys: read that in the run's summary, and do not release a
+   version without them ([The server's API keys](server-release.md#the-servers-api-keys)). Move traffic to it as
+   [Server release](server-release.md#going-live-and-rolling-back) says, then build a program in the client: the build
+   log shows no error.
 4. **No route to `solpg`**, when `<SERVER_PROJECT_ID>` is `<PROJECT_ID>`: this lists nothing, for the deploy and
    the runtime account alike.
 

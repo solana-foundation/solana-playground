@@ -102,7 +102,8 @@ Run the steps in order. Three gates hold throughout:
 ## Production environment
 
 Every variable production reads, from `src/shared/config/server-env.mjs`, `src/shared/config/client-env.ts`,
-`scripts/check-agent-env.mjs` and the build scripts. Set each in `<DOPPLER_CONFIG>`, never in Vercel by hand:
+`scripts/check-agent-env.mjs` and the build scripts, except the log drain's, which are in
+[Grafana log drain](grafana-log-drain.md). Set each in `<DOPPLER_CONFIG>`, never in Vercel by hand:
 Doppler is the source, and its sync writes Vercel's **Production** environment. "In Doppler" is the secret's
 visibility there. The sync's type is **Dynamic**, so an **Unmasked** secret reaches Vercel as a Config variable and a
 **Masked** one as a Secret, whose value cannot be read back and which a local build pulls as empty. That is why the
@@ -578,8 +579,8 @@ Vercel stops giving the production domain to new production deployments until yo
 ### Releasing the build server
 
 A tagged commit on `master` parks a new `playground-server` version with no traffic; **Actions → Server: release**
-moves traffic to it or rolls back. [Server release](../../docs/server-release.md) says how. Do not release a version
-whose **Server: deploy** summary says it has no API keys
+moves traffic to it or rolls back. [Server release](../../docs/server-release.md) says how. Do not release, or roll
+back to, a version whose **Server: deploy** summary says it has no API keys
 ([The server's API keys](../../docs/server-release.md#the-servers-api-keys)). A rollback returns the server's code, not
 its data, and brings back the API keys that version was deployed with, or none. The client rolls back separately, in
 Vercel ([Deploying production](#deploying-production)).

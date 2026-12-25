@@ -40,7 +40,8 @@ has never been run end to end as one pass ([Known gaps](#known-gaps)).
    production the runbook's steps 1 to 6.
 2. **Production env vars**, scoped to Production. Production's values are set in Doppler, whose sync writes Vercel's Production environment; a value set in Vercel by hand is overwritten by the next sync. The runbook's
    [Production environment](production-runbook.md#production-environment)
-   lists every one; those of this guide are in
+   lists every one but the log drain's, which are in
+   [Grafana log drain](grafana-log-drain.md); those of this guide are in
    [Assistant default backend](#assistant-default-backend) and
    [Conversation and project sync](#conversation-and-project-sync):
    - `DB_PROVIDER=cloud-sql`, with the `CLOUD_SQL_*` and `GCP_*` variables
@@ -330,6 +331,7 @@ Every `REACT_APP_*` variable a build sees is public: every visitor can read it i
 | `REACT_APP_SENTRY_TRACES_SAMPLE_RATE` | optional: the share of page loads and navigations Sentry traces, `0` to `1`; unset or empty, all of them, and `0` turns tracing off; anything other than a decimal from 0 to 1 fails the build |
 | `REACT_APP_GA_MEASUREMENT_ID` | the GA4 id |
 | `REACT_APP_LOG_LEVEL` | the console log level |
+| `REACT_APP_WALLET_KEY_ORIGIN`, `REACT_APP_WALLET_APP_ORIGIN` | the origin of the built-in wallet's key page, and the app origin that page answers; production leaves both unset, which keeps the keys in the app's own page |
 | `REACT_APP_VERCEL_GIT_COMMIT_SHA`, `REACT_APP_VERCEL_ENV` | set by `scripts/vercel-build.sh`, which also unsets `REACT_APP_VERCEL_OBSERVABILITY_CLIENT_CONFIG`, added by Vercel for `@vercel/analytics` and `@vercel/speed-insights`, which the client does not install; never set them in the project |
 
 Every other variable stays on the server, read by `api/*.mjs` through `src/shared/config/server-env.mjs` and the build scripts. Mark a credential **Sensitive** in Vercel unless a local build or `migrate-production-db` reads it: a pull holds a Sensitive variable as empty, so `SENTRY_AUTH_TOKEN` and the database variables stay readable, or the local production build and the migration fail (runbook, step 1).
@@ -427,8 +429,8 @@ the body or calls the upstream:
 | --- | --- |
 | `403` | The `Origin` header names another site (`isAllowedOrigin`, as the sync routes use) |
 | `503` | Sign-in is not configured: `SIGN_IN_ENV` in `src/features/auth/config.mjs` names the variables, all listed under [Conversation and project sync](#conversation-and-project-sync) |
-| `503` | The session lookup failed, a database or Better Auth outage; logged as `auth: session lookup failed` |
-| `401` | No Better Auth session |
+| `503` | The request carries a session cookie and its lookup failed, a database or Better Auth outage; logged as `auth: session lookup failed` |
+| `401` | No Better Auth session. A request without a session cookie gets this with no lookup, during an outage too |
 
 The `403` compares against `deploymentOrigins()`, as on the sync routes:
 `AUTH_BASE_URL` where it is set, otherwise both of a preview's hostnames (see
