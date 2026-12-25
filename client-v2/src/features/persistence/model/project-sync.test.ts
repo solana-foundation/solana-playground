@@ -410,35 +410,39 @@ describe("PgProjectSync", () => {
       expect(logged.entries.filter((e) => e.report)).toEqual([]);
     };
 
-    it("client-v2-logging: The project list answers 401", () =>
-      expectWarnedOnly(() => PgProjectSync.list(), "list projects"));
+    describe("client-v2-logging: The project list answers 401", () => {
+      it("warns, reports nothing, and has the session read again", () =>
+        expectWarnedOnly(() => PgProjectSync.list(), "list projects"));
+    });
 
-    it("client-v2-logging: A route keeps refusing a signed-in user", async () => {
-      stubFetch((url: string) => {
-        if (url === "/api/sync") return Promise.resolve(okProbe);
-        if (url === "/api/auth/get-session") {
-          return Promise.resolve({
-            ok: true,
-            json: async () => ({ user: { id: "u1" } }),
-          });
+    describe("client-v2-logging: A route keeps refusing a signed-in user", () => {
+      it("reports it once, naming the route", async () => {
+        stubFetch((url: string) => {
+          if (url === "/api/sync") return Promise.resolve(okProbe);
+          if (url === "/api/auth/get-session") {
+            return Promise.resolve({
+              ok: true,
+              json: async () => ({ user: { id: "u1" } }),
+            });
+          }
+          return Promise.resolve({ ok: false, status: 401 });
+        });
+        await signedIn();
+
+        for (let i = 0; i < 5; i++) {
+          await PgProjectSync.list();
+          // The read the refusal started, before the next request
+          await PgSession.refresh();
         }
-        return Promise.resolve({ ok: false, status: 401 });
+
+        expect(PgSession.get()?.id).toBe("u1");
+        expect(logged.entries.filter((e) => e.report)).toEqual([
+          expect.objectContaining({
+            ns: "auth:session",
+            context: { route: "/api/projects", refusals: 3 },
+          }),
+        ]);
       });
-      await signedIn();
-
-      for (let i = 0; i < 5; i++) {
-        await PgProjectSync.list();
-        // The read the refusal started, before the next request
-        await PgSession.refresh();
-      }
-
-      expect(PgSession.get()?.id).toBe("u1");
-      expect(logged.entries.filter((e) => e.report)).toEqual([
-        expect.objectContaining({
-          ns: "auth:session",
-          context: { route: "/api/projects", refusals: 3 },
-        }),
-      ]);
     });
 
     const requests: [string, () => Promise<unknown>][] = [

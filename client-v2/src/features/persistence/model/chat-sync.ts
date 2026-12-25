@@ -1984,9 +1984,12 @@ if (import.meta.vitest) {
     describe("handing conversations over at account deletion", () => {
       let getFailures: typeof import("./diagnostics").getFailures;
       let clearFailures: typeof import("./diagnostics").clearFailures;
+      let logger: typeof import("@/shared/lib/logger");
       beforeAll(async () => {
         ({ clearFailures, getFailures } = await import("./diagnostics"));
+        logger = await import("@/shared/lib/logger");
       });
+      afterEach(() => logger.resetLogger());
       // The list is capped, and these tests compare its length
       beforeEach(() => clearFailures());
 
@@ -2107,13 +2110,12 @@ if (import.meta.vitest) {
             Promise.resolve({ ok: false, status, json: async () => ({}) })
           );
           const failures = getFailures().length;
-          const logger = await import("@/shared/lib/logger");
+          // Drops what earlier tests left for the first provider to replay
           logger.resetLogger();
           const logged = logger.memoryProvider();
           logger.initLogger({ providers: [logged] });
 
           const handed = await PgChatSync.syncedThreads();
-          logger.resetLogger();
 
           expect(handed).toEqual({ handedOver: [], complete: false });
           expect(getFailures().slice(failures)).toEqual([
