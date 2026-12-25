@@ -175,8 +175,9 @@ Asked to build something in the client, look in `openspec/changes/` first.
   exactly, so a regenerated lock cannot move it.
 - **`wasm/rust-analyzer` converts columns between UTF-16 and UTF-8, which an
   upstream sync must keep.** Monaco counts UTF-16 units and the analyzer UTF-8
-  bytes; without `get_offset` (`src/utils.rs`) and `text_range`
-  (`src/to_proto.rs`), a cursor after an emoji panics the analyzer. Its
+  bytes. Without `get_offset` (`src/utils.rs`), a cursor after an emoji can
+  panic the analyzer; without the same step in `text_range`
+  (`src/to_proto.rs`), highlights and edits land in the wrong columns. Its
   `wasm-bindgen-rayon` is a `wasm32`-only dependency so that `cargo test` runs
   on the host; `.cargo/config` makes it need `--target <host triple>`.
 - **`wasm/` also carries the built-in wallet's CLI signing, which an upstream

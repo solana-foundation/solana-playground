@@ -904,8 +904,8 @@ mod tests {
 
     // SOLANA-PLAYGROUND-5A: a UTF-16 column read as a UTF-8 one falls inside the emoji
     #[test]
-    fn completes_after_an_emoji_on_the_line() {
-        let text = "fn main() { let s = \"🎉\"; s }\n";
+    fn completions_after_an_emoji_do_not_panic() {
+        let text = "fn main() { let s = \"\u{1F389}\"; s }\n";
         let before_quote = &text[..text.find("\";").unwrap()];
         let column = before_quote.encode_utf16().count() as u32 + 1;
 
