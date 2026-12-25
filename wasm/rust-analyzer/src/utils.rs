@@ -50,7 +50,8 @@ pub fn get_enabled_features(manifest: &Manifest) -> Vec<String> {
 
 /// Get the offset of a Monaco position: one-based, with the column in UTF-16 code units.
 ///
-/// Returns `None` for a line past the end of the text.
+/// Returns `None` for a line past the end of the text. A column past the end of its line is not
+/// checked.
 pub fn get_offset(
     line_number: u32,
     column: u32,
@@ -63,6 +64,10 @@ pub fn get_offset(
 }
 
 /// Get the file position of a Monaco position, see [get_offset].
+///
+/// # Panics
+///
+/// Panics for a line past the end of the text.
 pub fn get_file_position(
     line_number: u32,
     column: u32,
@@ -112,18 +117,30 @@ mod tests {
     }
 
     #[test]
+    fn has_no_offset_for_a_line_past_the_end() {
+        let (analysis, file_id) = Analysis::from_single_file(TEXT.into());
+        let line_index = analysis.file_line_index(file_id).unwrap();
+
+        assert_eq!(get_offset(99, 1, &line_index), None);
+    }
+
+    #[test]
     fn writes_the_range_in_utf16() {
         let (analysis, file_id) = Analysis::from_single_file(TEXT.into());
         let line_index = analysis.file_line_index(file_id).unwrap();
 
-        let start = TextSize::from(TEXT.find("s.").unwrap() as u32);
-        let range = to_proto::text_range(
-            ide::TextRange::new(start, start + TextSize::of("s.")),
-            &line_index,
-        );
+        // From before the non-ASCII text to after it, so the two ends shift differently
+        let start = TextSize::from(TEXT.find("é").unwrap() as u32);
+        let end = TextSize::from(TEXT.find("s.").unwrap() as u32);
+        let range = to_proto::text_range(ide::TextRange::new(start, end), &line_index);
 
-        let column = monaco_column("s.");
-        assert_eq!((range.start_line_number, range.start_column), (2, column));
-        assert_eq!((range.end_line_number, range.end_column), (2, column + 2));
+        assert_eq!(
+            (range.start_line_number, range.start_column),
+            (2, monaco_column("é"))
+        );
+        assert_eq!(
+            (range.end_line_number, range.end_column),
+            (2, monaco_column("s."))
+        );
     }
 }
