@@ -6,7 +6,7 @@ import {
 import { Button } from "@/shared/ui/button";
 
 export interface BaseStorageLostToastProps {
-  /** Why the files database was refused, which the message names */
+  /** Why nothing is saved, which the message names */
   cause: StorageLostCause;
   /** Whether someone is signed in: the account then keeps what last synced */
   isSignedIn: boolean;
@@ -15,7 +15,8 @@ export interface BaseStorageLostToastProps {
 }
 
 /**
- * The notice that the page's files database is gone (HOO-3087), drawn from
+ * The notice that the page's files are not saved, their database gone
+ * (HOO-3087) or out of room (HOO-3109), drawn from
  * its props alone; `StorageLostToast` connects the session.
  */
 const BaseStorageLostToast = ({

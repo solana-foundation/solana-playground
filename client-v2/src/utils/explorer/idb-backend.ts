@@ -1,9 +1,13 @@
 import { uuid } from "@/shared/lib/ids";
 import {
   isConnectionLost,
+  isOpenRefused,
+  isStorageFull,
   isStorageLost,
   limitOpenWith,
   namedError,
+  openDatabase,
+  storageLostCauseOf,
   storageLostErrorFor,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
@@ -117,7 +121,7 @@ const refuseDeleted: OnMissing = (request) =>
   );
 
 /** Open `dbName`, doing `onMissing` when it finds no database */
-const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
+const openFilesDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
   new Promise<IDBDatabase>((resolve, reject) => {
     let isSettled = false;
     const fail = (error: unknown) => {
@@ -125,8 +129,14 @@ const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
       isSettled = true;
       reject(error);
     };
-    const request = indexedDB.open(dbName);
+    const request = openDatabase(dbName);
+    // Why creating the store failed: the open itself says only `AbortError`
+    let upgradeError: DOMException | undefined;
     request.onupgradeneeded = () => {
+      const upgrade = request.transaction;
+      upgrade?.addEventListener("abort", () => {
+        upgradeError = upgrade.error ?? undefined;
+      });
       const refusal = onMissing(request);
       if (!refusal) return;
       fail(refusal);
@@ -139,8 +149,10 @@ const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
       isSettled = true;
       resolve(request.result);
     };
-    request.onerror = () =>
-      fail(request.error ?? new Error(`Opening ${dbName} failed`));
+    request.onerror = () => {
+      const error = request.error ?? new Error(`Opening ${dbName} failed`);
+      fail(upgradeError ? withCause(error, upgradeError) : error);
+    };
     request.onblocked = () => fail(new Error(`Opening ${dbName} is blocked`));
   });
 
@@ -174,7 +186,8 @@ const transactWith =
  * a reload, so those wait as long as the open takes; a slow disk must not
  * turn a late open into a lost filesystem (Sentry SOLANA-PLAYGROUND-2T). A
  * failed file request fails only itself, so it waits `REOPEN_TIMEOUT_MS`,
- * which also keeps a stalled browser from holding it forever.
+ * which also keeps a stalled browser from holding it forever, except while a
+ * full disk's files move to memory, which every request waits for.
  */
 type OpenWait = "limited" | "unlimited";
 
@@ -299,6 +312,24 @@ class ReopeningIdbBackend implements IdbBackend {
     );
   }
 
+  /**
+   * Everything in the store, read in one transaction, so its parts agree.
+   * Waits for the open however long it takes: a tree save can depend on it
+   * (`OpenWait`).
+   */
+  async readAll(): Promise<Map<IDBValidKey, unknown>> {
+    let keys: IDBRequest<IDBValidKey[]> | undefined;
+    const values = await this._run<unknown[]>({
+      makeRequest: (store) => {
+        keys = store.getAllKeys();
+        return store.getAll();
+      },
+      mode: "readonly",
+      wait: "unlimited",
+    });
+    return new Map(keys?.result.map((key, index) => [key, values[index]]));
+  }
+
   private _read<T>(key: IDBValidKey) {
     return this._inOrder<T>(key, {
       makeRequest: (store) => store.get(key),
@@ -339,14 +370,28 @@ class ReopeningIdbBackend implements IdbBackend {
    * again, and an open that timed out is still pending for the next request,
    * so none is retried. A refusal of a database that is no longer the page's
    * tells the page (`noticeStorageLost`, which reports the first and shows
-   * the notice again at most once a minute) before it rejects.
+   * the notice again at most once a minute) before it rejects. So does a
+   * full disk or quota, named `DatabaseFullError` with the browser's error as
+   * its cause (HOO-3109), and so does a database not written because it has no
+   * marker (`unverified`), when lack of room closed the last connection: it
+   * may still be read, so its files can move to memory. One deleted or
+   * replaced keeps its own name, whatever failed first.
    */
   private async _run<T>(step: Step<T>) {
     try {
       return await this._runOnce(step);
     } catch (error) {
-      if (isStorageLost(error)) noticeStorageLost(error);
-      throw error;
+      const cause = storageLostCauseOf(error);
+      const isReadable = cause === undefined || cause === "unverified";
+      const failure =
+        isReadable && isStorageFull(error)
+          ? withCause(
+              storageLostErrorFor("full")(`No room left for ${this._dbName}`),
+              error
+            )
+          : error;
+      if (isStorageLost(failure)) noticeStorageLost(failure);
+      throw failure;
     }
   }
 
@@ -404,8 +449,8 @@ class ReopeningIdbBackend implements IdbBackend {
     // Never time-limited here: a request that stops waiting leaves the open
     // to the requests after it (`limitOpenWith` in `_attempt`)
     const opening = identity
-      ? openDatabaseWith(refuseDeleted)(this._dbName)
-      : openDatabaseWith(createStore(this._storeName))(this._dbName);
+      ? openFilesDatabaseWith(refuseDeleted)(this._dbName)
+      : openFilesDatabaseWith(createStore(this._storeName))(this._dbName);
     this._unansweredOpens += 1;
     const answered = () => {
       this._unansweredOpens -= 1;
@@ -456,7 +501,13 @@ class ReopeningIdbBackend implements IdbBackend {
           message: (error as { message?: unknown }).message,
         },
       });
-      return transactWith(readMarker, "readonly")(db, this._storeName);
+      try {
+        return await transactWith(readMarker, "readonly")(db, this._storeName);
+      } catch (readError) {
+        // No space can close the connection too, and the read then fails for
+        // that alone: keep what the write failed with
+        throw withCause(readError, error);
+      }
     }
   }
 
@@ -582,6 +633,260 @@ class ReopeningIdbBackend implements IdbBackend {
   }
 }
 
-/** The backend for the object store `storeName` of the database `dbName` */
+/**
+ * The files kept in this page's memory, for a browser that refuses
+ * IndexedDB or has no room left for it, starting from `_values`. Values are
+ * cloned in and out, as IndexedDB does: lightning-fs goes on changing the tree
+ * it saved.
+ */
+class MemoryBackend implements IdbBackend {
+  constructor(private readonly _values: Map<IDBValidKey, unknown>) {}
+
+  async saveSuperblock(superblock: unknown) {
+    this._put(SUPERBLOCK_KEY, superblock);
+  }
+
+  async loadSuperblock() {
+    return this._get(SUPERBLOCK_KEY);
+  }
+
+  async readFile(inode: number) {
+    return this._get(inode) as Uint8Array | undefined;
+  }
+
+  async writeFile(inode: number, data: Uint8Array) {
+    this._put(inode, data);
+  }
+
+  async unlink(inode: number) {
+    this._values.delete(inode);
+  }
+
+  async wipe() {
+    this._values.clear();
+  }
+
+  async close() {}
+
+  isOpenPending() {
+    return false;
+  }
+
+  private _put(key: IDBValidKey, value: unknown) {
+    this._values.set(key, structuredClone(value));
+  }
+
+  private _get(key: IDBValidKey) {
+    const value = this._values.get(key);
+    return value === undefined ? undefined : structuredClone(value);
+  }
+}
+
+/** A request on whichever backend holds the files */
+type BackendRequest<T> = (backend: IdbBackend) => Promise<T>;
+
+/**
+ * `primary`, until it cannot serve this page; then the files are kept in
+ * memory for the rest of the page's life, so the page still works, and
+ * nothing more is saved. That happens in two ways:
+ *
+ * - The browser refuses the database (`isOpenRefused`), or a request fails
+ *   for lack of room, before any request succeeded: memory starts empty, and
+ *   the files a full disk holds stay on it, unread.
+ * - There is no room left once the database has served a request
+ *   (HOO-3109): memory starts from a copy of everything in it. Left on
+ *   `primary`, lightning-fs would fail every later call, reads included, as
+ *   soon as it could not save its tree on going idle. The copy is whole, never
+ *   read through to the disk later: another tab goes on changing the files
+ *   there, and sync acting on half of each tab's files could remove one from
+ *   the account. When the copy cannot be read, the request fails.
+ *
+ * A refusal once the database has served a request never moves to memory: the
+ * files are on disk, and memory would start from none of them.
+ *
+ * On a full disk the user is told by `primary` (`noticeStorageLost`), and
+ * again on later writes, which no longer fail. Of a refused database only the
+ * console says so, here and once at startup (`index.tsx`, since a browser that
+ * blocks IndexedDB this way blocks `localStorage` too); telling the user on
+ * screen is a separate change.
+ */
+class FallingBackIdbBackend implements IdbBackend {
+  private _memory?: MemoryBackend;
+  /** The copy of `primary` into memory under way; whether it succeeded */
+  private _moving?: Promise<boolean>;
+  /** The failure for lack of room that moved the files to memory */
+  private _noRoom?: unknown;
+  /** Whether a request through `primary` has succeeded, so its files are on disk */
+  private _hasServed = false;
+  /** Requests `primary` has not answered, which a copy of it waits for */
+  private readonly _unanswered = new Set<Promise<unknown>>();
+  /** The newest write of each key, so an older one is not run again over it */
+  private readonly _newestWrite = new Map<IDBValidKey, BackendRequest<void>>();
+  /** The newest writes that failed on `primary`, which memory starts with */
+  private readonly _failedWrites = new Map<IDBValidKey, BackendRequest<void>>();
+
+  constructor(
+    private readonly _primary: ReopeningIdbBackend,
+    private readonly _dbName: string
+  ) {}
+
+  saveSuperblock(superblock: unknown) {
+    return this._write(SUPERBLOCK_KEY, (backend) =>
+      backend.saveSuperblock(superblock)
+    );
+  }
+
+  loadSuperblock() {
+    return this._read((backend) => backend.loadSuperblock());
+  }
+
+  readFile(inode: number) {
+    return this._read((backend) => backend.readFile(inode));
+  }
+
+  writeFile(inode: number, data: Uint8Array) {
+    // The first failure told the user; the ones that followed would have
+    // shown a closed notice again, and in memory none follows
+    if (this._noRoom) noticeStorageLost(this._noRoom);
+    return this._write(inode, (backend) => backend.writeFile(inode, data));
+  }
+
+  unlink(inode: number) {
+    return this._write(inode, (backend) => backend.unlink(inode));
+  }
+
+  wipe() {
+    return this._run((backend) => backend.wipe());
+  }
+
+  close() {
+    return (this._memory ?? this._primary).close();
+  }
+
+  isOpenPending() {
+    return (this._memory ?? this._primary).isOpenPending();
+  }
+
+  /** Run a write, skipped in memory when a newer one to `key` was made meanwhile */
+  private async _write(key: IDBValidKey, request: BackendRequest<void>) {
+    this._newestWrite.set(key, request);
+    const isNewest = () => this._newestWrite.get(key) === request;
+    try {
+      await this._runOr(request, {
+        onFailed: () => {
+          if (isNewest()) this._failedWrites.set(key, request);
+        },
+        inMemory: async (memory) => {
+          if (isNewest()) await request(memory);
+        },
+      });
+    } finally {
+      if (isNewest()) this._newestWrite.delete(key);
+      if (this._failedWrites.get(key) === request) {
+        this._failedWrites.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Run a read, again in memory when the files moved there meanwhile: the
+   * disk may lack a write made before the read
+   */
+  private async _read<T>(request: BackendRequest<T>) {
+    if (this._memory) return request(this._memory);
+    const found = await this._run(request);
+    if (this._moving) await this._moving;
+    return this._memory ? request(this._memory) : found;
+  }
+
+  private _run<T>(request: BackendRequest<T>) {
+    return this._runOr(request, {
+      onFailed: () => undefined,
+      inMemory: request,
+    });
+  }
+
+  /**
+   * @param fallback what to do as soon as `request` fails on `primary`, and
+   * what to run once the files are in memory after that
+   */
+  private async _runOr<T>(
+    request: BackendRequest<T>,
+    fallback: { onFailed: () => void; inMemory: BackendRequest<T> }
+  ) {
+    // A write made during the copy would land on neither side of it
+    if (this._moving) await this._moving;
+    if (this._memory) return request(this._memory);
+    try {
+      const answer = request(this._primary);
+      this._unanswered.add(answer);
+      const result = await answer.finally(() =>
+        this._unanswered.delete(answer)
+      );
+      this._hasServed = true;
+      return result;
+    } catch (error) {
+      fallback.onFailed();
+      const memory = await this._memoryAfter(error);
+      if (!memory) throw error;
+      return fallback.inMemory(memory);
+    }
+  }
+
+  /** The memory to go on in after `error`, `undefined` when it must be raised */
+  private async _memoryAfter(error: unknown) {
+    // Whatever failed it: the files are on their way to memory
+    if (this._moving) await this._moving;
+    if (this._memory) return this._memory;
+    const isFull = storageLostCauseOf(error) === "full";
+    if (isFull && this._hasServed) {
+      this._moving ??= this._copyToMemory(error).finally(() => {
+        this._moving = undefined;
+      });
+      await this._moving;
+      return this._memory;
+    }
+    if (this._hasServed || !(isFull || isOpenRefused(error))) return undefined;
+    return this._keepInMemory(
+      new MemoryBackend(new Map()),
+      isFull ? error : undefined
+    );
+  }
+
+  /** Move to a copy of everything in `primary`; whether it could be read */
+  private async _copyToMemory(noRoom: unknown) {
+    await Promise.allSettled([...this._unanswered]);
+    try {
+      const memory = new MemoryBackend(await this._primary.readAll());
+      // Before any request waiting for the move, which may read them
+      await Promise.allSettled(
+        [...this._failedWrites.values()].map((write) => write(memory))
+      );
+      this._keepInMemory(memory, noRoom);
+    } catch (error) {
+      log.warn(`${this._dbName} has no room left and cannot be read`, {
+        context: { error: String(error) },
+      });
+      return false;
+    }
+    void this._primary.close();
+    return true;
+  }
+
+  private _keepInMemory(memory: MemoryBackend, noRoom: unknown) {
+    log.warn(
+      `the browser gives no usable IndexedDB; ${this._dbName} is kept in memory, and changes are lost on reload`
+    );
+    this._memory = memory;
+    this._noRoom = noRoom;
+    return memory;
+  }
+}
+
+/**
+ * The backend for the object store `storeName` of the database `dbName`,
+ * kept in memory where the browser refuses IndexedDB or has no room for it
+ * (`FallingBackIdbBackend`)
+ */
 export const idbBackend = (dbName: string, storeName: string): IdbBackend =>
-  new ReopeningIdbBackend(dbName, storeName);
+  new FallingBackIdbBackend(new ReopeningIdbBackend(dbName, storeName), dbName);

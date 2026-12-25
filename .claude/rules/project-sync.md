@@ -328,10 +328,23 @@ when a session reads a file matching the `paths` in the frontmatter.
   and asked again by the next push, pull or reconcile -- the editor's own
   upload is retried on a timer too (`effects/project-sync`); and an IndexedDB open that did not
   answer in time (`isOpenTimeout`), which the store keeps and its next request
-  takes. The Home start's watchdog (`useStartView`) warns the same way of a
+  takes. Where the browser blocks site data (`isSiteDataBlocked`, HOO-3243)
+  no IndexedDB open or Web Lock is attempted: the open is refused at once
+  (`isOpenRefused`), the files are kept in memory for the page, the wallet
+  reads as unavailable, and each is only warned of, neither recorded nor
+  reported, since it is a browser setting. The Home start's watchdog (`useStartView`) warns the same way of a
   start held by a files-database open the browser has not answered
   (`isFilesOpenPending`), unless the files lock may be held by another tab.
   A timeout's warning is named by what timed out: the bare DOMException
   says only "signal timed out" (SOLANA-PLAYGROUND-3K). In the browser
   console, `__pgSyncDiagnostics.failures()` lists them. A
   missing file is not a failure and is deliberately silent.
+- **On a full disk or quota the files move to memory** (`isStorageFull`,
+  HOO-3109), until a reload. The files backend names the failure
+  `DatabaseFullError`, shows the storage-lost notice and reports one warning
+  per page; the logger reports no other copy, and the wallet store only warns:
+  it is the visitor's machine. Memory starts from a whole copy of the database
+  when it can still be read, empty when no request on it had succeeded. Never
+  read through to the disk from there: another tab goes on changing it, and a
+  mark from one tab beside files from the other reads as a file deleted here,
+  which the next push would delete from the account.

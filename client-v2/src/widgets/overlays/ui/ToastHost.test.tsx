@@ -544,6 +544,18 @@ describe("a files database gone under the page", () => {
     expect(screen.getByText(STORAGE_LOST_MESSAGE.unverified)).toBeTruthy();
   });
 
+  it("should name a full disk, not a cleared database", () => {
+    render(<ToastHost />);
+    act(() => {
+      noticeStorageLost(storageLostErrorFor("full")("no room"));
+    });
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(screen.getByText(STORAGE_LOST_MESSAGE.full)).toBeTruthy();
+  });
+
   it("should show the notice again on a failed save a minute after it was closed", () => {
     render(<ToastHost />);
     lose();
