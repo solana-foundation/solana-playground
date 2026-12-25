@@ -618,9 +618,9 @@ export class PgChatSync {
    * every load with a session, and a browser full of projects sent a burst of
    * them each time (HOO-3252). `CHAT_LIMITS.threads` keeps the answer small.
    *
-   * @returns whether the account's threads were read. When they were not, the
-   * caller must hold the dump: uploaded now, a thread minted here becomes a
-   * second conversation on a project that may already have one.
+   * @returns whether the dump may follow. Not when the account's threads could
+   * not be read: every thread minted here would go up at once as a second
+   * conversation on a project that may already have one.
    */
   static async adoptAccountThreads(): Promise<boolean> {
     if (!(await PgChatSync._ready())) return false;

@@ -119,14 +119,15 @@ export const session = (): Disposable => {
         // Before the dump: it would upload a thread minted while signed out
         // as a conversation of its own, and the account's would never be
         // found. Held for the same reason when the account's threads could not
-        // be read; a thread's next turn or the next load uploads it instead
-        let adopted = false;
+        // be read; the next load asks again. Only the dump is held: a turn
+        // still pushes the thread it runs in
+        let canDump = false;
         try {
-          adopted = await PgChatSync.adoptAccountThreads();
+          canDump = await PgChatSync.adoptAccountThreads();
         } catch (e) {
           report("adopt chats", e);
         }
-        if (adopted) await PgChatSync.pushAll();
+        if (canDump) await PgChatSync.pushAll();
       }
       result = await reconcile();
     } finally {

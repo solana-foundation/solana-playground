@@ -304,7 +304,9 @@ when a session reads a file matching the `paths` in the frontmatter.
   nobody owns, which retries a failed owner write), and holds the sync lock
   from that check to its last POST, so another tab's `settle` cannot fence
   the thread in between. A sign-in whose `settle` fails or throws skips the
-  chat adoption and dump. The chat effect opens no thread for a signed-in
+  chat adoption and dump. Adoption asks for the account's threads in one
+  request, and the dump is skipped when that list could not be read: uploaded
+  first, a thread minted here becomes a second conversation on its project. The chat effect opens no thread for a signed-in
   account until this tab's `settle` for it has succeeded (`isSettledFor`):
   from the sign-in or the page load until the settle finishes, and after one
   that failed or threw, retrying on the next switch, since a thread opened or
