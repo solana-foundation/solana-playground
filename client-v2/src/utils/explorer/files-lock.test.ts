@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { storageFallback } from "@/shared/lib/storage-fallback";
 import {
   resetStorageLost,
   RESHOW_AFTER_MS,
@@ -258,6 +259,41 @@ describe("utils/explorer/files-lock", () => {
     await other.init(FILES_DB_NAME, { db: fakeDb() });
 
     expect(await stateOf(other.activate())).toBe("resolved");
+  });
+
+  describe("where the browser blocks site data (HOO-3243)", () => {
+    afterEach(() => {
+      storageFallback.denied.length = 0;
+    });
+
+    it("activates without Web Locks, which the browser refuses", async () => {
+      storageFallback.denied.push("localStorage");
+      const request = vi.fn(() =>
+        Promise.reject(
+          new DOMException("The request was denied.", "SecurityError")
+        )
+      );
+      Object.defineProperty(navigator, "locks", {
+        value: { request, query: locks.query },
+        configurable: true,
+      });
+
+      const backend = await activeBackend(fakeDb());
+
+      expect(await backend._mutex?.has()).toBe(true);
+      expect(request).not.toHaveBeenCalled();
+      await backend.deactivate();
+      expect(await backend._mutex?.has()).toBe(false);
+    });
+
+    it("keeps the browser's lock where site data is not blocked", async () => {
+      const backend = await activeBackend(fakeDb());
+
+      expect((await locks.query()).held).toEqual([
+        expect.objectContaining({ name: `${FILES_DB_NAME}_lock` }),
+      ]);
+      await backend.deactivate();
+    });
   });
 
   describe("isFilesLockHeldElsewhere", () => {

@@ -1,9 +1,11 @@
 import { uuid } from "@/shared/lib/ids";
 import {
   isConnectionLost,
+  isOpenRefused,
   isStorageLost,
   limitOpenWith,
   namedError,
+  openDatabase,
   storageLostErrorFor,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
@@ -117,7 +119,7 @@ const refuseDeleted: OnMissing = (request) =>
   );
 
 /** Open `dbName`, doing `onMissing` when it finds no database */
-const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
+const openFilesDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
   new Promise<IDBDatabase>((resolve, reject) => {
     let isSettled = false;
     const fail = (error: unknown) => {
@@ -125,7 +127,7 @@ const openDatabaseWith = (onMissing: OnMissing) => (dbName: string) =>
       isSettled = true;
       reject(error);
     };
-    const request = indexedDB.open(dbName);
+    const request = openDatabase(dbName);
     request.onupgradeneeded = () => {
       const refusal = onMissing(request);
       if (!refusal) return;
@@ -404,8 +406,8 @@ class ReopeningIdbBackend implements IdbBackend {
     // Never time-limited here: a request that stops waiting leaves the open
     // to the requests after it (`limitOpenWith` in `_attempt`)
     const opening = identity
-      ? openDatabaseWith(refuseDeleted)(this._dbName)
-      : openDatabaseWith(createStore(this._storeName))(this._dbName);
+      ? openFilesDatabaseWith(refuseDeleted)(this._dbName)
+      : openFilesDatabaseWith(createStore(this._storeName))(this._dbName);
     this._unansweredOpens += 1;
     const answered = () => {
       this._unansweredOpens -= 1;
@@ -582,6 +584,134 @@ class ReopeningIdbBackend implements IdbBackend {
   }
 }
 
-/** The backend for the object store `storeName` of the database `dbName` */
+/**
+ * The files kept in this page's memory, for a browser that refuses
+ * IndexedDB. Values are cloned in and out, as IndexedDB does: lightning-fs
+ * goes on changing the tree it saved.
+ */
+class MemoryBackend implements IdbBackend {
+  private readonly _values = new Map<IDBValidKey, unknown>();
+
+  async saveSuperblock(superblock: unknown) {
+    this._put(SUPERBLOCK_KEY, superblock);
+  }
+
+  async loadSuperblock() {
+    return this._get(SUPERBLOCK_KEY);
+  }
+
+  async readFile(inode: number) {
+    return this._get(inode) as Uint8Array | undefined;
+  }
+
+  async writeFile(inode: number, data: Uint8Array) {
+    this._put(inode, data);
+  }
+
+  async unlink(inode: number) {
+    this._values.delete(inode);
+  }
+
+  async wipe() {
+    this._values.clear();
+  }
+
+  async close() {}
+
+  isOpenPending() {
+    return false;
+  }
+
+  private _put(key: IDBValidKey, value: unknown) {
+    this._values.set(key, structuredClone(value));
+  }
+
+  private _get(key: IDBValidKey) {
+    const value = this._values.get(key);
+    return value === undefined ? undefined : structuredClone(value);
+  }
+}
+
+/**
+ * `primary`, until the browser refuses it the database outright
+ * (`isOpenRefused`) before any request through it succeeded: then the files
+ * are kept in memory for the rest of the page's life, so the page still
+ * works, and nothing is saved past a reload. Only the console says so, here
+ * and once at startup (`index.tsx`, since a browser that blocks IndexedDB
+ * this way blocks `localStorage` too); telling the user on screen is a
+ * separate change.
+ *
+ * Once a request through the database has succeeded, a refusal never moves
+ * to memory: the files are on disk, and memory would start from none of them.
+ */
+class FallingBackIdbBackend implements IdbBackend {
+  private _memory?: MemoryBackend;
+  /** Whether a request through `primary` has succeeded, so its files are on disk */
+  private _hasServed = false;
+
+  constructor(
+    private readonly _primary: IdbBackend,
+    private readonly _dbName: string
+  ) {}
+
+  saveSuperblock(superblock: unknown) {
+    return this._run((backend) => backend.saveSuperblock(superblock));
+  }
+
+  loadSuperblock() {
+    return this._run((backend) => backend.loadSuperblock());
+  }
+
+  readFile(inode: number) {
+    return this._run((backend) => backend.readFile(inode));
+  }
+
+  writeFile(inode: number, data: Uint8Array) {
+    return this._run((backend) => backend.writeFile(inode, data));
+  }
+
+  unlink(inode: number) {
+    return this._run((backend) => backend.unlink(inode));
+  }
+
+  wipe() {
+    return this._run((backend) => backend.wipe());
+  }
+
+  close() {
+    return (this._memory ?? this._primary).close();
+  }
+
+  isOpenPending() {
+    return (this._memory ?? this._primary).isOpenPending();
+  }
+
+  private async _run<T>(request: (backend: IdbBackend) => Promise<T>) {
+    if (this._memory) return request(this._memory);
+    try {
+      const result = await request(this._primary);
+      this._hasServed = true;
+      return result;
+    } catch (error) {
+      if (this._hasServed || !isOpenRefused(error)) throw error;
+      return request(this._inMemory());
+    }
+  }
+
+  private _inMemory() {
+    if (!this._memory) {
+      log.warn(
+        `the browser refuses IndexedDB; ${this._dbName} is kept in memory and is lost on reload`
+      );
+      this._memory = new MemoryBackend();
+    }
+    return this._memory;
+  }
+}
+
+/**
+ * The backend for the object store `storeName` of the database `dbName`,
+ * kept in memory where the browser refuses IndexedDB (`FallingBackIdbBackend`)
+ */
 export const idbBackend = (dbName: string, storeName: string): IdbBackend =>
-  new ReopeningIdbBackend(dbName, storeName);
+  new FallingBackIdbBackend(new ReopeningIdbBackend(dbName, storeName), dbName);

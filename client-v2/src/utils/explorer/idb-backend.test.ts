@@ -770,4 +770,124 @@ describe("utils/explorer/idb-backend", () => {
     expect(await again.readdir("/w")).toEqual(["b.rs"]);
     expect(await again.readFile("/w/b.rs", "utf8")).toBe("two");
   });
+
+  describe("where the browser blocks site data (HOO-3243)", () => {
+    /** An `indexedDB` whose `open` throws, as Chrome's does with site data blocked */
+    const refusingFactory = () => ({
+      open: vi.fn(() => {
+        throw new DOMException(
+          "Failed to execute 'open' on 'IDBFactory': access to the Indexed Database API is denied in this context.",
+          "SecurityError"
+        );
+      }),
+    });
+
+    it("keeps the files in memory, so lightning-fs works for the page's life", async () => {
+      // Every browser that blocks site data this way has Web Locks
+      vi.stubGlobal("navigator", { locks: grantingLocks });
+      vi.stubGlobal("indexedDB", refusingFactory());
+      const fs = new FS(DB_NAME, {
+        db: idbBackend(DB_NAME, STORE_NAME) as unknown as FS.IDB,
+      }).promises;
+
+      await fs.mkdir("/w");
+      await fs.writeFile("/w/a.rs", "one");
+      await fs.flush();
+      await idle();
+
+      expect(await fs.readFile("/w/a.rs", "utf8")).toBe("one");
+      expect(await fs.readdir("/w")).toEqual(["a.rs"]);
+    });
+
+    it("tries the browser once, and logs the fallback once", async () => {
+      const factory = refusingFactory();
+      vi.stubGlobal("indexedDB", factory);
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+
+      await backend.writeFile(1, Uint8Array.of(1));
+      await backend.close();
+      await backend.writeFile(2, Uint8Array.of(2));
+
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+      expect(factory.open).toHaveBeenCalledTimes(1);
+      expect(
+        logged.entries.filter((entry) => entry.message?.includes("in memory"))
+      ).toHaveLength(1);
+    });
+
+    it("serves requests that arrive together from one memory, logging once", async () => {
+      vi.stubGlobal("indexedDB", refusingFactory());
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+
+      await Promise.all([
+        backend.writeFile(1, Uint8Array.of(1)),
+        backend.writeFile(2, Uint8Array.of(2)),
+      ]);
+
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+      expect(await bytesOf(backend.readFile(2))).toEqual([2]);
+      expect(
+        logged.entries.filter((entry) => entry.message?.includes("in memory"))
+      ).toHaveLength(1);
+    });
+
+    it("fails, and keeps nothing in memory, when the first open fails for another reason", async () => {
+      const other = new TypeError("open failed");
+      vi.stubGlobal("indexedDB", {
+        open: () => {
+          throw other;
+        },
+      });
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+
+      expect(await settled(backend.writeFile(1, Uint8Array.of(1)))).toBe(other);
+      expect(
+        logged.entries.filter((entry) => entry.message?.includes("in memory"))
+      ).toHaveLength(0);
+    });
+
+    it("says it is not opening once it keeps the files in memory", async () => {
+      vi.stubGlobal("indexedDB", refusingFactory());
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+
+      await backend.loadSuperblock();
+
+      expect(backend.isOpenPending()).toBe(false);
+    });
+
+    it("saves, unlinks and wipes in memory as it would on disk", async () => {
+      vi.stubGlobal("indexedDB", refusingFactory());
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      const root = new Map([["/", new Map([["a", 1]])]]);
+
+      expect(await backend.loadSuperblock()).toBeUndefined();
+      await backend.saveSuperblock(root);
+      await backend.writeFile(1, Uint8Array.of(1));
+      await backend.writeFile(2, Uint8Array.of(2));
+      await backend.unlink(1);
+
+      expect(await backend.loadSuperblock()).toEqual(root);
+      expect(await backend.readFile(1)).toBeUndefined();
+      expect(await bytesOf(backend.readFile(2))).toEqual([2]);
+
+      await backend.wipe();
+
+      expect(await backend.loadSuperblock()).toBeUndefined();
+      expect(await backend.readFile(2)).toBeUndefined();
+    });
+
+    it("never moves to memory once the database has opened: its files are on disk", async () => {
+      const factory = indexedDB;
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      await backend.writeFile(1, Uint8Array.of(1));
+      await backend.close();
+      vi.stubGlobal("indexedDB", refusingFactory());
+
+      const write = settled(backend.writeFile(2, Uint8Array.of(2)));
+
+      expect(await write).toMatchObject({ name: "DatabaseOpenRefusedError" });
+      vi.stubGlobal("indexedDB", factory);
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+    });
+  });
 });

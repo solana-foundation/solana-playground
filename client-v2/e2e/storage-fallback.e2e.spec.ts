@@ -1,6 +1,16 @@
-import type { Page } from "@playwright/test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { chromium, type Page } from "@playwright/test";
 
-import { expect, LONG, newProjectPage, test } from "./fixtures";
+import {
+  currentProject,
+  expect,
+  LONG,
+  newProjectPage,
+  startProject,
+  test,
+} from "./fixtures";
 
 /**
  * A browser that blocks site data throws a SecurityError on the first read of
@@ -22,6 +32,45 @@ const blockStorage = (page: Page) =>
       Object.defineProperty(window, name, { configurable: true, get: denied });
     }
   });
+
+/**
+ * Makes `indexedDB.open` throw a SecurityError at the call, the synchronous
+ * refusal `openDatabase` names. Chrome refuses later instead; the case run in
+ * Chromium's own setting at the end of this file covers that (HOO-3243).
+ */
+const blockIndexedDb = (page: Page) =>
+  page.addInitScript(() => {
+    const denied = () => {
+      throw new DOMException(
+        "Failed to execute 'open' on 'IDBFactory': access to the Indexed Database API is denied in this context.",
+        "SecurityError"
+      );
+    };
+    IDBFactory.prototype.open = denied;
+    IDBFactory.prototype.deleteDatabase = denied;
+  });
+
+test("storage-fallback: A project can be made where IndexedDB refuses the open at the call", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) =>
+    errors.push(`${error.name}: ${error.message}`)
+  );
+  // IndexedDB alone: with `localStorage` blocked too, `openDatabase` refuses
+  // before it calls the open, and this would test that path again
+  await blockIndexedDb(page);
+
+  await page.goto("/");
+
+  // The files are kept in memory, so a project can still be made and edited
+  await startProject(page, "blocked", LONG);
+  await expect(currentProject(page)).toContainText("blocked", LONG);
+  await expect(
+    page.locator(".monaco-editor .view-lines").first()
+  ).toContainText("declare_id!", LONG);
+  expect(errors).toEqual([]);
+});
 
 test("storage-fallback: The app starts where the browser blocks localStorage", async ({
   page,
@@ -83,4 +132,59 @@ test("storage-fallback: Allowing analytics where the browser cannot save the cho
     page.getByText("Couldn't save your choice, so analytics stays off.")
   ).toBeVisible(LONG);
   expect(gtag).toEqual([]);
+});
+
+/**
+ * Chromium with the browser's own "block site data" setting, not a stub: its
+ * IndexedDB fails late, as "The user denied permission to access the
+ * database", and its Web Locks reject with "The request was denied", which
+ * no stub here imitated before (HOO-3243). Only the full Chromium build reads
+ * a profile's content settings; the headless shell ignores them.
+ */
+test("storage-fallback: A project can be made in Chromium set to block site data", async ({
+  browserName,
+}, testInfo) => {
+  test.skip(browserName !== "chromium", "a Chromium profile setting");
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "pg-blocked-"));
+  fs.mkdirSync(path.join(profile, "Default"));
+  fs.writeFileSync(
+    path.join(profile, "Default", "Preferences"),
+    JSON.stringify({
+      profile: { default_content_setting_values: { cookies: 2 } },
+    })
+  );
+  const context = await chromium.launchPersistentContext(profile, {
+    channel: "chromium",
+    baseURL: testInfo.project.use.baseURL,
+  });
+  try {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) =>
+      errors.push(`${error.name}: ${error.message}`)
+    );
+
+    await page.goto("/");
+    // The setting took: the page's storage is the stand-in that refuses writes
+    expect(
+      await page.evaluate(() => {
+        try {
+          localStorage.setItem("e2e", "lost");
+          return "kept";
+        } catch (error) {
+          return (error as DOMException).name;
+        }
+      })
+    ).toBe("SecurityError");
+
+    await startProject(page, "blocked", LONG);
+    await expect(currentProject(page)).toContainText("blocked", LONG);
+    await expect(
+      page.locator(".monaco-editor .view-lines").first()
+    ).toContainText("declare_id!", LONG);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
 });

@@ -1,7 +1,10 @@
-import DefaultBackend from "@isomorphic-git/lightning-fs/src/DefaultBackend";
+import DefaultBackend, {
+  type FilesMutex,
+} from "@isomorphic-git/lightning-fs/src/DefaultBackend";
 
 import { isStorageLost } from "@/shared/lib/indexeddb-retry";
 import { createLogger } from "@/shared/lib/logger";
+import { isSiteDataBlocked } from "@/shared/lib/storage-fallback";
 import { noticeStorageLost } from "@/shared/lib/storage-lost";
 
 const log = createLogger("explorer:files-lock");
@@ -40,6 +43,14 @@ let own: DefaultBackend | undefined;
  */
 export const filesBackend = () => {
   const backend = new DefaultBackend();
+  const init = backend.init.bind(backend);
+  backend.init = async (...args) => {
+    await init(...args);
+    // The browser refuses Web Locks with site data blocked, and lightning-fs
+    // would wait on the refused request for 10 minutes. The files are then
+    // this tab's own, in memory (`idb-backend`), so no other tab shares them.
+    if (isSiteDataBlocked()) backend._mutex = tabMutex();
+  };
   /** Why this backend gave the lock up; set once it has */
   let givenUpFor: { error: unknown } | undefined;
   const giveUp = async (error: unknown) => {
@@ -74,6 +85,26 @@ export const filesBackend = () => {
 
   own = backend;
   return backend;
+};
+
+/**
+ * A lock held within this tab only, for files no other tab can reach:
+ * lightning-fs already runs one activation at a time within a tab
+ */
+const tabMutex = (): FilesMutex => {
+  let isHeld = false;
+  const take = async () => {
+    isHeld = true;
+    return true;
+  };
+  return {
+    has: async () => isHeld,
+    acquire: take,
+    wait: take,
+    release: async () => {
+      isHeld = false;
+    },
+  };
 };
 
 /** Release the lock after `error`, which the caller raises */

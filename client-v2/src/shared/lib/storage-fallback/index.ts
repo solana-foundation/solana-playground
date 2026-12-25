@@ -12,10 +12,16 @@ const STORAGE_NAMES: readonly StorageName[] = [
   "sessionStorage",
 ];
 
-/** What an install did: the storages it replaced, and the blocked ones it could not */
+/**
+ * What an install did: the storages it replaced, and the blocked ones it
+ * could not. `denied` names those that threw a SecurityError, which is how
+ * a browser that blocks site data refuses them; another throw (Firefox's
+ * corrupted storage file) blocks that storage alone.
+ */
 type StorageFallback = {
   replaced: StorageName[];
   unreplaced: StorageName[];
+  denied: StorageName[];
 };
 
 /** What a refused write throws: the error the blocked storage threw on access */
@@ -57,14 +63,17 @@ class RefusingStorage implements Storage {
   [name: string]: unknown;
 }
 
-/** Whether reading the storage off the window throws, as it does where site data is blocked */
-const isBlocked = (target: Window, name: StorageName) => {
+/**
+ * What reading the storage off the window throws, as it does where site data
+ * is blocked; `undefined` when the read works
+ */
+const readFailureOf = (target: Window, name: StorageName): unknown => {
   try {
     void target[name];
-    return false;
-  } catch {
+    return undefined;
+  } catch (error) {
     // The throw is the answer; `installStorageFallback` reports what it replaced
-    return true;
+    return error ?? new Error(`Reading ${name} failed`);
   }
 };
 
@@ -75,9 +84,17 @@ const isBlocked = (target: Window, name: StorageName) => {
  * it did before, and is returned as unreplaced.
  */
 const installStorageFallback = (target: Window): StorageFallback => {
-  const fallback: StorageFallback = { replaced: [], unreplaced: [] };
+  const fallback: StorageFallback = {
+    replaced: [],
+    unreplaced: [],
+    denied: [],
+  };
   for (const name of STORAGE_NAMES) {
-    if (!isBlocked(target, name)) continue;
+    const failure = readFailureOf(target, name);
+    if (failure === undefined) continue;
+    if ((failure as { name?: unknown }).name === "SecurityError") {
+      fallback.denied.push(name);
+    }
     try {
       Object.defineProperty(target, name, {
         configurable: true,
@@ -111,8 +128,20 @@ export const storageFallback: StorageFallback =
   // A worker or a Node test imports it too, through the writers that use
   // `isRefusedWrite`, and has no window to guard
   typeof window === "undefined"
-    ? { replaced: [], unreplaced: [] }
+    ? { replaced: [], unreplaced: [], denied: [] }
     : installStorageFallback(window);
+
+/**
+ * Whether the browser blocks this site's data, read from a storage that
+ * threw a SecurityError when read: the browsers refuse `localStorage` that
+ * way only when they block the site's data (or the page is sandboxed). Any
+ * other throw is a fault of that storage, and says nothing of IndexedDB.
+ * Chrome then refuses the rest of site storage too, each in its own way
+ * (HOO-3243): `indexedDB.open` fails late with "The user denied permission
+ * to access the database", and a Web Lock request rejects with "The request
+ * was denied". Code that would wait on either asks this first.
+ */
+export const isSiteDataBlocked = () => storageFallback.denied.length > 0;
 
 if (import.meta.vitest) {
   const { describe, it, expect, afterEach } = import.meta.vitest;
@@ -151,6 +180,7 @@ if (import.meta.vitest) {
       expect(installStorageFallback(target)).toEqual({
         replaced: ["localStorage", "sessionStorage"],
         unreplaced: [],
+        denied: ["localStorage", "sessionStorage"],
       });
 
       expect(target.localStorage.getItem("theme")).toBeNull();
@@ -201,6 +231,7 @@ if (import.meta.vitest) {
       expect(installStorageFallback(target)).toEqual({
         replaced: ["sessionStorage"],
         unreplaced: [],
+        denied: ["sessionStorage"],
       });
       expect(target.localStorage).toBe(local);
     });
@@ -209,6 +240,7 @@ if (import.meta.vitest) {
       expect(installStorageFallback(blockedWindow([]))).toEqual({
         replaced: [],
         unreplaced: [],
+        denied: [],
       });
     });
 
@@ -226,8 +258,52 @@ if (import.meta.vitest) {
       expect(installStorageFallback(target)).toEqual({
         replaced: [],
         unreplaced: ["localStorage"],
+        denied: ["localStorage"],
       });
       expect(() => target.localStorage).toThrow(DOMException);
+    });
+
+    it("reads site data as blocked only where a storage was denied", () => {
+      const was = {
+        replaced: storageFallback.replaced,
+        unreplaced: storageFallback.unreplaced,
+        denied: storageFallback.denied,
+      };
+      try {
+        Object.assign(storageFallback, {
+          replaced: ["localStorage"],
+          unreplaced: ["sessionStorage"],
+          denied: [],
+        });
+        expect(isSiteDataBlocked()).toBe(false);
+        storageFallback.denied = ["sessionStorage"];
+        expect(isSiteDataBlocked()).toBe(true);
+      } finally {
+        Object.assign(storageFallback, was);
+      }
+    });
+
+    it("replaces a storage that fails to read for another reason, without calling site data denied", () => {
+      const target = {} as Window;
+      Object.defineProperty(target, "localStorage", {
+        configurable: true,
+        get: () => {
+          // Firefox, over a corrupted storage file
+          throw Object.assign(new Error("corrupted"), {
+            name: "NS_ERROR_FILE_CORRUPTED",
+          });
+        },
+      });
+      Object.defineProperty(target, "sessionStorage", {
+        configurable: true,
+        value: window.sessionStorage,
+      });
+
+      expect(installStorageFallback(target)).toEqual({
+        replaced: ["localStorage"],
+        unreplaced: [],
+        denied: [],
+      });
     });
   });
 }

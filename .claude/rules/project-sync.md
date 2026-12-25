@@ -328,7 +328,11 @@ when a session reads a file matching the `paths` in the frontmatter.
   and asked again by the next push, pull or reconcile -- the editor's own
   upload is retried on a timer too (`effects/project-sync`); and an IndexedDB open that did not
   answer in time (`isOpenTimeout`), which the store keeps and its next request
-  takes. The Home start's watchdog (`useStartView`) warns the same way of a
+  takes. Where the browser blocks site data (`isSiteDataBlocked`, HOO-3243)
+  no IndexedDB open or Web Lock is attempted: the open is refused at once
+  (`isOpenRefused`), the files are kept in memory for the page, the wallet
+  reads as unavailable, and each is only warned of, neither recorded nor
+  reported, since it is a browser setting. The Home start's watchdog (`useStartView`) warns the same way of a
   start held by a files-database open the browser has not answered
   (`isFilesOpenPending`), unless the files lock may be held by another tab.
   A timeout's warning is named by what timed out: the bare DOMException
