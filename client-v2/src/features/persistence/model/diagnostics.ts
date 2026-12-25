@@ -19,8 +19,9 @@
  * - the browser's storage not opening in time (`isOpenTimeout`): a slow
  *   device or a stalled WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store
  *   keeps that open for its next request (`limitOpenWith`).
- * - a sync route's 401 (`reportRefused`): the session ended, which is the
- *   account row's to say (SOLANA-PLAYGROUND-4G, SOLANA-PLAYGROUND-51).
+ * - a sync route's 401 (`reportRefused`): most often the session ended, which
+ *   the account row says (SOLANA-PLAYGROUND-4G, SOLANA-PLAYGROUND-51). Not the
+ *   thread reads an account deletion waits on: those are reported.
  *
  * An `AbortError` is still reported: here it is as likely an aborted IndexedDB
  * write as a request the browser let go. A sync request whose time limit fired
@@ -126,10 +127,11 @@ export const report = (what: string, error: unknown) => {
  * `report` for a sync route's non-2xx answer; `said` is the server's own words,
  * when it sent any.
  *
- * A 401 is recorded and warned of only: `PgSession.fetchAuthed` has the session
- * read again, and if that finds nobody, sync stops until the next sign-in. The
- * server also answers 401 when its own session lookup fails, and reports that
- * itself (`readSession` in `auth.mjs`).
+ * A 401 is recorded and warned of only. `PgSession.fetchAuthed` has the session
+ * read again outside a sign-out or a deletion: if that finds nobody, the account
+ * row says so and sync stops, and if it keeps finding the user, that is
+ * reported there. The server also answers 401 when its own session lookup
+ * fails, and reports that itself (`readSession` in `auth.mjs`).
  */
 export const reportRefused = (
   what: string,
@@ -143,7 +145,7 @@ export const reportRefused = (
   }
   // eslint-disable-next-line unicorn/no-null -- as above
   record(refusal, null);
-  log.warn(`${refusal}, so the session is read again`, {
+  log.warn(`${refusal}, so the session may have ended`, {
     context: { what: `${what} failed`, status },
   });
 };

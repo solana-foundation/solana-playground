@@ -1967,7 +1967,14 @@ if (import.meta.vitest) {
             logged.entries
               .filter((e) => e.ns === "persistence:diagnostics")
               .map((e) => [e.level, e.message])
-          ).toEqual([["warn", expect.stringContaining(": HTTP 401, so")]]);
+          ).toEqual([
+            [
+              "warn",
+              expect.stringContaining(
+                ": HTTP 401, so the session may have ended"
+              ),
+            ],
+          ]);
           await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
           expect(logged.entries.filter((e) => e.report)).toEqual([]);
         }
@@ -1976,9 +1983,12 @@ if (import.meta.vitest) {
 
     describe("handing conversations over at account deletion", () => {
       let getFailures: typeof import("./diagnostics").getFailures;
+      let clearFailures: typeof import("./diagnostics").clearFailures;
       beforeAll(async () => {
-        ({ getFailures } = await import("./diagnostics"));
+        ({ clearFailures, getFailures } = await import("./diagnostics"));
       });
+      // The list is capped, and these tests compare its length
+      beforeEach(() => clearFailures());
 
       /** A thread the index can place */
       let threadId: string;
@@ -2097,14 +2107,25 @@ if (import.meta.vitest) {
             Promise.resolve({ ok: false, status, json: async () => ({}) })
           );
           const failures = getFailures().length;
+          const logger = await import("@/shared/lib/logger");
+          logger.resetLogger();
+          const logged = logger.memoryProvider();
+          logger.initLogger({ providers: [logged] });
 
           const handed = await PgChatSync.syncedThreads();
+          logger.resetLogger();
 
           expect(handed).toEqual({ handedOver: [], complete: false });
           expect(getFailures().slice(failures)).toEqual([
             expect.objectContaining({
               what: `read held thread ${threadId}: HTTP ${status}`,
             }),
+          ]);
+          // Reported, a 401 too: a conversation stays on this device
+          expect(
+            logged.entries.filter((e) => e.ns === "persistence:diagnostics")
+          ).toEqual([
+            expect.objectContaining({ level: "error", report: true }),
           ]);
           await PgChatSync.forget(handed);
           expect(await PgChatStorage.read(threadId)).toEqual([item(1)]);

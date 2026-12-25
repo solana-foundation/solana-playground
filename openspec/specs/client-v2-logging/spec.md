@@ -325,8 +325,10 @@ reason. A `TimeoutError` anywhere else, such as the session read, any other
 
 A 401 answered to a project or conversation sync request (list, fetch, push,
 delete, pull) SHALL be logged at `warn` without `report` by persistence
-diagnostics: the session ended, and the account row says so. Any other
-refused status SHALL still be reported unless another requirement or the
+diagnostics: most often the session ended, and the account row says so. When a
+route answers 401 three times, with no accepted answer between, to a user each
+following session read keeps, the auth slice SHALL report it once, naming the
+route: sync has stopped and nothing on screen says why. Any other refused status SHALL still be reported unless another requirement or the
 caller handles it. The thread reads an account deletion waits on SHALL report
 a 401 too: it keeps a conversation on the device.
 
@@ -335,6 +337,13 @@ a 401 too: it keeps a conversation on the device.
 - **WHEN** `GET /api/projects` answers 401 to a tab that still holds a user
 - **THEN** the logger records a `warn` entry naming `list projects: HTTP 401`
   without `report`, and the session is read again
+
+#### Scenario: A route keeps refusing a signed-in user
+
+- **WHEN** `/api/projects` answers 401 to three requests, and the session read
+  after each finds the user signed in
+- **THEN** the logger records one entry with `report` whose context names
+  `/api/projects`, and later refusals in a row add none
 
 ### Requirement: Code in the layers logs through the logger
 

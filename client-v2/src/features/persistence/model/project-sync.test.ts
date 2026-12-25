@@ -413,6 +413,34 @@ describe("PgProjectSync", () => {
     it("client-v2-logging: The project list answers 401", () =>
       expectWarnedOnly(() => PgProjectSync.list(), "list projects"));
 
+    it("client-v2-logging: A route keeps refusing a signed-in user", async () => {
+      stubFetch((url: string) => {
+        if (url === "/api/sync") return Promise.resolve(okProbe);
+        if (url === "/api/auth/get-session") {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ user: { id: "u1" } }),
+          });
+        }
+        return Promise.resolve({ ok: false, status: 401 });
+      });
+      await signedIn();
+
+      for (let i = 0; i < 5; i++) {
+        await PgProjectSync.list();
+        // The read the refusal started, before the next request
+        await PgSession.refresh();
+      }
+
+      expect(PgSession.get()?.id).toBe("u1");
+      expect(logged.entries.filter((e) => e.report)).toEqual([
+        expect.objectContaining({
+          ns: "auth:session",
+          context: { route: "/api/projects", refusals: 3 },
+        }),
+      ]);
+    });
+
     const requests: [string, () => Promise<unknown>][] = [
       ["fetch project p1", () => PgProjectSync.read("p1")],
       ["delete project p1", () => PgProjectSync.remove("p1")],
@@ -2523,6 +2551,9 @@ describe("a project over a sync limit", () => {
     }));
     expect(await PgProjectSync.push("p1", { files: many(3) }, "mine")).toBe(
       "refused"
+    );
+    expect(getFailures().map(({ what }) => what)).toContain(
+      "push project p1: HTTP 400 (A path under .workspace/ is not synced)"
     );
     answering(() => ({ ok: false, status: 503, json: async () => ({}) }));
     expect(await PgProjectSync.push("p1", { files: many(4) }, "mine")).toBe(
