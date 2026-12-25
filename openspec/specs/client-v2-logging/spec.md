@@ -329,8 +329,9 @@ diagnostics: most often the session ended, and the account row says so. When a
 route answers 401 three times in a row to a user whom each following session
 read still finds, the auth slice SHALL report it once, naming the route: sync
 has stopped and nothing on screen says why. A session read that failed SHALL
-NOT count, and an answer below 500 other than a 401, or a change of user, SHALL
-start the count again. Any other refused status SHALL still be reported unless another requirement or the
+NOT count, and 401s that share one session read count once. A change of user, or
+an answer that shows the route accepts the user (any but a 401, 403, 429 or
+5xx), SHALL start the count again. Any other refused status SHALL still be reported unless another requirement or the
 caller handles it. The thread reads an account deletion waits on SHALL report
 a 401 too: it keeps a conversation on the device.
 

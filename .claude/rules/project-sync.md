@@ -322,7 +322,7 @@ when a session reads a file matching the `paths` in the frontmatter.
   with `report: true`, so the failure reaches Sentry once a DSN is configured.
   Three exceptions are recorded and warned of, never reported: a sync
   route's 401 (`reportRefused`), since `PgSession.fetchAuthed` has the session
-  read again, and either the account row says it ended or, when a route goes on
+  read again outside a sign-out or a deletion, and either the account row says it ended or, when a route goes on
   refusing a user the read still finds, that is reported once -- except the thread
   reads an account deletion waits on (`_syncedThread`), which report a 401
   because it keeps a conversation on the device; a request that
