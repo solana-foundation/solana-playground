@@ -1,0 +1,257 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { WorkerCall, WorkerReply } from "./worker-answer";
+
+type Provider = Record<string, (...args: unknown[]) => Promise<unknown>>;
+
+const { editor, languages, providers } = vi.hoisted(() => {
+  const registered = new Map<string, Provider>();
+  return {
+    providers: registered,
+    editor: {
+      openModel: undefined as unknown,
+      getEditors: () => [
+        {
+          getModel: () => editor.openModel,
+          onDidChangeModel: () => ({ dispose: () => {} }),
+        },
+      ],
+      onDidCreateEditor: () => ({ dispose: () => {} }),
+      setModelMarkers: () => {},
+    },
+    /** Keeps the provider of every `register*Provider` under that function's name */
+    languages: new Proxy(
+      {},
+      {
+        get: (_, name: string) => (_language: string, provider: Provider) => {
+          registered.set(name, provider);
+          return { dispose: () => registered.delete(name) };
+        },
+      }
+    ),
+  };
+});
+
+vi.mock("monaco-editor", () => ({ editor, languages }));
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("../../../../../../utils/package", () => ({ PgPackage: {} }));
+
+/** The crate files asked for; none is ever answered */
+const crateRequests: string[] = [];
+
+/** What the analyzer runs when a file is created */
+const createListeners: (() => unknown)[] = [];
+
+/** Gives the real `utils` the test's files and crate requests; no network or stored workspace */
+const stubUtils = async (files: Record<string, string>) => {
+  // `resetModules` gives every test its own copy, so the spies go on that one
+  const { PgCommon, PgExplorer } = await import("../../../../../../utils");
+  vi.spyOn(PgCommon, "fetchText").mockImplementation((url) =>
+    Promise.resolve(url.endsWith(".json") ? "[]" : "")
+  );
+  vi.spyOn(PgCommon, "fetchTextWith").mockReturnValue((url) => {
+    crateRequests.push(url);
+    return new Promise(() => {});
+  });
+  vi.spyOn(PgExplorer, "isTemporary", "get").mockReturnValue(true);
+  vi.spyOn(PgExplorer, "files", "get").mockReturnValue(
+    Object.fromEntries(
+      Object.entries(files).map(([path, content]) => [path, { content }])
+    )
+  );
+  vi.spyOn(PgExplorer, "onDidCreateItem").mockImplementation((cb) => {
+    createListeners.push(cb);
+    return { dispose: () => {} };
+  });
+};
+
+/** Every method the worker was called with */
+const calledMethods: string[] = [];
+
+/** The texts `references` was answered from */
+const answeredFrom: { path: string; text: string }[] = [];
+
+/**
+ * A worker that holds texts the way `WorldState` does: an `update` of a path
+ * it was never given is ignored, and a position past its text is a panic
+ */
+class FakeWorker {
+  onmessage?: (ev: { data: unknown }) => void;
+  private files = new Map<string, string>();
+  private openPath = "/src/lib.rs";
+
+  constructor() {
+    queueMicrotask(() => this.onmessage?.({ data: { id: "ra-worker-ready" } }));
+  }
+
+  terminate() {}
+
+  postMessage({ id, method, args }: WorkerCall) {
+    calledMethods.push(method);
+    const reply = this.answerWith(id)(method, args);
+    queueMicrotask(() => this.onmessage?.({ data: reply }));
+  }
+
+  private answerWith =
+    (id: number) =>
+    (method: string, args: unknown[]): WorkerReply => {
+      if (method === "loadLocalFiles") {
+        this.files = new Map(args[0] as [string, string][]);
+      }
+      if (method === "update") {
+        const [path, content] = args as [string, string];
+        if (this.files.has(path)) {
+          this.openPath = path;
+          this.files.set(path, `${content}\n`);
+        }
+        return { id, kind: "result", result: { diagnostics: [] } };
+      }
+      if (method === "references") {
+        // Every text here is one line, so the offset is `column - 1`
+        const [, column] = args as [number, number];
+        const text = this.files.get(this.openPath) ?? "";
+        if (column - 1 > text.length) {
+          return { id, kind: "down", message: "references: Bad offset" };
+        }
+        answeredFrom.push({ path: this.openPath, text });
+        return { id, kind: "result", result: [] };
+      }
+      return { id, kind: "result", result: undefined };
+    };
+}
+
+const modelOf = (path: string, initialText: string) => {
+  let text = initialText;
+  let version = 1;
+  const listeners = new Set<() => void>();
+  return {
+    uri: { path },
+    getLanguageId: () => "rust",
+    isDisposed: () => false,
+    getValue: () => text,
+    getVersionId: () => version,
+    onDidChangeContent: (cb: () => void) => {
+      listeners.add(cb);
+      return { dispose: () => listeners.delete(cb) };
+    },
+    type(next: string) {
+      text = next;
+      version += 1;
+      for (const cb of listeners) cb();
+    },
+  };
+};
+
+/** Asks what Monaco asks after a click: the uses of the name at the cursor */
+const highlightWith = (column: number) => (model: unknown) =>
+  providers
+    .get("registerDocumentHighlightProvider")
+    ?.provideDocumentHighlights(model, { lineNumber: 1, column });
+
+describe("initRustAnalyzer", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal("Worker", FakeWorker);
+    // `utils` reads it as it loads; only webpack defines it
+    vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+    vi.stubGlobal("CRATES", { importable: ["anchor_lang"] });
+    vi.stubGlobal("crossOriginIsolated", true);
+    providers.clear();
+    crateRequests.length = 0;
+    createListeners.length = 0;
+    answeredFrom.length = 0;
+    calledMethods.length = 0;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Starts the analyzer on `files`, with `/src/lib.rs` open */
+  const startWith = async (files: Record<string, string>) => {
+    await stubUtils(files);
+    const model = modelOf("/src/lib.rs", files["/src/lib.rs"]);
+    editor.openModel = model;
+    const { initRustAnalyzer } = await import("./rust-analyzer");
+    const { PgAnalyzerStatus } = await import("./status");
+    await initRustAnalyzer();
+    expect(PgAnalyzerStatus.get()).toEqual({ kind: "ready" });
+    return { model, getStatus: PgAnalyzerStatus.get };
+  };
+
+  // SOLANA-PLAYGROUND-4Z: a click in the editor while the crates downloaded
+  it("answers a click on text typed while a crate still loads", async () => {
+    const { model, getStatus } = await startWith({ "/src/lib.rs": "mod a;" });
+    const typed = "use anchor_lang::prelude::*;";
+    model.type(typed);
+    expect(crateRequests).toContain("/crates/anchor_lang.rs");
+
+    await expect(highlightWith(28)(model)).resolves.toEqual([]);
+
+    expect(getStatus()).toEqual({ kind: "ready" });
+    expect(answeredFrom).toEqual([{ path: "/src/lib.rs", text: `${typed}\n` }]);
+  });
+
+  it("answers for the file asked about, not the one the analyzer had open", async () => {
+    const text = "fn a_much_longer_file() {}";
+    const { getStatus } = await startWith({
+      "/src/lib.rs": "mod a;",
+      "/src/a.rs": text,
+    });
+
+    await expect(
+      highlightWith(20)(modelOf("/src/a.rs", text))
+    ).resolves.toEqual([]);
+
+    expect(getStatus()).toEqual({ kind: "ready" });
+    expect(answeredFrom).toEqual([{ path: "/src/a.rs", text: `${text}\n` }]);
+  });
+
+  it("answers nothing for a file the analyzer was never given", async () => {
+    const { getStatus } = await startWith({ "/src/lib.rs": "mod a;" });
+
+    await expect(
+      highlightWith(20)(modelOf("/src/new.rs", "fn a_much_longer_file() {}"))
+    ).resolves.toBeUndefined();
+
+    expect(getStatus()).toEqual({ kind: "ready" });
+    expect(answeredFrom).toEqual([]);
+  });
+
+  // Each provider asks on its own, so one that skips `heldText` would panic alone
+  it("asks nothing from any provider about a file the analyzer was never given", async () => {
+    await startWith({ "/src/lib.rs": "mod a;" });
+    const model = modelOf("/src/new.rs", "fn a_much_longer_file() {}");
+    const methods = Array.from(providers).flatMap(([name, provider]) =>
+      Object.entries(provider)
+        .filter(([key]) => /^(provide|resolve)/.test(key))
+        .map(([key, ask]) => ({ name: `${name}.${key}`, ask }))
+    );
+    expect(methods.length).toBeGreaterThanOrEqual(providers.size);
+    calledMethods.length = 0;
+
+    const answers = await Promise.all(
+      methods.map(async ({ name, ask }) => ({
+        name,
+        answer: await ask(model, { lineNumber: 1, column: 20 }, {}),
+      }))
+    );
+
+    expect(answers.filter(({ answer }) => answer !== undefined)).toEqual([]);
+    expect(calledMethods).toEqual([]);
+  });
+
+  it("answers from unsaved text after a new file reloads the saved ones", async () => {
+    const { model, getStatus } = await startWith({ "/src/lib.rs": "mod a;" });
+    const typed = "mod a; fn unsaved_text() {}";
+    model.type(typed);
+    for (const cb of createListeners) cb();
+    // `batchChanges` reloads the files from a timer of 0 ms
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    await expect(highlightWith(20)(model)).resolves.toEqual([]);
+
+    expect(getStatus()).toEqual({ kind: "ready" });
+    expect(answeredFrom).toEqual([{ path: "/src/lib.rs", text: `${typed}\n` }]);
+  });
+});
