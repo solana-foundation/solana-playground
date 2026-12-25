@@ -118,7 +118,7 @@ export const openRefused = (name: string, cause: unknown) =>
  * call throws a SecurityError, named here with it as the cause. Named at the
  * open, so no other error reads as a refusal (`isOpenRefused`).
  */
-const namingRefusalOf =
+const namingRefusalFor =
   (name: string) =>
   (open: () => IDBOpenDBRequest): IDBOpenDBRequest => {
     if (isSiteDataBlocked()) {
@@ -134,13 +134,13 @@ const namingRefusalOf =
     }
   };
 
-/** `indexedDB.open(name)`, an outright refusal named (`namingRefusalOf`) */
+/** `indexedDB.open(name)`, an outright refusal named (`namingRefusalFor`) */
 export const openDatabase = (name: string) =>
-  namingRefusalOf(name)(() => indexedDB.open(name));
+  namingRefusalFor(name)(() => indexedDB.open(name));
 
-/** `indexedDB.open(name, version)`, an outright refusal named (`namingRefusalOf`) */
+/** `indexedDB.open(name, version)`, an outright refusal named (`namingRefusalFor`) */
 export const openDatabaseWith = (version: number) => (name: string) =>
-  namingRefusalOf(name)(() => indexedDB.open(name, version));
+  namingRefusalFor(name)(() => indexedDB.open(name, version));
 
 /**
  * Whether `error` is an open the browser refused (`openDatabase`). A browser
