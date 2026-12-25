@@ -944,7 +944,7 @@ describe("utils/explorer/idb-backend", () => {
     );
 
     /** A `put` whose transaction aborts at the commit with `errorName`, as a full disk's does */
-    const abortingPut = (errorName: string) => {
+    const abortingPutWith = (errorName: string) => {
       const put = IDBObjectStore.prototype.put;
       return function (this: IDBObjectStore, ...args: Parameters<typeof put>) {
         const { transaction } = this;
@@ -961,7 +961,7 @@ describe("utils/explorer/idb-backend", () => {
 
     /** Make every `put` fail for lack of room */
     const fillStore = () => {
-      const put = abortingPut("QuotaExceededError");
+      const put = abortingPutWith("QuotaExceededError");
       return vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(put);
     };
 
@@ -1006,7 +1006,7 @@ describe("utils/explorer/idb-backend", () => {
 
     /** Make only the next `put` fail for lack of room */
     const fillStoreOnce = () => {
-      const put = abortingPut("QuotaExceededError");
+      const put = abortingPutWith("QuotaExceededError");
       return vi
         .spyOn(IDBObjectStore.prototype, "put")
         .mockImplementationOnce(put);
@@ -1015,7 +1015,7 @@ describe("utils/explorer/idb-backend", () => {
     it("keeps a write that fails for another reason while the files move to memory", async () => {
       const backend = idbBackend(DB_NAME, STORE_NAME);
       await backend.writeFile(1, Uint8Array.of(1));
-      const put = abortingPut("TimeoutError");
+      const put = abortingPutWith("TimeoutError");
       fillStoreOnce().mockImplementationOnce(put);
 
       await Promise.all([
