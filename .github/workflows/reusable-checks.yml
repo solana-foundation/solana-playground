@@ -284,3 +284,25 @@ jobs:
 
       - name: Check clippy warnings
         run: cargo clippy --all-targets -- -D warnings
+
+  # `rust-analyzer` is outside the `wasm/` workspace, so the jobs above do not cover it.
+  test_rust_analyzer_wasm:
+    name: Test Rust Analyzer WASM
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    if: inputs.wasm
+    needs: format_wasm
+
+    defaults:
+      run:
+        working-directory: wasm/rust-analyzer
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Toolchain comes from wasm/rust-analyzer/rust-toolchain.toml. `build-std` in
+      # `.cargo/config` needs an explicit target; the tests run on the host.
+      - name: Run tests
+        run: cargo test --locked --lib --target x86_64-unknown-linux-gnu
