@@ -93,8 +93,7 @@ const isMessageSafe = (error: unknown) =>
  * A store that did not open in time is warned of, not reported: a slow
  * device or a stalled browser, not a defect (Sentry SOLANA-PLAYGROUND-1P).
  * Nor is a store the browser refuses because it blocks site data
- * (HOO-3243): a setting, which would otherwise report on every start. Nor
- * is one with no room left (HOO-3109): the visitor's disk or quota.
+ * (HOO-3243): a setting, which would otherwise report on every start.
  * What follows is the caller's, as for any store failure (`migrate`,
  * `write`); where it asks the store again, the store's open is still pending
  * and serves that call once it answers.
@@ -113,10 +112,6 @@ const reportFailureWith =
       });
       return;
     }
-    if (isStorageFull(error)) {
-      log.warn(`${what}: the browser has no room left`, { context });
-      return;
-    }
     const original = toError(error);
     const detail = isMessageSafe(error)
       ? `${original.name}: ${original.message}`
@@ -129,6 +124,20 @@ const reportFailure = reportFailureWith({});
 /** Report a failure with the count of accounts it concerns */
 const reportFailureFor = (state: { accounts: unknown[] }) =>
   reportFailureWith({ accounts: state.accounts.length });
+
+/**
+ * Report a failure of the IndexedDB store, only warning of one with no room
+ * left (HOO-3109): the visitor's disk. Not for `localStorage`, whose quota is
+ * a fixed few megabytes the app itself can fill.
+ */
+const reportStoreFailureWith =
+  (context: Record<string, number>) => (what: string, error: unknown) => {
+    if (isStorageFull(error)) {
+      log.warn(`${what}: the browser has no room left`, { context });
+      return;
+    }
+    reportFailureWith(context)(what, error);
+  };
 
 /** Whether `value` is 64 key bytes */
 const isKeypairBytes = (value: unknown): value is number[] =>
@@ -758,7 +767,7 @@ export const walletStorageWith =
       try {
         fromStore = await readStore();
       } catch (error) {
-        reportFailure("Wallet store unavailable", error);
+        reportStoreFailureWith({})("Wallet store unavailable", error);
         // A store that may hold a wallet, and no copy to fall back to: not
         // degraded, so the next read (Try again) asks the store again
         if (!fromLocal && !isIndexedDbMissing(error)) return UNAVAILABLE;
@@ -892,7 +901,10 @@ export const walletStorageWith =
       try {
         await copyToStore(moved);
       } catch (error) {
-        reportFailureFor(moved)("Wallet not moved out of localStorage", error);
+        reportStoreFailureWith({ accounts: moved.accounts.length })(
+          "Wallet not moved out of localStorage",
+          error
+        );
         // The record without key bytes replaces the copy that held them, so
         // the wallet loads from `localStorage` with no key left on the app's
         // origin. If even that fails, the move is not done: the wallet does
@@ -963,7 +975,10 @@ export const walletStorageWith =
                 return "store";
               } catch (error) {
                 degrade(error);
-                reportFailureFor(state)("Wallet not saved to the store", error);
+                reportStoreFailureWith({ accounts: state.accounts.length })(
+                  "Wallet not saved to the store",
+                  error
+                );
                 return fallBack(state);
               }
             })
@@ -1789,6 +1804,33 @@ if (import.meta.vitest) {
         }),
       ]);
       expect(logged.entries[0].report).not.toBe(true);
+    });
+
+    it("still reports a localStorage quota that loses a save", async () => {
+      const store = memoryStore(undefined);
+      const full = new DOMException("full", "QuotaExceededError");
+      const local = memoryLocal(undefined);
+      const storage = walletStorageWith(store)({
+        getItem: local.getItem,
+        setItem: () => {
+          throw full;
+        },
+        removeItem: local.removeItem,
+      });
+      await storage.read();
+      store.write.mockRejectedValueOnce(full);
+
+      expect(await storage.write(walletOf([account(1, "Wallet 1")]))).toBe(
+        "lost"
+      );
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          message:
+            "Wallet not saved to the store: the browser has no room left",
+        }),
+        expect.objectContaining({ level: "error", report: true }),
+      ]);
     });
 
     it("still reports a SecurityError that is not a refused open", async () => {
