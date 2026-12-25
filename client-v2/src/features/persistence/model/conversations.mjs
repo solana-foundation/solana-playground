@@ -248,8 +248,8 @@ export const listThreads = async (userId, projectId) => {
 
 /**
  * Every live thread the account has on any project, newest first, without
- * messages: `listThreads` for all projects at once. A sign-in asks this once
- * instead of `listThreads` per workspace (HOO-3252).
+ * messages: `listThreads` for all projects at once. Asked once per sign-in and
+ * per load with a session, instead of `listThreads` per workspace (HOO-3252).
  *
  * @returns {Promise<object[]>}
  */

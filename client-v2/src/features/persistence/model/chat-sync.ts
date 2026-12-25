@@ -549,16 +549,21 @@ export class PgChatSync {
   /**
    * A list of the account's threads, newest first, as the server orders them.
    *
+   * Given `LOCKED_REQUEST_MS` to answer: a sign-in holds every project's
+   * pushes until its adoption is done.
+   *
    * @returns `undefined` when the request failed, which is reported
    */
   private static async _fetchThreads(
     what: string,
     url: string
   ): Promise<AccountThread[] | undefined> {
+    const deadline = timeoutSignal(LOCKED_REQUEST_MS);
     try {
       const response = await PgSession.fetchAuthed(url, {
         credentials: "include",
         cache: "no-store",
+        signal: deadline,
       });
       if (!response.ok) {
         report(`${what}: HTTP ${response.status}`, null);
@@ -569,7 +574,7 @@ export class PgChatSync {
         ? threads.filter((t) => typeof t?.id === "string")
         : [];
     } catch (e) {
-      report(what, e);
+      report(what, timeoutErrorOf(e, deadline));
       return undefined;
     }
   }
@@ -611,19 +616,23 @@ export class PgChatSync {
    *
    * One request for the whole account, not one per workspace: this runs on
    * every load with a session, and a browser full of projects sent a burst of
-   * them each time (HOO-3252). `CHAT_LIMITS.threads` bounds the answer.
+   * them each time (HOO-3252). `CHAT_LIMITS.threads` keeps the answer small.
+   *
+   * @returns whether the account's threads were read. When they were not, the
+   * caller must hold the dump: uploaded now, a thread minted here becomes a
+   * second conversation on a project that may already have one.
    */
-  static async adoptAccountThreads(): Promise<void> {
-    if (!(await PgChatSync._ready())) return;
+  static async adoptAccountThreads(): Promise<boolean> {
+    if (!(await PgChatSync._ready())) return false;
 
     const workspaceIds = Object.keys(await PgThreadIndex.all());
-    if (!workspaceIds.length) return;
+    if (!workspaceIds.length) return true;
 
     const threads = await PgChatSync._fetchThreads(
       "threads of the account",
       "/api/conversations"
     );
-    if (!threads) return;
+    if (!threads) return false;
 
     await Promise.all(
       workspaceIds.map((workspaceId) =>
@@ -633,6 +642,7 @@ export class PgChatSync {
         )
       )
     );
+    return true;
   }
 
   /**
@@ -2409,6 +2419,41 @@ if (import.meta.vitest) {
         expect(await PgThreadIndex.get("w2")).toBe(other);
         expect(await PgThreadIndex.get("w3")).toBe(untouched);
         expect(await PgThreadIndex.get("not-on-this-device")).toBeNull();
+      });
+
+      it.each([
+        [
+          "refused",
+          () =>
+            Promise.resolve({ ok: false, status: 500, json: async () => ({}) }),
+        ],
+        ["dropped", () => Promise.reject(new Error("offline"))],
+      ])(
+        "leaves every workspace alone and says so when the list is %s",
+        async (_how, answer) => {
+          const second = await PgThreadIndex.ensure("w2");
+          respondingWith(answer);
+          await signedIn();
+          await PgChatStorage.write(mintedThread, [item(1)]);
+
+          expect(await PgChatSync.adoptAccountThreads()).toBe(false);
+
+          expect(await PgThreadIndex.get("w1")).toBe(mintedThread);
+          expect(await PgThreadIndex.get("w2")).toBe(second);
+          expect(await PgChatStorage.read(mintedThread)).toHaveLength(1);
+        }
+      );
+
+      it("gives the list a deadline, since a sign-in waits on it", async () => {
+        serverHolds([]);
+        await signedIn();
+
+        await PgChatSync.adoptAccountThreads();
+
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/api/conversations",
+          expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
       });
 
       it("asks nothing when no workspace has a thread", async () => {
