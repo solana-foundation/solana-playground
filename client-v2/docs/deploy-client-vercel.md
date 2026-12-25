@@ -155,32 +155,33 @@ The Production Branch row was confirmed on 2026-10-19.
 
 ## How long a function may run
 
-`vercel.json` sets `maxDuration = 300` for two functions, and every other
-`api/*.mjs` handler answers in one round trip and keeps the platform default:
+[`vercel.json`](../vercel.json) sets `maxDuration` for the functions that can
+outlive one round trip; every other `api/*.mjs` handler keeps the platform
+default:
 
 - `api/agent.mjs` streams a model's answer.
-- `api/build-server.mjs` waits for a build, bounded on the server's side to
-  280 s ([Build server](../../docs/build-server.md#how-production-reaches-it)):
+- `api/build-server.mjs` waits for a build. The build server bounds the build
+  on its side, and that bound must fit inside this limit
+  ([Build server](../../docs/build-server.md#how-production-reaches-it)):
   change the two together.
 
-**Why 300.** A value in `vercel.json` replaces the platform default, up or
-down, and the default depends on the project's compute mode:
+**Why that value.** A value in `vercel.json` replaces the platform default, up
+or down, and the default depends on the project's compute mode:
 
 | Compute mode | Default | Max (Enterprise) |
 | --- | --- | --- |
 | Fluid (on by default for projects created since ~2025-04) | 300 s | 800 s |
 | Legacy serverless | 15 s | 900 s |
 
-On legacy, 15 s cuts a long answer off mid-sentence. On Fluid, a smaller
-value lowers a limit that is already right: 60 would cause the truncation it
-was meant to fix. 300 is right in both modes.
+The legacy default cuts a long answer off mid-sentence, and a value under
+Fluid's default would cause the same truncation there. Fluid's default is
+right in both modes, so `vercel.json` sets that.
 
 Production runs Fluid compute: the runbook's step 1 turns it on (Settings →
 Functions). A project set up another way is checked on that page.
 
-A cut-off stream is not silent: `api/agent.mjs` aborts the upstream request
-when the browser goes away, and `sayCutShort` ends a failed stream with a
-`data:` frame carrying `{ error }`, with no `event:` line.
+A cut-off stream is not silent: `sayCutShort` in `api/agent.mjs` reports it to
+the browser, so the panel does not take a partial answer for a finished one.
 
 ## Which client gets deployed
 
@@ -1017,4 +1018,4 @@ database behind it, use the per-commit URL `preview.yml` posts on the PR.
 
 ## Endpoint routing
 
-- Builds go to the deployment's `REACT_APP_SERVER_URL` (`src/settings/server/default-endpoint.ts`). Unset, it defaults to `http://localhost:8080` and the browser console warns. A user can override it with the `server.endpoint` setting. A deployment with sign-in sets it to `/api/build-server`; see [Build server](#build-server).
+- Builds go to the deployment's `REACT_APP_SERVER_URL` (`src/settings/server/default-endpoint.ts`). Unset, builds go to a build server on the developer's own machine, and the browser console warns. A user can override it with the `server.endpoint` setting. A deployment with sign-in sets it to `/api/build-server`; see [Build server](#build-server).

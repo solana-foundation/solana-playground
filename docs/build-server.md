@@ -27,10 +27,10 @@ which forwards each build to `PG_BUILD_SERVER_URL`:
   to a request without one.
 - **`PG_BUILD_SERVER_URL` unset** refuses every build.
 
-The build server bounds each `/build` request to 280 s, queue wait included
-(`REQUEST_TIME_LIMIT` in `server/src/routes/build.rs`), sized to fit inside the
-route's 300-second `maxDuration` in `client-v2/vercel.json`: change the two
-together.
+The build server bounds each `/build` request, queue wait included, with
+`REQUEST_TIME_LIMIT` in `server/src/routes/build.rs`. It must stay under the
+route's `maxDuration` in `client-v2/vercel.json`, or Vercel cuts the build off
+before the server can answer: change the two together.
 
 The build server's `PG_CLIENT_URLS` (its CORS list) matters only to a browser
 that calls the server directly, as a user who picks it in Settings does. Such a
