@@ -27,6 +27,24 @@ const startsSignIn = (ok = true, user: { id: string } | null = { id: "u1" }) =>
       } as Response)
   );
 
+/** Sign-in starts, and its first `count` session reads time out */
+const readsTimeOut = (count: number) => {
+  const read = vi.fn(async () => {
+    if (read.mock.calls.length <= count) {
+      throw new DOMException("signal timed out", "TimeoutError");
+    }
+    return { user: { id: "u1" } };
+  });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const body =
+      input === "/api/auth/get-session"
+        ? await read()
+        : { url: "https://github.com/login/oauth/x" };
+    return { ok: true, json: async () => body } as Response;
+  });
+  return read;
+};
+
 const popupAnswers = (receipt: PopupReceipt | undefined) =>
   PgSession.setOpenChannel(
     () => receipt && { receive: async () => receipt, cancel: () => {} }
@@ -121,6 +139,93 @@ describe("auth telemetry", () => {
       { name: "auth_sign_in_started", params: {} },
       { name: "auth_sign_in_failed", params: { reason } },
     ]);
+  });
+
+  it("client-v2-auth: The session read after the popup times out once", async () => {
+    initLogger({ providers: [logMemory()] });
+    popupAnswers({ delivered: true, data: {} });
+    readsTimeOut(1);
+
+    await PgSession.signIn();
+
+    expect(PgSession.get()?.id).toBe("u1");
+    expect(names()).toEqual([
+      "auth_sign_in_started",
+      "auth_session_read_timed_out",
+      "auth_signed_in",
+    ]);
+  });
+
+  it("should read once more after the popup, not again and again", async () => {
+    initLogger({ providers: [logMemory()] });
+    popupAnswers({ delivered: true, data: {} });
+    const reads = readsTimeOut(Infinity);
+
+    await expect(PgSession.signIn()).rejects.toThrow("Sign-in did not finish.");
+
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
+
+  it("should not read again when the read after the popup answered nobody", async () => {
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input) =>
+        ({
+          ok: true,
+          json: async () =>
+            input === "/api/auth/get-session" ? {} : { url: "https://x/" },
+        } as Response)
+    );
+    popupAnswers({ delivered: true, data: {} });
+
+    await expect(PgSession.signIn()).rejects.toThrow();
+
+    const reads = request.mock.calls.filter(
+      ([input]) => input === "/api/auth/get-session"
+    );
+    expect(reads).toHaveLength(1);
+  });
+
+  it("client-v2-auth: A session read times out on load", async () => {
+    const logs = logMemory();
+    initLogger({ providers: [logs] });
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new DOMException("signal timed out", "TimeoutError")
+    );
+
+    await PgSession.refresh();
+
+    expect(names()).toEqual(["auth_session_read_timed_out"]);
+    expect(logs.entries).toEqual([
+      expect.objectContaining({ level: "warn", report: false }),
+    ]);
+    expect(PgSession.get()).toBeUndefined();
+  });
+
+  it("should count an abort once the limit has fired as a timed-out read", async () => {
+    initLogger({ providers: [logMemory()] });
+    const limit = new AbortController();
+    // Some engines drop the signal's reason and reject with a bare abort
+    limit.abort();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new DOMException("aborted", "AbortError")
+    );
+
+    await PgSession.refresh();
+
+    expect(names()).toEqual(["auth_session_read_timed_out"]);
+  });
+
+  it.each([
+    ["a dropped connection", new TypeError("Failed to fetch")],
+    ["a page left", new DOMException("aborted", "AbortError")],
+  ])("should not count %s as a timed-out read", async (_, error) => {
+    initLogger({ providers: [logMemory()] });
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(error);
+
+    await PgSession.refresh();
+
+    expect(names()).toEqual([]);
   });
 
   it("should track a session expired once, however many reads follow", async () => {
