@@ -179,7 +179,7 @@ export const createLogger = (ns: Namespace): Log => {
     fields: Pick<LogEntry, "message" | "error">;
     below: (...args: never[]) => void;
   }): LogEntry => {
-    // A files database gone under the page fails every request after it;
+    // A files database gone under the page, or out of room, fails again and again;
     // `shared/lib/storage-lost` reports it once, and no copy is reported again
     const report =
       isReported(level, options?.report === true) &&

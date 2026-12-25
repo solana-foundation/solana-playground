@@ -329,14 +329,17 @@ when a session reads a file matching the `paths` in the frontmatter.
   no IndexedDB open or Web Lock is attempted: the open is refused at once
   (`isOpenRefused`), the files are kept in memory for the page, the wallet
   reads as unavailable, and each is only warned of, neither recorded nor
-  reported, since it is a browser setting. A full disk or quota
-  (`isStorageFull`, HOO-3109) is the visitor's machine: the files backend
-  names it `DatabaseFullError`, shows the storage-lost notice and reports one
-  warning per page. When it stops the first open, the files are kept in memory
-  too; once the database has served a request they never are, since the files
-  are on disk, and writes fail until there is room. The Home start's watchdog (`useStartView`) warns the same way of a
+  reported, since it is a browser setting. The Home start's watchdog (`useStartView`) warns the same way of a
   start held by a files-database open the browser has not answered
   (`isFilesOpenPending`), unless the files lock may be held by another tab.
+  A full disk or quota (`isStorageFull`, HOO-3109) is the visitor's machine:
+  the files backend names it `DatabaseFullError`, shows the storage-lost notice
+  and reports one warning per page; the logger reports no other copy, and the
+  wallet store only warns. The files then move to memory until a reload: from a
+  whole copy of the database when it can still be read, empty when it never
+  opened. Never read through to the disk from there: another tab goes on
+  changing it, and a mark from one tab beside files from the other reads as a
+  file deleted here, which the next push would delete from the account.
   A request that ran out of time (`TimeoutError`) is still reported, but
   as an error named by what timed out, with the bare DOMException as its
   `cause`: bare, every sync timeout shared one Sentry issue. In the browser

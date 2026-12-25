@@ -150,7 +150,7 @@ export const ToastHost = () => {
       ),
     [show]
   );
-  // The files database gone under the page: nothing is saved until a reload
+  // The files database gone or out of room: nothing is saved until a reload
   useEffect(
     () =>
       setStorageLostNotice((cause, reload) =>

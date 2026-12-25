@@ -6,7 +6,8 @@ import { isSiteDataBlocked } from "./storage-fallback";
  * transactions with it (`AbortError`, `TransactionInactiveError`), or
  * cleared site data under it (Safari's `UnknownError`, "Database deleted by
  * request of the user"). A fresh connection may succeed where this one
- * failed. A quota, clone or key error would fail again on any connection.
+ * failed. A quota, clone or key error would fail again on any connection;
+ * Chrome's no-space `UnknownError` reads as lost, so it is retried once.
  */
 const CONNECTION_LOST = new Set([
   "InvalidStateError",
@@ -74,10 +75,10 @@ export const storageLostCauseOf = (
 /**
  * Whether `error` is the files backend refusing a database that is no longer
  * the page's, or that it cannot tell from one recreated, or having no room
- * left. Until a reload no write is saved (`unverified` still reads, and
- * `full` saves again once there is room), so the page reports the first
- * failure once and keeps the user told (`shared/lib/storage-lost`), and the
- * logger reports no other copy
+ * left. Until a reload no write is saved (`unverified` still reads, and on
+ * `full` the files move to memory where they can), so the page reports the
+ * first failure once and keeps the user told (`shared/lib/storage-lost`), and
+ * the logger reports no other copy
  */
 export const isStorageLost = (error: unknown) =>
   storageLostCauseOf(error) !== undefined;
@@ -85,7 +86,7 @@ export const isStorageLost = (error: unknown) =>
 /** What Chrome's `UnknownError` says when the disk, not the request, is at fault */
 const NO_SPACE_MESSAGE = /FILE_ERROR_NO_SPACE|full disk/i;
 
-const saysFull = (error: unknown) => {
+const isFullFailure = (error: unknown) => {
   if (typeof error !== "object" || error === null) return false;
   const { name, message } = error as { name?: unknown; message?: unknown };
   return (
@@ -104,8 +105,8 @@ const saysFull = (error: unknown) => {
  * The visitor's machine, not a defect.
  */
 export const isStorageFull = (error: unknown) =>
-  saysFull(error) ||
-  saysFull((error as { cause?: unknown } | null | undefined)?.cause);
+  isFullFailure(error) ||
+  isFullFailure((error as { cause?: unknown } | null | undefined)?.cause);
 
 /** The name an IndexedDB open that answered too late for its caller rejects with */
 const OPEN_TIMEOUT = "DatabaseOpenTimeoutError";

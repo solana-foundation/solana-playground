@@ -73,9 +73,9 @@ const isResizeObserverLoopNotice = (event: ErrorEvent) =>
  * an unhandled rejection: a chunk failure goes to `recoverFromStaleChunk`,
  * which with a network reloads the page or asks the user to, and offline
  * leaves a breadcrumb; it wins over `markExpected`, as the terminal marks
- * every failed command. A files database gone under the page
- * (`isStorageLost`) is dropped: the files backend told the user and reported
- * it where it was refused. One marked with `markExpected` is a warning;
+ * every failed command. A files database gone under the page, or out of room
+ * (`isStorageLost`), is dropped: the files backend told the user and reported
+ * it where it failed. One marked with `markExpected` is a warning;
  * anything else a panic. For a
  * promise with nowhere to go (the terminal's Enter), which
  * would otherwise reach the browser's console as "Uncaught (in promise)".
@@ -101,8 +101,9 @@ export const reportUnhandled = (reason: unknown) => {
 
 /**
  * Sends uncaught errors and unhandled rejections to `panic`, except the
- * ResizeObserver loop notice and a files database gone under the page
- * (`isStorageLost`, told and reported where it was refused), which are dropped, a rejection marked with
+ * ResizeObserver loop notice and a files database gone under the page or out
+ * of room (`isStorageLost`, told and reported where it failed), which are
+ * dropped, a rejection marked with
  * `markExpected`, which is logged at `warn`, and a chunk failure, which goes
  * to `recoverFromStaleChunk` (with a network a reload or the notice, offline
  * a breadcrumb); returns the uninstaller

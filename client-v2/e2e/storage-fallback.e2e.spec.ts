@@ -120,6 +120,49 @@ test("storage-fallback: A project can be made on a full disk, and the user is to
   expect(errors).toEqual([]);
 });
 
+test("storage-fallback: Files stay usable when the disk fills under an open page", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) =>
+    errors.push(`${error.name}: ${error.message}`)
+  );
+  await page.goto("/");
+  await startProject(page, "before", LONG);
+  await expect(currentProject(page)).toContainText("before", LONG);
+
+  // From here every write is refused, as a full disk refuses it
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("", "QuotaExceededError");
+    };
+  });
+  const goHome = () =>
+    page
+      .locator('[data-sidebar="menu-button"]')
+      .filter({ hasText: /^Home$/ })
+      .click();
+  await goHome();
+  await startProject(page, "after", LONG);
+  await expect(currentProject(page)).toContainText("after", LONG);
+  await expect(
+    page.getByText("This browser is out of storage space")
+  ).toBeVisible(LONG);
+
+  // lightning-fs saves its tree half a second after the last call, and a save
+  // that failed there would fail every later read
+  await page.waitForTimeout(1500);
+  await page
+    .locator('[data-sidebar="menu-button"]')
+    .filter({ hasText: /^before$/ })
+    .click();
+  await expect(currentProject(page)).toContainText("before", LONG);
+  await expect(
+    page.locator(".monaco-editor .view-lines").first()
+  ).toContainText("declare_id!", LONG);
+  expect(errors).toEqual([]);
+});
+
 test("storage-fallback: The app starts where the browser blocks localStorage", async ({
   page,
 }) => {
