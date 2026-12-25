@@ -525,6 +525,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerOnTypeFormattingEditProvider, {
       autoFormatTriggerCharacters: [".", "="],
+      // eslint-disable-next-line max-params -- Monaco defines the provider's signature
       provideOnTypeFormattingEdits: async (model, pos, ch) => {
         return await heldText.askAbout(model)(() =>
           state.typeFormatting(pos.lineNumber, pos.column, ch)

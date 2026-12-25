@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { WorkerCall } from "./worker-answer";
+import type { WorkerCall, WorkerReply } from "./worker-answer";
 
 type Provider = Record<string, (...args: unknown[]) => Promise<unknown>>;
 
 const { editor, languages, providers, explorer, crateRequests } = vi.hoisted(
   () => {
-    const providers = new Map<string, Provider>();
+    const registered = new Map<string, Provider>();
     return {
-      providers,
+      providers: registered,
       editor: {
         openModel: undefined as unknown,
         getEditors: () => [
@@ -25,8 +25,8 @@ const { editor, languages, providers, explorer, crateRequests } = vi.hoisted(
         {},
         {
           get: (_, name: string) => (_language: string, provider: Provider) => {
-            providers.set(name, provider);
-            return { dispose: () => providers.delete(name) };
+            registered.set(name, provider);
+            return { dispose: () => registered.delete(name) };
           },
         }
       ),
@@ -91,34 +91,36 @@ class FakeWorker {
   terminate() {}
 
   postMessage({ id, method, args }: WorkerCall) {
-    const reply = this.answer(method, args);
-    queueMicrotask(() => this.onmessage?.({ data: { id, ...reply } }));
+    const reply = this.answerWith(id)(method, args);
+    queueMicrotask(() => this.onmessage?.({ data: reply }));
   }
 
-  private answer(method: string, args: unknown[]) {
-    if (method === "loadLocalFiles") {
-      this.files = new Map(args[0] as [string, string][]);
-    }
-    if (method === "update") {
-      const [path, content] = args as [string, string];
-      if (this.files.has(path)) {
-        this.openPath = path;
-        this.files.set(path, `${content}\n`);
+  private answerWith =
+    (id: number) =>
+    (method: string, args: unknown[]): WorkerReply => {
+      if (method === "loadLocalFiles") {
+        this.files = new Map(args[0] as [string, string][]);
       }
-      return { kind: "result", result: { diagnostics: [] } };
-    }
-    if (method === "references") {
-      // Every text here is one line, so the column is the offset
-      const [, column] = args as [number, number];
-      const text = this.files.get(this.openPath) ?? "";
-      if (column - 1 > text.length) {
-        return { kind: "down", message: "references: Bad offset" };
+      if (method === "update") {
+        const [path, content] = args as [string, string];
+        if (this.files.has(path)) {
+          this.openPath = path;
+          this.files.set(path, `${content}\n`);
+        }
+        return { id, kind: "result", result: { diagnostics: [] } };
       }
-      answeredFrom.push({ path: this.openPath, text });
-      return { kind: "result", result: [] };
-    }
-    return { kind: "result", result: undefined };
-  }
+      if (method === "references") {
+        // Every text here is one line, so the column is the offset
+        const [, column] = args as [number, number];
+        const text = this.files.get(this.openPath) ?? "";
+        if (column - 1 > text.length) {
+          return { id, kind: "down", message: "references: Bad offset" };
+        }
+        answeredFrom.push({ path: this.openPath, text });
+        return { id, kind: "result", result: [] };
+      }
+      return { id, kind: "result", result: undefined };
+    };
 }
 
 const modelOf = (path: string, initialText: string) => {
