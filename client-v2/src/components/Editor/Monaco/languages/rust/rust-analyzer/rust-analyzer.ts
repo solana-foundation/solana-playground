@@ -182,7 +182,7 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
 
   // Registered last, once the workspace files are loaded. The editor's text
   // still runs ahead of the analyzer's later on, so every provider asks through
-  // `heldText.askAbout`: a position past the analyzer's text is a panic
+  // `heldText.askWith`: a position past the analyzer's text is a panic
   const { dispose: disposeProviders } = registerProviders();
 
   stop = () => {
@@ -286,7 +286,7 @@ const update = async (model: monaco.editor.IModel) => {
   const crateImportPromises = CRATES.importable
     .map((crate) => {
       const status = cachedNames.get(crate);
-      if (status === "full" || status === "missing") return null;
+      if (status === "full" || status === "missing") return undefined;
 
       // eslint-disable-next-line security/detect-non-literal-regexp -- a crate name from CRATES, `\w` characters only
       if (new RegExp(`${crate}::`, "gm").test(model.getValue())) {
@@ -294,7 +294,7 @@ const update = async (model: monaco.editor.IModel) => {
       } else if (status !== "empty") {
         return crates.empty(crate);
       } else {
-        return null;
+        return undefined;
       }
     })
     .filter(PgCommon.isNonNullish);
@@ -357,7 +357,7 @@ const registerProviders = (): Disposable => {
   const disposables = [
     registerQuietly(monaco.languages.registerHoverProvider, {
       provideHover: async (model, pos) => {
-        return await heldText.askAbout(model)(() =>
+        return await heldText.askWith(model)(() =>
           state.hover(pos.lineNumber, pos.column)
         );
       },
@@ -365,7 +365,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerCodeLensProvider, {
       provideCodeLenses: async (model) => {
-        const codeLenses = await heldText.askAbout(model)(() =>
+        const codeLenses = await heldText.askWith(model)(() =>
           state.codeLenses()
         );
         if (!codeLenses) return;
@@ -395,8 +395,9 @@ const registerProviders = (): Disposable => {
     }),
 
     registerQuietly(monaco.languages.registerReferenceProvider, {
+      // eslint-disable-next-line max-params -- Monaco defines the provider's signature
       provideReferences: async (model, pos, { includeDeclaration }) => {
-        const references = await heldText.askAbout(model)(() =>
+        const references = await heldText.askWith(model)(() =>
           state.references(pos.lineNumber, pos.column, includeDeclaration)
         );
         if (references) {
@@ -407,7 +408,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerInlayHintsProvider, {
       provideInlayHints: async (model) => {
-        const hints = await heldText.askAbout(model)(() => state.inlayHints());
+        const hints = await heldText.askWith(model)(() => state.inlayHints());
         if (!hints) return;
         return {
           hints: hints.map((hint) => {
@@ -444,15 +445,16 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerDocumentHighlightProvider, {
       provideDocumentHighlights: async (model, pos) => {
-        return await heldText.askAbout(model)(() =>
+        return await heldText.askWith(model)(() =>
           state.references(pos.lineNumber, pos.column, true)
         );
       },
     }),
 
     registerQuietly(monaco.languages.registerRenameProvider, {
+      // eslint-disable-next-line max-params -- Monaco defines the provider's signature
       provideRenameEdits: async (model, pos, newName) => {
-        const edits = await heldText.askAbout(model)(() =>
+        const edits = await heldText.askWith(model)(() =>
           state.rename(pos.lineNumber, pos.column, newName)
         );
         if (edits) {
@@ -465,7 +467,7 @@ const registerProviders = (): Disposable => {
         }
       },
       resolveRenameLocation: async (model, pos) => {
-        return await heldText.askAbout(model)(() =>
+        return await heldText.askWith(model)(() =>
           state.prepareRename(pos.lineNumber, pos.column)
         );
       },
@@ -474,7 +476,7 @@ const registerProviders = (): Disposable => {
     registerQuietly(monaco.languages.registerCompletionItemProvider, {
       triggerCharacters: [".", ":", "="],
       provideCompletionItems: async (model, pos) => {
-        const suggestions = await heldText.askAbout(model)(() =>
+        const suggestions = await heldText.askWith(model)(() =>
           state.completions(pos.lineNumber, pos.column)
         );
         if (suggestions) return { suggestions };
@@ -484,7 +486,7 @@ const registerProviders = (): Disposable => {
     registerQuietly(monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: ["(", ","],
       provideSignatureHelp: async (model, pos) => {
-        const value = await heldText.askAbout(model)(() =>
+        const value = await heldText.askWith(model)(() =>
           state.signatureHelp(pos.lineNumber, pos.column)
         );
         if (value) return { value, dispose: () => {} };
@@ -493,7 +495,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerDefinitionProvider, {
       provideDefinition: async (model, pos) => {
-        const list = await heldText.askAbout(model)(() =>
+        const list = await heldText.askWith(model)(() =>
           state.definition(pos.lineNumber, pos.column)
         );
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
@@ -502,7 +504,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerTypeDefinitionProvider, {
       provideTypeDefinition: async (model, pos) => {
-        const list = await heldText.askAbout(model)(() =>
+        const list = await heldText.askWith(model)(() =>
           state.typeDefinition(pos.lineNumber, pos.column)
         );
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
@@ -511,7 +513,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerImplementationProvider, {
       provideImplementation: async (model, pos) => {
-        const list = await heldText.askAbout(model)(() =>
+        const list = await heldText.askWith(model)(() =>
           state.goToImplementation(pos.lineNumber, pos.column)
         );
         if (list) return list.map((def) => ({ ...def, uri: model.uri }));
@@ -520,7 +522,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerDocumentSymbolProvider, {
       provideDocumentSymbols: async (model) => {
-        return await heldText.askAbout(model)(() => state.documentSymbols());
+        return await heldText.askWith(model)(() => state.documentSymbols());
       },
     }),
 
@@ -528,7 +530,7 @@ const registerProviders = (): Disposable => {
       autoFormatTriggerCharacters: [".", "="],
       // eslint-disable-next-line max-params -- Monaco defines the provider's signature
       provideOnTypeFormattingEdits: async (model, pos, ch) => {
-        return await heldText.askAbout(model)(() =>
+        return await heldText.askWith(model)(() =>
           state.typeFormatting(pos.lineNumber, pos.column, ch)
         );
       },
@@ -536,7 +538,7 @@ const registerProviders = (): Disposable => {
 
     registerQuietly(monaco.languages.registerFoldingRangeProvider, {
       provideFoldingRanges: async (model) => {
-        return await heldText.askAbout(model)(() => state.foldingRanges());
+        return await heldText.askWith(model)(() => state.foldingRanges());
       },
     }),
   ];

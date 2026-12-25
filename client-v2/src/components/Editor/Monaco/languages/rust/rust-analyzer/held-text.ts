@@ -52,7 +52,7 @@ export const heldTextWith = <T>(
      *
      * @returns the answer, or `undefined` for a file the analyzer does not have
      */
-    askAbout:
+    askWith:
       (model: TextModel) =>
       async <A>(ask: () => Promise<A>): Promise<A | undefined> => {
         if (!paths.has(model.uri.path)) return undefined;
@@ -100,22 +100,22 @@ if (import.meta.vitest) {
     it("sends the text before the first question, and not again for the next", async () => {
       const { posted, heldText, ask } = setUp();
       const model = modelOf("a");
-      await expect(heldText.askAbout(model)(ask)).resolves.toBe("answer");
-      await heldText.askAbout(model)(ask);
+      await expect(heldText.askWith(model)(ask)).resolves.toBe("answer");
+      await heldText.askWith(model)(ask);
       expect(posted).toEqual(["update a", "ask", "ask"]);
     });
 
     it("posts the text and the question together, so no edit comes between", async () => {
       const { posted, heldText, ask } = setUp();
-      const answer = heldText.askAbout(modelOf("a"))(ask);
+      const answer = heldText.askWith(modelOf("a"))(ask);
       expect(posted).toEqual(["update a", "ask"]);
       await answer;
     });
 
     it("sends the text of a new model of the same file and version", async () => {
       const { posted, heldText, ask } = setUp();
-      await heldText.askAbout(modelOf("a"))(ask);
-      await heldText.askAbout(modelOf("b"))(ask);
+      await heldText.askWith(modelOf("a"))(ask);
+      await heldText.askWith(modelOf("b"))(ask);
       expect(posted).toEqual(["update a", "ask", "update b", "ask"]);
     });
 
@@ -123,26 +123,26 @@ if (import.meta.vitest) {
       const { posted, heldText, ask } = setUp();
       const model = modelOf("a");
       await heldText.send(model);
-      await heldText.askAbout(model)(ask);
+      await heldText.askWith(model)(ask);
       expect(posted).toEqual(["update a", "ask"]);
     });
 
     it("sends an edited text again", async () => {
       const { posted, heldText, ask } = setUp();
       const model = modelOf("a");
-      await heldText.askAbout(model)(ask);
+      await heldText.askWith(model)(ask);
       model.text = "ab";
       model.version += 1;
-      await heldText.askAbout(model)(ask);
+      await heldText.askWith(model)(ask);
       expect(posted).toEqual(["update a", "ask", "update ab", "ask"]);
     });
 
     it("sends the text again once the files are replaced", async () => {
       const { posted, heldText, ask } = setUp();
       const model = modelOf("a");
-      await heldText.askAbout(model)(ask);
+      await heldText.askWith(model)(ask);
       heldText.replaceFiles([PATH]);
-      await heldText.askAbout(model)(ask);
+      await heldText.askWith(model)(ask);
       expect(posted).toEqual(["update a", "ask", "update a", "ask"]);
     });
 
@@ -150,7 +150,7 @@ if (import.meta.vitest) {
       const { posted, heldText, ask } = setUp();
       heldText.replaceFiles([]);
       await expect(
-        heldText.askAbout(modelOf("a"))(ask)
+        heldText.askWith(modelOf("a"))(ask)
       ).resolves.toBeUndefined();
       expect(posted).toEqual([]);
     });
