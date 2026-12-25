@@ -150,7 +150,7 @@ const modelOf = (path: string, initialText: string) => {
 };
 
 /** Asks what Monaco asks after a click: the uses of the name at the cursor */
-const highlightAt = (column: number) => (model: unknown) =>
+const highlightWith = (column: number) => (model: unknown) =>
   providers
     .get("registerDocumentHighlightProvider")
     ?.provideDocumentHighlights(model, { lineNumber: 1, column });
@@ -188,7 +188,7 @@ describe("initRustAnalyzer", () => {
     model.type(typed);
     expect(crateRequests).toContain("/crates/anchor_lang.rs");
 
-    await expect(highlightAt(28)(model)).resolves.toEqual([]);
+    await expect(highlightWith(28)(model)).resolves.toEqual([]);
 
     expect(getStatus()).toEqual({ kind: "ready" });
     expect(answeredFrom).toEqual([{ path: "/src/lib.rs", text: `${typed}\n` }]);
@@ -201,9 +201,9 @@ describe("initRustAnalyzer", () => {
       "/src/a.rs": text,
     });
 
-    await expect(highlightAt(20)(modelOf("/src/a.rs", text))).resolves.toEqual(
-      []
-    );
+    await expect(
+      highlightWith(20)(modelOf("/src/a.rs", text))
+    ).resolves.toEqual([]);
 
     expect(getStatus()).toEqual({ kind: "ready" });
     expect(answeredFrom).toEqual([{ path: "/src/a.rs", text: `${text}\n` }]);
@@ -213,7 +213,7 @@ describe("initRustAnalyzer", () => {
     const { getStatus } = await startWith({ "/src/lib.rs": "mod a;" });
 
     await expect(
-      highlightAt(20)(modelOf("/src/new.rs", "fn a_much_longer_file() {}"))
+      highlightWith(20)(modelOf("/src/new.rs", "fn a_much_longer_file() {}"))
     ).resolves.toBeUndefined();
 
     expect(getStatus()).toEqual({ kind: "ready" });
@@ -251,7 +251,7 @@ describe("initRustAnalyzer", () => {
     // `batchChanges` reloads the files from a timer of 0 ms
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    await expect(highlightAt(20)(model)).resolves.toEqual([]);
+    await expect(highlightWith(20)(model)).resolves.toEqual([]);
 
     expect(getStatus()).toEqual({ kind: "ready" });
     expect(answeredFrom).toEqual([{ path: "/src/lib.rs", text: `${typed}\n` }]);
