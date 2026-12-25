@@ -23,6 +23,7 @@ use crate::{
     proc_macro, return_types, snippet, to_proto,
     utils::{
         create_source_root, get_crate_id, get_enabled_features, get_file_id, get_file_position,
+        get_offset,
     },
 };
 
@@ -457,11 +458,7 @@ version = "0.0.0""#
     /// Get hover info.
     pub fn hover(&self, line_number: u32, column: u32) -> JsValue {
         let line_index = self.line_index();
-        let hover = line_index
-            .offset(ide::LineCol {
-                line: line_number - 1,
-                col: column - 1,
-            })
+        let hover = get_offset(line_number, column, &line_index)
             .map(|offset| ide::TextRange::new(offset, offset))
             .and_then(|range| {
                 self.analysis()
@@ -898,5 +895,26 @@ version = "0.0.0"
         // and because nothing else depends on this code, this is going to be the solution until
         // if/when we decide to support multiple local crates(workspace) in playground.
         unsafe { &mut *ptr }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // SOLANA-PLAYGROUND-5A: a UTF-16 column read as a UTF-8 one falls inside the emoji
+    #[test]
+    fn completions_after_an_emoji_do_not_panic() {
+        let text = "fn main() { let s = \"\u{1F389}\"; s }\n";
+        let before_quote = &text[..text.find("\";").unwrap()];
+        let column = before_quote.encode_utf16().count() as u32 + 1;
+
+        let (analysis, file_id) = Analysis::from_single_file(text.into());
+        let line_index = analysis.file_line_index(file_id).unwrap();
+        let pos = get_file_position(1, column, &line_index, file_id);
+
+        analysis
+            .completions(&WorldState::new().completion_config, pos)
+            .unwrap();
     }
 }

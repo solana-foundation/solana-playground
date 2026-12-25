@@ -10,6 +10,7 @@ mod world_state;
 use wasm_bindgen::prelude::*;
 
 // Export rayon thread pool
+#[cfg(target_arch = "wasm32")]
 pub use wasm_bindgen_rayon::init_thread_pool;
 
 /// Show better error messages.

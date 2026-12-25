@@ -22,7 +22,8 @@ stage has an integration branch `scope/<stage>`, design polish has
 one PR. A feature branch comes off its integration branch and its PR goes
 against it; dev-process changes go straight to `master`.
 
-`ci.yml` checks formatting and clippy for `server/` and `wasm/`;
+`ci.yml` checks formatting and clippy for `server/` and `wasm/`, and runs the
+tests of `server/` and `wasm/rust-analyzer`;
 on a PR it runs the `server/` jobs or the `wasm/` jobs only when its `changes`
 job finds that area changed;
 `client-v2.yml` guards `client-v2/` on the real wasm packages through
@@ -172,6 +173,13 @@ Asked to build something in the client, look in `openspec/changes/` first.
   the pin and the lockfile together. `wasm/anchor-idl-convert`, also outside
   the workspace and built by nothing in the fork, pins the workspace's version
   exactly, so a regenerated lock cannot move it.
+- **`wasm/rust-analyzer` converts columns between UTF-16 and UTF-8, which an
+  upstream sync must keep.** Monaco counts UTF-16 units and the analyzer UTF-8
+  bytes. Without `get_offset` (`src/utils.rs`), a cursor after an emoji can
+  panic the analyzer; without the same step in `text_range`
+  (`src/to_proto.rs`), highlights and edits land in the wrong columns. Its
+  `wasm-bindgen-rayon` is a `wasm32`-only dependency so that `cargo test` runs
+  on the host; `.cargo/config` makes it need `--target <host triple>`.
 - **`wasm/` also carries the built-in wallet's CLI signing, which an upstream
   sync must keep:** the wallet signs the CLIs' transactions at the send step
   under the key origin (OpenSpec `wallet-cli-signing`). Keep

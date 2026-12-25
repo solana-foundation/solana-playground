@@ -4,13 +4,13 @@ use ide_db::rust_doc::is_rust_fence;
 
 use crate::return_types;
 
-/// Convert text range.
+/// Convert text range to Monaco's: one-based, with columns in UTF-16 code units.
 pub(crate) fn text_range(
     range: ide::TextRange,
     line_index: &ide::LineIndex,
 ) -> return_types::Range {
-    let start = line_index.line_col(range.start());
-    let end = line_index.line_col(range.end());
+    let start = line_index.to_utf16(line_index.line_col(range.start()));
+    let end = line_index.to_utf16(line_index.line_col(range.end()));
 
     return_types::Range {
         start_line_number: start.line + 1,

@@ -48,7 +48,26 @@ pub fn get_enabled_features(manifest: &Manifest) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Get the file position.
+/// Get the offset of a Monaco position: one-based, with the column in UTF-16 code units.
+///
+/// Returns `None` for a line past the end of the text. A column past the end of its line is not
+/// checked.
+pub fn get_offset(
+    line_number: u32,
+    column: u32,
+    line_index: &ide::LineIndex,
+) -> Option<ide::TextSize> {
+    line_index.offset(line_index.to_utf8(ide::LineColUtf16 {
+        line: line_number - 1,
+        col: column - 1,
+    }))
+}
+
+/// Get the file position of a Monaco position, see [get_offset].
+///
+/// # Panics
+///
+/// Panics for a line past the end of the text.
 pub fn get_file_position(
     line_number: u32,
     column: u32,
@@ -57,16 +76,71 @@ pub fn get_file_position(
 ) -> ide::FilePosition {
     ide::FilePosition {
         file_id,
-        offset: line_index
-            .offset(ide::LineCol {
-                line: line_number - 1,
-                col: column - 1,
-            })
-            .unwrap(),
+        offset: get_offset(line_number, column, line_index).unwrap(),
     }
 }
 
 /// Get the crate root path for the given crate name.
 fn get_crate_path(name: &str) -> VfsPath {
     VfsPath::new_virtual_path(format!("/{name}/src/lib.rs"))
+}
+
+#[cfg(test)]
+mod tests {
+    use ide::{Analysis, TextSize};
+
+    use super::*;
+    use crate::to_proto;
+
+    /// An accented `e` is one UTF-16 unit and two UTF-8 bytes, a party popper emoji is two and four
+    const TEXT: &str = "fn main() {\n    let s = \"\u{e9}\u{1F389}\"; s.\n}\n";
+
+    /// The one-based column Monaco has for the first `needle` on the second line
+    fn monaco_column(needle: &str) -> u32 {
+        let line = TEXT.lines().nth(1).unwrap();
+        let before = &line[..line.find(needle).unwrap()];
+        before.encode_utf16().count() as u32 + 1
+    }
+
+    #[test]
+    fn reads_the_column_as_utf16() {
+        let (analysis, file_id) = Analysis::from_single_file(TEXT.into());
+        let line_index = analysis.file_line_index(file_id).unwrap();
+
+        for needle in ["let", "\u{e9}", "\u{1F389}", "\";", "s."] {
+            let pos = get_file_position(2, monaco_column(needle), &line_index, file_id);
+            assert!(
+                TEXT[usize::from(pos.offset)..].starts_with(needle),
+                "{needle}: {pos:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn has_no_offset_for_a_line_past_the_end() {
+        let (analysis, file_id) = Analysis::from_single_file(TEXT.into());
+        let line_index = analysis.file_line_index(file_id).unwrap();
+
+        assert_eq!(get_offset(99, 1, &line_index), None);
+    }
+
+    #[test]
+    fn writes_the_range_in_utf16() {
+        let (analysis, file_id) = Analysis::from_single_file(TEXT.into());
+        let line_index = analysis.file_line_index(file_id).unwrap();
+
+        // From before the non-ASCII text to after it, so the two ends shift differently
+        let start = TextSize::from(TEXT.find("\u{e9}").unwrap() as u32);
+        let end = TextSize::from(TEXT.find("s.").unwrap() as u32);
+        let range = to_proto::text_range(ide::TextRange::new(start, end), &line_index);
+
+        assert_eq!(
+            (range.start_line_number, range.start_column),
+            (2, monaco_column("\u{e9}"))
+        );
+        assert_eq!(
+            (range.end_line_number, range.end_column),
+            (2, monaco_column("s."))
+        );
+    }
 }
