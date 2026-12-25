@@ -4,6 +4,11 @@ import { checkProjectLimits } from "@/entities/project";
 // TODO(ui-migration 1.4): a feature importing a feature; the code under test syncs only for a signed-in session
 import { PgSession } from "@/features/auth";
 import {
+  initLogger,
+  memoryProvider as loggerMemoryProvider,
+  resetLogger,
+} from "@/shared/lib/logger";
+import {
   initTelemetry,
   memoryProvider,
   resetTelemetry,
@@ -367,6 +372,47 @@ describe("PgProjectSync", () => {
       expect(await PgProjectSync.list()).toBeNull();
     });
   }
+
+  describe("a session the server no longer knows", () => {
+    let logged: ReturnType<typeof loggerMemoryProvider>;
+    beforeEach(() => {
+      clearFailures();
+      // Drops what earlier tests left for the first provider to replay
+      resetLogger();
+      logged = loggerMemoryProvider();
+      initLogger({ providers: [logged] });
+    });
+    afterEach(() => resetLogger());
+
+    const requests: [string, () => Promise<unknown>][] = [
+      ["list projects", () => PgProjectSync.list()],
+      ["fetch project p1", () => PgProjectSync.read("p1")],
+      ["delete project p1", () => PgProjectSync.remove("p1")],
+      [
+        "push project p1",
+        () => PgProjectSync.push("p1", { files: { "a.rs": "1" } }, "mine"),
+      ],
+    ];
+    it.each(requests)(
+      "ends the session on a 401 to %s, and reports nothing",
+      async (what, request) => {
+        stubFetch((url: string) =>
+          Promise.resolve(
+            url === "/api/sync"
+              ? okProbe
+              : { ok: false, status: 401, json: async () => ({}) }
+          )
+        );
+        await signedIn();
+
+        await request();
+
+        expect(getFailures().map((f) => f.what)).toEqual([`${what}: HTTP 401`]);
+        await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
+        expect(logged.entries.filter((e) => e.report)).toEqual([]);
+      }
+    );
+  });
 
   it("lists an account that holds nothing as empty", async () => {
     listAnswers(() =>

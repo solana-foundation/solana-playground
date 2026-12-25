@@ -16,7 +16,12 @@ import { PgExplorer } from "../../../utils/explorer/explorer";
 import { PgFs } from "../../../utils/explorer/fs";
 import type { Disposable } from "../../../utils/types";
 import { DELETED_REASON } from "./deleted.mjs";
-import { isMissing, report, transportCause } from "./diagnostics";
+import {
+  isMissing,
+  report,
+  reportRefused,
+  transportCause,
+} from "./diagnostics";
 import type { FileConflict, MergePlan, ResolvedFiles } from "./merge";
 import {
   baseAfterMerge,
@@ -818,11 +823,10 @@ export class PgProjectSync {
         // only be refused again.
         const passing = response.status >= 500 || response.status === 429;
         if (!passing || !PgProjectSync._serverFailing.has(projectId)) {
-          report(
-            `push project ${projectId}: HTTP ${response.status}` +
-              (typeof said === "string" ? ` (${said})` : ""),
-            // eslint-disable-next-line unicorn/no-null -- `report` records `null` for a failure with no exception; `undefined` would change the reported message
-            null
+          reportRefused(
+            `push project ${projectId}`,
+            response.status,
+            typeof said === "string" ? said : undefined
           );
         }
         if (passing) {
@@ -883,7 +887,7 @@ export class PgProjectSync {
         signal: deadline,
       });
       if (!response.ok) {
-        report(`list projects: HTTP ${response.status}`, null);
+        reportRefused("list projects", response.status);
         return null;
       }
       const body = await response.json();
@@ -939,7 +943,7 @@ export class PgProjectSync {
       );
       if (response.status === 404) return "gone";
       if (!response.ok) {
-        report(`fetch project ${projectId}: HTTP ${response.status}`, null);
+        reportRefused(`fetch project ${projectId}`, response.status);
         return null;
       }
 
@@ -972,7 +976,7 @@ export class PgProjectSync {
         { method: "DELETE", credentials: "include" }
       );
       if (!response.ok) {
-        report(`delete project ${projectId}: HTTP ${response.status}`, null);
+        reportRefused(`delete project ${projectId}`, response.status);
         return false;
       }
       return true;

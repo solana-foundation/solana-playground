@@ -321,6 +321,21 @@ reason. A `TimeoutError` anywhere else, such as the session read, any other
   without `report`, and telemetry records `sync_request_dropped` with `op`
   `push` and `cause` `timeout`
 
+### Requirement: A sync route's 401 is warned of, not reported
+
+A 401 answered to a project or conversation sync request (list, fetch, push,
+delete, pull) SHALL be logged at `warn` without `report` by persistence
+diagnostics: the session ended, and the account row says so. Any other
+refused status SHALL still be reported unless another requirement or the
+caller handles it. The thread reads an account deletion waits on SHALL report
+a 401 too: it keeps a conversation on the device.
+
+#### Scenario: The project list answers 401
+
+- **WHEN** `GET /api/projects` answers 401 to a tab that still holds a user
+- **THEN** the logger records a `warn` entry naming `list projects: HTTP 401`
+  without `report`, and the session is read again
+
 ### Requirement: Code in the layers logs through the logger
 
 Code under `src/{features,shared,entities,widgets}/` and `api/` SHALL NOT

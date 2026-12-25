@@ -19,7 +19,7 @@ import {
 } from "./chat-limits.mjs";
 import { PgChatStorage, withoutTruncationNotice } from "./chat-storage";
 import { DELETED_REASON, isDeletedScope } from "./deleted.mjs";
-import { report } from "./diagnostics";
+import { report, reportRefused } from "./diagnostics";
 import { sha256 } from "./snapshot";
 import { PgSyncClient } from "./sync-client";
 import { LOCKED_REQUEST_MS, withSyncLock } from "./sync-lock";
@@ -186,7 +186,7 @@ export class PgChatSync {
       case "missing":
         return "missing";
       case "refused":
-        report(`pull ${threadId}: HTTP ${pulled.status}`, null);
+        reportRefused(`pull ${threadId}`, pulled.status);
         return null;
       case "failed":
         report(`pull ${threadId}`, pulled.error);
@@ -468,7 +468,7 @@ export class PgChatSync {
           return "over-limit";
         }
       }
-      report(`push ${threadId}: HTTP ${response.status}`, null);
+      reportRefused(`push ${threadId}`, response.status);
       return "failed";
     } catch (e) {
       report(`push ${threadId}`, timeoutErrorOf(e, deadline));
@@ -542,7 +542,7 @@ export class PgChatSync {
         { credentials: "include", cache: "no-store" }
       );
       if (!response.ok) {
-        report(`threads of ${workspaceId}: HTTP ${response.status}`, null);
+        reportRefused(`threads of ${workspaceId}`, response.status);
         return null;
       }
       threads = (await response.json())?.threads;
@@ -1923,6 +1923,57 @@ if (import.meta.vitest) {
           expect.anything()
         );
       });
+    });
+
+    describe("a session the server no longer knows", () => {
+      let logger: typeof import("@/shared/lib/logger");
+      beforeAll(async () => {
+        logger = await import("@/shared/lib/logger");
+      });
+      let logged: ReturnType<typeof logger.memoryProvider>;
+      let threadId: string;
+
+      beforeEach(async () => {
+        await PgChatStorage.clear();
+        await PgThreadFence.clearOwner();
+        await PgThreadIndex.clear();
+        PgSession.reset();
+        PgSyncClient.reset();
+        threadId = await PgThreadIndex.ensure("w1");
+        // Drops what earlier tests left for the first provider to replay
+        logger.resetLogger();
+        logged = logger.memoryProvider();
+        logger.initLogger({ providers: [logged] });
+      });
+      afterEach(() => logger.resetLogger());
+
+      const requests: [string, () => Promise<unknown>][] = [
+        ["pull", () => PgChatSync.fetchThread(threadId)],
+        ["push", () => PgChatSync.push(threadId)],
+        ["threads of", () => PgChatSync.adoptAccountThread("w1")],
+      ];
+      it.each(requests)(
+        "ends the session on a 401 to %s, and reports nothing",
+        async (what, request) => {
+          await signedIn();
+          await PgChatStorage.write(threadId, [item(1)]);
+          respondingWith(() =>
+            Promise.resolve({ ok: false, status: 401, json: async () => ({}) })
+          );
+
+          await request();
+
+          expect(
+            logged.entries
+              .filter((e) => e.ns === "persistence:diagnostics")
+              .map((e) => [e.level, e.message])
+          ).toEqual([
+            ["warn", expect.stringMatching(new RegExp(`^${what} .*HTTP 401`))],
+          ]);
+          await vi.waitFor(() => expect(PgSession.get()).toBeUndefined());
+          expect(logged.entries.filter((e) => e.report)).toEqual([]);
+        }
+      );
     });
 
     describe("handing conversations over at account deletion", () => {
