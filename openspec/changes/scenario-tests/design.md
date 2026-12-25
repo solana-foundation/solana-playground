@@ -76,8 +76,8 @@ exclude list (decision 8): its gate was `yarn spec:coverage` with the capability
 - Running the tests. The checker reads source text; whether a step passes is the test runner's job.
 - Checking that a scenario's body follows the clause format, beyond the first word of an assertion clause
   (decision 12). `openspec/config.yaml` asks for it when a spec is written, and review checks it; a scenario with no
-  clause keyword has no clause to miss. Review also holds the two rules the checker cannot read: no action or
-  condition in an assertion clause (decision 13), and the values a clause names (decision 14).
+  clause keyword has no clause to miss. Review also holds what the checker cannot read: an action or a condition past
+  the first word of an assertion clause (decision 13), and whether a clause's values are the test's (decision 14).
 - Rewriting the assertion clauses of every existing spec. A scenario's assertion clauses are rewritten when its line
   leaves the exclude list.
 - Splitting a compound THEN when a scenario's line leaves the exclude list. At `8c8d5460b`, 916 of the 966 scenarios
@@ -130,12 +130,11 @@ a THEN, is a `test.step` inside the step of its WHEN. A GIVEN is either such a `
 `test.describe("GIVEN ...")` around the test whose `beforeEach` or `beforeAll` runs the precondition; a
 `test.describe.serial("GIVEN ...")` counts as the same form. Both forms count.
 
-Why nested steps: Playwright adds the enclosing steps to a failure's name, so the name reads as the scenario's
-clauses, as vitest's does (decision 1). In Playwright 1.65.0, the version `client-v2/yarn.lock` locks for
-`@playwright/test`, `formatTestHeader` adds them only when every failed attempt of the test fails along one step
-path. CI retries a failed test once (`retries` in `client-v2/playwright.config.mts`), so a test whose retry fails in
-another step gets a name without steps. For a failed assertion in a nested step the spike's run, with no retry,
-printed:
+Why nested steps: Playwright adds the enclosing steps to a failure's name, so the name reads as the scenario's clauses,
+as vitest's does (decision 1). Playwright's `formatTestHeader`, at the version `client-v2/yarn.lock` locks, adds them
+only when every failed attempt of the test fails along one step path. A test that `retries` in
+`client-v2/playwright.config.mts` runs again, and that then fails in another step, gets a name without steps. For a
+failed assertion in a nested step the spike's run, with no retry, printed:
 
 ```text
 client-v2-custom-rpcs: A local validator over plain HTTP is accepted › WHEN a person saves `http://localhost:8899` › THEN saves and picks it
@@ -343,8 +342,8 @@ source text, so it needs no build, unlike `scripts/bundle-info.build-test.mjs`.
 `.claude/skills/quality-gates/excluded.txt`, the gates' shared exclude list, names the scenarios of `openspec/specs/`
 that are not yet up to standard. Each such line is `specs/scenario-has-test: <capability>: <scenario>`, and `#`
 starts a comment line. Until task 2.2 lands, the standard is a test titled with the key. From task 2.2 on, it is
-also every clause a step, every clause step a clause of the scenario, and every assertion clause starting with a verb.
-The scenarios that fall short return to the list in that task's PR.
+also every clause a step, every clause step a clause of the scenario, every assertion clause starting with a verb, and
+no placeholder in a clause (decision 14). The scenarios that fall short return to the list in that task's PR.
 
 `yarn gates:check` enforces the list on every run, with no flag, so a local run fails where CI fails. It fails on a
 scenario that is neither listed, `(manual)`, nor up to standard. It fails on a listed scenario that is up to
@@ -373,6 +372,15 @@ the comparison, so the PR that adds the file passes. On `pull_request` runs CI f
 A line whose scenario is `(manual)` in the base branch's `openspec/specs/` may be added. The PR that drops a wrong
 `(manual)` mark turns the scenario into a gap, and it must be able to list that gap. The manual register compares
 marks only with `--base`, so the marks that predate the register pass.
+
+The set of `(manual)` scenarios without a reason cannot grow, because each added mark needs a register line. The run
+prints their number per capability, so the set can be worked down, and the `quality-spec-tests` skill takes them as it
+takes a listed scenario. At `3b4f79837`, 705 of the 1,290 scenarios in `openspec/specs/` are `(manual)`.
+
+Rejected alternative:
+
+- Moving every such scenario to the exclude list at once. It would drop the marks that are right with the marks that
+  are wrong, and each needs a reader to tell them apart.
 
 ### 10. Active changes: only `openspec/specs/` is gated
 
@@ -461,7 +469,7 @@ The second pilot's scenarios have no GIVEN and no AND, so the checker's own test
 The second pilot also exercises a scenario moving from `(manual)` to tested, a flat test converted to the clause
 form, and the rule that an in-source unit block cites no scenario.
 
-### 13. An assertion clause holds no user action and no condition; review holds the rule
+### 13. An assertion clause holds no user action and no condition
 
 An action is a WHEN, so an action after a THEN is a later WHEN with assertion clauses of its own (decision 5). A
 condition is a GIVEN, or part of the WHEN: "WHEN the browser is offline and a person saves a valid custom URL" stays
@@ -474,11 +482,11 @@ the failure name does not say which action ran before the failed assertion. In t
 `THEN saves the RPC and checks its chip`. The later WHEN is not a form the spike introduced: at `8c8d5460b` nine
 scenarios hold two WHENs, one in `openspec/specs/` and eight in active changes.
 
-Why review and not the checker: telling an action or a condition from an assertion needs the meaning of the clause,
-which the checker does not read. The spec gives the rule a `(manual)` scenario, as it does for the level a test is
-written at.
+The checker catches an action or a condition that starts the clause: "pressing", "when", and "if" all break the verb
+rule (decision 12). Review holds the rest of the clause, because telling an action from an assertion there needs the
+meaning of the clause.
 
-### 14. A clause names the values its test uses; review holds the rule
+### 14. A clause names the values its test uses
 
 A clause of a scenario not on the exclude list holds no placeholder such as `{name}`, and its example values are the
 ones the test types and asserts.
@@ -497,8 +505,9 @@ One clause moved together with its test. "A value that is not an https URL is re
 The spike moved both to `http://rpc.example.com`, because the step title would hold a cluster address: the case of
 the `CLUSTER_URL_SELECTORS` entry in Risks.
 
-Why review and not the checker: the checker compares titles, not the values a test types. The spec gives the rule a
-`(manual)` scenario.
+The checker catches a placeholder by its form: a brace, a letter, then only letters, spaces, apostrophes, and hyphens
+up to the closing brace. A JSON object in a clause holds a quote or a colon, so it is no placeholder. Review holds
+whether the values are the test's, because the checker compares titles, not the values a test types.
 
 ## Risks / Trade-offs
 

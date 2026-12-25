@@ -43,19 +43,21 @@ the clause shape of design.md, decision 1. The checker is the scenario check
   took. Count a flat `it` or `test` titled with a scenario as citing it with no clause step (decision 1). Report per
   scenario its tests, levels, findings, and the candidate duplicates, in the compact form for a scenario on the exclude
   list (decision 6). Raise the exclude list's standard to every clause a step, every clause step a clause of the
-  scenario, and every assertion clause starting with a verb. A first word that breaks "An assertion clause starts with
-  a verb" fails a scenario not on the list, and counts per capability for a listed one and for an active change's delta
-  (decision 12). Regenerate `excluded.txt` with `make quality-gates-update`, so the scenarios that fall short return to
-  it (decision 8 and Risks). Point the checker's docblock at the capability's spec instead of the rule's title.
+  scenario, and every assertion clause starting with a verb. A first word that breaks "An assertion clause starts with a
+  verb" fails a scenario not on the list, and counts per capability for a listed one and for an active change's delta
+  (decision 12). Fail on a placeholder in a clause of a scenario not on the list (decision 14). Print the count of
+  `(manual)` scenarios without a register line (decision 9). Regenerate `excluded.txt` with `make quality-gates-update`,
+  so the scenarios that fall short return to it (decision 8 and Risks). Point the checker's docblock at the spec.
   - Depends on 2.1 and 4.1. Verify: `node --test <checker test>` covers the scenarios of these requirements: "Each
     clause of a scenario is a titled step of its test", "A clause is matched to its step by nesting", "A Playwright test
     carries its clauses as nested steps", "A vitest or node test carries its clauses as nested titles", "A step with no
     clause keyword is not a clause step", "A clause step that matches no clause is reported", "Clause text matches after
-    whitespace and emphasis are normalised", "An assertion clause starts with a verb", and "The coverage report lists
-    tests, levels, missing clauses, and duplicates". Of "The exclude list gates every scenario", it covers the two
-    scenarios on a missing clause and "A test with no clause step for a scenario not on the exclude list". Of "An
-    active change does not gate its own scenarios", it covers "A proposal removes a scenario whose test is gone".
-    Ticket to file.
+    whitespace and emphasis are normalised", "An assertion clause starts with a verb", "An assertion clause holds no
+    user action and no condition", "A clause names the values its test uses", and "The coverage report lists tests,
+    levels, missing clauses, and duplicates". Of "A manual scenario names its reason", it covers "A count of manual
+    scenarios without a reason". Of "The exclude list gates every scenario", it covers the two scenarios on a missing
+    clause and "A test with no clause step for a scenario not on the exclude list". Of "An active change does not gate
+    its own scenarios", it covers "A proposal removes a scenario whose test is gone". Ticket to file.
 - [ ] 2.3 Narrow the `mustNotMatch.describe` pattern of `jest/valid-title` ("unit", "integration", "e2e") in
   `client-v2/eslint.config.mjs` to `describe` titles that start with neither a clause keyword nor the capability prefix
   (`<capability>:` and a space). A GIVEN, WHEN, or AND `describe` and a scenario `describe` such as
@@ -113,7 +115,12 @@ the clause shape of design.md, decision 1. The checker is the scenario check
   line without an accepted URL, and a duplicate key. With `--base <ref>`, also fail on a `(manual)` key that the base
   branch's `openspec/specs/` and active changes do not mark and the register does not list. Add the gate
   `specs/testable-scenario` ([the plan](plans/4.4-manual-register.md)). Verify: `node --test <checker test>` covers
-  the scenarios of "A manual scenario names its reason".
+  the scenarios of "A manual scenario names its reason" except "A count of manual scenarios without a reason", which
+  task 2.2 adds.
+- [ ] 4.5 Extend the `quality-spec-tests` skill to a `(manual)` scenario of `openspec/specs/` that `manual.txt` does not
+  name: write its test and remove the mark, or report why no automated test can check it. Lands in the PR of 2.2.
+  Depends on 2.2. Verify: a dry run on one such scenario of `client-v2-wallet-funding` leaves its test passing, its
+  mark removed, and the capability's count one lower. Ticket to file.
 
 ## 5. Pilots: `client-v2-custom-rpcs` and `client-v2-build-server-endpoint`
 

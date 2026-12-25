@@ -207,11 +207,11 @@ container clause SHALL be a child of the current container and SHALL become the 
 is a Playwright GIVEN that an enclosing `test.describe` (or `test.describe.serial`) titled with the clause carries: it
 SHALL be matched there, and the current container SHALL stay the test body.
 
-The step of an assertion clause SHALL be a child of the current container, so a leaf is a child of the container of the WHEN before it, or of the AND after
-that WHEN. Inside one container, each clause SHALL take the first child with its text after the child the clause
-before it took there, so the container of a later WHEN is nested in the container of the WHEN before it, after that
-WHEN's leaves. A clause with no such child SHALL be missing. When a container clause is missing, the clauses under it
-SHALL NOT be compared and SHALL NOT be named in the report.
+The step of an assertion clause SHALL be a child of the current container, so a leaf is a child of the container of the
+WHEN before it, or of the AND after that WHEN. Inside one container, each clause SHALL take the first child with its
+text after the child the clause before it took there, so the container of a later WHEN is nested in the container of the
+WHEN before it, after that WHEN's leaves. A clause with no such child SHALL be missing. When a container clause is
+missing, the clauses under it SHALL NOT be compared and SHALL NOT be named in the report.
 
 #### Scenario: A THEN step beside its WHEN step
 
@@ -423,26 +423,39 @@ the exclude list, and those in an active change's delta.
 
 A THEN clause, and an AND after a THEN, SHALL hold no user action and no condition. An action SHALL be a WHEN, so an
 action after a THEN SHALL be a later WHEN with assertion clauses of its own. A condition SHALL be a GIVEN or part of
-the WHEN. Review SHALL hold this rule: the checker does not read it.
+the WHEN. A clause that starts with an action or a condition breaks "An assertion clause starts with a verb", and
+`yarn gates:check` SHALL treat it as that requirement states. Review SHALL hold the rule for the rest of the clause.
 
-#### Scenario: Review of an action inside an assertion clause (manual)
+#### Scenario: An action first in an assertion clause
 
-- **WHEN** a pull request adds a scenario with the clause `AND pressing "Use anyway" saves the RPC and checks its chip`
-  after a THEN
-- **THEN** gets a review that asks for `WHEN the person presses "Use anyway"` and
-  `THEN saves the RPC and checks its chip`
+- **GIVEN** a scenario not on the exclude list
+- **WHEN** the scenario has the clause `AND pressing "Use anyway" saves the RPC and checks its chip` after a THEN
+- **THEN** exits with an error, naming the scenario and the clause
+
+#### Scenario: A condition first in an assertion clause
+
+- **GIVEN** a scenario not on the exclude list
+- **WHEN** the scenario has the clause `AND when the browser is offline, sends no request` after a THEN
+- **THEN** exits with an error, naming the scenario and the clause
 
 ### Requirement: A clause names the values its test uses
 
 A clause of a scenario not on the exclude list SHALL hold no placeholder such as `{name}`. Its example values SHALL be
-the ones its test types and asserts. Review SHALL hold this rule: the checker does not read it.
+the ones its test types and asserts. A placeholder is an opening brace, a letter, then only letters, spaces,
+apostrophes, and hyphens up to the closing brace. For a scenario not on the exclude list, `yarn gates:check` SHALL
+exit with an error on a placeholder in any clause. Review SHALL hold the rule that the values match the test's.
 
-#### Scenario: Review of a placeholder in a clause (manual)
+#### Scenario: A placeholder in a clause
 
 - **GIVEN** a scenario not on the exclude list
-- **WHEN** a pull request gives the scenario an AND clause that names the toast "Removed" with a placeholder in braces
-  in place of the RPC's name, and a test that removes an RPC named "Helius"
-- **THEN** gets a review that asks for `AND shows a toast "Removed Helius."`
+- **WHEN** the scenario has a clause that names a toast with the word "name" in braces in place of the RPC's name
+- **THEN** exits with an error, naming the scenario and the clause
+
+#### Scenario: A JSON object in a clause
+
+- **GIVEN** a scenario not on the exclude list
+- **WHEN** the scenario has the clause `WHEN the route answers { "available": false }`
+- **THEN** accepts the clause
 
 ### Requirement: The coverage report lists tests, levels, missing clauses, and duplicates
 
@@ -539,10 +552,11 @@ from the generator's output or a capability lacks one, naming each file and the 
 The gates' committed exclude list, `.claude/skills/quality-gates/excluded.txt`, SHALL name the scenarios of
 `openspec/specs/` that are not yet up to standard, one `specs/scenario-has-test: <capability>: <scenario>` per line,
 with `#` starting a comment line. A scenario is up to standard when a test cites it, every clause is a step of that
-test, every clause step of that test matches a clause, and every assertion clause starts with a verb. `yarn gates:check` SHALL exit with an error on a scenario of
-`openspec/specs/` that is not on the list, not `(manual)`, and not up to standard. It SHALL exit with an error on a
-listed scenario that is up to standard, on a listed name that is no scenario of `openspec/specs/` or is a `(manual)`
-one, and on a line that appears twice. A listed scenario that is not up to standard SHALL be reported only.
+test, every clause step of that test matches a clause, every assertion clause starts with a verb, and no clause holds a
+placeholder. `yarn gates:check` SHALL exit with an error on a scenario of `openspec/specs/` that is not on the list, not
+`(manual)`, and not up to standard. It SHALL exit with an error on a listed scenario that is up to standard, on a listed
+name that is no scenario of `openspec/specs/` or is a `(manual)` one, and on a line that appears twice. A listed
+scenario that is not up to standard SHALL be reported only.
 
 #### Scenario: An uncovered scenario not on the exclude list
 
@@ -638,6 +652,9 @@ reason, and on a key listed twice. Given a base branch with `--base <ref>`, it S
 `(manual)` scenario whose key the base branch's `openspec/specs/` and active changes do not mark `(manual)` and no line
 of the register with an accepted URL lists. Without `--base`, it SHALL compare no marks.
 
+On every run, `yarn gates:check` SHALL print, per capability, the number of `(manual)` scenarios of `openspec/specs/`
+that no register line names, and the total. The count SHALL NOT fail the run.
+
 `.claude/skills/quality-spec-tests/scripts/manual-section.mjs <url>` SHALL print the `## Manual scenarios` section of
 the pull request at `<url>`. The section holds one line naming the capabilities, then one bullet per register line
 whose URL is `<url>` or continues it with `#`, `/`, or `?`. Each bullet names the scenario and gives its reason. The
@@ -683,6 +700,13 @@ script SHALL exit 1 when no line links `<url>`, and SHALL exit 1 naming each lin
 - **WHEN** `yarn gates:check --base <ref>` runs over the scenario marked `(manual)` in `openspec/specs/` and no
   longer in the change
 - **THEN** passes the comparison
+
+#### Scenario: A count of manual scenarios without a reason
+
+- **GIVEN** a capability with three `(manual)` scenarios in `openspec/specs/`, one of them named in `manual.txt`
+- **WHEN** `yarn gates:check` runs
+- **THEN** prints the capability with the count 2
+- **AND** exits without an error
 
 #### Scenario: A reason for a scenario that is not manual
 
@@ -732,8 +756,12 @@ its text in `openspec/specs/` until the change is archived.
 The `quality-spec-tests` skill SHALL take a capability or one `<capability>: <scenario>` key from the exclude list,
 write each scenario's test from the scenario's clauses, remove the scenario's line from the list, and run the test and
 `yarn gates:check`. It SHALL take assertions from the THEN clauses, never from what the product code does. It SHALL
-NOT edit product code, specs, or other tests. A test that fails SHALL stay as written and be reported to the
-developer with its output.
+NOT edit product code, specs, or other tests, the `(manual)` mark excepted. A test that fails SHALL stay as written and
+be reported to the developer with its output.
+
+The skill SHALL also take a `(manual)` scenario of `openspec/specs/` that no line of `manual.txt` names. It SHALL write
+the scenario's test and remove the mark from its heading. When no automated test can check the scenario, it SHALL
+write nothing and report the reason to the developer, who adds the register line.
 
 #### Scenario: A listed scenario gets its test (manual)
 
@@ -742,8 +770,8 @@ developer with its output.
 
 #### Scenario: A key not on the list (manual)
 
-- **WHEN** the developer runs `/quality-spec-tests` with a key the exclude list does not hold
-- **THEN** stops with "not on the exclude list" and writes nothing
+- **WHEN** the developer runs `/quality-spec-tests` with a key that is neither on the exclude list nor `(manual)`
+- **THEN** stops with "neither on the exclude list nor manual" and writes nothing
 
 #### Scenario: A test that fails against the product (manual)
 
