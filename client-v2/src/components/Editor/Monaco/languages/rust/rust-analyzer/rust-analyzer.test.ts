@@ -4,73 +4,66 @@ import type { WorkerCall, WorkerReply } from "./worker-answer";
 
 type Provider = Record<string, (...args: unknown[]) => Promise<unknown>>;
 
-const { editor, languages, providers, explorer, crateRequests } = vi.hoisted(
-  () => {
-    const registered = new Map<string, Provider>();
-    return {
-      providers: registered,
-      editor: {
-        openModel: undefined as unknown,
-        getEditors: () => [
-          {
-            getModel: () => editor.openModel,
-            onDidChangeModel: () => ({ dispose: () => {} }),
-          },
-        ],
-        onDidCreateEditor: () => ({ dispose: () => {} }),
-        setModelMarkers: () => {},
-      },
-      /** Keeps the provider of every `register*Provider` under that function's name */
-      languages: new Proxy(
-        {},
-        {
-          get: (_, name: string) => (_language: string, provider: Provider) => {
-            registered.set(name, provider);
-            return { dispose: () => registered.delete(name) };
-          },
-        }
-      ),
-      explorer: {
-        files: {} as Record<string, string>,
-        createListeners: [] as (() => void)[],
-      },
-      /** The crate files asked for; none is ever answered */
-      crateRequests: [] as string[],
-    };
-  }
-);
-
-vi.mock("monaco-editor", () => ({ editor, languages }));
-vi.mock("../../../../../../utils", async () => {
-  const { PgCommon } = await import("../../../../../../utils/common");
-  const neverFires = () => ({ dispose: () => {} });
+const { editor, languages, providers } = vi.hoisted(() => {
+  const registered = new Map<string, Provider>();
   return {
-    PgCommon: Object.assign(Object.create(PgCommon), {
-      fetchText: (url: string) =>
-        Promise.resolve(url.endsWith(".json") ? "[]" : ""),
-      fetchTextWith: () => (url: string) => {
-        crateRequests.push(url);
-        return new Promise(() => {});
-      },
-    }),
-    PgExplorer: {
-      isTemporary: true,
-      get files() {
-        return explorer.files;
-      },
-      getFile: (path: string) => explorer.files[`/${path}`],
-      getFileContent: (path: string) => explorer.files[path],
-      onDidInit: neverFires,
-      onDidSwitchWorkspace: neverFires,
-      onDidCreateItem: (cb: () => void) => {
-        explorer.createListeners.push(cb);
-        return { dispose: () => {} };
-      },
-      onDidDeleteItem: neverFires,
-      onDidRenameItem: neverFires,
+    providers: registered,
+    editor: {
+      openModel: undefined as unknown,
+      getEditors: () => [
+        {
+          getModel: () => editor.openModel,
+          onDidChangeModel: () => ({ dispose: () => {} }),
+        },
+      ],
+      onDidCreateEditor: () => ({ dispose: () => {} }),
+      setModelMarkers: () => {},
     },
+    /** Keeps the provider of every `register*Provider` under that function's name */
+    languages: new Proxy(
+      {},
+      {
+        get: (_, name: string) => (_language: string, provider: Provider) => {
+          registered.set(name, provider);
+          return { dispose: () => registered.delete(name) };
+        },
+      }
+    ),
   };
 });
+
+vi.mock("monaco-editor", () => ({ editor, languages }));
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("../../../../../../utils/package", () => ({ PgPackage: {} }));
+
+/** The crate files asked for; none is ever answered */
+const crateRequests: string[] = [];
+
+/** What the analyzer runs when a file is created */
+const createListeners: (() => unknown)[] = [];
+
+/** Gives the real `utils` the test's files and crate requests; no network or stored workspace */
+const stubUtils = async (files: Record<string, string>) => {
+  // `resetModules` gives every test its own copy, so the spies go on that one
+  const { PgCommon, PgExplorer } = await import("../../../../../../utils");
+  vi.spyOn(PgCommon, "fetchText").mockImplementation((url) =>
+    Promise.resolve(url.endsWith(".json") ? "[]" : "")
+  );
+  vi.spyOn(PgCommon, "fetchTextWith").mockReturnValue((url) => {
+    crateRequests.push(url);
+    return new Promise(() => {});
+  });
+  vi.spyOn(PgExplorer, "isTemporary", "get").mockReturnValue(true);
+  vi.spyOn(PgExplorer, "files", "get").mockReturnValue(
+    Object.fromEntries(
+      Object.entries(files).map(([path, content]) => [path, { content }])
+    )
+  );
+  vi.spyOn(PgExplorer, "onDidCreateItem").mockImplementation((cb) => {
+    createListeners.push(cb);
+    return { dispose: () => {} };
+  });
+};
 
 /** Every method the worker was called with */
 const calledMethods: string[] = [];
@@ -159,19 +152,24 @@ describe("initRustAnalyzer", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubGlobal("Worker", FakeWorker);
+    // `utils` reads it as it loads; only webpack defines it
+    vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
     vi.stubGlobal("CRATES", { importable: ["anchor_lang"] });
     vi.stubGlobal("crossOriginIsolated", true);
     providers.clear();
     crateRequests.length = 0;
-    explorer.createListeners.length = 0;
+    createListeners.length = 0;
     answeredFrom.length = 0;
     calledMethods.length = 0;
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   /** Starts the analyzer on `files`, with `/src/lib.rs` open */
   const startWith = async (files: Record<string, string>) => {
-    explorer.files = files;
+    await stubUtils(files);
     const model = modelOf("/src/lib.rs", files["/src/lib.rs"]);
     editor.openModel = model;
     const { initRustAnalyzer } = await import("./rust-analyzer");
@@ -247,7 +245,7 @@ describe("initRustAnalyzer", () => {
     const { model, getStatus } = await startWith({ "/src/lib.rs": "mod a;" });
     const typed = "mod a; fn unsaved_text() {}";
     model.type(typed);
-    for (const cb of explorer.createListeners) cb();
+    for (const cb of createListeners) cb();
     // `batchChanges` reloads the files from a timer of 0 ms
     await new Promise((resolve) => setTimeout(resolve, 10));
 
