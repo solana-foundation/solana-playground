@@ -261,14 +261,18 @@ export class PgChatSync {
     // `forget` too.
     const userId = PgSession.get()?.id;
     if (!userId) return "failed";
-    if (!(await PgThreadFence.claimUnowned(userId))) {
+    // Refused as well when storage could not say, which the fence has already
+    // reported: blamed on another account, a closed database reached Sentry
+    // as one (SOLANA-PLAYGROUND-1C). The next turn's push asks again, which
+    // a passing fault clears; a corrupt owner file waits for a `settle`.
+    const claim = await PgThreadFence.claimUnowned(userId);
+    if (claim === "another")
       PgChatSync._reportRefusal("the chat folder is another account's");
-      return "failed";
-    }
-    if (await PgThreadFence.isFenced(threadId)) {
+    if (claim !== "owned") return "failed";
+    const fence = await PgThreadFence.fenceOf(threadId);
+    if (fence === "named")
       PgChatSync._reportRefusal("a fence names the thread");
-      return "failed";
-    }
+    if (fence !== "none") return "failed";
 
     const items = await PgChatStorage.read(threadId);
     // "The thread is now on the server" is a claim, and the caller deletes on
@@ -750,7 +754,7 @@ export class PgChatSync {
 
     // Another account's threads are not this one's to drop
     if (await PgThreadFence.isOwnedByAnother(userId)) {
-      log.info("chats kept: the folder is another account's", {
+      log.info("chats kept: the folder is not known to be this account's", {
         context: { threads: threadIds.length },
       });
       return { handedOver: [], complete: threadIds.length === 0 };
@@ -778,7 +782,9 @@ export class PgChatSync {
       });
       return undefined;
     };
-    if (await PgThreadFence.isFenced(threadId)) return keep("fenced");
+    const fence = await PgThreadFence.fenceOf(threadId);
+    if (fence === "named") return keep("fenced");
+    if (fence === "unknown") return keep("the fences cannot be read");
 
     const local = await PgChatStorage.read(threadId);
     if (local === null) return keep("unreadable here");
@@ -1016,8 +1022,16 @@ if (import.meta.vitest) {
     describe("PgChatSync", () => {
       /** A workspace with a thread on it, which is what push needs to name one */
       let threadId: string;
+      let clearFailures: typeof import("./diagnostics").clearFailures;
+      let getFailures: typeof import("./diagnostics").getFailures;
+      beforeAll(async () => {
+        ({ clearFailures, getFailures } = await import("./diagnostics"));
+      });
 
       beforeEach(async () => {
+        // A refusal is reported once per page load, so one an earlier test
+        // met would hide this test's
+        PgChatSync["_refusalsReported"].clear();
         await PgChatStorage.clear();
         await PgThreadFence.clearOwner();
         await PgThreadIndex.clear();
@@ -1035,10 +1049,14 @@ if (import.meta.vitest) {
         await PgThreadFence.settle("someone-else");
         await PgChatStorage.write(threadId, [item(1)]);
 
+        clearFailures();
         const outcome = await PgChatSync.push(threadId);
         await PgThreadFence.clearOwner();
 
         expect(outcome).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "push refused: the chat folder is another account's",
+        ]);
         expect(
           fetchMock.mock.calls.some(([, init]) => init?.method === "POST")
         ).toBe(false);
@@ -1071,8 +1089,77 @@ if (import.meta.vitest) {
             return write(path, data, opts);
           }
         );
+        clearFailures();
 
         expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "write chat owner",
+        ]);
+      });
+
+      it("neither uploads nor claims a folder whose owner file is corrupt", async () => {
+        respondingWith(() =>
+          Promise.resolve({ ok: true, json: async () => ({ written: 1 }) })
+        );
+        await signedIn();
+        await PgChatStorage.write(threadId, [item(1)]);
+        await PgFs.writeFile("/.config/chats-owner.json", "{not json");
+        clearFailures();
+
+        expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "read chat owner: not JSON",
+        ]);
+        expect(
+          fetchMock.mock.calls.some(([, init]) => init?.method === "POST")
+        ).toBe(false);
+        expect(await PgFs.readToString("/.config/chats-owner.json")).toBe(
+          "{not json"
+        );
+      });
+
+      // Sentry SOLANA-PLAYGROUND-1C: the browser had closed or deleted the
+      // files database, and one account's own chats were reported as another's
+      it("does not call the folder another account's when its owner cannot be read", async () => {
+        respondingWith(() =>
+          Promise.resolve({ ok: true, json: async () => ({ written: 1 }) })
+        );
+        await signedIn();
+        await PgThreadFence.clearOwner();
+        await PgThreadFence.settle("u1");
+        await PgChatStorage.write(threadId, [item(1)]);
+        const read = PgFs.readToString.bind(PgFs);
+        const reading = vi
+          .spyOn(PgFs, "readToString")
+          .mockImplementation(async (path) => {
+            if (path.endsWith("chats-owner.json")) throw new Error("closing");
+            return read(path);
+          });
+        clearFailures();
+
+        expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "read chat owner",
+        ]);
+
+        // The next turn's push, once the storage answers again
+        reading.mockRestore();
+        expect(await PgChatSync.push(threadId)).toBe("pushed");
+      });
+
+      it("does not say a fence names a thread when the fences cannot be listed", async () => {
+        respondingWith(() =>
+          Promise.resolve({ ok: true, json: async () => ({ written: 1 }) })
+        );
+        await signedIn();
+        await PgChatStorage.write(threadId, [item(1)]);
+        vi.spyOn(PgFs, "readDir").mockRejectedValue(new Error("closing"));
+        clearFailures();
+
+        expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "list fenced chats",
+        ]);
       });
 
       it("refuses a thread a fence names", async () => {
@@ -1081,9 +1168,13 @@ if (import.meta.vitest) {
         );
         await signedIn();
         await PgChatStorage.write(threadId, [item(1)]);
-        vi.spyOn(PgThreadFence, "isFenced").mockResolvedValue(true);
+        vi.spyOn(PgThreadFence, "fenceOf").mockResolvedValue("named");
+        clearFailures();
 
         expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "push refused: a fence names the thread",
+        ]);
         expect(
           fetchMock.mock.calls.some(([, init]) => init?.method === "POST")
         ).toBe(false);
@@ -2229,9 +2320,20 @@ if (import.meta.vitest) {
         await signedIn();
         await PgChatStorage.write(threadId, [item(1)]);
         serverHolds(new Map([[threadId, [item(1)]]]));
-        vi.spyOn(PgThreadFence, "isFenced").mockImplementation(
-          async (id) => id === threadId
+        vi.spyOn(PgThreadFence, "fenceOf").mockImplementation(async (id) =>
+          id === threadId ? "named" : "none"
         );
+
+        const handed = await PgChatSync.syncedThreads();
+
+        expect(handed).toEqual({ handedOver: [], complete: false });
+      });
+
+      it("keeps a thread while the fences cannot be read", async () => {
+        await signedIn();
+        await PgChatStorage.write(threadId, [item(1)]);
+        serverHolds(new Map([[threadId, [item(1)]]]));
+        vi.spyOn(PgThreadFence, "fenceOf").mockResolvedValue("unknown");
 
         const handed = await PgChatSync.syncedThreads();
 
