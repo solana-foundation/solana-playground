@@ -43,14 +43,22 @@ The prompt gives one of two inputs.
 `yarn spec:coverage --pairs`. Each row is one pair, `<capability>: <scenario>\t<spec file>:<line>\t<test file>:<line>`,
 with paths relative to the repository root. Judge every row and nothing else.
 
-**From a review tool** such as `/sx:review-pr`, a review context folder:
+**From a review tool** such as `/sx:review-pr`, a review context folder. `<root>` is the root of the checkout that holds
+the folder, and `<main>`, `<changes>`, and `<archive>` are the paths `layout.specs` of `<root>/quality.config.json`
+names:
 
 - the scenarios to judge are those whose `#### Scenario:` block a hunk of `diff.patch` changes, or a file under `new/`
   holds. The capability is the name of the folder that holds the `spec.md`;
+- skip the scenarios of a file under `<archive>`: an archived change is done, and `<main>` holds the scenarios that
+  still apply;
 - the tests to judge are those in the test files that `diff.patch` or `new/` changes, titled `<capability>: <scenario>`;
-- the other side of each pair is found by a Grep for the literal title `"<capability>: <scenario>"`, or for the
-  heading `#### Scenario: <scenario>` under `openspec/`. A scenario marked `(manual)`, or one with no test, is no pair:
-  the coverage gate reports it.
+- the other side of each pair is found by a Grep with `<root>` as its `path`: for the literal title
+  `"<capability>: <scenario>"`, or for the heading `#### Scenario: <scenario>` with the globs
+  `<main>/<capability>/spec.md` and `<changes>/*/specs/<capability>/spec.md`. The `*` matches one folder, which leaves
+  `<archive>` out. A scenario marked `(manual)`, or one with no test, is no pair: the coverage gate reports it;
+- when several files hold the scenario, keep the copies the diff changes, or every copy when it changes none. Of the
+  kept copies, an active change's replaces the one in `<main>`. When several active changes' copies are left, report a
+  fault only when the test has it against each of them.
 
 ## Reading a pair
 
