@@ -47,6 +47,12 @@ interface HandedThread {
   hash: string;
 }
 
+/** One of the account's threads as a list answers it, without its messages */
+interface AccountThread {
+  id: string;
+  projectId?: string;
+}
+
 /**
  * How a push ended.
  *
@@ -533,28 +539,48 @@ export class PgChatSync {
   static async adoptAccountThread(workspaceId: string): Promise<string | null> {
     if (!(await PgChatSync._ready())) return null;
 
-    const local = await PgThreadIndex.get(workspaceId);
+    const threads = await PgChatSync._fetchThreads(
+      `threads of ${workspaceId}`,
+      `/api/conversations?projectId=${encodeURIComponent(workspaceId)}`
+    );
+    return threads ? PgChatSync._adoptNewest(workspaceId, threads) : null;
+  }
 
-    let threads: unknown;
+  /**
+   * A list of the account's threads, newest first, as the server orders them.
+   *
+   * @returns `undefined` when the request failed, which is reported
+   */
+  private static async _fetchThreads(
+    what: string,
+    url: string
+  ): Promise<AccountThread[] | undefined> {
     try {
-      const response = await PgSession.fetchAuthed(
-        `/api/conversations?projectId=${encodeURIComponent(workspaceId)}`,
-        { credentials: "include", cache: "no-store" }
-      );
+      const response = await PgSession.fetchAuthed(url, {
+        credentials: "include",
+        cache: "no-store",
+      });
       if (!response.ok) {
-        report(`threads of ${workspaceId}: HTTP ${response.status}`, null);
-        return null;
+        report(`${what}: HTTP ${response.status}`, null);
+        return undefined;
       }
-      threads = (await response.json())?.threads;
+      const threads: unknown = (await response.json())?.threads;
+      return Array.isArray(threads)
+        ? threads.filter((t) => typeof t?.id === "string")
+        : [];
     } catch (e) {
-      report(`threads of ${workspaceId}`, e);
-      return null;
+      report(what, e);
+      return undefined;
     }
+  }
 
-    // Newest first, as the server orders them
-    const ids = Array.isArray(threads)
-      ? threads.map((t) => t?.id).filter((id) => typeof id === "string")
-      : [];
+  /** `adoptAccountThread`, given the account's threads on the workspace */
+  private static async _adoptNewest(
+    workspaceId: string,
+    threads: AccountThread[]
+  ): Promise<string | null> {
+    const local = await PgThreadIndex.get(workspaceId);
+    const ids = threads.map((t) => t.id);
     const remote: string | undefined = ids[0];
     if (!remote || (local && ids.includes(local))) return null;
 
@@ -582,12 +608,31 @@ export class PgChatSync {
    * Runs at sign-in ahead of the dump. Afterwards would be too late: the dump
    * uploads a freshly minted thread as a conversation of its own, and from
    * then on the server knows it, so nothing would ever look for the older one.
+   *
+   * One request for the whole account, not one per workspace: this runs on
+   * every load with a session, and a browser full of projects sent a burst of
+   * them each time (HOO-3252). `CHAT_LIMITS.threads` bounds the answer.
    */
   static async adoptAccountThreads(): Promise<void> {
     if (!(await PgChatSync._ready())) return;
 
     const workspaceIds = Object.keys(await PgThreadIndex.all());
-    await Promise.all(workspaceIds.map(PgChatSync.adoptAccountThread));
+    if (!workspaceIds.length) return;
+
+    const threads = await PgChatSync._fetchThreads(
+      "threads of the account",
+      "/api/conversations"
+    );
+    if (!threads) return;
+
+    await Promise.all(
+      workspaceIds.map((workspaceId) =>
+        PgChatSync._adoptNewest(
+          workspaceId,
+          threads.filter((t) => t.projectId === workspaceId)
+        )
+      )
+    );
   }
 
   /**
@@ -2334,14 +2379,21 @@ if (import.meta.vitest) {
         expect(fetchMock).not.toHaveBeenCalled();
       });
 
-      it("adopts for every workspace in the index", async () => {
+      it("adopts for every workspace in the index with one request", async () => {
         await PgThreadIndex.ensure("w2");
+        const untouched = await PgThreadIndex.ensure("w3");
         const other = uuid();
-        respondingWith((url) =>
+        respondingWith(() =>
           Promise.resolve({
             ok: true,
+            // Newest first across the account, as the server orders them
             json: async () => ({
-              threads: [{ id: url.endsWith("w1") ? accountThread : other }],
+              threads: [
+                { id: other, projectId: "w2" },
+                { id: accountThread, projectId: "w1" },
+                { id: uuid(), projectId: "w1" },
+                { id: uuid(), projectId: "not-on-this-device" },
+              ],
             }),
           })
         );
@@ -2349,8 +2401,27 @@ if (import.meta.vitest) {
 
         await PgChatSync.adoptAccountThreads();
 
+        const asked = fetchMock.mock.calls
+          .map(([url]) => String(url))
+          .filter((url) => url.startsWith("/api/conversations"));
+        expect(asked).toEqual(["/api/conversations"]);
         expect(await PgThreadIndex.get("w1")).toBe(accountThread);
         expect(await PgThreadIndex.get("w2")).toBe(other);
+        expect(await PgThreadIndex.get("w3")).toBe(untouched);
+        expect(await PgThreadIndex.get("not-on-this-device")).toBeNull();
+      });
+
+      it("asks nothing when no workspace has a thread", async () => {
+        await PgThreadIndex.clear();
+        respondingWith(() => Promise.reject(new Error("not expected")));
+        await signedIn();
+
+        await PgChatSync.adoptAccountThreads();
+
+        expect(fetchMock).not.toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/conversations/),
+          expect.anything()
+        );
       });
     });
   });

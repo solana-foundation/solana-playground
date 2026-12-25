@@ -1108,6 +1108,7 @@ describe("another account after a session ended", () => {
       posted.push(JSON.parse(String(init.body)).threadId);
       return json(200, { written: 1 });
     }
+    if (url === "/api/conversations") return json(200, { threads: [] });
     if (url.startsWith("/api/conversations?projectId=")) {
       return json(200, { threads: [] });
     }

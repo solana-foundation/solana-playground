@@ -16,6 +16,7 @@ import {
   DELETED_REASON,
   getThread,
   isEnabled,
+  listAccountThreads,
   listMessages,
   listThreads,
   MAX_BATCH_BYTES,
@@ -237,7 +238,15 @@ async function handler(req, res) {
         });
       }
 
-      return sendJson(res, 400, { error: "threadId or projectId required" });
+      // Named but empty is a client's mistake, not a question about the account
+      if (threadId !== null || projectId !== null) {
+        return sendJson(res, 400, { error: "threadId or projectId is empty" });
+      }
+
+      // Every thread on every project, without their messages
+      return sendJson(res, 200, {
+        threads: await listAccountThreads(user.id),
+      });
     }
 
     if (req.method === "POST") {

@@ -247,6 +247,23 @@ export const listThreads = async (userId, projectId) => {
 };
 
 /**
+ * Every live thread the account has on any project, newest first, without
+ * messages: `listThreads` for all projects at once. A sign-in asks this once
+ * instead of `listThreads` per workspace (HOO-3252).
+ *
+ * @returns {Promise<object[]>}
+ */
+export const listAccountThreads = async (userId) => {
+  const { rows } = await query(
+    `select ${THREAD_COLUMNS} from conversations
+      where user_id = $1 and project_id is not null and deleted_at is null
+      order by updated_at desc`,
+    [userId]
+  );
+  return rows;
+};
+
+/**
  * Read one thread in order.
  *
  * @returns {Promise<object[]>} stored chat items, oldest first
