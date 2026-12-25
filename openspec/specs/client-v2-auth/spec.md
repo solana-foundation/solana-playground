@@ -24,6 +24,8 @@ listed:
 - `auth_signed_out`: the server accepted the user's sign-out. No parameters.
 - `auth_session_expired`: a session read found that a session ended without a
   sign-out; once per tab when that state starts. No parameters.
+- `auth_account_deleted`: the server accepted the user's account deletion. No
+  parameters.
 
 #### Scenario: A completed sign-in
 
@@ -56,3 +58,16 @@ listed:
 #### Scenario: A session expires (manual)
 - **WHEN** a session read finds that the session ended without a sign-out
 - **THEN** `auth_session_expired` is tracked once, however many reads follow
+
+#### Scenario: An account deletion (manual)
+Pinned by `client-v2/src/features/auth/model/telemetry.test.ts`, under `yarn test-unit`.
+
+- **WHEN** the user deletes their account and the server accepts the request
+- **THEN** `auth_account_deleted` is tracked and `auth_signed_out` is not
+
+#### Scenario: An account deletion that fails (manual)
+Pinned by `client-v2/src/features/auth/model/telemetry.test.ts`, under `yarn test-unit`.
+
+- **WHEN** the deletion request is refused or does not reach the server
+- **THEN** `auth_account_deleted` is not tracked, the user stays signed in, and
+  the error reaches the caller
