@@ -186,7 +186,8 @@ const transactWith =
  * a reload, so those wait as long as the open takes; a slow disk must not
  * turn a late open into a lost filesystem (Sentry SOLANA-PLAYGROUND-2T). A
  * failed file request fails only itself, so it waits `REOPEN_TIMEOUT_MS`,
- * which also keeps a stalled browser from holding it forever.
+ * which also keeps a stalled browser from holding it forever, except while a
+ * full disk's files move to memory, which every request waits for.
  */
 type OpenWait = "limited" | "unlimited";
 
@@ -834,6 +835,8 @@ class FallingBackIdbBackend implements IdbBackend {
 
   /** The memory to go on in after `error`, `undefined` when it must be raised */
   private async _memoryAfter(error: unknown) {
+    // Whatever failed it: the files are on their way to memory
+    if (this._moving) await this._moving;
     if (this._memory) return this._memory;
     const isFull = storageLostCauseOf(error) === "full";
     if (isFull && this._hasServed) {
