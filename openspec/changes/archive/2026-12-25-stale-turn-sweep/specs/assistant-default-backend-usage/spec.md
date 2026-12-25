@@ -109,7 +109,7 @@ settle. A row `started` for less than an hour is left to its route.
 Vercel Cron SHALL call `GET /api/stale-turns` every 6 hours with
 `Authorization: Bearer $CRON_SECRET`. The route answers `200` with
 `{ "staleTurns": n }`, the number of turns the sweep ended, and when `n` is
-above 0 reports a warning naming those turns and their days; `500`, reported
+above 0 reports a warning with `n`, naming at most 50 of those turns and their days; `500`, reported
 with the driver's error code and, on the Cloud SQL provider, the connect's
 context, when the sweep fails; `503`, reported, without running anything while
 `CRON_SECRET` is unset; `405` with `Allow: GET` for another method; and

@@ -82,6 +82,6 @@
 - [x] Implement `signsOffline: KeyRead`; drop `everyRunReadsKey`, `anchorReadsKey` and `IDL_SIGNS`; anchor keeps only `checkPgWallet`.
 - [x] Tests PASS; `yarn run check` in client-v2; commit.
 
-### Task 6: Verify (tasks.md 3.1)
+### Task 6: Verify ([tasks.md](https://github.com/solana-foundation/solana-playground/blob/12416edb71623ecdc4d96345d07ac3d850915dbf/openspec/changes/wallet-cli-signing/tasks.md) 3.1)
 
 - [ ] CI `wasm` job builds the real packages; devnet `solana transfer` and `spl-token transfer` with the key origin on, on the preview.
