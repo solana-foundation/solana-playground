@@ -656,7 +656,7 @@ describe("utils/explorer/idb-backend", () => {
     const backend = idbBackend(DB_NAME, STORE_NAME);
     await backend.writeFile(1, Uint8Array.of(1));
     vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
-      throw new DOMException("full", "QuotaExceededError");
+      throw new DOMException("not cloneable", "DataCloneError");
     });
 
     await settled(backend.writeFile(2, Uint8Array.of(2)));
@@ -691,12 +691,12 @@ describe("utils/explorer/idb-backend", () => {
     const put = vi
       .spyOn(IDBObjectStore.prototype, "put")
       .mockImplementationOnce(() => {
-        throw new DOMException("full", "QuotaExceededError");
+        throw new DOMException("not cloneable", "DataCloneError");
       });
 
     expect(
       await settled(backend.writeFile(2, Uint8Array.of(2)))
-    ).toHaveProperty("name", "QuotaExceededError");
+    ).toHaveProperty("name", "DataCloneError");
     expect(put).toHaveBeenCalledTimes(1);
     expect(await bytesOf(backend.readFile(1))).toEqual([1]);
     expect(connections).toHaveLength(1);
@@ -886,6 +886,108 @@ describe("utils/explorer/idb-backend", () => {
       const write = settled(backend.writeFile(2, Uint8Array.of(2)));
 
       expect(await write).toMatchObject({ name: "DatabaseOpenRefusedError" });
+      vi.stubGlobal("indexedDB", factory);
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+    });
+  });
+
+  describe("where the disk is full (HOO-3109)", () => {
+    /** An `indexedDB` whose opens fail with `error`, as Chrome's do on a full disk */
+    const failingFactory = (errorOf: () => DOMException) => ({
+      open: vi.fn(() => {
+        const request = { error: errorOf() } as unknown as IDBOpenDBRequest;
+        queueMicrotask(() => request.onerror?.(new Event("error")));
+        return request;
+      }),
+    });
+    const fullDisk = () =>
+      new DOMException(
+        "Encountered full disk while opening backing store for indexedDB.open.",
+        "QuotaExceededError"
+      );
+    const noSpace = () =>
+      new DOMException(
+        "Connection is closing because of: IO error: 000012.log: FILE_ERROR_NO_SPACE (ChromeMethodBFE: 3::WritableFileAppend::8)",
+        "UnknownError"
+      );
+    const reported = () => logged.entries.filter((entry) => entry.report);
+
+    it.each([
+      ["a full disk", fullDisk],
+      ["no space", noSpace],
+    ])(
+      "keeps the files in memory when the first open fails for %s, telling the page once",
+      async (_, error) => {
+        const show = vi.fn();
+        setStorageLostNotice(show);
+        vi.stubGlobal("navigator", { locks: grantingLocks });
+        vi.stubGlobal("indexedDB", failingFactory(error));
+        const fs = new FS(DB_NAME, {
+          db: idbBackend(DB_NAME, STORE_NAME) as unknown as FS.IDB,
+        }).promises;
+
+        await fs.mkdir("/w");
+        await fs.writeFile("/w/a.rs", "one");
+        await fs.flush();
+        await idle();
+
+        expect(await fs.readFile("/w/a.rs", "utf8")).toBe("one");
+        expect(show).toHaveBeenCalledTimes(1);
+        expect(show).toHaveBeenCalledWith("full", expect.any(Function));
+        expect(reported()).toEqual([
+          expect.objectContaining({
+            ns: "persistence:storage-lost",
+            level: "warn",
+          }),
+        ]);
+      }
+    );
+
+    it("fails a write there is no room for, telling the page once, and still reads", async () => {
+      const show = vi.fn();
+      setStorageLostNotice(show);
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      await backend.writeFile(1, Uint8Array.of(1));
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+        throw new DOMException("", "QuotaExceededError");
+      });
+
+      const first = await settled(backend.writeFile(2, Uint8Array.of(2)));
+      await settled(backend.writeFile(3, Uint8Array.of(3)));
+
+      expect(first).toMatchObject({
+        name: "DatabaseFullError",
+        cause: { name: "QuotaExceededError" },
+      });
+      expect(await bytesOf(backend.readFile(1))).toEqual([1]);
+      expect(connections).toHaveLength(1);
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(reported()).toHaveLength(1);
+    });
+
+    it("writes again once there is room", async () => {
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      await backend.writeFile(1, Uint8Array.of(1));
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+        throw new DOMException("", "QuotaExceededError");
+      });
+      await settled(backend.writeFile(1, Uint8Array.of(2)));
+
+      await backend.writeFile(1, Uint8Array.of(3));
+
+      expect(await bytesOf(backend.readFile(1))).toEqual([3]);
+    });
+
+    it("never moves to memory once the database has opened: its files are on disk", async () => {
+      const factory = indexedDB;
+      const backend = idbBackend(DB_NAME, STORE_NAME);
+      await backend.writeFile(1, Uint8Array.of(1));
+      closeLastConnection();
+      vi.stubGlobal("indexedDB", failingFactory(noSpace));
+
+      expect(
+        await settled(backend.writeFile(2, Uint8Array.of(2)))
+      ).toHaveProperty("name", "DatabaseFullError");
       vi.stubGlobal("indexedDB", factory);
       expect(await bytesOf(backend.readFile(1))).toEqual([1]);
     });

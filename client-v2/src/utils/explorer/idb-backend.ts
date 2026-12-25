@@ -2,10 +2,12 @@ import { uuid } from "@/shared/lib/ids";
 import {
   isConnectionLost,
   isOpenRefused,
+  isStorageFull,
   isStorageLost,
   limitOpenWith,
   namedError,
   openDatabase,
+  storageLostCauseOf,
   storageLostErrorFor,
   withCause,
 } from "@/shared/lib/indexeddb-retry";
@@ -341,14 +343,22 @@ class ReopeningIdbBackend implements IdbBackend {
    * again, and an open that timed out is still pending for the next request,
    * so none is retried. A refusal of a database that is no longer the page's
    * tells the page (`noticeStorageLost`, which reports the first and shows
-   * the notice again at most once a minute) before it rejects.
+   * the notice again at most once a minute) before it rejects. So does a
+   * full disk or quota, named `DatabaseFullError` with the browser's error as
+   * its cause (HOO-3109).
    */
   private async _run<T>(step: Step<T>) {
     try {
       return await this._runOnce(step);
     } catch (error) {
-      if (isStorageLost(error)) noticeStorageLost(error);
-      throw error;
+      const failure = isStorageFull(error)
+        ? withCause(
+            storageLostErrorFor("full")(`No room left for ${this._dbName}`),
+            error
+          )
+        : error;
+      if (isStorageLost(failure)) noticeStorageLost(failure);
+      throw failure;
     }
   }
 
@@ -634,12 +644,14 @@ class MemoryBackend implements IdbBackend {
 
 /**
  * `primary`, until the browser refuses it the database outright
- * (`isOpenRefused`) before any request through it succeeded: then the files
- * are kept in memory for the rest of the page's life, so the page still
- * works, and nothing is saved past a reload. Only the console says so, here
- * and once at startup (`index.tsx`, since a browser that blocks IndexedDB
- * this way blocks `localStorage` too); telling the user on screen is a
- * separate change.
+ * (`isOpenRefused`) or has no room to open it (`DatabaseFullError`) before
+ * any request through it succeeded: then the files are kept in memory for
+ * the rest of the page's life, so the page still works, and nothing is saved
+ * past a reload. `primary` told the user of a full disk (`noticeStorageLost`),
+ * whose saved files stay on it, unread. Of a refusal only the console says
+ * so, here and once at startup (`index.tsx`, since a browser that blocks
+ * IndexedDB this way blocks `localStorage` too); telling the user on screen
+ * is a separate change.
  *
  * Once a request through the database has succeeded, a refusal never moves
  * to memory: the files are on disk, and memory would start from none of them.
@@ -693,7 +705,9 @@ class FallingBackIdbBackend implements IdbBackend {
       this._hasServed = true;
       return result;
     } catch (error) {
-      if (this._hasServed || !isOpenRefused(error)) throw error;
+      const isUnusable =
+        isOpenRefused(error) || storageLostCauseOf(error) === "full";
+      if (this._hasServed || !isUnusable) throw error;
       return request(this._inMemory());
     }
   }
@@ -701,7 +715,7 @@ class FallingBackIdbBackend implements IdbBackend {
   private _inMemory() {
     if (!this._memory) {
       log.warn(
-        `the browser refuses IndexedDB; ${this._dbName} is kept in memory and is lost on reload`
+        `the browser gives no usable IndexedDB; ${this._dbName} is kept in memory and is lost on reload`
       );
       this._memory = new MemoryBackend();
     }
