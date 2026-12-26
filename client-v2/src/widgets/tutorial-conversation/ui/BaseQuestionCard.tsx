@@ -384,9 +384,9 @@ const BaseQuestionCard = ({
       tabIndex={-1}
       aria-labelledby={titleId}
       // The fill and the shadow mark the one card that waits on the learner.
-      // As Practicum's quiz, it steps out past the text column to 8 px from
-      // the panel's edges, 40 under the text before it
-      className="-mx-md mt-[25px] rounded-card bg-emphasized p-xl pb-[19px] shadow-elevation-2 outline-none"
+      // It keeps the text column's width, in line with the composer, 40 under
+      // the text before it
+      className="mt-[25px] rounded-card bg-emphasized p-xl pb-[19px] shadow-elevation-2 outline-none"
     >
       {/* The quiz question, 18/26: what you answer reads as the card's own
           title, a step over the 16 px text before it */}

@@ -42,8 +42,8 @@ The feed SHALL start 22 px under the step head. Paragraphs of one reply SHALL
 stand 15 px apart; a step's heading SHALL stand 30 px under the turn above it
 and 9 px over the text under it; a listing SHALL sit 9 px under the text it
 follows, and text resuming after a listing or a card SHALL start 24 px under
-it. A card that waits on the learner (the live question or act) SHALL step
-out to 8 px from the column's edges.
+it. A card that waits on the learner (the live question or act) SHALL keep the
+text's width, in line with the composer.
 
 #### Scenario: A jumped-to heading lands where the first one sits (manual)
 
