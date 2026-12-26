@@ -788,13 +788,13 @@ describe("TutorialConversation", () => {
 
     const card = screen.getByRole("region", { name: definition.name });
     expect(card.querySelector("img")).toBeNull();
-    // Hello Anchor's cover: the shared tutorial image with the lesson's
-    // icon in its middle, 40 square, as Home and New project draw it
+    // Hello Anchor's cover: the shared plain ground with the lesson's icon in
+    // its middle, 40 square, as Home and New project draw it
     const cover = card.querySelector<HTMLElement>(
       '[aria-hidden="true"].size-10'
     );
     expect(cover).not.toBeNull();
-    expect(cover?.style.backgroundImage).toMatch(/^url\(/);
+    expect(cover?.style.backgroundImage).toBe("");
     expect(cover?.querySelector("svg")).not.toBeNull();
   });
 

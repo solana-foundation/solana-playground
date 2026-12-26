@@ -19,8 +19,6 @@ import type { ReactNode } from "react";
 
 import { CARD_TITLE_BUTTON } from "@/shared/ds/stretched-title";
 
-import thumb from "./art/tutorial-thumb.png";
-
 /** What each lesson is about, drawn in the middle of its image; a new one gets the cap */
 const LESSON_ICONS: Record<string, typeof RiAnchorLine> = {
   "Hello Anchor": RiAnchorLine,
@@ -38,7 +36,7 @@ const LESSON_ICONS: Record<string, typeof RiAnchorLine> = {
 };
 
 /**
- * The design's ground for a tutorial with the lesson's icon in its middle.
+ * A plain neutral ground for a tutorial with the lesson's icon in its middle.
  * It fills its box; the box sets the shape and `iconClassName` the icon.
  * Decorative: the name next to it says what it is.
  */
@@ -55,8 +53,7 @@ export const TutorialThumb = ({
   return (
     <div
       aria-hidden="true"
-      className={`relative text-white ${className ?? ""}`}
-      style={{ backgroundImage: `url(${thumb})`, backgroundSize: "100% 100%" }}
+      className={`relative bg-emphasized text-strong ${className ?? ""}`}
     >
       <Icon className={`absolute inset-0 m-auto ${iconClassName}`} />
     </div>
@@ -82,8 +79,7 @@ export interface TutorialRowProps {
  * A tutorial as a row: the image on the left, the name and line on the
  * right and the level and framework as badges under them. The whole row is
  * one target, and hovering it turns it into a card (the neighbouring
- * separators fade, as the DS list's do). The image is the design's ground
- * for a tutorial, so the white on it is fixed.
+ * separators fade, as the DS list's do).
  */
 const TutorialRow = ({
   name,
