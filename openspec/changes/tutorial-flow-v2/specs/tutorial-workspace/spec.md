@@ -227,7 +227,9 @@ holds a Form | IDL switch:
   - one primary button "Call <instruction>". Enter in a field calls.
 - **IDL:** the deployed IDL's JSON, read only, with a copy button.
 
-The panel SHALL read the IDL of the last deployed build, never the live file.
+The panel SHALL read the IDL kept at the last landed deploy, never the live
+file: the step's shipped IDL where the tutorial ships one (`tutorial-runs`, "A
+tutorial that ships an IDL calls through it"), the build's otherwise.
 An argument added by an upgrade SHALL carry a "New" tag on its first view. A
 call SHALL be disabled while a required field is empty and while a call runs.
 A string field stops at 32 characters.
@@ -248,8 +250,8 @@ Call button.
 
 #### Scenario: A deploy outside the cards (manual)
 
-- **WHEN** the learner adds an argument, builds, and runs `deploy` in the
-  terminal (or deploys from the explorer's menu or through the assistant), and
+- **WHEN** in a tutorial that ships no IDL the learner adds an argument,
+  builds, and runs `deploy` in the terminal (or deploys from the explorer's menu or through the assistant), and
   the deploy lands on devnet in the tutorial's own workspace
 - **THEN** the Call panel shows the new argument with "New", and no step passes
   on that deploy

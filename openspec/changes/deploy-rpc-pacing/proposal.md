@@ -35,12 +35,11 @@ deploy does about either, so nothing checks the fix and the next edit can undo i
 
 ### New Capabilities
 
-- `client-run`: the "Get devnet SOL" link with the address. `openspec/specs/` has no `client-run` yet: the open change
-  `docs-open-link` adds it with the funding requirement this link refines, so the link is added here as a
-  requirement of its own, and whichever change archives first creates the spec.
+None.
 
 ### Modified Capabilities
 
+- `client-run`: the "Get devnet SOL" link carries the address, in the funding requirement.
 - `client-v2-deploy`: paced buffer writes, the stalled-round failure, the stage's silent buffer close, the
   read-buffer RPC, and the stage's faucet link with the address.
 - `client-v2-command-stop`: Stop only for a build, the read-buffer RPC in the kept-buffer line, and the strip's

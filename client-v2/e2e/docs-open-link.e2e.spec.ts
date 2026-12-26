@@ -1,9 +1,19 @@
 import type { Page } from "@playwright/test";
+import { Keypair } from "@solana/web3.js";
 import { deflateRaw } from "pako";
 
 import { Endpoint } from "../src/entities/cluster/model/endpoint";
 import { GENESIS_HASHES } from "../src/entities/cluster/model/genesis-hashes";
-import { DEVNET_WS, expect, json, LONG, test } from "./fixtures";
+import {
+  DEVNET_WS,
+  expect,
+  json,
+  LONG,
+  openFiles,
+  openText,
+  seedLocalWalletFor,
+  test,
+} from "./fixtures";
 
 /**
  * Builds a docs link as the docs site does. Written here rather than
@@ -134,10 +144,24 @@ test.describe("docs-open-link", () => {
       })
     );
 
-    await expect(page.getByText("quickstart.ts").first()).toBeVisible(LONG);
+    await expect(
+      page.locator('#tabs [role="tab"][aria-selected="true"]')
+    ).toContainText("quickstart.ts", LONG);
+    await expect.poll(() => openText(page), LONG).toBe(QUICKSTART);
     await expect(page.locator("#flow-client-project")).toBeVisible();
     await expect(page.locator("#flow-run")).toHaveText("Run");
     await expect(page.locator("#flow-stage-tab-build")).toHaveCount(0);
+    // Unsaved, and holding the one file
+    await openFiles(page);
+    await expect(
+      page.getByText(
+        "This is a temporary project, import it to persist changes."
+      )
+    ).toBeVisible();
+    await expect(page.locator("#root-dir").getByText(/\.\w+$/)).toHaveText([
+      "quickstart.ts",
+    ]);
+    await page.keyboard.press("Escape");
     await expect(callout(page)).toHaveAttribute("data-state", "source");
     await expect(callout(page)).toContainText("Opened from a link: Quickstart");
     await expect(callout(page)).toContainText(
@@ -219,9 +243,17 @@ test.describe("docs-open-link", () => {
 
 test.describe("client-run", () => {
   test("client-run: One press", async ({ page }) => {
-    await page.goto(docsLink({ name: "hello.ts", code: 'console.log("hi")' }));
+    await page.goto(
+      docsLink({
+        name: "hello.ts",
+        code: 'console.log("said-" + "hi");\nawait sleep(4000);',
+      })
+    );
     await run(page);
 
+    await expect(page.locator(".xterm-rows")).toContainText("said-hi", LONG);
+    await expect(page.locator("#flow-run")).toHaveText("Running…");
+    await expect(page.locator("#flow-run")).toBeDisabled();
     await expect(page.locator("#flow-run")).toHaveText("Run again", LONG);
     await expect(callout(page)).toHaveAttribute("data-state", "done");
     await expect(callout(page)).toContainText(/Ran in \d+ s/);
@@ -371,6 +403,7 @@ test.describe("client-run", () => {
 
     await expect(callout(page)).toHaveAttribute("data-state", "failed", LONG);
     await expect(callout(page)).toContainText("fetch failed");
+    await expect(page.locator(".xterm-rows")).toContainText("Step 1");
     await expect(page.locator(".xterm-rows")).toContainText("Step 2");
     await expect(page.locator(".xterm-rows")).toContainText(
       "Uncaught error: fetch failed"
@@ -414,20 +447,28 @@ test.describe("client-run", () => {
   });
 
   test("client-run: A new wallet", async ({ page }) => {
+    const keypair = Keypair.generate();
+    await seedLocalWalletFor(page)({
+      state: "pg",
+      accounts: [{ kp: Array.from(keypair.secretKey), name: "Wallet 1" }],
+      currentIndex: 0,
+    });
     await stubBalance(() => 0, page);
     await page.goto(
       docsLink({ name: "quickstart.ts", code: QUICKSTART, sol: 0.02 })
     );
-    await run(page);
+    await page.locator("#flow-run").click();
+    await confirmDialog(page).getByRole("button", { name: "Run" }).click(LONG);
 
     const card = page.locator("#client-run-funding");
     await expect(card).toContainText("0 SOL", LONG);
+    await expect(card).toContainText(keypair.publicKey.toBase58());
     await expect(card).toContainText("0.02 SOL");
     await expect(
       card.getByRole("link", { name: "Get devnet SOL" })
     ).toHaveAttribute(
       "href",
-      /^https:\/\/faucet\.solana\.com\/\?walletAddress=[1-9A-HJ-NP-Za-km-z]{32,44}&cluster=devnet$/
+      `https://faucet.solana.com/?walletAddress=${keypair.publicKey.toBase58()}&cluster=devnet`
     );
     await expect(page.locator(".xterm-rows")).not.toContainText("same wallet");
   });

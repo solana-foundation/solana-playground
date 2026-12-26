@@ -174,7 +174,7 @@ Asked to build something in the client, look in `openspec/changes/` first.
   exactly, so a regenerated lock cannot move it.
 - **`wasm/` also carries the built-in wallet's CLI signing, which an upstream
   sync must keep:** the wallet signs the CLIs' transactions at the send step
-  under the key origin (OpenSpec `wallet-cli-signing`). Keep
+  under the key origin (OpenSpec `wallet-signing`). Keep
   `solana-client/src/deferred_signer.rs` and its call in
   `send_transaction_with_config`, `utils/solana-playground-utils/src/wallet.rs`
   with the `wallet` feature, and the CLIs' `wallet_signer()` calls.

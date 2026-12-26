@@ -235,8 +235,9 @@ There SHALL be no "Why 7 days?" chip.
 
 Each step's goal in the definition SHALL be checked against a real result:
 
-- **`build`:** a build of the step's main file succeeds and its IDL holds the
-  instructions the step's target defines.
+- **`build`:** a build of the step's main file succeeds and the learner's
+  program has the instructions the step's target defines, read as "A tutorial
+  that ships an IDL calls through it" says.
 - **`deploy`:** a deploy lands.
 - **`call`:** a transaction calling the named instruction confirms on the
   deployed program. Its log holds the named line. Every argument the goal

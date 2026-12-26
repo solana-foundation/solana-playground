@@ -591,9 +591,9 @@ mid-turn, a lost charge record otherwise.
   tokens and charge, for example `select
   user_id, model, date_trunc('hour', at) as hour, count(*),
   sum(prompt_tokens), sum(completion_tokens), sum(charged) / 1e6 as usd from
-  agent_turn group by 1, 2, 3 order by 3 desc`. A row still `started` long
-  after the function's `maxDuration` is a turn that never settled, killed or
-  with a failed settle; it is charged its reservation. `settled_at - at` is a
+  agent_turn group by 1, 2, 3 order by 3 desc`. A turn that never
+  settled, killed or with a failed settle, stays `started` until the
+  `/api/stale-turns` cron ends it as `unfinished`, charged its reservation. `settled_at - at` is a
   turn's duration (rows from before the `model` column have `at` equal to
   `settled_at`). Grouped by `day`, on a day after the `model` migration has
   deployed, `charged` sums to `agent_spend.spent` plus `agent_spend.reserved`.

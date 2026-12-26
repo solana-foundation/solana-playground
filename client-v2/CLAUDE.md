@@ -240,7 +240,8 @@ done is archived, without `tasks.md`, so `openspec/specs/` carries its
 requirements; no change stays open as a standing record, however wide its
 scope. An archived change under `changes/archive/<date>-<name>/` is a record,
 not work: never apply, tick or edit one, and read its `proposal.md` and
-`design.md` for the reasoning behind code it introduced.
+`design.md` for the reasoning behind code it introduced. One that is not in the
+folder is in git history: `git log --diff-filter=D --name-only -- openspec/changes/archive`.
 
 **Where the superpowers skills write.** Their default locations
 (`docs/superpowers/specs/`, `docs/superpowers/plans/`) are not used in this
