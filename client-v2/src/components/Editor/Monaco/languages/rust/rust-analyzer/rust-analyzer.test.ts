@@ -245,9 +245,11 @@ describe("initRustAnalyzer", () => {
     const { model, getStatus } = await startWith({ "/src/lib.rs": "mod a;" });
     const typed = "mod a; fn unsaved_text() {}";
     model.type(typed);
+    calledMethods.length = 0;
     for (const cb of createListeners) cb();
     // `batchChanges` reloads the files from a timer of 0 ms
     await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calledMethods).toContain("loadLocalFiles");
 
     await expect(highlightWith(20)(model)).resolves.toEqual([]);
 
