@@ -66,6 +66,7 @@ test("client-v2-layout: Counting the steps", async ({ page }) => {
   // A user who comes back with the wallet still connected
   await page.reload();
   await expect(doneSteps(page)).toHaveCount(1, LONG);
+  await expect(title(page)).toContainText("1 of 3");
   await expect(doneStep(page, "Connect a wallet")).toContainText(/\w{4}…\w{4}/);
   await expect(step(page, "Sign in with GitHub")).toBeVisible();
   await expect(step(page, "Connect the assistant")).toBeVisible();

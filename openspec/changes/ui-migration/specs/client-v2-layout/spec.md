@@ -591,14 +591,13 @@ reported.
 
 New project SHALL open a dialog titled "What do you want to build?" that
 holds Start from scratch (a framework, a project name and Start), then
-Tutorials and Programs as one choice with a count each beside a search
-field, then the chosen list's cards as the pages draw them. Opening it SHALL
+Tutorials and Programs as two tabs beside a search field, then the chosen
+list as rows. Opening it SHALL
 close the left Sheet. Start SHALL make a project from the framework's
 starter and close the dialog; opening a card SHALL open its tutorial or
 import its program and close the dialog, and a failure SHALL stay on its
 card. On a phone the dialog SHALL be a page of its own, and every card,
-here and on the pages, SHALL be one target. A tutorial card SHALL end in its
-corner square, and a program card SHALL end in a chevron.
+here and on the pages, SHALL be one target.
 
 #### Scenario: Starting an Anchor project from New project
 
@@ -621,8 +620,8 @@ corner square, and a program card SHALL end in a chevron.
 #### Scenario: New project on a phone is a page
 
 - **WHEN** a user on a 390 px wide screen opens New project
-- **THEN** the dialog fills the screen with no sideways scroll, each tutorial
-  card ends in its corner square, and each program card ends in a chevron
+- **THEN** the dialog fills the screen with no sideways scroll, and each row
+  is one target
 
 ### Requirement: New project is measured
 

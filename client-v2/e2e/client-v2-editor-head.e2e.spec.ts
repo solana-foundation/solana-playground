@@ -45,7 +45,7 @@ const undockPin = (page: Page) =>
  */
 const headControls = (page: Page) =>
   page
-    .locator("#editor-head-files")
+    .locator('[data-slot="stage-row"] #editor-head-files')
     .locator("xpath=..")
     .getByRole("button")
     .evaluateAll((buttons) =>
