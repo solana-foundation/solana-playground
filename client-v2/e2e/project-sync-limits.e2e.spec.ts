@@ -214,7 +214,7 @@ const newFileIn = async (page: Page, folder: string, name: string) => {
 };
 
 /** What the browser last agreed with the account on, off the sync mark in IndexedDB: file hashes and the row's time */
-const agreedIn = (page: Page, name = NAME) =>
+const agreedIn = (page: Page) =>
   page.evaluate(async (projectName) => {
     const found: string[] = [];
     for (const { name: dbName } of await indexedDB.databases()) {
@@ -231,24 +231,21 @@ const agreedIn = (page: Page, name = NAME) =>
           request.onerror = () => reject(request.error);
         });
         for (const value of values) {
-          try {
-            const mark = JSON.parse(
-              typeof value === "string"
-                ? value
-                : new TextDecoder().decode(value as ArrayBuffer)
-            );
-            if (mark.name === projectName && mark.files && mark.updatedAt) {
-              found.push(JSON.stringify([mark.files, mark.updatedAt]));
-            }
-          } catch {
-            // Some other file, not a mark
+          // The file system's own index is a Map; a file is its bytes
+          if (!(value instanceof Uint8Array)) continue;
+          const text = new TextDecoder().decode(value);
+          // Only a JSON object naming `updatedAt` can be a mark, and one that does not parse fails the test
+          if (!text.startsWith("{") || !text.includes('"updatedAt"')) continue;
+          const mark = JSON.parse(text);
+          if (mark.name === projectName && mark.files && mark.updatedAt) {
+            found.push(JSON.stringify([mark.files, mark.updatedAt]));
           }
         }
       }
       db.close();
     }
     return found;
-  }, name);
+  }, NAME);
 
 /** The limit events the page sent, as their log lines */
 const limitEvents = (lines: string[]) =>
@@ -620,7 +617,7 @@ test("project-sync-limits: The client check is bypassed", async ({ page }) => {
 /* ---------------------------- The account cap --------------------------- */
 
 /** The server's answer to a new row's first write past the account's cap for its kind */
-const capRefusalOf =
+const refuseCapFor =
   (kind: Kind) => (limit: number) => (count: number) => (r: Route) =>
     r.fulfill({
       status: 413,
@@ -633,8 +630,8 @@ const capRefusalOf =
         count,
       }),
     });
-const projectCapRefusal = capRefusalOf("project")(10)(11);
-const tutorialCapRefusal = capRefusalOf("tutorial")(32)(33);
+const projectCapRefusal = refuseCapFor("project")(10)(11);
+const tutorialCapRefusal = refuseCapFor("tutorial")(32)(33);
 
 test("project-sync-limits: The account is at the project cap", async ({
   page,
