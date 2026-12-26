@@ -292,8 +292,8 @@ describe("the question card over the engine", () => {
       name: "Which line writes to the program log?",
     });
     const rows = within(card).getAllByRole("button").slice(0, 3);
-    expect(rows[1].className).toContain("border-foreground/30");
-    expect(rows[0].className).not.toContain("border-foreground/30");
+    expect(rows[1].className).toContain("border-default-selected");
+    expect(rows[0].className).not.toContain("border-default-selected");
   });
 
   it("H posts the hint once and its button goes; S skips and writes the block", () => {

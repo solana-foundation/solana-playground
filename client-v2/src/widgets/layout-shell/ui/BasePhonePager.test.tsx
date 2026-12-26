@@ -125,10 +125,9 @@ it("switches Chat and Code", async () => {
   const onView = vi.fn();
   renderPager({ view: "code", onView });
   await userEvent.click(
-    within(screen.getByRole("radiogroup", { name: "Show" })).getByRole(
-      "radio",
-      { name: "Chat" }
-    )
+    within(screen.getByRole("group", { name: "Show" })).getByRole("button", {
+      name: "Chat",
+    })
   );
   expect(onView).toHaveBeenCalledWith("chat");
 });
@@ -195,7 +194,7 @@ it("keeps its move its own through a click on a control in a page", () => {
   const { rerender } = renderPager({ page: "menu", onSwipe });
   const pager = screen.getByTestId("phone-pager");
   rerender(pagerElement({ page: "work", onSwipe }));
-  fireEvent.pointerDown(screen.getByRole("radio", { name: "Chat" }));
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Chat" }));
   pager.scrollLeft = 780;
   fireEvent.scroll(pager);
   vi.advanceTimersByTime(SWIPE_SETTLE_MS);
@@ -453,7 +452,7 @@ describe("with Home", () => {
     const bar = within(work).getByTestId("phone-bar");
     expect(within(bar).getByRole("button", { name: "Menu" })).toBeTruthy();
     expect(within(bar).getByText("Home")).toBeTruthy();
-    expect(within(bar).queryByRole("radiogroup", { name: "Show" })).toBeNull();
+    expect(within(bar).queryByRole("group", { name: "Show" })).toBeNull();
     expect(
       within(bar).queryByRole("button", { name: "Preview the build" })
     ).toBeNull();
@@ -510,7 +509,7 @@ describe("with a page over the work", () => {
     expect(within(work).getByText("page slot")).toBeTruthy();
     const bar = within(work).getByTestId("phone-bar");
     expect(within(bar).getByText("Tutorials")).toBeTruthy();
-    expect(within(bar).queryByRole("radiogroup", { name: "Show" })).toBeNull();
+    expect(within(bar).queryByRole("group", { name: "Show" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Preview" })).toBeNull();
     expect(
       within(work).getByText("assistant slot").closest(".hidden")
@@ -518,12 +517,13 @@ describe("with a page over the work", () => {
     expect(screen.getByTestId("stage-probe")).toBeTruthy();
   });
 
-  it("draws no name and no rule for a page with its own large title", () => {
-    renderPager({ cover, title: "" });
+  it("draws the page's name and the one rule, whatever the page draws itself", () => {
+    renderPager({ cover, title: "Tutorials" });
     const bar = within(
       screen.getByRole("region", { name: "Work" })
     ).getByTestId("phone-bar");
-    expect(bar.className).not.toContain("border-b");
+    expect(bar.className).toContain("border-b");
+    expect(within(bar).getByText("Tutorials")).toBeTruthy();
     expect(within(bar).getByRole("button", { name: "Menu" })).toBeTruthy();
   });
 

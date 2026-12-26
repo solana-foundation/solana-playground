@@ -1,11 +1,11 @@
+import { Button } from "@solana/ui/button";
 import { type ReactNode, useEffect } from "react";
 
 import type { Text } from "@/entities/tutorial";
+import { Kbd } from "@/shared/ds/kbd";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import { Kbd } from "@/shared/ui/kbd";
 
-import { ACTION, ACTION_FILL } from "./card-action";
+import { ACTION, ACTION_FILL, ACTION_SIZE } from "./card-action";
 import { nothingFocused } from "./keys";
 import { usePhone } from "./phone";
 import { HEADING, Prose, READ, TITLE } from "./Prose";
@@ -63,9 +63,9 @@ const BaseIntroCard = ({
   return (
     <section
       aria-labelledby="tutorial-intro-name"
-      className="flex flex-col rounded-panel border border-border bg-surface-panel p-5"
+      className="flex flex-col rounded-card border border-default bg-elevated p-xl"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-md">
         {cover}
         <div className="min-w-0">
           <h2
@@ -75,14 +75,14 @@ const BaseIntroCard = ({
           >
             {name}
           </h2>
-          <p className="text-[0.75rem] text-subtle tabular-nums">
+          <p className="type-body-xs text-subtle tabular-nums">
             {minutes} min · {stepCount} steps
           </p>
         </div>
       </div>
       {/* 24 under the head, so the name and its meta read as the card's
           head and not as the first line of the text */}
-      <p className={cn(READ, "mt-6")}>{INTRO_NOTE}</p>
+      <p className={cn(READ, "mt-2xl")}>{INTRO_NOTE}</p>
       {/* A heading has 30 over it and 9 under, so it belongs to what it heads */}
       <h3 className={cn(HEADING, "mt-[30px]")}>What you&apos;ll build</h3>
       <p className={cn(READ, "mt-[9px]")}>
@@ -90,7 +90,7 @@ const BaseIntroCard = ({
       </p>
       <p
         aria-label="What your program prints at the end"
-        className="mt-[9px] rounded-lg bg-foreground/[0.05] px-3 py-2.5 font-mono text-[0.8125rem] leading-[1.5] text-foreground/90"
+        className="mt-[9px] rounded-control bg-emphasized px-md py-sm type-mono-code text-strong"
       >
         {log}
       </p>
@@ -99,13 +99,15 @@ const BaseIntroCard = ({
       {/* On the phone Start takes the composer's place, under the thumb
           (`BaseTutorialComposer`) */}
       {!phone && (
-        <div className="mt-6">
-          <Button className={cn(ACTION, ACTION_FILL, "px-5")} onClick={onStart}>
+        <div className="mt-2xl">
+          <Button
+            size={ACTION_SIZE}
+            variant={ACTION_FILL}
+            className={ACTION}
+            onClick={onStart}
+          >
             Start step 1
-            <Kbd
-              aria-hidden="true"
-              className="bg-white/15 text-primary-foreground/80"
-            >
+            <Kbd aria-hidden="true" className="bg-glass text-on-primary">
               ↵
             </Kbd>
           </Button>

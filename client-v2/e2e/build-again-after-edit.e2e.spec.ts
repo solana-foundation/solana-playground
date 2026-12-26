@@ -42,7 +42,7 @@ const expectLeader = async (
   );
   await expect(button(page, order.other)).toHaveAttribute(
     "data-variant",
-    "outline"
+    "tertiary"
   );
 };
 

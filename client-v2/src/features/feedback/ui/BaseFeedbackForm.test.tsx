@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -78,10 +78,11 @@ describe("BaseFeedbackForm", () => {
     expect(contact().getAttribute("maxlength")).toBe("16");
   });
 
-  it("should open with the cursor in the message, not on the close button", () => {
+  it("should open with the cursor in the message, not on the close button", async () => {
     render(<Harness />);
 
-    expect(document.activeElement).toBe(message());
+    // The dialog moves focus in once it has opened
+    await waitFor(() => expect(document.activeElement).toBe(message()));
   });
 
   it("should hand every edit out as the draft, and submit it", async () => {
@@ -169,10 +170,10 @@ describe("BaseFeedbackForm", () => {
   it("should hold the draft still while sending", () => {
     render(<Harness send="sending" />);
 
+    // Busy, not unavailable: the design system's button keeps its focus
     expect(
-      (screen.getByRole("button", { name: /Submit/ }) as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
+      screen.getByRole("button", { name: /Submit/ }).getAttribute("aria-busy")
+    ).toBe("true");
     expect(message().readOnly).toBe(true);
     expect(contact().readOnly).toBe(true);
     expect(star(1).disabled).toBe(true);

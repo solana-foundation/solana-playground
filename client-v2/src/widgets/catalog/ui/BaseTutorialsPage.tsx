@@ -1,10 +1,8 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
 import { useState } from "react";
 
-import { cn } from "@/shared/lib/utils";
-
 import type { FrameworkFilter as Filter } from "../lib/levels";
-import { resultsLine, searchHint } from "../lib/levels";
+import { resultsLine } from "../lib/levels";
 import type { Banner } from "../model/banner";
 import type { TutorialItem } from "../model/use-tutorial-list";
 import type { CardOpen } from "./BaseCatalogGrid";
@@ -20,7 +18,7 @@ export interface BaseTutorialsPageProps {
   onFramework: (framework: Filter) => void;
   /** Draw the filter: the list holds two or more frameworks */
   filterable: boolean;
-  /** How many tutorials the page lists in all, for the search's hint */
+  /** How many tutorials the page lists in all; the search hint no longer shows it */
   count: number;
   /** The tutorials matching the query and the framework */
   items: readonly TutorialItem[];
@@ -48,7 +46,6 @@ const BaseTutorialsPage = ({
   framework,
   onFramework,
   filterable,
-  count,
   items,
   banner,
   busy,
@@ -60,26 +57,28 @@ const BaseTutorialsPage = ({
   const searching = query.trim() !== "";
   const browsing = !searching && framework === "all";
   return (
-    <section className="mx-auto flex w-full max-w-[50rem] flex-col gap-4 px-8 pt-14 pb-16 max-md:px-4 max-md:pt-1">
-      <div className="mb-4 flex items-center gap-2 max-md:mb-1 max-md:min-h-11">
+    <section
+      data-ds
+      className="mx-auto flex w-full max-w-[50rem] flex-col gap-lg px-3xl pt-20 pb-4xl max-md:px-lg max-md:pt-1"
+    >
+      <div className="mb-lg flex items-center gap-xs max-md:mb-1 max-md:min-h-control-lg">
         <h1
-          className={cn(
-            "mr-auto font-heading text-[1.75rem] font-normal tracking-[-0.015em] text-foreground",
-            searchOpen && "max-md:hidden"
-          )}
+          className={`me-auto type-heading-xl text-strong ${
+            searchOpen ? "max-md:hidden" : ""
+          }`}
         >
           Tutorials
         </h1>
         <FoldingSearch
           label="tutorials"
-          placeholder={searchHint(count, framework)}
+          placeholder="Search tutorials"
           query={query}
           onQuery={onQuery}
           open={searchOpen}
           onOpen={setSearchPressed}
         />
         {filterable && (
-          <div className={cn("flex", searchOpen && "max-md:hidden")}>
+          <div className={searchOpen ? "flex max-md:hidden" : "flex"}>
             <FrameworkFilter value={framework} onChange={onFramework} />
           </div>
         )}
@@ -94,7 +93,7 @@ const BaseTutorialsPage = ({
       ) : null}
       {/* While browsing the banner leads; the line shows only when nothing is listed */}
       {browsing && items.length > 0 ? null : (
-        <p role="status" className="text-[0.8125rem] text-muted-foreground">
+        <p role="status" className="type-body-xs text-subtle">
           {resultsLine(items.length, query, framework)}
         </p>
       )}

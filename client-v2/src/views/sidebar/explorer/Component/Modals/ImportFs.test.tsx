@@ -25,10 +25,10 @@ import {
   memoryProvider as telemetryMemory,
   resetTelemetry,
 } from "@/shared/lib/telemetry";
-import { Modal } from "@/shared/ui/modal";
 import { ConversionError } from "@/utils/import-error";
 import { PgView as PgViewDirect } from "@/utils/view";
 import { ModalIdContext } from "@/widgets/overlays";
+import { ModalDismissRequestContext } from "@/widgets/overlays/ui/modal-layer";
 import { ModalLayerContext } from "@/widgets/overlays/ui/modal-layer";
 
 // The `utils` barrel needs a booted app; the dialog uses a few of its parts
@@ -105,11 +105,11 @@ const projectEvents = () =>
 
 const drawDialog = (dialog: ReactElement) =>
   render(
-    <Modal open>
+    <ModalDismissRequestContext.Provider value={vi.fn()}>
       <ModalIdContext.Provider value="import-fs">
         <ModalLayerContext.Provider value>{dialog}</ModalLayerContext.Provider>
       </ModalIdContext.Provider>
-    </Modal>
+    </ModalDismissRequestContext.Provider>
   );
 
 const draw = () => drawDialog(<ImportFs />);

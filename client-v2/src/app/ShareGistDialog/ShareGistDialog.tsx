@@ -1,4 +1,6 @@
-import { Check, Copy, TriangleAlert } from "lucide-react";
+import { RiAlertFill, RiCheckLine, RiFileCopyLine } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
+import { Spinner } from "@solana/ui/spinner";
 import { useEffect, useRef, useState } from "react";
 
 import { isSignInFailure, PgSession } from "@/features/auth";
@@ -18,10 +20,8 @@ import { useRenderOnChange } from "@/hooks";
 import { GithubMark } from "@/shared/lib/github-mark";
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { Spinner } from "@/shared/ui/spinner";
 import { PgView } from "@/utils/view";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 const log = createLogger("app:share-gist");
 
@@ -79,7 +79,7 @@ const signInIcon = (waiting: boolean, cancellable: boolean) => {
   if (cancellable) return undefined;
   // Hidden from the button's name, which the label says already
   if (waiting) return <Spinner aria-hidden="true" />;
-  return <GithubMark className="size-4" />;
+  return <GithubMark className="size-icon-sm" />;
 };
 
 /**
@@ -150,7 +150,7 @@ const SignInToShare = () => {
   };
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="share-gist-sign-in"
       title="Sign in to share"
       size="narrow"
@@ -167,26 +167,25 @@ const SignInToShare = () => {
         variant: "brand",
       }}
     >
-      <div className="flex flex-col gap-3">
-        <p className="text-body font-read text-muted-foreground">
+      <div className="flex flex-col gap-md">
+        <p className="type-body-sm text-subtle">
           Your project goes to a gist on your GitHub account.
         </p>
         {ended?.kind === "cancelled" && (
-          <p
-            role="status"
-            className="text-body font-read text-muted-foreground"
-          >
+          <p role="status" className="type-body-sm text-subtle">
             {ended.message}
           </p>
         )}
         {ended?.kind === "failed" && (
-          <Callout variant="error">
-            <TriangleAlert />
-            <CalloutDescription>{ended.message}</CalloutDescription>
-          </Callout>
+          <Alert.Root tone="danger" role="alert" data-slot="callout">
+            <RiAlertFill aria-hidden="true" />
+            <Alert.Description className="type-body-sm">
+              {ended.message}
+            </Alert.Description>
+          </Alert.Root>
         )}
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };
 
@@ -227,11 +226,13 @@ const ShareFrame = ({ body, run }: ShareGistControl) => {
 
   let icon;
   if (action.busy) icon = <Spinner aria-hidden="true" />;
-  else if (action.github) icon = <GithubMark className="size-4" />;
-  else if (action.run === "copy") icon = copied ? <Check /> : <Copy />;
+  else if (action.github) icon = <GithubMark className="size-icon-sm" />;
+  else if (action.run === "copy") {
+    icon = copied ? <RiCheckLine /> : <RiFileCopyLine />;
+  }
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="share-gist"
       title={shareTitle(body)}
       // Created opens with nothing ringed: focus on the link would select it
@@ -251,7 +252,7 @@ const ShareFrame = ({ body, run }: ShareGistControl) => {
       }}
     >
       <BaseShareGist {...body} githubMark={<GithubMark />} />
-    </ModalFrame>
+    </DsModalFrame>
   );
 };
 

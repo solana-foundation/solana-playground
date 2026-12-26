@@ -23,7 +23,7 @@ const Write = () => {
   return (
     <>
       {!hasProgram && (
-        <div className="px-3 pt-2">
+        <div data-ds className="px-md pt-xs">
           <RunCallout />
         </div>
       )}

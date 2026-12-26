@@ -1,7 +1,7 @@
-import { ExternalLink } from "lucide-react";
+import { RiExternalLinkLine } from "@remixicon/react";
+import { mergeClass } from "@solana/ui/class-name";
 
-import { cn } from "@/shared/lib/utils";
-import { StatusDot } from "@/shared/ui/status-dot";
+import { StatusDot } from "@/shared/ds/status-dot";
 
 import type { CallRecord } from "../state/call-history";
 
@@ -36,29 +36,28 @@ const BaseCallHistory = ({
   return (
     <section
       aria-label="Call history"
-      className={cn("@container/history flex flex-col gap-2", className)}
+      className={mergeClass(
+        "@container/history flex flex-col gap-xs",
+        className
+      )}
     >
-      <h3 className="m-0 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-        Call history
-      </h3>
+      <h3 className="m-0 type-caption text-subtle">Call history</h3>
       {records.length === 0 ? (
         // Spec 08's EMPTY-05: a quiet note in the list's own frame, so the
         // column keeps its shape when the first call lands; the title a
         // step above its line, as the nav's empty project list sets them
-        <div className="flex flex-col gap-1 rounded-xl border border-border bg-surface-panel/60 px-3 py-3">
-          <p className="m-0 text-sm font-medium text-foreground">
-            No calls yet
-          </p>
-          <p className="m-0 text-xs/normal font-read text-muted-foreground">
+        <div className="flex flex-col gap-1 rounded-card border border-default bg-elevated p-md">
+          <p className="m-0 type-body-sm-strong text-strong">No calls yet</p>
+          <p className="m-0 type-body-xs text-subtle">
             Calls you make here show with their result.
           </p>
         </div>
       ) : (
-        <ul className="m-0 flex min-h-0 list-none flex-col divide-y divide-border overflow-y-auto rounded-xl border border-border p-0">
+        <ul className="m-0 flex min-h-0 list-none flex-col divide-y divide-separator overflow-y-auto rounded-card border border-default p-0">
           {records.map((r) => (
             <li
               key={r.id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs"
+              className="flex flex-wrap items-center gap-x-md gap-y-1 px-md py-xs type-body-xs"
             >
               <StatusDot variant={r.ok ? "success" : "error"} />
               {/* In a narrow column the name takes its own line, so every row
@@ -68,11 +67,11 @@ const BaseCallHistory = ({
                 type="button"
                 aria-label={`Open ${r.instruction}`}
                 onClick={() => onOpen(r.instruction)}
-                className="cursor-pointer rounded text-left font-mono text-foreground hover:underline @max-[24rem]/history:basis-[calc(100%-1.25rem)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="cursor-pointer rounded-item text-start type-mono-xs text-strong hover:underline focus-visible:focus-ring @max-[24rem]/history:basis-[calc(100%-1.25rem)]"
               >
                 {r.instruction}
               </button>
-              <span className="text-muted-foreground">
+              <span className="text-subtle">
                 {r.ok ? "Succeeded" : "Failed"}
               </span>
               <time
@@ -87,10 +86,13 @@ const BaseCallHistory = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={`View ${r.signature} on Explorer (${cluster})`}
-                  className="ml-auto inline-flex items-center gap-1 font-mono text-muted-foreground hover:text-foreground"
+                  className="ms-auto inline-flex items-center gap-1 rounded-item type-mono-xs text-subtle transition-colors hover:text-strong focus-visible:focus-ring"
                 >
                   {shortSig(r.signature)}
-                  <ExternalLink className="size-3" aria-hidden="true" />
+                  <RiExternalLinkLine
+                    className="size-icon-xs"
+                    aria-hidden="true"
+                  />
                 </a>
               )}
             </li>

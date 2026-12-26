@@ -76,7 +76,7 @@ describe("AI_OFF_SEND_HINT", () => {
   it("says what a send needs, and nothing while the model is only out of reach", () => {
     expect(AI_OFF_SEND_HINT).toEqual({
       "signed-out": "Sign in or add a key to send",
-      "no-key": "Add a key to send",
+      "no-key": "Add an API key to ask an AI model",
       unreachable: undefined,
     });
   });

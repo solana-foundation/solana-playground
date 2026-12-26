@@ -267,7 +267,7 @@ test.describe("client-run", () => {
     // The stage row's Run leaves with the program; the question must not
     await expect(page.locator("#flow-run")).toHaveCount(0, LONG);
 
-    await page.getByRole("button", { name: "Files" }).click();
+    await page.getByRole("button", { name: "Files", exact: true }).click();
     const files = page.getByRole("dialog", { name: "Files" });
     await files.getByRole("button", { name: "client" }).click();
     await files
@@ -291,7 +291,7 @@ test.describe("client-run", () => {
       docsLink({ name: "hello.test.ts", code: 'console.log("hi")' })
     );
     await expect(callout(page)).toBeVisible(LONG);
-    await page.getByRole("button", { name: "Files" }).click();
+    await page.getByRole("button", { name: "Files", exact: true }).click();
     const files = page.getByRole("dialog", { name: "Files" });
     const file = files.getByRole("button", { name: "hello.test.ts" });
     await expect(files).toBeVisible();

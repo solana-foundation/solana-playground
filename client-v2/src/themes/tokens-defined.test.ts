@@ -20,6 +20,7 @@ const THEME_SOURCES = [
 const TOKEN_SOURCES = [
   "app/styles/playground-tokens.css",
   "app/styles/playground-theme.css",
+  "app/styles/code-colors.css",
 ];
 
 // eslint-disable-next-line security/detect-non-literal-fs-filename -- reads the repository's own files

@@ -1,8 +1,8 @@
-import { ArrowUpRight } from "lucide-react";
+import { RiArrowRightUpLine } from "@remixicon/react";
+import { Link } from "@solana/ui/link";
 
 import type { AirdropRefusal } from "@/shared/lib/faucet-limit";
 import { refusalHeadline } from "@/shared/lib/faucet-limit";
-import { Button } from "@/shared/ui/button";
 
 import { fundFor } from "../model/receiver";
 
@@ -32,29 +32,33 @@ const FaucetRefusedToast = ({
 }: FaucetRefusedToastProps) => {
   const fund = fundFor("faucet-toast")(address);
   return (
-    <span className="flex flex-col gap-1">
-      <strong>{refusalHeadline(refusal)}.</strong>
+    <span data-ds className="flex flex-col gap-1 type-body-sm">
+      <strong className="type-body-sm-strong">
+        {refusalHeadline(refusal)}.
+      </strong>
       <span>
         Sign in to the web faucet with GitHub and confirm the airdrop. Your
         address is filled in.
       </span>
-      <a
+      <Link
         href={href}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex w-fit items-center gap-1 font-label text-foreground underline underline-offset-2"
+        color="neutral"
+        className="inline-flex w-fit items-center gap-1 type-label-md-strong"
       >
         Open the web faucet
-        <ArrowUpRight aria-hidden="true" className="size-3.5" />
-      </a>
+        <RiArrowRightUpLine aria-hidden="true" className="size-icon-sm" />
+      </Link>
       {fund && (
-        <Button
-          variant="link"
-          className="h-auto w-fit p-0 font-label text-foreground underline underline-offset-2"
+        <Link
+          render={<button type="button" />}
+          color="neutral"
+          className="w-fit cursor-pointer text-start type-label-md-strong"
           onClick={fund}
         >
           Send from your wallet
-        </Button>
+        </Link>
       )}
     </span>
   );

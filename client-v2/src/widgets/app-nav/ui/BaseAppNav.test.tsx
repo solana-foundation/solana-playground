@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 import { SidebarProvider } from "@/shared/ui/sidebar";
@@ -25,7 +26,7 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-const draw = (collapsed: boolean, onOpen = vi.fn(), onToggle = vi.fn()) => {
+const draw = (collapsed: boolean, onOpen = vi.fn(), onToggle = vi.fn()) =>
   render(
     <TooltipProvider>
       <SidebarProvider>
@@ -43,7 +44,14 @@ const draw = (collapsed: boolean, onOpen = vi.fn(), onToggle = vi.fn()) => {
       </SidebarProvider>
     </TooltipProvider>
   );
-};
+
+/** What the open tooltip says: the design system draws it in its portal */
+const tipText = () =>
+  waitFor(() => {
+    const text = document.querySelector("[data-base-ui-portal]")?.textContent;
+    if (!text) throw new Error("no tooltip yet");
+    return text;
+  });
 
 it("renders the four items and reports each pick", () => {
   const onOpen = vi.fn();
@@ -282,4 +290,23 @@ it("puts the pin in the open head only", () => {
   open.unmount();
   drawPinned(true);
   expect(screen.queryByRole("button", { name: "Keep open" })).toBeNull();
+});
+
+it("names the folding key in the fold buttons' tooltips", async () => {
+  const user = userEvent.setup();
+  const { unmount } = draw(false);
+  await user.hover(screen.getByRole("button", { name: "Collapse navigation" }));
+  expect(await tipText()).toBe("Collapse navigation (⌘B)");
+  unmount();
+
+  draw(true);
+  await user.hover(screen.getByRole("button", { name: "Expand navigation" }));
+  expect(await tipText()).toBe("Expand navigation (⌘B)");
+});
+
+it("shows each item's label in a tooltip on the rail", async () => {
+  const user = userEvent.setup();
+  draw(true);
+  await user.hover(screen.getByRole("button", { name: "Tutorials" }));
+  expect(await tipText()).toBe("Tutorials");
 });

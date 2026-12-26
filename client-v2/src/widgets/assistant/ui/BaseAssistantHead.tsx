@@ -1,22 +1,20 @@
 import {
-  Ellipsis,
-  FoldHorizontal,
-  PanelLeftClose,
-  PanelRightClose,
-  UnfoldHorizontal,
-} from "lucide-react";
+  RiContractLeftRightLine,
+  RiExpandLeftRightLine,
+  RiLayoutRightFill,
+  RiLayoutRightLine,
+  RiMoreFill,
+  RiMoreLine,
+  RiSideBarFill,
+  RiSideBarLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Menu } from "@solana/ui/menu";
+import { Tooltip } from "@solana/ui/tooltip";
+import type { ReactElement } from "react";
 
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
-import { MenuItemText } from "@/shared/ui/menu-extras";
-import { StatusDot } from "@/shared/ui/status-dot";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+import { StatusDot } from "@/shared/ds/status-dot";
 
 import type { KeyHold } from "../../../views/sidebar/assistant/model/types";
 import type { AiOffReason } from "../model/ai-off";
@@ -25,18 +23,62 @@ import { headText } from "../model/head-label";
 import { OverflowTooltip } from "./OverflowTooltip";
 import { usePickedMenu } from "./use-picked-menu";
 
-/** The head's icon buttons are thumb sized on a phone */
-const THUMB = "max-md:size-11";
+const MoreIcon = icon(RiMoreLine, RiMoreFill);
+const CollapseLeftIcon = icon(RiSideBarLine, RiSideBarFill);
+const CollapseRightIcon = icon(RiLayoutRightLine, RiLayoutRightFill);
 
-/**
- * The head's icon buttons drawn as the stage bar's (BaseStageBar's
- * `BAR_CONTROL`): a 32 px square, a thin 18 px icon, so the icons along the
- * top read as one set. TODO(design-system): a bar icon size in the kit's
- * Button, then drop this and the bar's copy
- */
-const HEAD_CONTROL = cn(
-  "size-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground dark:hover:bg-accent [&_svg:not([class*='size-'])]:size-[18px] [&_svg]:stroke-[1.6]",
-  THUMB
+/** The head's icon buttons are thumb sized on a phone */
+const HEAD_CONTROL = "max-md:size-11";
+
+/** An icon button of the head, with its name as its tooltip */
+const HeadButton = ({
+  label,
+  glyph,
+  onClick,
+}: {
+  label: string;
+  glyph: ReactElement;
+  onClick(): void;
+}) => (
+  <Tooltip.Root>
+    <Tooltip.Trigger
+      render={
+        <Button
+          variant="ghost"
+          size="xs"
+          icon={glyph}
+          className={HEAD_CONTROL}
+          aria-label={label}
+          onClick={onClick}
+        />
+      }
+    />
+    <Tooltip.Portal>
+      <Tooltip.Positioner>
+        <Tooltip.Popup>{label}</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
+);
+
+/** A disabled item of More, with why in a tooltip at its side */
+const DisabledItem = ({ label, why }: { label: string; why: string }) => (
+  <Tooltip.Root>
+    {/* A disabled item takes no pointer events, so the tooltip hangs on a
+        wrapper */}
+    <Tooltip.Trigger
+      render={
+        <div>
+          <Menu.Item disabled>{label}</Menu.Item>
+        </div>
+      }
+    />
+    <Tooltip.Portal>
+      <Tooltip.Positioner side="left">
+        <Tooltip.Popup>{why}</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
 );
 
 /**
@@ -120,11 +162,11 @@ export function BaseAssistantHead({
   const widenLabel = wide ? "Narrow the assistant" : "Widen the assistant";
 
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-3">
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-separator ps-md pe-2xs">
       {/* Named whole: the name is computed per span, and would lose the
           spaces between the parts */}
       <h2
-        className="flex min-w-0 flex-1 text-sm font-headline whitespace-pre text-foreground"
+        className="flex min-w-0 flex-1 type-body-sm-strong whitespace-pre text-strong"
         aria-label={headText(label)}
       >
         {label.kind === "plain" ? (
@@ -146,108 +188,78 @@ export function BaseAssistantHead({
       {off && (
         <span
           id="assistant-status"
-          className="inline-flex shrink-0 items-center gap-1.5 pr-1 text-caption font-label text-muted-foreground"
+          className="inline-flex shrink-0 items-center gap-2xs pe-1 type-body-xs text-subtle"
         >
           <StatusDot variant={OFF_STATUS[off].dot} />
-          {OFF_STATUS[off].word}
+          <span className="cap-trim">{OFF_STATUS[off].word}</span>
         </span>
       )}
       {canWiden && (
-        <Tooltip>
-          <TooltipTrigger asChild>
+        <HeadButton
+          label={widenLabel}
+          glyph={
+            wide ? (
+              <RiContractLeftRightLine aria-hidden="true" />
+            ) : (
+              <RiExpandLeftRightLine aria-hidden="true" />
+            )
+          }
+          onClick={onWiden}
+        />
+      )}
+      <HeadButton
+        label="Collapse assistant"
+        glyph={
+          side === "right" ? (
+            <CollapseRightIcon aria-hidden="true" />
+          ) : (
+            <CollapseLeftIcon aria-hidden="true" />
+          )
+        }
+        onClick={onHide}
+      />
+      {/* More last, at the edge, as the stage bar's and every toolbar's */}
+      <Menu.Root open={more.open} onOpenChange={(open) => more.setOpen(open)}>
+        <Menu.Trigger
+          ref={more.trigger}
+          render={
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="xs"
+              icon={<MoreIcon aria-hidden="true" />}
               className={HEAD_CONTROL}
-              aria-label={widenLabel}
-              onClick={onWiden}
-            >
-              {wide ? (
-                <FoldHorizontal aria-hidden="true" />
-              ) : (
-                <UnfoldHorizontal aria-hidden="true" />
+              aria-label="More"
+            />
+          }
+        />
+        <Menu.Portal>
+          <Menu.Positioner align="end">
+            <Menu.Popup className="min-w-48" finalFocus={more.finalFocus}>
+              <Menu.Item onClick={() => pick(onSources)}>
+                Sources and tools
+              </Menu.Item>
+              <Menu.Item onClick={() => pick(onConnect)}>
+                {connectLabel}
+              </Menu.Item>
+              {deleteKey === "ready" && (
+                <Menu.Item onClick={() => pick(onDeleteKey)}>
+                  Delete my key
+                </Menu.Item>
               )}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{widenLabel}</TooltipContent>
-        </Tooltip>
-      )}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={HEAD_CONTROL}
-            aria-label="Collapse assistant"
-            onClick={onHide}
-          >
-            {side === "right" ? (
-              <PanelRightClose aria-hidden="true" />
-            ) : (
-              <PanelLeftClose aria-hidden="true" />
-            )}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Collapse assistant</TooltipContent>
-      </Tooltip>
-      {/* More last, at the edge, as the stage bar's and every toolbar's */}
-      <DropdownMenu open={more.open} onOpenChange={more.setOpen}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={HEAD_CONTROL}
-            aria-label="More"
-          >
-            <Ellipsis aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="w-auto min-w-48"
-          onCloseAutoFocus={more.onCloseAutoFocus}
-        >
-          <DropdownMenuItem onSelect={() => pick(onSources)}>
-            <MenuItemText>Sources and tools</MenuItemText>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => pick(onConnect)}>
-            <MenuItemText>{connectLabel}</MenuItemText>
-          </DropdownMenuItem>
-          {deleteKey === "ready" && (
-            <DropdownMenuItem onSelect={() => pick(onDeleteKey)}>
-              <MenuItemText>Delete my key</MenuItemText>
-            </DropdownMenuItem>
-          )}
-          {deleteKey === "busy" && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div>
-                  <DropdownMenuItem disabled>
-                    <MenuItemText>Delete my key</MenuItemText>
-                  </DropdownMenuItem>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="left">
-                Finish this turn first
-              </TooltipContent>
-            </Tooltip>
-          )}
-          {/* A disabled item takes no pointer events, so the tooltip hangs
-              on a wrapper. Clearing waits on the cross-device clear
-              (HOO-1741): clearing only what is shown would come back from
-              another device. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <DropdownMenuItem disabled>
-                  <MenuItemText>Clear conversation</MenuItemText>
-                </DropdownMenuItem>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="left">Coming soon</TooltipContent>
-          </Tooltip>
-        </DropdownMenuContent>
-      </DropdownMenu>
+              {deleteKey === "busy" && (
+                <DisabledItem
+                  label="Delete my key"
+                  why="Finish this turn first"
+                />
+              )}
+              {/* Clearing waits on the cross-device clear (HOO-1741):
+                  clearing only what is shown would come back from another
+                  device. */}
+              <DisabledItem label="Clear conversation" why="Coming soon" />
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
     </div>
   );
 }

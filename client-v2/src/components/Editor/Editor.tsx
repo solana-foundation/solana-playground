@@ -42,7 +42,7 @@ export const Editor = () => {
     <Suspense fallback={<SpinnerWithBg loading size="2rem" />}>
       {/* Monaco cannot draw a background image, so its own background is
           transparent and this wrapper paints the surface under it */}
-      <div className="h-full w-full overflow-auto bg-surface-panel">
+      <div className="h-full w-full overflow-auto bg-(--code-bg)">
         {noFile ? (
           <NoFileOpen
             onStartProject={() => catalogPage.open("new-project", "editor")}

@@ -1,8 +1,7 @@
 import * as monaco from "monaco-editor";
 
+import type { MergeBand } from "@/shared/ds/merge";
 import { editorFont } from "@/shared/lib/editor-font";
-import type { MergeBand } from "@/shared/ui/merge";
-import { mergeHunkVariants } from "@/shared/ui/merge";
 
 import { initOutline } from "../../../../components/Editor/Monaco/languages/typescript/outline";
 import type { Disposable } from "../../../../utils/types";
@@ -391,7 +390,7 @@ class MonacoMergeEditor implements MergeEditor {
           lines,
           look:
             segment.kind === "hunk"
-              ? mergeHunkVariants({ state: file.look(segment, pane) })
+              ? hunkLineClass(file.look(segment, pane))
               : null,
         });
       }

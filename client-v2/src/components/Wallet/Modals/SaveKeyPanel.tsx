@@ -1,4 +1,4 @@
-import { Button } from "@/shared/ui/button";
+import { Button } from "@solana/ui/button";
 
 import { KeyPanel, KeyPanelUnavailable } from "../KeyPanel";
 
@@ -25,7 +25,7 @@ export const SaveKeyPanel = ({
   if (isFailed) return <KeyPanelUnavailable className={className} />;
   if (!exported) {
     return (
-      <Button type="button" variant="outline" disabled className={className}>
+      <Button type="button" variant="tertiary" disabled className={className}>
         Save keypair
       </Button>
     );

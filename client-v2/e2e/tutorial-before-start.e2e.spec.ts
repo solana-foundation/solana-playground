@@ -161,7 +161,7 @@ test("no stage before an upstream tutorial's Start", async ({ page }) => {
   await expect(stageTab(page, "Build")).toBeVisible(LONG);
 });
 
-// HOO-2649: under 1024 px the tutorial's chat must take its holder's height,
+// HOO-2649: under 1180 px the tutorial's chat must take its holder's height,
 // or after Start it grows with the feed and the composer falls under the
 // fold. Below the frame's width a tutorial is the phone layout (5.1), which
 // opens on its Chat space: 700 is a phone, 900 a tablet (the chat centred)

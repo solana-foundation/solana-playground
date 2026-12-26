@@ -1,7 +1,16 @@
-import { TreePine, Zap } from "lucide-react";
+import {
+  RiFlashlightFill,
+  RiFlashlightLine,
+  RiTreeFill,
+  RiTreeLine,
+} from "@remixicon/react";
+import { icon } from "@solana/ui/icon";
 
 import { shortKey } from "@/shared/lib/short-key";
 import { cn } from "@/shared/lib/utils";
+
+const Zap = icon(RiFlashlightLine, RiFlashlightFill);
+const TreePine = icon(RiTreeLine, RiTreeFill);
 
 /** m:ss, for the time until the next energy */
 export const clock = (ms: number) => {
@@ -35,64 +44,53 @@ const BasePlayerCard = ({
   const isEmpty = energy === 0;
   return (
     <div className={className}>
-      <div className="flex items-center gap-2 text-caption text-muted-foreground">
-        <span className="text-foreground">Player account</span>
-        <span
-          className="min-w-0 truncate font-mono text-[0.75rem]"
-          title={address}
-        >
+      <div className="flex items-center gap-xs type-body-xs text-subtle">
+        <span className="text-strong">Player account</span>
+        <span className="min-w-0 truncate type-mono-xs" title={address}>
           {shortKey(address)}
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+      <div className="mt-xs flex flex-wrap items-center gap-x-xl gap-y-xs">
         <div
           role="img"
-          className="flex items-center gap-2"
+          className="flex items-center gap-xs"
           aria-label={`${energy} of ${max} energy`}
         >
           <Zap
             aria-hidden="true"
-            className={cn(
-              "size-3.5",
-              isEmpty ? "text-error" : "text-brand-green"
-            )}
+            className={cn("size-3.5", isEmpty ? "text-danger" : "text-green")}
           />
           <span aria-hidden="true" className="flex gap-0.5">
             {Array.from({ length: max }, (_, i) => (
               <span
                 key={i}
                 className={cn(
-                  "h-1 w-3 rounded-full transition-colors duration-300 motion-reduce:transition-none",
-                  i < energy ? "bg-brand-green" : "bg-foreground/10"
+                  "h-1 w-3 rounded-full [transition:background-color_var(--motion-value-in)] motion-reduce:transition-none",
+                  i < energy ? "bg-green-strong" : "bg-emphasized"
                 )}
               />
             ))}
           </span>
           <span
             className={cn(
-              "font-mono text-[0.8125rem] tabular-nums",
-              isEmpty ? "text-error" : "text-foreground"
+              "type-mono-xs tabular-nums",
+              isEmpty ? "text-danger" : "text-strong"
             )}
           >
             {energy}/{max}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <TreePine
-            aria-hidden="true"
-            className="size-3.5 text-muted-foreground"
-          />
-          <span className="font-mono text-[0.8125rem] text-foreground tabular-nums">
-            {wood}
-          </span>
-          <span className="text-caption text-muted-foreground">wood</span>
+        <div className="flex items-center gap-2xs">
+          <TreePine aria-hidden="true" className="size-3.5 text-subtle" />
+          <span className="type-mono-xs text-strong tabular-nums">{wood}</span>
+          <span className="type-body-xs text-subtle">wood</span>
         </div>
       </div>
       {nextMs !== undefined && (
-        <p className="mt-2 text-caption text-muted-foreground tabular-nums">
+        <p className="mt-xs type-body-xs text-subtle tabular-nums">
           Next energy in{" "}
-          <span className="font-mono text-foreground">{clock(nextMs)}</span>
-          <span className="text-subtle">
+          <span className="type-mono-xs text-strong">{clock(nextMs)}</span>
+          <span className="text-muted">
             {" "}
             · worked out by the client, no transaction
           </span>

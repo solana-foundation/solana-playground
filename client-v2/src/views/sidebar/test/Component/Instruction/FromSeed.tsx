@@ -1,10 +1,17 @@
-import type { FC } from "react";
+import {
+  RiAddLine,
+  RiDeleteBinFill,
+  RiDeleteBinLine,
+  RiPencilFill,
+  RiPencilLine,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { icon } from "@solana/ui/icon";
+import { Tooltip } from "@solana/ui/tooltip";
+import type { FC, ReactElement } from "react";
 import { useMemo, useRef, useState } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
-import { Button } from "@/shared/ui/button";
-import { Icon } from "@/shared/ui/icon";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 import type {
   SearchBarDropdownProps,
@@ -22,6 +29,27 @@ import InstructionInput from "./InstructionInput";
 import { useInstruction } from "./InstructionProvider";
 
 const log = createLogger("test:from-seed");
+
+const EditIcon = icon(RiPencilLine, RiPencilFill);
+const DeleteIcon = icon(RiDeleteBinLine, RiDeleteBinFill);
+
+/** An icon button's label as a DS tooltip; the button keeps its `aria-label` */
+const Tip = ({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactElement;
+}) => (
+  <Tooltip.Root>
+    <Tooltip.Trigger render={children} />
+    <Tooltip.Portal>
+      <Tooltip.Positioner>
+        <Tooltip.Popup>{label}</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
+);
 
 type FromSeedProps = {
   name: string;
@@ -98,8 +126,10 @@ const FromSeed = ({ name, search }: FromSeedProps) => {
   });
 
   return (
-    <div className="flex flex-col gap-4 p-2">
-      <div className="flex flex-col gap-4">
+    // Its own design-system root: it is drawn inside SearchBar's popup, an
+    // old-kit popover portalled outside the stage's `data-ds`
+    <div data-ds className="flex flex-col gap-lg p-xs">
+      <div className="flex flex-col gap-lg">
         {seeds.map((seed, index) => (
           <div key={index}>
             <div className="mb-1 flex w-full items-center justify-between">
@@ -110,46 +140,38 @@ const FromSeed = ({ name, search }: FromSeedProps) => {
 
               <div className="flex">
                 {seed.state === "selected" && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        onClick={() => {
-                          setSeeds((prevSeeds) =>
-                            prevSeeds.map((entry, i) => {
-                              return i === index
-                                ? { ...entry, state: "selecting" }
-                                : entry;
-                            })
-                          );
-                        }}
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="Edit seed"
-                      >
-                        <Icon name="edit" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Edit seed</TooltipContent>
-                  </Tooltip>
-                )}
-                <Tooltip>
-                  <TooltipTrigger asChild>
+                  <Tip label="Edit seed">
                     <Button
                       onClick={() => {
                         setSeeds((prevSeeds) =>
-                          prevSeeds.filter((_, i) => i !== index)
+                          prevSeeds.map((entry, i) => {
+                            return i === index
+                              ? { ...entry, state: "selecting" }
+                              : entry;
+                          })
                         );
                       }}
                       variant="ghost"
-                      size="icon-sm"
-                      className="hover:text-destructive"
-                      aria-label="Delete seed"
-                    >
-                      <Icon name="delete" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Delete seed</TooltipContent>
-                </Tooltip>
+                      size="sm"
+                      icon={<EditIcon />}
+                      aria-label="Edit seed"
+                    />
+                  </Tip>
+                )}
+                <Tip label="Delete seed">
+                  <Button
+                    onClick={() => {
+                      setSeeds((prevSeeds) =>
+                        prevSeeds.filter((_, i) => i !== index)
+                      );
+                    }}
+                    variant="ghost"
+                    size="sm"
+                    icon={<DeleteIcon />}
+                    className="hover:text-danger"
+                    aria-label="Delete seed"
+                  />
+                </Tip>
               </div>
             </div>
 
@@ -192,18 +214,20 @@ const FromSeed = ({ name, search }: FromSeedProps) => {
         {...programId.current}
       />
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2xs">
         <Button
-          variant="outline"
+          variant="tertiary"
+          startIcon={<RiAddLine />}
           onClick={() => {
             setSeeds((prevSeeds) => [...prevSeeds, { state: "selecting" }]);
           }}
         >
-          <Icon name="add" data-icon="inline-start" />
           Add Seed
         </Button>
 
-        <Button onClick={generate}>Generate</Button>
+        <Button variant="primary" onClick={generate}>
+          Generate
+        </Button>
       </div>
     </div>
   );

@@ -1,10 +1,9 @@
+import { Button } from "@solana/ui/button";
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import { walletOriginEnv } from "@/shared/config/client-env";
 import { createLogger } from "@/shared/lib/logger";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import { CalloutAction } from "@/shared/ui/callout";
 
 import {
   connectKeyPanelFor,
@@ -34,7 +33,7 @@ export const KEY_PANEL_UNAVAILABLE =
 export const KeyPanelUnavailable = ({ className }: { className?: string }) => (
   <p
     className={cn(
-      "flex min-h-8 items-center text-sm text-muted-foreground",
+      "flex min-h-control-md items-center type-body-sm text-subtle",
       className
     )}
   >
@@ -66,7 +65,7 @@ const EXPORT_HANDOFF_MS = 1_000;
 
 /** The elements the panel's look is read from */
 export type ThemeProbes = {
-  /** A hidden button of the panel's look (outline, primary or callout action) with its label */
+  /** A hidden design-system button of the panel's look (tertiary, primary or raised) with its label */
   button: HTMLElement;
   /** Coloured as that button is on hover */
   hover: HTMLElement;
@@ -121,23 +120,40 @@ type PanelResults = {
 /**
  * Which button of ours the key page's button looks like: the outline button
  * by default, a dialog's one action (`primary`), or a callout's action
- * (`callout`). The callout's action takes its tone from the `Callout` around
- * it, so place that look inside one: outside, it has the neutral tone only
+ * (`callout`), each the design system's button of that role
  */
 export type KeyPanelLook = "outline" | "primary" | "callout";
 
-/** The `Button` each look but the callout's copies, and that button's hover */
+/**
+ * The design-system `Button` each look copies, and that button's hover: the
+ * outline look is the tertiary button, a dialog's one action the primary,
+ * and a callout's action the small raised button the callout's other
+ * actions sit beside
+ */
 const BUTTON_LOOK: Record<
-  Exclude<KeyPanelLook, "callout">,
-  { variant: "outline" | "default"; hover: string }
+  KeyPanelLook,
+  {
+    variant: "tertiary" | "primary" | "raised";
+    size?: "sm";
+    probe: string;
+    hover: string;
+  }
 > = {
   outline: {
-    variant: "outline",
-    hover: "bg-muted text-foreground dark:bg-input/50",
+    variant: "tertiary",
+    probe: "border border-default",
+    hover: "bg-tertiary-hover text-strong",
   },
   primary: {
-    variant: "default",
-    hover: "bg-primary/80 text-primary-foreground",
+    variant: "primary",
+    probe: "",
+    hover: "bg-primary-hover text-on-primary",
+  },
+  callout: {
+    variant: "raised",
+    size: "sm",
+    probe: "",
+    hover: "bg-raised-hover text-strong",
   },
 };
 
@@ -405,53 +421,35 @@ export const BaseKeyPanel = (props: BaseKeyPanelProps) => {
       className={cn("relative inline-flex w-fit", className)}
     >
       {/* Holds the button's place and gives the panel its look; never seen.
+          A tertiary button draws its edge as an inset ring, which the key
+          page cannot read, so the probe carries it as a border too.
           Without the button's transition, its computed colours are the
           theme's at once, not the first frame of a fade */}
-      {look === "callout" ? (
-        <>
-          <CalloutAction
-            ref={buttonRef}
-            tabIndex={-1}
-            aria-hidden
-            className="invisible transition-none"
-          >
-            {PANEL_LABEL[action]}
-          </CalloutAction>
-          {/* The class goes through CalloutAction's `cn`, so the hover fill
-              replaces the rest fill; Slot only joins a child's class */}
-          <CalloutAction
-            asChild
-            className="pointer-events-none invisible absolute size-0 bg-(--action-hover)"
-          >
-            <span ref={hoverRef} aria-hidden />
-          </CalloutAction>
-        </>
-      ) : (
-        <>
-          <Button
-            ref={buttonRef}
-            type="button"
-            variant={BUTTON_LOOK[look].variant}
-            tabIndex={-1}
-            aria-hidden
-            className="invisible transition-none"
-          >
-            {PANEL_LABEL[action]}
-          </Button>
-          <span
-            ref={hoverRef}
-            aria-hidden
-            className={cn(
-              "pointer-events-none invisible absolute size-0",
-              BUTTON_LOOK[look].hover
-            )}
-          />
-        </>
-      )}
+      <Button
+        ref={buttonRef}
+        type="button"
+        variant={BUTTON_LOOK[look].variant}
+        size={BUTTON_LOOK[look].size}
+        tabIndex={-1}
+        aria-hidden
+        className={cn("invisible transition-none", BUTTON_LOOK[look].probe)}
+      >
+        {PANEL_LABEL[action]}
+      </Button>
+      {/* The button's hover */}
+      <span
+        ref={hoverRef}
+        aria-hidden
+        className={cn(
+          "pointer-events-none invisible absolute size-0",
+          BUTTON_LOOK[look].hover
+        )}
+      />
+      {/* The design system's focus ring: its line, and the halo round it */}
       <span
         ref={ringRef}
         aria-hidden
-        className="pointer-events-none invisible absolute size-0 border border-ring bg-ring/50"
+        className="pointer-events-none invisible absolute size-0 border border-focus-ring bg-(--utility-focus-halo)"
       />
       <iframe
         ref={frameRef}

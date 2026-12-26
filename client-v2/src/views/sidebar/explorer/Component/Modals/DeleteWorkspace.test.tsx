@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { Modal } from "@/shared/ui/modal";
+import { ModalDismissRequestContext } from "@/widgets/overlays/ui/modal-layer";
 import {
   ModalIdContext,
   ModalLayerContext,
@@ -47,13 +47,13 @@ beforeEach(() => {
 
 const draw = (props: { name?: string; isLesson?: boolean } = {}) =>
   render(
-    <Modal open>
+    <ModalDismissRequestContext.Provider value={vi.fn()}>
       <ModalIdContext.Provider value="delete">
         <ModalLayerContext.Provider value>
           <DeleteWorkspace name={props.name} isLesson={props.isLesson} />
         </ModalLayerContext.Provider>
       </ModalIdContext.Provider>
-    </Modal>
+    </ModalDismissRequestContext.Provider>
   );
 
 const FILES_LINE =
@@ -62,15 +62,18 @@ const LESSON_LINE = "Your progress in this tutorial is lost.";
 const ACCOUNT_LINE =
   "It's also deleted from your account and your other devices.";
 
-it("names the project and says what goes, with Cancel focused", () => {
+it("names the project and says what goes, with Cancel focused", async () => {
   draw();
   expect(screen.getByRole("heading", { name: "Delete counter?" })).toBeTruthy();
   expect(screen.getByText(FILES_LINE)).toBeTruthy();
   expect(screen.queryByText(LESSON_LINE)).toBeNull();
   expect(screen.queryByText(ACCOUNT_LINE)).toBeNull();
   expect(screen.getByRole("button", { name: "Delete project" })).toBeTruthy();
-  expect(document.activeElement).toBe(
-    screen.getByRole("button", { name: "Cancel" })
+  // Base UI moves focus in once the dialog has opened
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" })
+    )
   );
 });
 

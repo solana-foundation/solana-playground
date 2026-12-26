@@ -65,3 +65,24 @@ export const useBlockDismiss = () => useContext(ModalDismissContext);
 export const ModalOpenReportContext = createContext<(() => void) | null>(null);
 
 export const useOpenReport = () => useContext(ModalOpenReportContext);
+
+/**
+ * Set by `ModalHost`: what Escape, a press outside and the header's Close
+ * ask for, the top dialog closed with no answer, unless a hold
+ * (`useBlockDismiss`) keeps it open. The old kit's frame reaches this through
+ * the Radix root `ModalHost` renders; `DsModalFrame` draws a Base UI root of
+ * its own, so it asks here.
+ *
+ * `undefined` outside `ModalHost`, where there is no stack to close.
+ */
+export const ModalDismissRequestContext = createContext<
+  (() => void) | undefined
+>(undefined);
+
+export const useRequestDismiss = () => {
+  const requestDismiss = useContext(ModalDismissRequestContext);
+  if (requestDismiss === undefined) {
+    throw new Error("DsModalFrame is rendered outside ModalHost");
+  }
+  return requestDismiss;
+};

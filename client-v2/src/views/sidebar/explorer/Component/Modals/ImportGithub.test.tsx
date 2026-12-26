@@ -24,11 +24,11 @@ import {
   memoryProvider as telemetryMemory,
   resetTelemetry,
 } from "@/shared/lib/telemetry";
-import { Modal } from "@/shared/ui/modal";
 import { requireFor } from "@/test-utils/require-for";
 import { GithubImportError } from "@/utils/import-error";
 import { PgView as PgViewDirect } from "@/utils/view";
 import { ModalIdContext } from "@/widgets/overlays";
+import { ModalDismissRequestContext } from "@/widgets/overlays/ui/modal-layer";
 import { ModalLayerContext } from "@/widgets/overlays/ui/modal-layer";
 
 // The `utils` barrel needs a booted app; the modal uses a few of its parts,
@@ -109,13 +109,13 @@ const projectEvents = () =>
 
 const draw = () =>
   render(
-    <Modal open>
+    <ModalDismissRequestContext.Provider value={vi.fn()}>
       <ModalIdContext.Provider value="import-github">
         <ModalLayerContext.Provider value>
           <ImportGithub />
         </ModalLayerContext.Provider>
       </ModalIdContext.Provider>
-    </Modal>
+    </ModalDismissRequestContext.Provider>
   );
 
 /** The row of the "Anchor – Hello" example */

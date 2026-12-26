@@ -1,7 +1,7 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useRef } from "react";
 
-import { EditorTabs } from "@/shared/ui/editor-tabs";
+import { EditorTabs } from "@/shared/ds/editor-tabs";
 
 interface BaseEditorTabsProps {
   id?: string;
@@ -116,13 +116,10 @@ export const BaseEditorTabs = ({
   return (
     <div
       id={id}
-      className="flex h-10 items-stretch overflow-hidden border-b border-border bg-surface-base"
+      data-ds
+      className="flex h-10 items-stretch overflow-hidden border-b border-separator bg-canvas"
     >
-      <EditorTabs
-        ref={listRef}
-        onKeyDown={moveFocus}
-        className="h-auto min-w-0 flex-1 overflow-y-hidden border-b-0"
-      >
+      <EditorTabs ref={listRef} onKeyDown={moveFocus}>
         {children}
       </EditorTabs>
       {end}

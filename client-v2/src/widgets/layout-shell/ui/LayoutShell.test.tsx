@@ -353,7 +353,9 @@ it("should toggle the console by button and by Ctrl+J, and say which", () => {
 
 describe("the editor head", () => {
   const headButton = (name: "Files" | "Terminal") =>
-    within(byId("editor-head")).getByRole("button", {
+    within(
+      byId("editor-head").closest("[data-slot=work-header]") as HTMLElement
+    ).getByRole("button", {
       name,
     });
   const pressed = (name: "Files" | "Terminal") =>
@@ -1157,7 +1159,7 @@ describe("on a phone", () => {
   };
   const button = (name: string) => screen.getByRole("button", { name });
   const isChecked = (name: string) =>
-    screen.getByRole("radio", { name }).getAttribute("aria-checked");
+    screen.getByRole("button", { name }).getAttribute("aria-pressed");
   const escapeSheet = () =>
     fireEvent.keyDown(slot("sheet-content"), {
       key: "Escape",
@@ -1350,7 +1352,7 @@ describe("on a phone", () => {
     expect(boxOf(screen.getByText("stage")).classList.contains("hidden")).toBe(
       false
     );
-    fireEvent.click(screen.getByRole("radio", { name: "Chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
     expect(assistantBox().classList.contains("hidden")).toBe(false);
     expect(events("layout_work_view")).toEqual([
       { view: "chat", via: "button" },
@@ -1587,7 +1589,7 @@ describe("on a phone", () => {
 
   it("closes the assistant back to Code by its own toggle", () => {
     phoneShell();
-    fireEvent.click(screen.getByRole("radio", { name: "Chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
     fireEvent.click(button("Collapse assistant"));
     expect(isChecked("Code")).toBe("true");
     expect(events("layout_work_view")).toEqual([
@@ -1743,7 +1745,7 @@ describe("the stage bar", () => {
 
   it("offers the assistant in the editor head only while it is folded", () => {
     shell();
-    const head = () => slot<HTMLElement>("editor-head");
+    const head = () => slot<HTMLElement>("work-header");
     expect(
       within(head()).queryByRole("button", { name: /assistant/i })
     ).toBeNull();
@@ -1764,7 +1766,7 @@ describe("the stage bar", () => {
     resizeTo(900);
     shell();
     fireEvent.click(
-      within(slot<HTMLElement>("editor-head")).getByRole("button", {
+      within(slot<HTMLElement>("work-header")).getByRole("button", {
         name: "Expand assistant",
       })
     );

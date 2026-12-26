@@ -20,7 +20,7 @@ type AssistantWindow = Window & {
 };
 
 const row = (page: Page) => page.locator("#assistant-ai-off");
-const title = (page: Page) => row(page).locator('[data-slot="callout-title"]');
+const title = (page: Page) => row(page).locator('[data-slot="alert-title"]');
 const status = (page: Page) => page.locator("#assistant-status");
 const input = (page: Page) =>
   page.getByRole("textbox", { name: "Message the assistant" });

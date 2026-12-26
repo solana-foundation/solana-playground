@@ -6,8 +6,8 @@ import BaseAnswer from "./BaseAnswer";
 
 // The app's Markdown reads the build's globals; the library under it draws
 // the same links
-vi.mock("@/components/Markdown", () => ({
-  default: ({ children }: { children: string }) => (
+vi.mock("@/shared/ds/markdown", () => ({
+  Markdown: ({ children }: { children: string }) => (
     <ReactMarkdown>{children}</ReactMarkdown>
   ),
 }));

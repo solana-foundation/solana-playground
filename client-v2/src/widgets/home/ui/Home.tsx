@@ -136,7 +136,7 @@ const Home = ({ onAsk, sendHint, onContinue, onOpenPage }: HomeProps) => {
         }
         homeTelemetry.track("home_tutorial_opened", {});
       }}
-      onAllTutorials={() => onOpenPage("tutorials")}
+      onAllTutorials={() => openTile("tutorials")}
       onAsk={(text) => {
         homeTelemetry.track("home_composer_opened", {});
         onAsk(text);

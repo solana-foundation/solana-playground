@@ -39,7 +39,7 @@ describe("useOnClickOutside and toasts", () => {
     render(
       <>
         <Probe cb={cb} />
-        <section data-sonner-toaster="">
+        <section data-pg-toaster="">
           <button>Change endpoint</button>
         </section>
       </>

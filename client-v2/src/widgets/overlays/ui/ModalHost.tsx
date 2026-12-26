@@ -13,6 +13,7 @@ import { PgView } from "@/utils/view";
 
 import {
   ModalDismissContext,
+  ModalDismissRequestContext,
   ModalIdContext,
   ModalLayerContext,
 } from "./modal-layer";
@@ -63,7 +64,10 @@ const subscribe = (onChange: () => void) =>
 
 /**
  * Renders `PgView.getOpenModals()`, the dialogs opened with
- * `PgView.openModal` or `setModal`, in the design system's `Modal`. A dialog
+ * `PgView.openModal` or `setModal`, inside the old kit's `Modal` root. A
+ * dialog framed by `ModalFrame` draws its content in that root; one framed
+ * by `DsModalFrame` draws a Base UI dialog of its own, so the two kinds can
+ * stack on each other while the dialogs move one at a time. A dialog
  * opened from another stacks on it. The one below stays mounted but draws
  * nothing: state held above its `ModalFrame` survives, the frame's own
  * subtree remounts when it is on top again. Escape, a press
@@ -86,25 +90,30 @@ export const ModalHost = () => {
       dismissHolds.current -= 1;
     };
   }, []);
+  const requestDismiss = useCallback(() => {
+    if (dismissHolds.current === 0) PgView.closeTopModal();
+  }, []);
 
   return (
     <Modal
       open={modals.length > 0}
       onOpenChange={(open) => {
-        if (!open && dismissHolds.current === 0) PgView.closeTopModal();
+        if (!open) requestDismiss();
       }}
     >
-      <ModalDismissContext.Provider value={blockDismiss}>
-        {modals.map((modal, i) => (
-          <ModalIdContext.Provider key={modal.id} value={modal.id}>
-            <ModalLayerContext.Provider value={i === modals.length - 1}>
-              <ModalBoundary id={modal.id}>
-                {PgView.normalizeElement(modal.elementable, modal.props)}
-              </ModalBoundary>
-            </ModalLayerContext.Provider>
-          </ModalIdContext.Provider>
-        ))}
-      </ModalDismissContext.Provider>
+      <ModalDismissRequestContext.Provider value={requestDismiss}>
+        <ModalDismissContext.Provider value={blockDismiss}>
+          {modals.map((modal, i) => (
+            <ModalIdContext.Provider key={modal.id} value={modal.id}>
+              <ModalLayerContext.Provider value={i === modals.length - 1}>
+                <ModalBoundary id={modal.id}>
+                  {PgView.normalizeElement(modal.elementable, modal.props)}
+                </ModalBoundary>
+              </ModalLayerContext.Provider>
+            </ModalIdContext.Provider>
+          ))}
+        </ModalDismissContext.Provider>
+      </ModalDismissRequestContext.Provider>
     </Modal>
   );
 };

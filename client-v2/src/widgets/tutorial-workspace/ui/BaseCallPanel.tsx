@@ -1,13 +1,22 @@
 import {
-  Check,
-  ChevronDown,
-  CircleX,
-  Clock,
-  Copy,
-  ExternalLink,
-  Play,
-  Send,
-} from "lucide-react";
+  RiCheckLine,
+  RiCloseCircleFill,
+  RiCloseCircleLine,
+  RiExternalLinkLine,
+  RiFileCopyLine,
+  RiPlayFill,
+  RiPlayLine,
+  RiSendPlaneFill,
+  RiSendPlaneLine,
+  RiTimeFill,
+  RiTimeLine,
+} from "@remixicon/react";
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
+import { Collapsible } from "@solana/ui/collapsible";
+import { icon } from "@solana/ui/icon";
+import { Input } from "@solana/ui/input";
+import { Spinner } from "@solana/ui/spinner";
 import type { FC, KeyboardEvent } from "react";
 import { useEffect, useState } from "react";
 
@@ -16,34 +25,36 @@ import type {
   CallView,
   RunResult,
 } from "@/features/tutorial-conversation";
-import { devnetExplorerUrl } from "@/shared/lib/devnet-explorer";
-import { PROGRAM_LOG, programLogText } from "@/shared/lib/program-log";
-import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/shared/ui/collapsible";
-import { CopyButton } from "@/shared/ui/copy-button";
+import { CopyButton } from "@/shared/ds/copy-button";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@/shared/ui/empty";
-import { Input } from "@/shared/ui/input";
+} from "@/shared/ds/empty";
+import { devnetExplorerUrl } from "@/shared/lib/devnet-explorer";
+import { PROGRAM_LOG, programLogText } from "@/shared/lib/program-log";
+import { reportButtonFailure } from "@/shared/lib/report-button-failure";
+import { cn } from "@/shared/lib/utils";
+// Old kit: the DS's Toggle Group, Tabs and Chips are toggle buttons, and
+// this panel's tests (and its readers) take the views and the instructions
+// as a radio group
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented";
-import { Spinner } from "@/shared/ui/spinner";
-import { Tag } from "@/shared/ui/tag";
+
+const CloseCircleIcon = icon(RiCloseCircleLine, RiCloseCircleFill);
+const PlayIcon = icon(RiPlayLine, RiPlayFill);
+const SendIcon = icon(RiSendPlaneLine, RiSendPlaneFill);
+const TimeIcon = icon(RiTimeLine, RiTimeFill);
 
 /** Every band's content stops here, on one left edge */
 const CAP = "w-full max-w-[720px]";
-/** The result's quiet controls and its sentence, in one size and grey */
+/**
+ * The result's quiet controls and its sentence, in one size and grey: text
+ * that turns strong on hover, as the DS's Collapsible trigger beside them
+ */
 const QUIET =
-  "h-auto gap-1.5 p-0 text-[0.875rem] leading-[1.125rem] font-normal text-muted-foreground hover:bg-transparent hover:text-foreground";
+  "inline-flex items-center gap-2xs rounded-item type-body-sm text-subtle outline-none transition-colors hover:text-strong focus-visible:focus-ring [&_svg]:size-icon-sm [&_svg]:shrink-0";
 
 type TxResult = Extract<RunResult, { act: "run" | "call" }>;
 
@@ -74,32 +85,31 @@ const UnconfirmedResult: FC<{
 }> = ({ result, onRecheck }) => {
   const last = result.unconfirmed[result.unconfirmed.length - 1];
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <Clock
+    <div className="flex flex-col gap-md">
+      <div className="flex items-center gap-xs">
+        <TimeIcon
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
+          className="size-icon-sm shrink-0 text-subtle"
         />
-        <span className="font-heading text-[1rem] leading-6 font-medium text-foreground">
-          Not confirmed yet
-        </span>
+        <span className="type-heading-md text-strong">Not confirmed yet</span>
       </div>
-      <p className="text-[0.875rem] leading-[1.125rem] text-muted-foreground">
-        {result.message}
-      </p>
-      <div className="flex flex-wrap items-center gap-4">
-        {onRecheck && <Button onClick={onRecheck}>Check again</Button>}
-        {last && (
-          <Button variant="ghost" size="xs" className={QUIET} asChild>
-            <a
-              href={devnetExplorerUrl({ kind: "tx", value: last.signature })}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <ExternalLink aria-hidden="true" className="size-3.5" />
-              Explorer
-            </a>
+      <p className="type-body-sm text-subtle">{result.message}</p>
+      <div className="flex flex-wrap items-center gap-lg">
+        {onRecheck && (
+          <Button variant="secondary" onClick={onRecheck}>
+            Check again
           </Button>
+        )}
+        {last && (
+          <a
+            href={devnetExplorerUrl({ kind: "tx", value: last.signature })}
+            target="_blank"
+            rel="noreferrer"
+            className={QUIET}
+          >
+            <RiExternalLinkLine aria-hidden="true" />
+            Explorer
+          </a>
         )}
       </div>
     </div>
@@ -146,85 +156,67 @@ const CallResult: FC<{
       .then(() => setCopied(true))
       .catch(reportButtonFailure("copy the signature"));
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-md">
+      <div className="flex items-center gap-xs">
         {failed ? (
-          <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />
+          <CloseCircleIcon
+            aria-hidden="true"
+            className="size-icon-sm shrink-0 text-danger"
+          />
         ) : (
-          <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
+          <RiCheckLine
+            aria-hidden="true"
+            className="size-icon-sm shrink-0 text-success"
+          />
         )}
-        <span className="font-heading text-[1rem] leading-6 font-medium text-foreground">
-          {status}
-        </span>
+        <span className="type-heading-md text-strong">{status}</span>
       </div>
       {words && (
         <p
           className={cn(
-            "rounded-control bg-surface-well px-3 py-2.5 font-mono text-[0.8125rem] leading-5 break-words",
-            failed ? "text-error" : "text-foreground"
+            "rounded-control bg-sunken px-md py-sm type-mono-code break-words",
+            failed ? "text-danger" : "text-strong"
           )}
         >
           {words}
         </p>
       )}
-      {sentence && (
-        <p className="text-[0.875rem] leading-[1.125rem] text-muted-foreground">
-          {sentence}
-        </p>
-      )}
-      <Collapsible>
-        <div className="flex flex-wrap items-center gap-4">
+      {sentence && <p className="type-body-sm text-subtle">{sentence}</p>}
+      <Collapsible.Root>
+        <div className="flex flex-wrap items-center gap-lg">
           {signature && (
             <>
-              <Button
-                variant="ghost"
-                size="xs"
-                className={QUIET}
-                onClick={handleCopy}
-              >
+              <button type="button" className={QUIET} onClick={handleCopy}>
                 {copied ? (
-                  <Check aria-hidden="true" className="size-3.5" />
+                  <RiCheckLine aria-hidden="true" />
                 ) : (
-                  <Copy aria-hidden="true" className="size-3.5" />
+                  <RiFileCopyLine aria-hidden="true" />
                 )}
                 <span aria-live="polite">
                   {copied ? "Copied" : "Copy signature"}
                 </span>
-              </Button>
-              <Button variant="ghost" size="xs" className={QUIET} asChild>
-                <a
-                  href={devnetExplorerUrl({ kind: "tx", value: signature })}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <ExternalLink aria-hidden="true" className="size-3.5" />
-                  Explorer
-                </a>
-              </Button>
+              </button>
+              <a
+                href={devnetExplorerUrl({ kind: "tx", value: signature })}
+                target="_blank"
+                rel="noreferrer"
+                className={QUIET}
+              >
+                <RiExternalLinkLine aria-hidden="true" />
+                Explorer
+              </a>
             </>
           )}
           {log.length > 0 && (
-            <CollapsibleTrigger asChild>
-              <Button
-                variant="ghost"
-                size="xs"
-                className={cn(QUIET, "group ml-auto")}
-              >
-                Log
-                <ChevronDown
-                  aria-hidden="true"
-                  className="size-3.5 transition-transform group-data-[state=open]:rotate-180"
-                />
-              </Button>
-            </CollapsibleTrigger>
+            <Collapsible.Trigger className="ms-auto">Log</Collapsible.Trigger>
           )}
         </div>
-        <CollapsibleContent>
-          <pre className="mt-3 max-h-48 overflow-auto rounded-control bg-surface-well p-3 font-mono text-[0.75rem] leading-[1.6] text-muted-foreground">
+        <Collapsible.Panel>
+          <pre className="mt-md max-h-48 overflow-auto rounded-control bg-sunken p-md type-mono-code text-subtle">
             {log.join("\n")}
           </pre>
-        </CollapsibleContent>
-      </Collapsible>
+        </Collapsible.Panel>
+      </Collapsible.Root>
     </div>
   );
 };
@@ -259,12 +251,13 @@ const BaseCallPanel: FC<BaseCallPanelProps> = ({
     return (
       <div
         data-testid="tutorial-call-panel"
-        className="absolute inset-0 z-10 flex min-h-0 flex-col bg-surface-base"
+        data-ds
+        className="absolute inset-0 z-10 flex min-h-0 flex-col bg-canvas"
       >
         <Empty className="flex-1">
           <EmptyHeader>
-            <EmptyMedia className="grid size-12 place-items-center rounded-panel bg-surface-raised text-muted-foreground">
-              <Send aria-hidden="true" className="size-6" />
+            <EmptyMedia variant="icon">
+              <SendIcon aria-hidden="true" />
             </EmptyMedia>
             <EmptyTitle>Nothing to call yet</EmptyTitle>
             <EmptyDescription>
@@ -285,21 +278,22 @@ const BaseCallPanel: FC<BaseCallPanelProps> = ({
   return (
     <div
       data-testid="tutorial-call-panel"
-      className="absolute inset-0 z-10 flex min-h-0 flex-col bg-surface-base"
+      data-ds
+      className="absolute inset-0 z-10 flex min-h-0 flex-col bg-canvas"
     >
-      <div className="flex shrink-0 px-6 pt-4">
+      <div className="flex shrink-0 px-2xl pt-lg">
         <Segmented
           variant="boxed"
           value={tab}
           onValueChange={(v) => onTab(v as CallPanelTab)}
           aria-label="Call panel view"
-          className="gap-0.5 rounded-[10px] bg-foreground/[0.04] p-[3px]"
+          className="gap-0.5 rounded-[10px] bg-emphasized p-[3px]"
         >
           {(["form", "idl"] as const).map((v) => (
             <SegmentedItem
               key={v}
               value={v}
-              className="h-7 rounded-[7px] text-[0.8125rem] data-[state=on]:bg-foreground/[0.08]"
+              className="h-control-xs rounded-[7px] type-control-xs-strong text-subtle hover:text-strong data-[state=on]:bg-emphasized-selected data-[state=on]:text-strong"
             >
               {v === "form" ? "Form" : "IDL"}
             </SegmentedItem>
@@ -308,15 +302,17 @@ const BaseCallPanel: FC<BaseCallPanelProps> = ({
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         {tab === "idl" ? (
-          <div className={cn("flex min-h-0 flex-1 flex-col gap-2 px-6 py-4")}>
-            <p className="text-caption text-muted-foreground">
+          <div
+            className={cn("flex min-h-0 flex-1 flex-col gap-xs px-2xl py-lg")}
+          >
+            <p className="type-body-xs text-subtle">
               The form is built from this IDL, so a new deploy changes both.
             </p>
             <div className={cn("relative flex min-h-0 flex-1 flex-col", CAP)}>
               <pre
                 tabIndex={0}
                 aria-label="IDL JSON, read only"
-                className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-control border border-border bg-surface-well px-3 py-2 font-mono text-[0.75rem] leading-[1.6] text-foreground/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-control border border-default bg-sunken px-md py-xs type-mono-code text-strong outline-none focus-visible:focus-ring"
               >
                 {view.json}
               </pre>
@@ -324,15 +320,15 @@ const BaseCallPanel: FC<BaseCallPanelProps> = ({
                 value={view.json}
                 label="Copy IDL"
                 onError={reportButtonFailure("copy the IDL")}
-                className="absolute top-1.5 right-1.5 bg-surface-well"
+                className="absolute top-1.5 end-1.5 bg-canvas"
               />
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-8 px-6 pt-4 pb-8">
+          <div className="flex flex-col gap-3xl px-2xl pt-lg pb-3xl">
             <section
               aria-label="Request"
-              className={cn("flex flex-col gap-4", CAP)}
+              className={cn("flex flex-col gap-lg", CAP)}
             >
               {view.chips.length > 0 && (
                 <Segmented
@@ -345,47 +341,51 @@ const BaseCallPanel: FC<BaseCallPanelProps> = ({
                     <SegmentedItem
                       key={chip.name}
                       value={chip.name}
-                      className="rounded-[7px] font-mono text-[0.8125rem] data-[state=on]:border-border-strong data-[state=on]:bg-foreground/[0.08]"
+                      className="rounded-[7px] border-default type-mono-code text-subtle hover:border-default-hover hover:text-strong data-[state=on]:border-default-hover data-[state=on]:bg-emphasized-selected data-[state=on]:text-strong"
                     >
                       {chip.name}
                       {chip.isNew && (
-                        <Tag variant="neutral" className="ml-1.5 h-4">
+                        <Badge tone="neutral" className="ms-2xs">
                           New
-                        </Tag>
+                        </Badge>
                       )}
                     </SegmentedItem>
                   ))}
                 </Segmented>
               )}
-              <div className="mb-2 flex flex-col gap-1">
-                <h3 className="font-mono text-[0.9375rem] leading-[1.35] font-medium break-words">
-                  <span className="font-normal text-muted-foreground">
+              <div className="mb-xs flex flex-col gap-1">
+                <h3 className="type-mono-sm-strong break-words">
+                  <span className="type-mono-sm text-subtle">
                     {view.program}.
                   </span>
+                  {/* The editor's colour for a function: the code's, F4's */}
                   <span className="text-syntax-function">{instruction}</span>
-                  <span className="text-foreground">{view.signature}</span>
+                  <span className="text-strong">{view.signature}</span>
                 </h3>
-                <p className="text-caption text-muted-foreground">
+                <p className="type-body-xs text-subtle">
                   In code{" "}
-                  <code className="ml-1 font-mono text-[0.8125rem] break-words text-foreground/80">
+                  <code className="ms-1 type-mono-code break-words text-strong">
                     {view.code}
                   </code>
                 </p>
               </div>
               {view.fields.map((field) => (
+                // A native label round the field, not `Field.Label`: Field
+                // names the input by `aria-labelledby`, over the field's own
+                // name and type in `aria-label`
                 <label
                   key={field.name}
                   className={cn(
-                    "flex flex-col gap-2",
+                    "flex flex-col gap-xs",
                     field.isNew && "animate-rise motion-reduce:animate-none",
                     view.calling && "pointer-events-none opacity-60"
                   )}
                 >
-                  <span className="flex items-center gap-2">
-                    <span className="font-mono text-[0.8125rem] text-foreground">
+                  <span className="flex items-center gap-xs">
+                    <span className="type-mono-code text-strong">
                       {field.name}
                     </span>
-                    {field.isNew && <Tag variant="neutral">New</Tag>}
+                    {field.isNew && <Badge tone="neutral">New</Badge>}
                   </span>
                   <Input
                     value={field.value}
@@ -401,29 +401,28 @@ const BaseCallPanel: FC<BaseCallPanelProps> = ({
                     data-form-type="other"
                     onChange={(e) => onType(field.name, e.target.value)}
                     onKeyDown={handleEnter}
-                    className="h-10 w-full max-w-[360px] min-w-0 font-mono text-[0.8125rem] md:text-[0.8125rem]"
+                    size="lg"
+                    className="max-w-[360px] type-mono-code"
                   />
                 </label>
               ))}
-              <div className="mt-2 flex flex-col items-start gap-2">
+              <div className="mt-xs flex flex-col items-start gap-xs">
                 {view.note && (
                   <p
                     id="call-note"
-                    className="max-w-[64ch] text-caption text-muted-foreground"
+                    className="max-w-[64ch] type-body-xs text-subtle"
                   >
                     {view.note}
                   </p>
                 )}
                 <Button
+                  variant="primary"
                   disabled={!view.canCall}
+                  loading={view.calling}
                   aria-describedby={view.note ? "call-note" : undefined}
                   onClick={onCall}
+                  startIcon={<PlayIcon aria-hidden="true" />}
                 >
-                  {view.calling ? (
-                    <Spinner aria-hidden="true" />
-                  ) : (
-                    <Play aria-hidden="true" className="size-3 fill-current" />
-                  )}
                   {view.calling ? "Calling" : `Call ${instruction}`}
                 </Button>
               </div>
@@ -431,25 +430,18 @@ const BaseCallPanel: FC<BaseCallPanelProps> = ({
             <section
               aria-label="Response"
               aria-live="polite"
-              className="flex w-full max-w-[560px] flex-col gap-2"
+              className="flex w-full max-w-[560px] flex-col gap-xs"
             >
               {view.calling ? (
-                <div className="flex items-center gap-2">
-                  <Spinner
-                    aria-hidden="true"
-                    className="size-4 text-muted-foreground"
-                  />
-                  <span className="font-heading text-[0.9375rem] font-medium text-foreground">
-                    Sending
-                  </span>
+                <div className="flex items-center gap-xs">
+                  <Spinner className="size-icon-sm text-subtle" />
+                  <span className="type-heading-sm text-strong">Sending</span>
                 </div>
               ) : (
                 view.result && (
                   <>
                     {view.stale && (
-                      <p className="text-caption text-muted-foreground">
-                        {view.stale}
-                      </p>
+                      <p className="type-body-xs text-subtle">{view.stale}</p>
                     )}
                     <div className={cn(view.stale && "opacity-60")}>
                       {view.result.act === "call" &&

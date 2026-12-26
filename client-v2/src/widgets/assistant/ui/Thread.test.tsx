@@ -49,8 +49,8 @@ const undo = vi.hoisted(() => ({
 vi.mock("../../../views/sidebar/assistant/patch-undo", () => ({
   PgPatchUndo: undo,
 }));
-vi.mock("../../../components/Markdown", () => ({
-  default: ({ children }: { children: string }) => <p>{children}</p>,
+vi.mock("@/shared/ds/markdown", () => ({
+  Markdown: ({ children }: { children: string }) => <p>{children}</p>,
 }));
 
 let events: ReturnType<typeof memoryTelemetry>;
@@ -106,6 +106,19 @@ afterEach(() => {
   resetTelemetry();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+});
+
+// The DS's thinking mark watches its own visibility; jsdom has no
+// IntersectionObserver (setupTests leaves it out on purpose)
+beforeEach(() => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  );
 });
 
 describe("Thread, an unreadable thread", () => {

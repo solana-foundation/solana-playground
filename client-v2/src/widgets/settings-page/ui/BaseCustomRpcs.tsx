@@ -1,4 +1,15 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  RiAddLine,
+  RiDeleteBinFill,
+  RiDeleteBinLine,
+  RiEditFill,
+  RiEditLine,
+} from "@remixicon/react";
+import { Badge } from "@solana/ui/badge";
+import { Button } from "@solana/ui/button";
+import { Field } from "@solana/ui/field";
+import { icon } from "@solana/ui/icon";
+import { Input } from "@solana/ui/input";
 import type { FormEvent } from "react";
 import { useId, useState } from "react";
 
@@ -9,23 +20,12 @@ import {
   maskRpcUrl,
   RPC_NAME_MAX,
 } from "@/entities/cluster";
-import { createLogger } from "@/shared/lib/logger";
-import { Badge } from "@/shared/ui/badge";
-import { Button } from "@/shared/ui/button";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
 import {
   InputGroup,
-  InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
-} from "@/shared/ui/input-group";
-import { Spinner } from "@/shared/ui/spinner";
+} from "@/shared/ds/input-group";
+import { createLogger } from "@/shared/lib/logger";
 
 import type {
   CustomRpcSaveAnswer,
@@ -33,6 +33,9 @@ import type {
 } from "../model/save-custom-rpc";
 
 const log = createLogger("settings-page:custom-rpcs");
+
+const EditIcon = icon(RiEditLine, RiEditFill);
+const RemoveIcon = icon(RiDeleteBinLine, RiDeleteBinFill);
 
 interface BaseCustomRpcsProps {
   rpcs: ReadonlyArray<CustomRpc>;
@@ -76,7 +79,7 @@ const BaseCustomRpcs = ({
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-xs">
       {rpcs.length > 0 && (
         <ul aria-label="Custom RPCs" className="flex flex-col">
           {rpcs.map((rpc) =>
@@ -90,36 +93,29 @@ const BaseCustomRpcs = ({
                 />
               </li>
             ) : (
-              <li
-                key={keyOf(rpc)}
-                className="flex items-center gap-2 border-b border-border py-1.5"
-              >
+              <li key={keyOf(rpc)} className="flex items-center gap-xs py-row">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-caption text-foreground">
+                  <span className="truncate type-body-sm text-strong">
                     {rpc.name}
                   </span>
                   <RpcUrl url={rpc.url} />
                 </span>
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="sm"
                   aria-label={`Edit ${rpc.name}`}
-                  className="max-md:size-12"
                   disabled={isChecking}
                   onClick={() => setEditing({ rpc })}
-                >
-                  <Pencil />
-                </Button>
+                  icon={<EditIcon aria-hidden />}
+                />
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="sm"
                   aria-label={`Remove ${rpc.name}`}
-                  className="max-md:size-12"
                   disabled={isChecking}
                   onClick={() => onRemove(rpc)}
-                >
-                  <Trash2 />
-                </Button>
+                  icon={<RemoveIcon aria-hidden />}
+                />
               </li>
             )
           )}
@@ -135,13 +131,14 @@ const BaseCustomRpcs = ({
         <Button
           variant="ghost"
           size="sm"
-          // Pulled out by its own left padding, so the plus lines up with
+          // Pulled out by its own start padding, so the plus lines up with
           // the saved RPCs' names and the hover box keeps its size
-          className="-ml-1.5 self-start max-md:h-12"
+          trim="start"
+          className="self-start"
           disabled={isChecking}
           onClick={() => setEditing("new")}
+          startIcon={<RiAddLine aria-hidden />}
         >
-          <Plus data-icon="inline-start" />
           Add custom RPC
         </Button>
       )}
@@ -156,15 +153,15 @@ const BaseCustomRpcs = ({
 const RpcUrl = ({ url }: { url: string }) => {
   const shown = maskRpcUrl(url);
   return (
-    <span className="flex min-w-0 items-center gap-1.5 max-sm:flex-col max-sm:items-start">
+    <span className="flex min-w-0 items-center gap-2xs max-sm:flex-col max-sm:items-start">
       {/* The tail, where a key sits, may be cut: the title holds it all */}
       <span
         title={shown.text}
-        className="max-w-full truncate font-mono text-xs text-muted-foreground"
+        className="max-w-full truncate type-mono-sm text-subtle"
       >
         {shown.text}
       </span>
-      {isMasked(shown) && <Badge variant="outline">API key</Badge>}
+      {isMasked(shown) && <Badge size="sm">API key</Badge>}
     </span>
   );
 };
@@ -260,77 +257,83 @@ const RpcForm = ({
   return (
     <form
       aria-label={initial ? `Edit ${initial.name}` : "Add custom RPC"}
-      className="flex flex-col gap-3 py-2"
+      className="flex flex-col gap-md rounded-card bg-elevated p-lg"
       onSubmit={handleSubmit}
     >
-      <Field>
-        <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+      {/* The button this form replaced named it; the title stays */}
+      <h4 className="type-label-sm text-strong">
+        {initial ? `Edit ${initial.name}` : "Add custom RPC"}
+      </h4>
+      <Field.Root>
+        <Field.Label htmlFor={`${id}-name`}>Name</Field.Label>
         <Input
           id={`${id}-name`}
+          size="sm"
           value={name}
           maxLength={RPC_NAME_MAX}
           autoFocus
-          className="max-md:h-12"
           readOnly={isChecking}
           onChange={(ev) => {
             setName(ev.target.value);
             handleNameEdit();
           }}
         />
-      </Field>
-      <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor={`${id}-url`}>RPC URL</FieldLabel>
-        <InputGroup className="max-md:h-12">
+      </Field.Root>
+      <Field.Root invalid={error !== undefined}>
+        <Field.Label htmlFor={`${id}-url`}>RPC URL</Field.Label>
+        <InputGroup size="sm">
           <InputGroupInput
             id={`${id}-url`}
             value={url}
             placeholder="https://"
-            // The field's invalid state reddens its text; the value stays the
-            // user's own, as the DS validator input draws it
-            className="text-foreground"
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
             readOnly={isChecking}
-            aria-invalid={error ? true : undefined}
             aria-describedby={error ? `${id}-help ${id}-error` : `${id}-help`}
             onChange={(ev) => {
               setUrl(ev.target.value);
               handleUrlEdit();
             }}
           />
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              type="submit"
-              disabled={isChecking}
-              aria-busy={isChecking || undefined}
-            >
-              {isChecking && <Spinner aria-label="Checking the URL" />}
-              Save
-            </InputGroupButton>
-          </InputGroupAddon>
+          <InputGroupButton
+            type="submit"
+            variant="secondary"
+            disabled={isChecking}
+            aria-busy={isChecking || undefined}
+            loading={isChecking}
+            className="w-auto! px-sm!"
+          >
+            {isChecking && (
+              <span role="status" className="sr-only">
+                Checking the URL
+              </span>
+            )}
+            Save
+          </InputGroupButton>
         </InputGroup>
-        <FieldDescription id={`${id}-help`}>{HELP}</FieldDescription>
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <FieldError id={`${id}-error`}>{error}</FieldError>
+        <Field.Description id={`${id}-help`}>{HELP}</Field.Description>
+        <div className="flex flex-wrap items-baseline gap-x-xs">
+          <Field.Error id={`${id}-error`} match={error !== undefined}>
+            {error}
+          </Field.Error>
           {state.kind === "unreachable" && (
             <Button
               type="button"
-              variant="link"
-              size="sm"
-              className="h-auto p-0 max-md:min-h-12"
+              variant="ghost"
+              size="xs"
               onClick={handleUseAnyway}
             >
               Use anyway
             </Button>
           )}
         </div>
-      </Field>
+      </Field.Root>
       <Button
         type="button"
-        variant="ghost"
+        variant="secondary"
         size="sm"
-        className="self-start max-md:h-12"
+        className="self-start"
         disabled={isChecking}
         onClick={onClose}
       >

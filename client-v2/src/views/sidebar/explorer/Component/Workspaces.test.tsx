@@ -146,7 +146,7 @@ describe("WorkspaceSelect", () => {
 });
 
 describe("WorkspaceButton", () => {
-  it("shows only the spinner while it waits and keeps its name", async () => {
+  it("shows the spinner in the icon's place while it waits and keeps its name", async () => {
     let close!: () => void;
     const modal = new Promise<void>((resolve) => (close = resolve));
     render(
@@ -154,33 +154,21 @@ describe("WorkspaceButton", () => {
         onClick={() => modal}
         title="Create"
         failureAction="create a project"
-      >
-        <svg data-testid="icon" />
-      </WorkspaceButton>
+        icon={<svg data-testid="icon" />}
+      />
     );
 
     await userEvent.setup().click(screen.getByRole("button"));
 
     const button = screen.getByRole("button", { name: /Create/ });
     expect(button.getAttribute("aria-busy")).toBe("true");
-    // Both layers stay mounted: busy, the spinner's is shown and the icon's
-    // hidden under it
-    expect(
-      button
-        .querySelector('[data-slot="spinner"]')
-        ?.parentElement?.closest('[aria-hidden="true"]')
-    ).toBeNull();
-    expect(
-      screen.getByTestId("icon").closest('[aria-hidden="true"]')
-    ).not.toBeNull();
+    // The design system's button swaps the icon for its spinner
+    expect(button.hasAttribute("data-loading")).toBe(true);
+    expect(screen.queryByTestId("icon")).toBeNull();
 
     close();
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("icon").closest('[aria-hidden="true"]')
-      ).toBeNull()
-    );
-    expect(button).toHaveProperty("disabled", false);
+    await waitFor(() => expect(screen.getByTestId("icon")).toBeTruthy());
+    expect(button.hasAttribute("data-loading")).toBe(false);
     expect(button.getAttribute("aria-busy")).toBeNull();
   });
 
@@ -190,9 +178,8 @@ describe("WorkspaceButton", () => {
         onClick={() => PgView.setModal(() => null)}
         title="Create"
         failureAction="create a project"
-      >
-        <svg data-testid="icon" />
-      </WorkspaceButton>
+        icon={<svg data-testid="icon" />}
+      />
     );
 
     await userEvent.setup().click(screen.getByRole("button"));

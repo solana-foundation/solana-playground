@@ -39,9 +39,13 @@ export const TREE_SHEET =
  */
 export const shouldKeepTreeOpen = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest(
-    `[${FILES_TOGGLE}], [role="menu"], [role="dialog"], [role="alertdialog"]`
-  ) !== null;
+  // A press on a button of such a dialog can remove the button before the
+  // press is judged (the dialog's submit swaps its label); it left the page
+  // from inside a dialog, so it is not a press outside
+  (!target.isConnected ||
+    target.closest(
+      `[${FILES_TOGGLE}], [role="menu"], [role="dialog"], [role="alertdialog"]`
+    ) !== null);
 
 /** «Dock beside the editor», at the dropdown's top right */
 export const DockPin: FC<{ onDock: () => void }> = ({ onDock }) => (

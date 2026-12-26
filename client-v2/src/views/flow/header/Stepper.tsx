@@ -1,12 +1,12 @@
 import type { FC } from "react";
 import { useEffect, useRef, useState } from "react";
 
-import type { StepperStatus } from "@/shared/ui/stepper";
+import type { StepperStatus } from "@/shared/ds/stepper";
 import {
   Stepper as DsStepper,
   StepperItem,
   StepperList,
-} from "@/shared/ui/stepper";
+} from "@/shared/ds/stepper";
 
 import type { FlowState, Stage, StageStatus } from "../state/stage";
 import { stagesOf } from "../state/stage";
@@ -98,6 +98,7 @@ const Stepper: FC<StepperProps> = ({ state, onSelect, fill, phone }) => {
   if (empty) return null;
   return (
     <DsStepper
+      data-ds
       ref={ref}
       className="w-full min-w-0 items-center"
       value={state.stage}
@@ -118,9 +119,9 @@ const Stepper: FC<StepperProps> = ({ state, onSelect, fill, phone }) => {
               className={
                 // 32 px drawn, so the 40 px pill has 10 px of air in the
                 // 60 px bar; the tap area stays 48 px through the invisible
-                // `before`
+                // `before`. The tab's height is the `--tab-h` it reads
                 phone
-                  ? "h-8 flex-1 justify-center text-control before:absolute before:inset-x-0 before:-inset-y-2"
+                  ? "[--tab-h:--spacing(8)] before:absolute before:inset-x-0 before:-inset-y-2"
                   : undefined
               }
               id={`flow-stage-tab-${stage}`}

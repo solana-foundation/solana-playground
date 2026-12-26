@@ -49,7 +49,7 @@ const props = (s: Shape): BaseProgramKeypairProps => ({
 const fileInput = () => {
   const input = screen
     .getByText("Drop a program keypair here")
-    .closest("label")
+    .closest('[data-slot="drop-zone"]')
     ?.querySelector("input");
   if (!input) throw new Error("the keypair drop zone has no file input");
   return input;
@@ -160,8 +160,14 @@ describe("features/program-keypair/ui/BaseProgramKeypair", () => {
     const p = props({});
     draw(p);
     const file = new File(["[]"], "program-keypair.json");
-    fireEvent.drop(screen.getByLabelText("Import keypair"), {
-      dataTransfer: { files: [file] },
+    // The drop zone is the label over the file input; a browser's drop of
+    // files always carries the "Files" type
+    const zone = screen
+      .getByText("Drop a program keypair here")
+      .closest("label");
+    if (!zone) throw new Error("no keypair drop zone");
+    fireEvent.drop(zone, {
+      dataTransfer: { files: [file], types: ["Files"] },
     });
     expect(p.onImport).toHaveBeenCalledWith(file);
   });

@@ -1,15 +1,9 @@
+import { RiCloseLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Drawer } from "@solana/ui/drawer";
 import { useEffect, useRef } from "react";
 
-import { Button } from "@/shared/ui/button";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/shared/ui/sheet";
-import { StatusDot } from "@/shared/ui/status-dot";
+import { StatusDot } from "@/shared/ds/status-dot";
 
 import type { ChipView, StatusIndicator } from "../model/indicators";
 import { DOT, IndicatorDot, RetryButton, stateWords } from "./parts";
@@ -73,87 +67,120 @@ const BaseStatusChip = ({
   }, [indicators]);
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetTrigger asChild>
-        <Button
-          variant="ghost"
-          aria-label={chip.label}
-          data-testid="status-chip"
-          data-state-kind={chip.state}
-          // The words wrap onto a second line the fixed height clips, so a chip
-          // squeezed below its full width is the dot alone rather than cut words
-          className="h-11 min-w-11 shrink-[100] flex-wrap content-start gap-x-1.5 overflow-hidden rounded-full px-2.5 text-control font-act"
-        >
+    <Drawer.Root open={open} onOpenChange={onOpenChange}>
+      <Drawer.Trigger
+        data-ds
+        aria-label={chip.label}
+        data-testid="status-chip"
+        data-state-kind={chip.state}
+        // The button is a fingertip tall (Spec 06, "Accessibility"); the pill
+        // inside is the 32 px the eye sees
+        className="group inline-flex h-11 min-w-8 shrink-[100] items-center outline-none"
+      >
+        {/* The words wrap onto a second line the fixed height clips, so a chip
+            squeezed below its full width is the dot alone rather than cut words */}
+        <span className="inline-flex h-8 min-w-0 flex-1 flex-wrap content-start items-center justify-center gap-x-2xs overflow-hidden rounded-full px-sm type-control-sm-strong text-strong transition-colors group-hover:bg-secondary-hover group-focus-visible:focus-ring">
           <span className="flex h-full items-center">
-            <StatusDot variant={DOT[chip.state]} size="lg" />
+            <StatusDot variant={DOT[chip.state]} />
           </span>
           <span className="flex h-full items-center">{chip.words}</span>
-        </Button>
-      </SheetTrigger>
-      <SheetContent ref={sheet} side="bottom" className="rounded-t-2xl pb-6">
-        {/* The chip's words under the title: what the sheet adds up to */}
-        <SheetHeader className="pb-2">
-          <SheetTitle>Status</SheetTitle>
-          <SheetDescription>{chip.words}</SheetDescription>
-        </SheetHeader>
-        {/* One group, a row each: the name and its state on the left, its one
-          action on the right, and why only for what is not ready */}
-        <ul className="mx-4 flex flex-col divide-y divide-border rounded-xl border border-border">
-          {indicators.map((indicator) => (
-            <li
-              key={indicator.id}
-              data-status={indicator.id}
-              data-state-kind={indicator.state}
-              // The name and the action share the first line; the state and why
-              // run under the name, as wide as the row, so they never wrap early
-              className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 py-3 pr-3 pl-4"
-            >
-              <IndicatorDot state={indicator.state} />
-              <span
-                data-focus-return
-                tabIndex={-1}
-                className="font-act text-foreground outline-none"
-              >
-                {indicator.name}
-              </span>
-              <div className="row-span-2 flex items-center gap-2">
-                {indicator.panel?.retry && (
-                  <RetryButton
-                    indicator={indicator}
-                    onRetry={retry}
-                    className={ROW_BUTTON}
-                  />
-                )}
-                {indicator.action && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={ROW_BUTTON}
-                    // The row names what changes, so the button shows the verb
-                    // alone and leaves the state its line; the name keeps it all
-                    aria-label={indicator.action.text}
-                    onClick={() => {
-                      onOpenChange(false);
-                      onAction(indicator);
-                    }}
-                  >
-                    {indicator.action.text.split(" ")[0]}
-                  </Button>
-                )}
+        </span>
+      </Drawer.Trigger>
+      <Drawer.Portal>
+        <Drawer.Backdrop />
+        <Drawer.Viewport>
+          <Drawer.Popup ref={sheet}>
+            {/* The head of the navigation sheet: the phone bar's height and
+                hairline, the sheet's name with the chip's words under it, and
+                a 28 px close on the same line */}
+            <div className="flex h-(--phone-bar) shrink-0 items-center gap-sm border-b border-separator px-lg">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <Drawer.Title className="type-body-sm text-strong">
+                  Status
+                </Drawer.Title>
+                <Drawer.Description className="type-body-xs text-subtle">
+                  {chip.words}
+                </Drawer.Description>
               </div>
-              <span className="col-start-2 text-sm text-muted-foreground">
-                {stateWords(indicator)}
-              </span>
-              {indicator.state !== "ready" && indicator.detail && (
-                <p className="col-span-2 col-start-2 mt-2 text-xs leading-relaxed text-pretty text-muted-foreground">
-                  {indicator.detail}
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
-      </SheetContent>
-    </Sheet>
+              <Drawer.Close
+                render={
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    icon={<RiCloseLine aria-hidden="true" />}
+                    aria-label="Close"
+                    // A fingertip's tap area round the 28 px button
+                    className="relative shrink-0 before:absolute before:-inset-2"
+                  />
+                }
+              />
+            </div>
+            <Drawer.Content className="gap-0 p-0!">
+              {/* One group on the sheet itself, a row each, set apart by the
+                muted hairline: the dot, the name and its state on one line
+                (the navigation rows' type), why under them, and the actions in
+                a row of their own so the state never wraps for them */}
+              <ul className="flex flex-col divide-y divide-separator">
+                {indicators.map((indicator) => (
+                  <li
+                    key={indicator.id}
+                    data-status={indicator.id}
+                    data-state-kind={indicator.state}
+                    className="grid grid-cols-[auto_1fr_auto] items-center gap-x-sm gap-y-2xs px-lg py-md"
+                  >
+                    <IndicatorDot state={indicator.state} />
+                    <span
+                      data-focus-return
+                      tabIndex={-1}
+                      className="type-label-md text-strong outline-none"
+                    >
+                      {indicator.name}
+                    </span>
+                    <span className="type-label-md text-end text-subtle">
+                      {stateWords(indicator)}
+                    </span>
+                    {indicator.state !== "ready" && indicator.detail && (
+                      <p className="col-span-2 col-start-2 type-body-xs text-pretty text-subtle">
+                        {indicator.detail}
+                      </p>
+                    )}
+                    {(indicator.panel?.retry || indicator.action) && (
+                      <div className="col-span-2 col-start-2 mt-2xs flex flex-wrap gap-2xs">
+                        {indicator.panel?.retry && (
+                          <RetryButton
+                            indicator={indicator}
+                            onRetry={retry}
+                            variant="secondary"
+                            className={ROW_BUTTON}
+                          />
+                        )}
+                        {indicator.action && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className={ROW_BUTTON}
+                            // The row names what changes, so the button shows the
+                            // verb alone and leaves the state its line; the name
+                            // keeps it all
+                            aria-label={indicator.action.text}
+                            onClick={() => {
+                              onOpenChange(false);
+                              onAction(indicator);
+                            }}
+                          >
+                            {indicator.action.text.split(" ")[0]}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Drawer.Content>
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 };
 

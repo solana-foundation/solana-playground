@@ -1,8 +1,8 @@
-import { ExternalLink } from "lucide-react";
+import { RiExternalLinkLine } from "@remixicon/react";
 import type { FC } from "react";
 import { useEffect, useRef } from "react";
 
-import Markdown from "@/components/Markdown";
+import { Markdown } from "@/shared/ds/markdown";
 import { createLogger } from "@/shared/lib/logger";
 
 const log = createLogger("tutorial-workspace:doc-page");
@@ -106,26 +106,27 @@ const BaseDocPage: FC<BaseDocPageProps> = ({
 
   return (
     <article
+      data-ds
       aria-label={title}
       data-testid="tutorial-doc-page"
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-page"
     >
-      <div className="flex h-9 shrink-0 items-center gap-3 border-b border-border px-4 text-caption">
-        <span className="min-w-0 truncate text-muted-foreground">
+      <div className="flex h-control-md shrink-0 items-center gap-md border-b border-separator px-lg type-body-xs">
+        <span className="min-w-0 truncate text-subtle">
           {phone ? "Read only" : `${title} · read only`}
         </span>
         <a
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="ms-auto inline-flex shrink-0 items-center gap-1 rounded-item text-subtle outline-none transition-colors hover:text-strong focus-visible:focus-ring"
         >
           Open on {siteOf(url)}
-          <ExternalLink aria-hidden="true" className="size-3" />
+          <RiExternalLinkLine aria-hidden="true" className="size-icon-xs" />
         </a>
       </div>
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[72ch] px-6 py-6">
+        <div className="mx-auto max-w-[72ch] p-2xl">
           <Markdown headingIds>{markdown}</Markdown>
         </div>
       </div>

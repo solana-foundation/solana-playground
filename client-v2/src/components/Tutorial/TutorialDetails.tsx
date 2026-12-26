@@ -12,16 +12,14 @@ interface TutorialDetailsProps {
 const TutorialDetails: FC<React.PropsWithChildren<TutorialDetailsProps>> = ({
   details,
 }) => (
-  <div className="flex flex-wrap justify-between gap-x-8 gap-y-5 rounded-card border border-border bg-surface-panel p-5">
+  <div className="flex flex-wrap justify-between gap-x-3xl gap-y-xl rounded-overlay border border-default bg-elevated p-xl">
     {details.map(
       ({ kind, data }) =>
         data && (
-          <div key={kind} className="flex flex-col gap-2.5">
-            <span className="font-act text-caption tracking-wide text-foreground uppercase">
-              {kind}
-            </span>
+          <div key={kind} className="flex flex-col gap-sm">
+            <span className="type-caption text-strong">{kind}</span>
 
-            <div className="flex flex-wrap gap-4">
+            <div className="flex flex-wrap gap-lg">
               {Array.isArray(data) ? (
                 data.map((value) => (
                   <ClickableTutorialDetail

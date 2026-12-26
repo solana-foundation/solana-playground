@@ -1,3 +1,4 @@
+import { Button } from "@solana/ui/button";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { NETWORKS } from "@/constants";
@@ -11,7 +12,6 @@ import { IdlBuildGuide } from "@/features/idl-build-guide";
 import { ProgramKeypair } from "@/features/program-keypair";
 import { createLogger } from "@/shared/lib/logger";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { CalloutAction } from "@/shared/ui/callout";
 import { requestConsole } from "@/widgets/layout-shell";
 import { pickNetwork } from "@/widgets/settings-page";
 import { useNetworkHold } from "@/widgets/status";
@@ -174,7 +174,13 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
     ? undefined
     : PgWallet.accounts[PgWallet.currentIndex];
   const backupSave = account ? (
-    <Suspense fallback={<CalloutAction disabled>Save keypair</CalloutAction>}>
+    <Suspense
+      fallback={
+        <Button size="sm" variant="raised" disabled>
+          Save keypair
+        </Button>
+      }
+    >
       <KeyPanel
         action="export"
         look="callout"
@@ -189,7 +195,9 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
       />
     </Suspense>
   ) : (
-    <CalloutAction onClick={saveKeypair}>Save keypair</CalloutAction>
+    <Button size="sm" variant="raised" onClick={saveKeypair}>
+      Save keypair
+    </Button>
   );
 
   // A record's cluster is whatever the browser stored; an explorer that

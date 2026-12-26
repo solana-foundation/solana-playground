@@ -5,13 +5,14 @@ import { navTelemetry } from "../model/telemetry";
 import type { BaseAppNavProps } from "./BaseAppNav";
 import BaseAppNav from "./BaseAppNav";
 import Handoff from "./Handoff";
+import { NavLogo, NavRailLogo } from "./NavLogo";
 
 /** The items that open a page of their own: all but Home */
 export type NavPage = Exclude<NavItem, "home">;
 
 export type AppNavProps = Omit<
   BaseAppNavProps,
-  "onOpen" | "current" | "projects"
+  "onOpen" | "current" | "projects" | "logo" | "railLogo"
 > & {
   /**
    * The project list, given the items' own open, so the empty list's ways
@@ -53,6 +54,8 @@ const AppNav = ({
   return (
     <BaseAppNav
       {...props}
+      logo={<NavLogo />}
+      railLogo={<NavRailLogo />}
       projects={projects(open)}
       handoff={props.phone ? <Handoff /> : undefined}
       current={marked}

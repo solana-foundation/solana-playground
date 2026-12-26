@@ -177,7 +177,9 @@ describe("the account views", () => {
       />
     );
     expect(screen.getByText("30 KB / 40 KB")).toBeTruthy();
-    expect(screen.getByText("40 KB / 32 KB").className).toContain("text-error");
+    expect(screen.getByText("40 KB / 32 KB").className).toContain(
+      "text-danger"
+    );
   });
 
   it("reads a zero copy map as nothing in the heap", () => {

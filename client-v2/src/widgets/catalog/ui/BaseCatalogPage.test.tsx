@@ -1,5 +1,10 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+
+vi.mock("@/entities/tutorial", async () => ({
+  TutorialThumb: (await import("@/entities/tutorial/ui/TutorialRow"))
+    .TutorialThumb,
+}));
 
 import type {
   BaseCatalogPageProps,
@@ -14,7 +19,7 @@ const card = (id: string, open?: CardOpen): CatalogCard => ({
   title: id,
   description: `About ${id}`,
   media: `/${id}.png`,
-  tags: [{ label: "Beginner" }, { label: "Anchor" }],
+  tags: [{ label: "Native" }, { label: "SPL" }],
   open,
 });
 const ready = (...cards: CatalogCard[]): CatalogList => ({
@@ -24,81 +29,64 @@ const ready = (...cards: CatalogCard[]): CatalogList => ({
 
 const draw = (props: Partial<BaseCatalogPageProps> = {}) => {
   const all: BaseCatalogPageProps = {
-    label: "tutorials",
+    label: "programs",
     query: props.query ?? "",
     onQuery: props.onQuery ?? vi.fn(),
-    list: props.list ?? ready(card("Hello Anchor")),
+    list: props.list ?? ready(card("spl-memo")),
     busy: props.busy ?? false,
     onOpen: props.onOpen ?? vi.fn(async () => {}),
   };
   return render(<BaseCatalogPage {...all} />);
 };
 
-const cardOf = (title: string) =>
+const rowOf = (title: string) =>
   screen
     .getByRole("button", { name: `Open ${title}` })
-    .closest("[data-slot=action-card]") as HTMLElement;
+    .closest("li") as HTMLElement;
 
-it("names its search field after the page and reports typing", () => {
+it("titles the page and names its search field after it, reporting typing", () => {
   const onQuery = vi.fn();
   draw({ onQuery });
 
-  fireEvent.change(
-    screen.getByRole("searchbox", { name: "Search tutorials" }),
-    {
-      target: { value: "anchor" },
-    }
-  );
-  expect(onQuery).toHaveBeenCalledWith("anchor");
+  expect(
+    screen.getByRole("heading", { name: "Programs", level: 1 })
+  ).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search programs" }), {
+    target: { value: "memo" },
+  });
+  expect(onQuery).toHaveBeenCalledWith("memo");
 });
 
-it("draws a card per item with its tags as one line and an Open of its own", () => {
-  draw({ list: ready(card("Hello Anchor"), card("Hello Solana")) });
+it("draws a row per item with its description and its tags as badges", () => {
+  draw({ list: ready(card("spl-memo"), card("spl-noop")) });
 
   expect(screen.getAllByRole("button", { name: /^Open / })).toHaveLength(2);
-  const own = within(cardOf("Hello Anchor"));
-  expect(own.getByText("About Hello Anchor")).toBeTruthy();
-  // The prototype writes them as plain text, not chips
-  const eyebrow = own.getByText("Beginner · Anchor");
-  expect(eyebrow.dataset.slot).toBe("action-card-eyebrow");
-  expect(eyebrow.querySelector("[data-slot=tag]")).toBeNull();
+  const own = within(rowOf("spl-memo"));
+  expect(own.getByText("About spl-memo")).toBeTruthy();
+  expect(own.getByText("Native")).toBeTruthy();
+  expect(own.getByText("SPL")).toBeTruthy();
 });
 
-it("opens the card's item from its Open", async () => {
+it("opens the item from its row's title", () => {
   const onOpen = vi.fn(async () => {});
   draw({ onOpen });
 
-  // Async: Open is an AsyncButton, which settles once `onOpen` resolves
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Open Hello Anchor" }));
-  });
-  expect(onOpen).toHaveBeenCalledWith("Hello Anchor");
+  fireEvent.click(screen.getByRole("button", { name: "Open spl-memo" }));
+  expect(onOpen).toHaveBeenCalledWith("spl-memo");
 });
 
-// Below 768 px the card's own Open is hidden and the title is the action
-it("opens the card's item from its title", () => {
-  const onOpen = vi.fn(async () => {});
-  draw({ onOpen });
-
-  fireEvent.click(screen.getByRole("button", { name: "Hello Anchor" }));
-  expect(onOpen).toHaveBeenCalledWith("Hello Anchor");
-});
-
-it("offers no second Open while one runs, from any card", () => {
+it("offers no second Open while one runs, from any row", () => {
   const onOpen = vi.fn(async () => {});
   draw({
     list: ready(
-      card("Hello Anchor", {
-        state: "running",
-        text: "Downloading 1/3 files…",
-      }),
-      card("Hello Solana")
+      card("spl-memo", { state: "running", text: "Downloading 1/3 files…" }),
+      card("spl-noop")
     ),
     busy: true,
     onOpen,
   });
 
-  for (const name of ["Hello Solana", "Open Hello Solana", "Hello Anchor"]) {
+  for (const name of ["Open spl-memo", "Open spl-noop"]) {
     const button = screen.getByRole("button", { name }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
@@ -109,8 +97,7 @@ it("offers no second Open while one runs, from any card", () => {
 it("says so when nothing matches the query", () => {
   draw({ list: ready(), query: "zzz" });
 
-  expect(screen.getByText("No tutorials match “zzz”")).toBeTruthy();
-  expect(screen.getByText("Try a shorter word.")).toBeTruthy();
+  expect(screen.getByText("No programs match “zzz”.")).toBeTruthy();
 });
 
 it("empties the search from Clear search", () => {
@@ -124,7 +111,7 @@ it("empties the search from Clear search", () => {
 it("shows that the list is loading", () => {
   draw({ list: { state: "loading" } });
 
-  expect(screen.getByText("Loading tutorials…")).toBeTruthy();
+  expect(screen.getByText("Loading programs…")).toBeTruthy();
 });
 
 it("offers a retry when the list failed", () => {
@@ -132,35 +119,22 @@ it("offers a retry when the list failed", () => {
   draw({ list: { state: "failed", message: "Could not load.", onRetry } });
 
   expect(screen.getByText("Could not load.")).toBeTruthy();
-  expect(screen.queryByText("Loading tutorials…")).toBeNull();
+  expect(screen.queryByText("Loading programs…")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(onRetry).toHaveBeenCalledTimes(1);
 });
 
-it("shows a card's own failure and progress inside that card only", () => {
+it("shows a row's own failure and progress inside that row only", () => {
   draw({
     list: ready(
-      card("Hello Anchor", { state: "failed", message: "Rate limited" }),
-      card("Hello Solana", { state: "running", text: "Fetching files" })
+      card("spl-memo", { state: "failed", message: "Rate limited" }),
+      card("spl-noop", { state: "running", text: "Fetching files" })
     ),
   });
 
-  const anchor = within(cardOf("Hello Anchor"));
-  const solana = within(cardOf("Hello Solana"));
-  expect(anchor.getByRole("alert").textContent).toBe("Rate limited");
-  expect(solana.queryByRole("alert")).toBeNull();
-  expect(solana.getByText("Fetching files")).toBeTruthy();
-});
-
-it("writes a repeated label twice, as the listing has it", () => {
-  const twice: CatalogCard = {
-    id: "x",
-    title: "x",
-    description: "d",
-    media: "/x.png",
-    tags: [{ label: "DeFi" }, { label: "DeFi" }],
-  };
-  draw({ list: ready(twice) });
-
-  expect(within(cardOf("x")).getByText("DeFi · DeFi")).toBeTruthy();
+  const memo = within(rowOf("spl-memo"));
+  const noop = within(rowOf("spl-noop"));
+  expect(memo.getByRole("alert").textContent).toBe("Rate limited");
+  expect(noop.queryByRole("alert")).toBeNull();
+  expect(noop.getByText("Fetching files")).toBeTruthy();
 });
