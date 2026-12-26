@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { WIDE_DESK } from "../src/test-utils/fixtures/viewports";
 import { ANALYTICS_CHOICE_KEY } from "./analytics-choice";
-import { expect, LONG, seedWorkspace, test } from "./fixtures";
+import { expect, json, LONG, seedWorkspace, test } from "./fixtures";
 import { lineOf, linesOn, linesRead } from "./telemetry";
 
 const GOOGLE = /googletagmanager\.com|google-analytics\.com/;
@@ -100,10 +100,13 @@ test("analytics-consent: A visitor who declines", async ({ page }) => {
   await asFirstVisit(page);
   const google = await watchGoogle(page);
   const lines = linesOn(page);
-  // A deploy needs a built program and a cluster; a build that the server
-  // refuses stands in, tracking `build_started` and `build_failed` all the same
   await page.route("**/build", (route) =>
-    route.fulfill({ status: 500, body: "boom" })
+    json(route, {
+      stderr: "",
+      // eslint-disable-next-line unicorn/no-null -- the build server answers `uuid: null` when nothing was stored
+      uuid: null,
+      idl: { version: "0.1.0", name: "e2e_project", instructions: [] },
+    })
   );
   await page.goto("/");
 
@@ -116,12 +119,12 @@ test("analytics-consent: A visitor who declines", async ({ page }) => {
   await page.locator("#flow-stage-tab-build").click();
   await page.getByRole("button", { name: "Build", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Could not build" })
+    page.getByRole("heading", { name: "Build succeeded" })
   ).toBeVisible(LONG);
   await expect
     .poll(async () => {
       await linesRead(lines);
-      return lineOf(lines, "build_failed") !== undefined;
+      return lineOf(lines, "build_succeeded") !== undefined;
     })
     .toBe(true);
 

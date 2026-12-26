@@ -9,7 +9,7 @@ import { PROJECT_LIMITS } from "../../../entities/project/server.mjs";
  * The largest project write, in bytes of request body.
  *
  * Twice `PROJECT_LIMITS.projectBytes`, so a full upload of a project at the
- * size limit fits with room for JSON escaping (the `sync-size-limits` change,
+ * size limit fits with room for JSON escaping (the `project-sync-limits` spec,
  * "The body cap follows from the project limit"). The project limits, not
  * this, are what a user meets: the browser checks them before every upload
  * and the route again. This only stops a body no project under those limits

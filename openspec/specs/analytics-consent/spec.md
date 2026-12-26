@@ -65,8 +65,8 @@ sent to GA4, then or after a later Allow. Events tracked after Allow SHALL be
 sent.
 
 #### Scenario: Allowing after some use
-- **WHEN** a visitor tracks `dply_started`, then presses Allow, then tracks `dply_succeeded`
-- **THEN** GA4 receives `dply_succeeded` and never `dply_started`
+- **WHEN** a visitor does something tracked, then presses Allow, then does it again
+- **THEN** GA4 receives the event of the second time and never that of the first
 
 ### Requirement: A banner asks once
 

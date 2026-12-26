@@ -1,7 +1,20 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { Keypair } from "@solana/web3.js";
 
 import { Endpoint } from "../src/entities/cluster/model/endpoint";
-import { expect, json, LONG, test } from "./fixtures";
+import {
+  editorTookFocus,
+  expect,
+  json,
+  LONG,
+  openTerminal,
+  replaceFile,
+  runInTerminal,
+  seedLocalWalletFor,
+  seedWorkspace,
+  terminalRows,
+  test,
+} from "./fixtures";
 
 /**
  * The scenarios of `client-v2-idl` that show in Interact, and the
@@ -43,7 +56,10 @@ const IDL_V1 = {
     {
       name: "increment_by",
       discriminator: [103, 82, 124, 55, 231, 50, 146, 138],
-      accounts: [{ name: "counter", writable: true }],
+      accounts: [
+        { name: "counter", writable: true },
+        { name: "referrer", optional: true },
+      ],
       args: [{ name: "amount", type: "u64" }],
     },
   ],
@@ -102,17 +118,33 @@ const buildThenInteract = async (page: Page, idl: object) => {
   return page.locator("#flow-stage-panel-interact");
 };
 
+/** The labels of the open cards' inputs, in order: name, type, then the `mut` and `signer` tags */
+const inputLabels = (panel: Locator) =>
+  panel.locator('div:has(> [data-slot="input-type"])');
+
 test.describe("client-v2-idl", () => {
   test("client-v2-idl: A 1.x IDL", async ({ seededPage: page }) => {
     const panel = await buildThenInteract(page, IDL_V1);
 
     const initialize = panel.getByRole("button", { name: /^initialize/ });
+    const incrementBy = panel.getByRole("button", { name: /^incrementBy/ });
     await expect(initialize).toBeVisible(LONG);
-    await expect(
-      panel.getByRole("button", { name: /^incrementBy/ })
-    ).toBeVisible();
+    await expect(incrementBy).toBeVisible();
     await initialize.click();
     await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(inputLabels(panel)).toHaveText([
+      "counterpublicKeymut",
+      "userpublicKeymutsigner",
+      "systemProgrampublicKey",
+    ]);
+
+    await initialize.click();
+    await incrementBy.click();
+    await expect(inputLabels(panel)).toHaveText([
+      "amountu64",
+      "counterpublicKeymut",
+      "referrerpublicKey",
+    ]);
     await expect(panel.locator('[data-slot="stage-empty"]')).toHaveCount(0);
   });
 });
@@ -173,8 +205,8 @@ test.describe("client-v2-interact", () => {
 });
 
 test.describe("client-v2-idl, 0.29", () => {
-  test("client-v2-idl: A 0.29 IDL", async ({ seededPage: page }) => {
-    const panel = await buildThenInteract(page, {
+  test("client-v2-idl: A 0.29 IDL", async ({ context, page }) => {
+    const idl = {
       version: "0.1.0",
       name: "e2e_project",
       instructions: [
@@ -184,11 +216,36 @@ test.describe("client-v2-idl, 0.29", () => {
           args: [{ name: "amount", type: "u64" }],
         },
       ],
+    };
+    // `pg.program` needs a wallet
+    await seedLocalWalletFor(page)({
+      state: "pg",
+      accounts: [
+        { kp: Array.from(Keypair.generate().secretKey), name: "Wallet 1" },
+      ],
+      currentIndex: 0,
     });
+    await seedWorkspace(page);
+    await editorTookFocus(page);
+    const panel = await buildThenInteract(page, idl);
 
     const card = panel.getByRole("button", { name: /^incrementBy/ });
     await expect(card).toContainText("1 arg · 1 account", LONG);
     await card.click();
     await expect(panel.getByRole("button", { name: "Send" })).toBeVisible();
+
+    // The runtime hands a script the Anchor client built from the same IDL
+    await page.locator("#flow-stage-tab-write").click();
+    await replaceFile(context)(page)("client")("client.ts")(
+      [
+        `const built = ${JSON.stringify(JSON.stringify(idl))};`,
+        'console.log("same idl:", JSON.stringify(pg.program.idl) === built);',
+        'console.log("method:", typeof pg.program.methods.incrementBy);',
+      ].join("\n")
+    );
+    await openTerminal(page);
+    await runInTerminal(page, "run");
+    await expect(terminalRows(page)).toContainText("same idl: true", LONG);
+    await expect(terminalRows(page)).toContainText("method: function");
   });
 });

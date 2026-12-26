@@ -1,6 +1,10 @@
 # client-v2-idl Specification
 
 ## Purpose
+
+**Area:** every place an Anchor IDL is read: Interact, the Anchor client, and
+the JS runtime (client-v2 UI)
+
 Which Anchor IDL versions client-v2 reads, how an Anchor 1.x IDL maps onto the
 shape the client calls a program with, and when an IDL is refused instead.
 

@@ -60,7 +60,7 @@ The job SHALL set `name` to the empty string on every `projects` row whose
 `deleted_at` is set and whose `name` is not already empty. The row itself
 stays.
 
-#### Scenario: A project deleted before this change (manual)
+#### Scenario: A deleted project that still has its name
 The route against Postgres: pinned by `client-v2/api/retention.test.mjs` under `yarn test-api`.
 - **WHEN** the job runs over a deleted project still named "alice-defi"
 - **THEN** the row stays deleted, with an empty `name`

@@ -1,8 +1,15 @@
 # assistant-ai-status Specification
 
 ## Purpose
+
+**Area:** `GET /api/ai/status` (client-v2 API)
+
 Tells the client, for the person asking, whether an AI key is available on this
 deployment and whose it is, so AI surfaces appear only when they can work.
+
+These scenarios are checked by Node tests of the route, not in the browser, so
+they carry the `(manual)` mark: `api/ai.test.mjs` (`yarn test-api`), under
+`client-v2/`, has one test per scenario by its name.
 
 ## Requirements
 

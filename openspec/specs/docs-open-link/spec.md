@@ -57,7 +57,7 @@ Playground SHALL open `/open#<params>`, where `<params>` is URL-encoded
 - `from`: the `https:` page the link came from, on `solana.com` or one of
   its subdomains; optional. Any other value SHALL be ignored, as if absent.
 - `sol`: a minimum devnet balance in SOL that the script needs, a positive
-  decimal of at most 1 (`open-link-trust`); optional.
+  decimal of at most 1 ("A link asks for at most 1 SOL"); optional.
 
 The file SHALL open as an unsaved client project holding `client/<name>`,
 with that file open in the editor. The project SHALL be unsaved, as a gist
@@ -68,11 +68,12 @@ server sees the code.
 - **WHEN** the user opens `/open#v=1&name=quickstart.ts&title=Quickstart&from=https%3A%2F%2Fsolana.com%2Fdocs%2Fquickstart&sol=0.02&code=<deflated script>`
 - **THEN** an unsaved project opens holding only `client/quickstart.ts`
   with the script's text, `quickstart.ts` is the open tab, and the stage
-  row shows Write, the "Client project" label and Run
+  row shows the "Client project" label and Run
 
 #### Scenario: Gist and GitHub links (manual)
 - **WHEN** the user opens `/gist/<id>` or `/<github url>`
-- **THEN** it opens as before this change
+- **THEN** an unsaved project opens holding the gist's or the repository's
+  files, and no "This link is broken" page shows
 
 ### Requirement: A link that does not decode is reported as broken
 

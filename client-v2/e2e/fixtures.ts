@@ -779,5 +779,16 @@ export const replaceFile =
     await page.waitForTimeout(1000);
   };
 
+/** The editor's text for the open file, off its model (dev-only hook) */
+export const openText = (page: Page) =>
+  page.evaluate(
+    async () =>
+      (await (
+        window as unknown as {
+          __pgWorkspace?: { openText: () => Promise<string | null> };
+        }
+      ).__pgWorkspace?.openText()) ?? null
+  );
+
 /** The terminal's rows in view */
 export const terminalRows = (page: Page) => page.locator(".xterm-rows").first();

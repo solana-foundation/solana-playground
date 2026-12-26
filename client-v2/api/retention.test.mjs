@@ -240,7 +240,7 @@ describe("/api/retention", () => {
       );
     });
 
-    it("clears the name of a project deleted before, and keeps the row", async () => {
+    it("data-retention: A deleted project that still has its name", async () => {
       await query(
         `insert into projects (id, user_id, name, kind, deleted_at)
          values ('old', $1, 'alice-defi', 'project', now()),

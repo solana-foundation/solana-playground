@@ -51,8 +51,7 @@ const InteractBody = ({
   useSyncInstructionStorage();
 
   const names = idl.instructions.map((ix) => ix.name);
-  // Every card folded on arrival, each one folding on its own; a name a
-  // rebuild dropped simply matches no card
+  // A name a rebuild dropped simply matches no card
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (name: string, isOpen: boolean) =>
     setOpen((prev) => {
