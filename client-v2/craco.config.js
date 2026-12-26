@@ -686,7 +686,13 @@ module.exports = {
         throw new Error("craco: expected CRA's CssMinimizerPlugin");
       }
       cssMinimizer.options.minimizer.options = {
-        preset: ["default", { calc: false }],
+        preset: [
+          "default",
+          {
+            calc: false,
+            minifySelectors: false, // drops the argument of a `:has(…)` inside `:not(…)`, and the browser then discards the rule
+          },
+        ],
       };
 
       // Crawlers read the share card's URLs without resolving them, so the page names the deployment's origin
