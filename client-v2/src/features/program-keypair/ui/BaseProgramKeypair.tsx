@@ -62,9 +62,6 @@ const REFUSED =
 const SYNC_NOTE =
   "When you are signed in, your account stores this keypair, so the program id is the same on every device.";
 
-/** The drop zone keeps no file: each one goes to `onImport` and is let go */
-const NO_FILES: File[] = [];
-
 const MISMATCH =
   "This program id does not match the program keypair. A first deploy needs the keypair for this id: import it, remove the custom id, or create a new keypair.";
 
@@ -76,6 +73,10 @@ const MISMATCH =
  */
 const BaseProgramKeypair = (p: BaseProgramKeypairProps) => {
   const [text, setText] = useState(p.programId ?? "");
+  // The drop zone keeps no file. FileUpload empties its input when this
+  // changes, so a new empty array after each accepted file lets the same one
+  // be picked again; a file of the wrong type it lets go of itself
+  const [noFiles, setNoFiles] = useState<File[]>([]);
   // A new id (a build's first keypair, an import, a change) replaces the
   // text, as the legacy field did; typing alone does not
   useEffect(() => setText(p.programId ?? ""), [p.programId]);
@@ -210,8 +211,11 @@ const BaseProgramKeypair = (p: BaseProgramKeypairProps) => {
               aria-label="Import keypair"
               accept=".json,application/json"
               disabled={p.held}
-              value={NO_FILES}
-              onValueChange={(files) => files[0] && p.onImport(files[0])}
+              value={noFiles}
+              onValueChange={(files) => {
+                setNoFiles([]);
+                if (files[0]) p.onImport(files[0]);
+              }}
               onFileReject={(rejected) =>
                 rejected[0]?.reasons.includes("type") &&
                 p.onImport(rejected[0].file)

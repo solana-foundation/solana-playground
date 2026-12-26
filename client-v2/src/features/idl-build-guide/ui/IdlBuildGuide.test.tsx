@@ -93,9 +93,14 @@ const steps = (dialog: HTMLElement) =>
 const pick = (dialog: HTMLElement, method: "Docker" | "Local toolchain") =>
   fireEvent.click(within(dialog).getByRole("radio", { name: method }));
 
-const drop = async (dialog: HTMLElement) => {
+const fileInput = (dialog: HTMLElement) => {
   const input = dialog.querySelector<HTMLInputElement>("input[type=file]");
   if (!input) throw new Error("no file input in the dialog");
+  return input;
+};
+
+const drop = async (dialog: HTMLElement) => {
+  const input = fileInput(dialog);
   await act(async () =>
     fireEvent.change(input, {
       target: { files: [new File(["{}"], "idl.json")] },
@@ -230,6 +235,25 @@ describe("features/idl-build-guide", () => {
       "idl_guide_opened",
       "idl_guide_idl_refused",
     ]);
+  });
+
+  // Browsers, and user-event with them, fire no change for a file the input
+  // already holds
+  it("lets go of a refused file, so the corrected one can be picked", async () => {
+    const user = userEvent.setup();
+    const dialog = openFrom("build");
+    onLoadIdl.mockResolvedValueOnce(false);
+    const file = new File(["{}"], "idl.json");
+
+    await user.upload(fileInput(dialog), file);
+    expect(
+      await within(dialog).findByText("That file is not an Anchor IDL.")
+    ).toBeTruthy();
+    expect(fileInput(dialog).files).toHaveLength(0);
+
+    await user.upload(fileInput(dialog), file);
+    expect(await within(dialog).findByText("IDL loaded")).toBeTruthy();
+    expect(onLoadIdl).toHaveBeenCalledTimes(2);
   });
 
   it("reports an IDL the browser could not read as a failure, not a refusal", async () => {

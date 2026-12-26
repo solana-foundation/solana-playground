@@ -1,6 +1,7 @@
 // The program id block drawn from props: the fold, the field, the five
 // actions, the dialog, the mismatch warning and the refusal line.
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/shared/ui/tooltip";
@@ -179,6 +180,21 @@ describe("features/program-keypair/ui/BaseProgramKeypair", () => {
     const input = fileInput();
     fireEvent.change(input, { target: { files: [file] } });
     expect(p.onImport).toHaveBeenCalledWith(file);
+  });
+
+  // Browsers, and user-event with them, fire no change for a file the input
+  // already holds
+  it("lets go of a picked file, so it can be picked again", async () => {
+    const user = userEvent.setup();
+    const p = props({});
+    draw(p);
+    const file = new File(["[]"], "program-keypair.json");
+
+    await user.upload(fileInput(), file);
+    expect(fileInput().files).toHaveLength(0);
+    await user.upload(fileInput(), file);
+    expect(p.onImport).toHaveBeenCalledTimes(2);
+    expect(fileInput().files).toHaveLength(0);
   });
 
   it("exports the keypair, and hides Export with none or a custom id", () => {
