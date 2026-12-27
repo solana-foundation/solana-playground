@@ -22,8 +22,9 @@ stage has an integration branch `scope/<stage>`, design polish has
 one PR. A feature branch comes off its integration branch and its PR goes
 against it; dev-process changes go straight to `master`.
 
-`ci.yml` checks formatting and clippy for `server/` and `wasm/`, and runs the
-tests of `server/` and `wasm/rust-analyzer`;
+`ci.yml` checks formatting and clippy for `server/` and the `wasm/` workspace,
+and runs the tests of `server/` and of `wasm/rust-analyzer`, which is outside
+that workspace and gets no formatting or clippy check;
 on a PR it runs the `server/` jobs or the `wasm/` jobs only when its `changes`
 job finds that area changed;
 `client-v2.yml` guards `client-v2/` on the real wasm packages through
@@ -72,7 +73,7 @@ ported to `client-v2/` by hand.
 `server/` is the build server. It starts from upstream's code, but we run our
 own instance, so the server, its image toolchain and the deploy mechanics are
 the fork's: a change there is planned and reviewed as our work. `wasm/` holds
-upstream's client-side crates, plus fork-owned pins and signing code. In both,
+upstream's client-side crates, plus fork-owned changes. In both,
 code we have not changed stays as upstream ships it, and every fork-owned
 change is listed under "Gotchas", so an upstream sync keeps it.
 

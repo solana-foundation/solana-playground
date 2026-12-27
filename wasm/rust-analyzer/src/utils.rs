@@ -50,8 +50,9 @@ pub fn get_enabled_features(manifest: &Manifest) -> Vec<String> {
 
 /// Get the offset of a Monaco position: one-based, with the column in UTF-16 code units.
 ///
-/// Returns `None` for a line past the end of the text. A column past the end of its line is not
-/// checked.
+/// Returns `None` for a line past the end of the text. The column is not checked: one past the end
+/// of the text or inside a surrogate pair still gives an offset, see the panics of
+/// [get_file_position].
 pub fn get_offset(
     line_number: u32,
     column: u32,
@@ -67,7 +68,8 @@ pub fn get_offset(
 ///
 /// # Panics
 ///
-/// Panics for a line past the end of the text.
+/// Panics for a line past the end of the text. A column past the end of the text or inside a
+/// surrogate pair does not panic here, but the analyzer can panic later on the offset it gives.
 pub fn get_file_position(
     line_number: u32,
     column: u32,
@@ -76,7 +78,8 @@ pub fn get_file_position(
 ) -> ide::FilePosition {
     ide::FilePosition {
         file_id,
-        offset: get_offset(line_number, column, line_index).unwrap(),
+        offset: get_offset(line_number, column, line_index)
+            .unwrap_or_else(|| panic!("line {line_number} is past the end of file {file_id:?}")),
     }
 }
 
@@ -129,14 +132,14 @@ mod tests {
         let (analysis, file_id) = Analysis::from_single_file(TEXT.into());
         let line_index = analysis.file_line_index(file_id).unwrap();
 
-        // From before the non-ASCII text to after it, so the two ends shift differently
-        let start = TextSize::from(TEXT.find("\u{e9}").unwrap() as u32);
+        // Both ends come after a non-ASCII character, so their UTF-8 and UTF-16 columns differ
+        let start = TextSize::from(TEXT.find("\u{1F389}").unwrap() as u32);
         let end = TextSize::from(TEXT.find("s.").unwrap() as u32);
         let range = to_proto::text_range(ide::TextRange::new(start, end), &line_index);
 
         assert_eq!(
             (range.start_line_number, range.start_column),
-            (2, monaco_column("\u{e9}"))
+            (2, monaco_column("\u{1F389}"))
         );
         assert_eq!(
             (range.end_line_number, range.end_column),
