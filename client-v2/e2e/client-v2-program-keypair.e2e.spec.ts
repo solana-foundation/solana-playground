@@ -186,6 +186,10 @@ test("client-v2-program-keypair: Refused file", async ({
     )
   ).toBeVisible();
   await expect(field(page)).toHaveValue(before);
+  // An input that still held the file would ignore it once corrected
+  await expect(
+    block(page).locator('[data-slot="drop-zone"] input[type="file"]')
+  ).toHaveJSProperty("files.length", 0);
 });
 
 test("client-v2-program-keypair: Invalid text", async ({

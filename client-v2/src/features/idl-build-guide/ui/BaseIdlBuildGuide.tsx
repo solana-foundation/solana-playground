@@ -12,7 +12,7 @@ import { Radio } from "@solana/ui/radio";
 import { RadioGroup } from "@solana/ui/radio-group";
 import { Tooltip } from "@solana/ui/tooltip";
 import type { ReactNode } from "react";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { AsyncButton } from "@/shared/ds/async-button";
 import { CopyButton } from "@/shared/ds/copy-button";
@@ -70,9 +70,6 @@ export type TriggerSize = "md" | "lg";
 const TRIGGER = "Build the IDL locally";
 
 const JsonIcon = icon(RiBracesLine, RiBracesFill);
-
-/** The drop zone keeps no file: each one goes to `onIdlFile` and is let go */
-const NO_FILES: File[] = [];
 
 /** Both methods stay in view, each with what it needs, so the choice reads before a click */
 const METHODS: { value: IdlBuildMethod; label: string; needs: string }[] = [
@@ -198,56 +195,66 @@ const DownloadStep = ({ p }: { p: BaseIdlBuildGuideProps }) => (
  * The last step, fixed at the dialog's foot: the place to come back to from
  * the terminal. The IDL lands here, and the foot says whether it was one.
  */
-const Foot = ({ p, n }: { p: BaseIdlBuildGuideProps; n: number }) => (
-  <Dialog.Footer>
-    {p.landing === "loaded" ? (
-      <div role="status" className="flex items-center gap-md">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success-muted text-success">
-          <RiCheckLine aria-hidden className="size-icon-xs" />
-        </span>
-        <p className="min-w-0 flex-1 type-body-sm-strong">IDL loaded</p>
-        <Button
-          endIcon={<RiArrowRightLine aria-hidden />}
-          onClick={() => {
-            p.onOpenChange(false);
-            p.onInteract();
-          }}
-        >
-          Go to Interact
-        </Button>
-      </div>
-    ) : (
-      <ol aria-label="Upload the IDL">
-        <Step n={n} block>
-          <FileUpload.Root
-            data-slot="drop-zone"
-            accept=".json"
-            value={NO_FILES}
-            onValueChange={(files) => files[0] && p.onIdlFile(files[0])}
-            // Every file reaches `onIdlFile`, as a drop always did: the
-            // guide itself says when one is not an IDL
-            onFileReject={(rejected) =>
-              rejected[0]?.reasons.includes("type") &&
-              p.onIdlFile(rejected[0].file)
-            }
+const Foot = ({ p, n }: { p: BaseIdlBuildGuideProps; n: number }) => {
+  // The drop zone keeps no file. FileUpload empties its input when this
+  // changes, so a new empty array after each accepted file lets the same one
+  // be picked again; a file of the wrong type it lets go of itself
+  const [noFiles, setNoFiles] = useState<File[]>([]);
+
+  return (
+    <Dialog.Footer>
+      {p.landing === "loaded" ? (
+        <div role="status" className="flex items-center gap-md">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success-muted text-success">
+            <RiCheckLine aria-hidden className="size-icon-xs" />
+          </span>
+          <p className="min-w-0 flex-1 type-body-sm-strong">IDL loaded</p>
+          <Button
+            endIcon={<RiArrowRightLine aria-hidden />}
+            onClick={() => {
+              p.onOpenChange(false);
+              p.onInteract();
+            }}
           >
-            <FileUpload.Dropzone size="sm">
-              <JsonIcon aria-hidden />
-              <span className="min-w-0 flex-1 truncate text-strong">
-                Drop {IDL_PATH} or browse
-              </span>
-            </FileUpload.Dropzone>
-          </FileUpload.Root>
-          {p.landing === "refused" && (
-            <p role="alert" className="type-body-xs text-danger">
-              That file is not an Anchor IDL.
-            </p>
-          )}
-        </Step>
-      </ol>
-    )}
-  </Dialog.Footer>
-);
+            Go to Interact
+          </Button>
+        </div>
+      ) : (
+        <ol aria-label="Upload the IDL">
+          <Step n={n} block>
+            <FileUpload.Root
+              data-slot="drop-zone"
+              accept=".json"
+              value={noFiles}
+              onValueChange={(files) => {
+                setNoFiles([]);
+                if (files[0]) p.onIdlFile(files[0]);
+              }}
+              // Every file reaches `onIdlFile`, as a drop always did: the
+              // guide itself says when one is not an IDL
+              onFileReject={(rejected) =>
+                rejected[0]?.reasons.includes("type") &&
+                p.onIdlFile(rejected[0].file)
+              }
+            >
+              <FileUpload.Dropzone size="sm">
+                <JsonIcon aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-strong">
+                  Drop {IDL_PATH} or browse
+                </span>
+              </FileUpload.Dropzone>
+            </FileUpload.Root>
+            {p.landing === "refused" && (
+              <p role="alert" className="type-body-xs text-danger">
+                That file is not an Anchor IDL.
+              </p>
+            )}
+          </Step>
+        </ol>
+      )}
+    </Dialog.Footer>
+  );
+};
 
 /** A disabled button takes no pointer events, so its wrapper holds the tooltip */
 const ComingSoonTrigger = ({ size }: { size?: TriggerSize }) => (
