@@ -16,6 +16,7 @@ import {
   DELETED_REASON,
   getThread,
   isEnabled,
+  listAccountThreads,
   listMessages,
   listThreads,
   MAX_BATCH_BYTES,
@@ -188,6 +189,27 @@ export const describeFailure = (e) => {
 };
 
 /**
+ * What a GET asks for. A parameter named but empty is a client's mistake, not
+ * a question about the whole account.
+ *
+ * Exported for `api/conversations.test.mjs`: the read is behind the auth
+ * gate, which a direct call cannot pass.
+ *
+ * @param {URLSearchParams} params
+ * @returns {{kind: "thread", threadId: string}
+ *   | {kind: "project", projectId: string}
+ *   | {kind: "account"} | {kind: "empty"}}
+ */
+export const describeQuery = (params) => {
+  const threadId = params.get("threadId");
+  if (threadId) return { kind: "thread", threadId };
+  const projectId = params.get("projectId");
+  if (projectId) return { kind: "project", projectId };
+  const isNamed = params.has("threadId") || params.has("projectId");
+  return { kind: isNamed ? "empty" : "account" };
+};
+
+/**
  * @param {import("node:http").IncomingMessage} req
  * @param {import("node:http").ServerResponse} res
  */
@@ -214,11 +236,11 @@ async function handler(req, res) {
   // can act on, so a generic 500 is the honest answer.
   try {
     if (req.method === "GET") {
-      const threadId = url.searchParams.get("threadId");
-      const projectId = url.searchParams.get("projectId");
+      const asked = describeQuery(url.searchParams);
 
       // One thread with its messages
-      if (threadId) {
+      if (asked.kind === "thread") {
+        const { threadId } = asked;
         if (!isUuid(threadId)) {
           return sendJson(res, 400, { error: "threadId must be a uuid" });
         }
@@ -231,13 +253,20 @@ async function handler(req, res) {
       }
 
       // Every thread on a project, without their messages
-      if (projectId) {
+      if (asked.kind === "project") {
         return sendJson(res, 200, {
-          threads: await listThreads(user.id, projectId),
+          threads: await listThreads(user.id, asked.projectId),
         });
       }
 
-      return sendJson(res, 400, { error: "threadId or projectId required" });
+      if (asked.kind === "empty") {
+        return sendJson(res, 400, { error: "threadId or projectId is empty" });
+      }
+
+      // Every thread on every project, without their messages
+      return sendJson(res, 200, {
+        threads: await listAccountThreads(user.id),
+      });
     }
 
     if (req.method === "POST") {

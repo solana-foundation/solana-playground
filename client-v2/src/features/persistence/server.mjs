@@ -21,6 +21,7 @@ export {
   appendMessages,
   getThread,
   listMessages,
+  listAccountThreads,
   listThreads,
   NoProject,
   NotYours,

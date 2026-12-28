@@ -51,6 +51,7 @@ describe("the session effect", () => {
 
     vi.spyOn(PgChatSync, "adoptAccountThreads").mockImplementation(async () => {
       calls.push("adoptChats");
+      return true;
     });
     vi.spyOn(PgChatSync, "pushAll").mockImplementation(async () => {
       calls.push("pushChats");
@@ -663,7 +664,7 @@ describe("signing out", () => {
       order.push("pushProject");
       return "ok";
     });
-    vi.spyOn(PgChatSync, "adoptAccountThreads").mockResolvedValue(undefined);
+    vi.spyOn(PgChatSync, "adoptAccountThreads").mockResolvedValue(true);
     vi.spyOn(restore, "reconcile").mockResolvedValue(result());
     vi.spyOn(PgChatSync, "forget").mockImplementation(async () => {
       order.push("forgetChats");
@@ -836,7 +837,7 @@ describe("deleting the account", () => {
       order.push("pushProject");
       return "ok";
     });
-    vi.spyOn(PgChatSync, "adoptAccountThreads").mockResolvedValue(undefined);
+    vi.spyOn(PgChatSync, "adoptAccountThreads").mockResolvedValue(true);
     vi.spyOn(restore, "reconcile").mockResolvedValue(result());
     vi.spyOn(PgChatSync, "forget").mockImplementation(async () => {
       order.push("forgetChats");
@@ -1091,6 +1092,8 @@ describe("another account after a session ended", () => {
   let who: typeof ada | undefined;
   /** The thread id of every conversation POST, in order */
   let posted: string[];
+  /** What the list of the account's threads answers with */
+  let listStatus: number;
   let effect: ReturnType<typeof session>;
 
   const json = (status: number, body: unknown) =>
@@ -1107,6 +1110,9 @@ describe("another account after a session ended", () => {
     if (url === "/api/conversations" && init?.method === "POST") {
       posted.push(JSON.parse(String(init.body)).threadId);
       return json(200, { written: 1 });
+    }
+    if (url === "/api/conversations") {
+      return json(listStatus, { threads: [] });
     }
     if (url.startsWith("/api/conversations?projectId=")) {
       return json(200, { threads: [] });
@@ -1136,6 +1142,7 @@ describe("another account after a session ended", () => {
 
   beforeEach(async () => {
     posted = [];
+    listStatus = 200;
     who = undefined;
     PgSession.reset();
     PgSyncClient.reset();
@@ -1203,6 +1210,35 @@ describe("another account after a session ended", () => {
     expect(adas).toHaveLength(1);
     expect(posted).toContain(adas?.[0]);
     expect(await PgThreadIndex.get("w1")).toBe(adas?.[0]);
+  });
+
+  // Uploaded before the account's own thread for the project is found, a local
+  // thread becomes a second conversation and hides the first for good
+  it("holds the upload when the account's threads could not be listed", async () => {
+    const adas = await PgChatStorage.threadIds();
+    listStatus = 500;
+
+    await read(ada);
+
+    expect(posted).not.toContain(adas?.[0]);
+    expect(await PgChatStorage.threadIds()).toEqual(adas);
+
+    // The next sign-in that can list them uploads it
+    await read(undefined);
+    listStatus = 200;
+    await read(ada);
+
+    expect(posted).toContain(adas?.[0]);
+  });
+
+  it("still reconciles when adopting the account's threads fails", async () => {
+    vi.spyOn(PgChatSync, "adoptAccountThreads").mockRejectedValue(
+      new Error("quota")
+    );
+
+    await read(ada);
+
+    expect(posted).toEqual([]);
   });
 
   it("uploads nothing when the fence cannot finish", async () => {
