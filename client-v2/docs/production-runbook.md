@@ -725,7 +725,22 @@ This works only until the key is deleted below.
 
 **Protect the `playground-server` environment.** The two jobs that sign in to GCP run in it
 ([server-release.md](../../docs/server-release.md#only-master-reaches-the-deploy-identity)). GitHub creates it,
-unprotected, on the first run that names it; until it is protected, it reads the repository secrets and nothing changes.
+unprotected, on the first run that names it; until it is protected, it reads the repository secrets.
+
+**Before the workflows name the environment**, check that the provider in use accepts it. An environment changes the
+token's `sub` claim from `repo:<owner>/<repo>:ref:refs/heads/master` to
+`repo:<owner>/<repo>:environment:playground-server`. The provider and binding of item 3 read `repository_id` and `ref`,
+so they are not affected. One made another way may match `sub`, and then every deploy, release and rollback fails at the
+sign-in. The variable `GCP_WORKLOAD_IDENTITY_PROVIDER` names the provider; with that name as `<provider>`:
+
+```sh
+gcloud iam workload-identity-pools providers describe <provider> --format='yaml(attributeMapping,attributeCondition)'
+gcloud iam service-accounts get-iam-policy "$SERVER_SA" --project="$SERVER_PROJECT_ID"
+```
+
+If the condition mentions `assertion.sub` or `google.subject`, or the account's `roles/iam.workloadIdentityUser` member
+is a `principal://…/subject/…`, admit the `sub` with the environment first. Keep `assertion.ref == 'refs/heads/master'`
+in the condition.
 
 1. GitHub → Settings → Environments → `playground-server` (create it under that exact name if it is not listed) →
    Deployment branches and tags → **Selected branches and tags** → add the rule `master`. Leave the administrators'

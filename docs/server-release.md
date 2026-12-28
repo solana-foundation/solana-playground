@@ -34,7 +34,7 @@ gcloud secrets add-iam-policy-binding <secret> --project="$SERVER_PROJECT_ID" \
   --member="serviceAccount:$SERVER_SA" --role=roles/secretmanager.secretAccessor
 ```
 
-If the secret exists already, only the last command is needed. To add or revoke a key, add a secret version with the whole new list (`gcloud secrets versions add <secret> --project="$SERVER_PROJECT_ID" --data-file=<keys file>`), then deploy and release: a running version keeps the keys it was deployed with. Anyone who can view the version's configuration in App Engine can read the value.
+If the secret exists already, only the last command is needed. To add or revoke a key, add a secret version with the whole new list (`gcloud secrets versions add <secret> --project="$SERVER_PROJECT_ID" --data-file=<keys file>`), then deploy and release: a running version keeps the keys it was deployed with. A run by hand deploys only a tag that is on `master`'s head, so if `master` has moved past the last one, tag the head. Anyone who can view the version's configuration in App Engine can read the value.
 
 ## Signing in to GCP
 
