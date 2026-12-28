@@ -454,40 +454,12 @@ version = "0.0.0""#
 
     /// Get references.
     pub fn references(&self, line_number: u32, column: u32, include_declaration: bool) -> JsValue {
-        let line_index = self.line_index();
-
-        let pos = get_file_position(line_number, column, &line_index, self.file_id);
-        let search_scope = Some(SearchScope::single_file(self.file_id));
-        let ref_results = match self.analysis().find_all_refs(pos, search_scope) {
-            Ok(Some(info)) => info,
-            _ => return JsValue::NULL,
-        };
-
-        let mut res = vec![];
-        for ref_result in ref_results {
-            if include_declaration {
-                let declaration = ref_result
-                    .declaration
-                    .filter(|it| self.is_local_file(it.nav.file_id));
-                if let Some(r) = declaration {
-                    let r = r.nav.focus_range.unwrap_or(r.nav.full_range);
-                    res.push(return_types::Highlight {
-                        tag: None,
-                        range: to_proto::text_range(r, &line_index),
-                    });
-                }
-            }
-            ref_result.references.iter().for_each(|(_id, ranges)| {
-                for (r, _) in ranges {
-                    res.push(return_types::Highlight {
-                        tag: None,
-                        range: to_proto::text_range(*r, &line_index),
-                    });
-                }
-            });
-        }
-
-        serde_wasm_bindgen::to_value(&res).unwrap()
+        serde_wasm_bindgen::to_value(&self.reference_highlights(
+            line_number,
+            column,
+            include_declaration,
+        ))
+        .unwrap()
     }
 
     /// Get prepare rename info.
@@ -846,6 +818,46 @@ impl WorldState {
                 range: to_proto::text_range(ih.range, &line_index),
             })
             .collect()
+    }
+
+    /// Get references as Rust values, which a host test can read, unlike a `JsValue`.
+    fn reference_highlights(
+        &self,
+        line_number: u32,
+        column: u32,
+        include_declaration: bool,
+    ) -> Option<Vec<return_types::Highlight>> {
+        let line_index = self.line_index();
+
+        let pos = get_file_position(line_number, column, &line_index, self.file_id);
+        let search_scope = Some(SearchScope::single_file(self.file_id));
+        let ref_results = self.analysis().find_all_refs(pos, search_scope).unwrap()?;
+
+        let mut res = vec![];
+        for ref_result in ref_results {
+            if include_declaration {
+                let declaration = ref_result
+                    .declaration
+                    .filter(|it| self.is_local_file(it.nav.file_id));
+                if let Some(r) = declaration {
+                    let r = r.nav.focus_range.unwrap_or(r.nav.full_range);
+                    res.push(return_types::Highlight {
+                        tag: None,
+                        range: to_proto::text_range(r, &line_index),
+                    });
+                }
+            }
+            ref_result.references.iter().for_each(|(_id, ranges)| {
+                for (r, _) in ranges {
+                    res.push(return_types::Highlight {
+                        tag: None,
+                        range: to_proto::text_range(*r, &line_index),
+                    });
+                }
+            });
+        }
+
+        Some(res)
     }
 
     /// Get rename edits as Rust values, which a host test can read, unlike a `JsValue`.
@@ -1257,5 +1269,7 @@ mod tests {
         assert!(state.rename_edits(1, library, "new_name").is_none());
         assert_eq!(state.definition_links(1, local).unwrap().len(), 1);
         assert!(state.definition_links(1, library).unwrap().is_empty());
+        let references = |column| state.reference_highlights(1, column, true).unwrap().len();
+        assert_eq!((references(local), references(library)), (2, 1));
     }
 }
