@@ -159,7 +159,9 @@ describe("The payer line ends in Change on the Kora path", () => {
       screen.getByRole("button", { name: "Change who pays" })
     );
     await userEvent.click(
-      screen.getByRole("menuitemradio", { name: /Deploy with your own wallet/ })
+      await screen.findByRole("menuitemradio", {
+        name: /Deploy with your own wallet/,
+      })
     );
 
     expect(onPickPath).toHaveBeenCalledExactlyOnceWith("own_sol", false);
