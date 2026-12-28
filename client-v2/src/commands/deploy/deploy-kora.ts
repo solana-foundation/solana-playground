@@ -31,15 +31,18 @@ export const processKoraDeploy = async (
   lockStop: () => void,
   signal: AbortSignal
 ): Promise<DeployResult> => {
-  // The run keeps the connection it starts with, as `processDeploy` does, and
-  // the binary is checked on it: a refused binary stops here, before the
-  // paymaster pays for a buffer
+  // The run keeps the connection, the program and the wallet it starts with:
+  // all are taken before the first wait, so a project opened meanwhile cannot
+  // give this one's binary another program's id
   const connection = PgConnection.current;
-  const bytes = await fetchDeployableBytesFor(connection, getDeploySource());
+  const source = getDeploySource();
   const programId = PgProgramInfo.pk;
   if (!programId) throw new Error("The program has no program id.");
   const wallet = PgWallet.current;
   if (!wallet) throw new Error("Connect a wallet to deploy.");
+  const programKeypair = PgProgramInfo.kp ?? undefined;
+  // A refused binary stops here, before the paymaster pays for a buffer
+  const bytes = await fetchDeployableBytesFor(connection, source);
 
   return runKoraDeployWithQuotaWith({
     transport: getBuildTransport(),
@@ -52,7 +55,7 @@ export const processKoraDeploy = async (
     onProgress: (progress) => PgDeployRun.update(progress),
   })({
     programId,
-    programKeypair: PgProgramInfo.kp ?? undefined,
+    programKeypair,
     bytes,
     signal,
     lockStop,

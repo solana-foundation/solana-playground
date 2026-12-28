@@ -92,6 +92,11 @@ A Kora deploy SHALL take its binary through the same checks as an own-SOL deploy
 - **WHEN** a Kora deploy starts with an imported file that is not a program binary
 - **THEN** it ends asking for the `.so` that `cargo build-sbf` writes, and no grant is reserved and no request reaches the deployer
 
+#### Scenario: Project switched during the download
+
+- **WHEN** the user opens another project while a Kora deploy downloads its binary
+- **THEN** the deploy goes on with the program id and the keypair of the project it started from
+
 ### Requirement: A Kora deploy needs a grant first
 
 Before its first request to the deployer, a Kora deploy SHALL ask `api/deploy-quota` to reserve the estimated rent. A signed-out user SHALL be asked to sign in, and a refusal SHALL end the deploy with the route's reason, both before any transaction. After the run, the deploy SHALL settle the grant with the rent the paymaster spent.
@@ -164,6 +169,11 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 
 - **WHEN** the user stops a Kora deploy during the writes
 - **THEN** the buffer is closed through the paymaster and the terminal prints "Closed the unfinished buffer."
+
+#### Scenario: Stopped before the create is sent
+
+- **WHEN** the user stops a Kora deploy while it reads the blockhash of the create
+- **THEN** nothing is sent to the deployer and the run ends as stopped
 
 #### Scenario: Stopped before the create landed
 

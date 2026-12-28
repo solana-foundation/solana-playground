@@ -139,6 +139,27 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
     expect(requests).toHaveLength(1);
   });
 
+  it("client-v2-kora-deploy: Project switched during the download", async () => {
+    const started = { pk: PgProgramInfo.pk, kp: PgProgramInfo.kp };
+    const other = { toBase58: () => "Other1111" };
+    vi.mocked(PgServer.deploy).mockImplementation(async () => {
+      Object.assign(PgProgramInfo, { pk: other, kp: { publicKey: other } });
+      return sbpf(3);
+    });
+    kora.run.mockClear();
+    try {
+      await processKoraDeploy(lockStop, signal);
+    } finally {
+      Object.assign(PgProgramInfo, started);
+    }
+    expect(kora.run).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        programId: started.pk,
+        programKeypair: started.kp,
+      })
+    );
+  });
+
   it("deploys to the selected program id, a custom one before the keypair's, and passes the stop lock", async () => {
     vi.mocked(PgServer.deploy).mockResolvedValue(sbpf(3));
     const keypair = PgProgramInfo.kp;

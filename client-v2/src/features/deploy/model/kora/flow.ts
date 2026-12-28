@@ -264,6 +264,8 @@ export const runKoraDeployWith =
         context: { buffer: buffer.publicKey.toBase58() },
       });
       await sendConfirmedWith(signal)((lastValidBlockHeight) => {
+        // Stopped while the blockhash was read: no buffer to pay for and close
+        checkStop();
         bufferState = { kind: "mayExist", lastValidBlockHeight };
       })({
         instructions: getCreateBufferInstructions({
@@ -285,7 +287,7 @@ export const runKoraDeployWith =
       const confirmWrite = confirmWith(connection)(signal);
       await writeBufferWith({
         send: async (chunk) => {
-          const sent = await sendWith(() => undefined)(
+          const sent = await sendWith(checkStop)(
             {
               instructions: [
                 getWriteInstruction({

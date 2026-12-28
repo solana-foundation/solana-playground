@@ -1221,6 +1221,27 @@ describe("client-v2-kora-deploy: Stopped before the create landed", () => {
   });
 });
 
+describe("client-v2-kora-deploy: Stopped before the create is sent", () => {
+  it("sends nothing and ends as stopped", async () => {
+    const { chain, kora, lines, abort, runWith } = setup(Endpoint.DEVNET);
+    const fetchBlockhash = chain.connection.getLatestBlockhash;
+    vi.spyOn(chain.connection, "getLatestBlockhash").mockImplementation(
+      async () => {
+        abort.abort();
+        return await fetchBlockhash();
+      }
+    );
+
+    await expect(
+      runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(100))
+      )
+    ).rejects.toThrow(StoppedError);
+    expect(kora.getSentUserIds()).toEqual([]);
+    expect(lines).toEqual([]);
+  });
+});
+
 describe("client-v2-kora-deploy: Buffers only the native RPC returns", () => {
   /** A provider's RPC, which answers no account for a loader buffer */
   const hideBuffersOf = (chain: ReturnType<typeof setup>["chain"]) => {
