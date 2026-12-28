@@ -5,8 +5,8 @@ import BaseTutorialsPage from "./BaseTutorialsPage";
 
 // The entity's entry reaches the store; the card needs only its cover
 vi.mock("@/entities/tutorial", async () => ({
-  TutorialCover: (await import("@/entities/tutorial/ui/art/TutorialCover"))
-    .default,
+  TutorialThumb: (await import("@/entities/tutorial/ui/TutorialRow"))
+    .TutorialThumb,
 }));
 
 /** The page with this query in its search and nothing listed */

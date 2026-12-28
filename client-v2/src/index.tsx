@@ -6,6 +6,10 @@ import "./themes/hack.css";
 // Evaluated here, before any module that may read `localStorage` while it is
 // imported: where the browser blocks site data, that read throws (HOO-3213)
 import "./shared/lib/storage-fallback";
+import "./themes/geist-mono.css";
+// The Solana design system, scoped to the areas that opt in (docs/design-system.md)
+import "@fontsource-variable/geist-mono";
+import "./app/styles/design-system.css";
 
 import React from "react";
 import { createRoot } from "react-dom/client";

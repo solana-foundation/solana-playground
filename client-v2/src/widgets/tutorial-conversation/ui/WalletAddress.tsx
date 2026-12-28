@@ -16,7 +16,7 @@ const WalletAddress = ({
   address: string;
   children: ReactNode;
 }) => (
-  <span className="min-w-0 font-mono text-[0.6875rem] break-all text-foreground">
+  <span className="min-w-0 type-mono-2xs break-all text-strong">
     {address.slice(0, -TAIL)}
     <span className="whitespace-nowrap">
       {address.slice(-TAIL)}

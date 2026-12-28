@@ -98,8 +98,8 @@ const BaseFeed = ({
       divider.animate?.(
         [
           {
-            backgroundColor:
-              "color-mix(in oklab, var(--brand-purple) 14%, transparent)",
+            // The design system's brand tint
+            backgroundColor: "var(--surface-brand-subtle)",
           },
           { backgroundColor: "transparent" },
         ],
@@ -259,7 +259,7 @@ const BaseFeed = ({
           aria-live="polite"
           aria-label="Tutorial"
           // The foot clears the back pill floating over it (`BaseBackPill`)
-          className="flex flex-col px-5 pt-[22px] pb-14"
+          className="flex flex-col px-xl pt-[22px] pb-14"
         >
           {entries.map((entry, index) => {
             const marginTop = gapBefore(

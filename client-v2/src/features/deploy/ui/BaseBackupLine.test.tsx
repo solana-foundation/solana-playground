@@ -1,8 +1,7 @@
 // The keypair backup line and its two answers.
+import { Button } from "@solana/ui/button";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-
-import { CalloutAction } from "@/shared/ui/callout";
 
 import BaseBackupLine from "./BaseBackupLine";
 
@@ -13,7 +12,11 @@ describe("BaseBackupLine", () => {
     render(
       <BaseBackupLine
         cluster="devnet"
-        save={<CalloutAction onClick={onSave}>Save keypair</CalloutAction>}
+        save={
+          <Button size="sm" variant="raised" onClick={onSave}>
+            Save keypair
+          </Button>
+        }
         onDismiss={onDismiss}
       />
     );
@@ -35,14 +38,18 @@ describe("BaseBackupLine", () => {
     render(
       <BaseBackupLine
         cluster="devnet"
-        save={<CalloutAction>Save keypair</CalloutAction>}
+        save={
+          <Button size="sm" variant="raised">
+            Save keypair
+          </Button>
+        }
         onDismiss={vi.fn()}
       />
     );
-    const classes = (name: string) =>
-      screen.getByRole("button", { name }).className.split(" ");
+    const variant = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("data-variant");
 
-    expect(classes("Not now")).toContain("bg-transparent");
-    expect(classes("Save keypair")).not.toContain("bg-transparent");
+    expect(variant("Not now")).toBe("ghost");
+    expect(variant("Save keypair")).not.toBe("ghost");
   });
 });

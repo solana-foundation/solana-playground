@@ -1,5 +1,6 @@
 export { ModalHost } from "./ui/ModalHost";
-export { ModalFrame, SubmitCancelled } from "./ui/ModalFrame";
+export { DsModalFrame } from "./ui/DsModalFrame";
+export { SubmitCancelled } from "./ui/ModalFrame";
 export {
   ModalIdContext,
   useBlockDismiss,

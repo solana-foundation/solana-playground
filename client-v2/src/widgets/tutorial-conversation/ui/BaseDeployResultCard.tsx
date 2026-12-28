@@ -1,34 +1,36 @@
 import {
-  Check,
-  ChevronDown,
-  CircleX,
-  Copy,
-  ExternalLink,
-  Wallet,
-} from "lucide-react";
+  RiArrowDownSLine,
+  RiCheckLine,
+  RiCloseCircleFill,
+  RiCloseCircleLine,
+  RiExternalLinkLine,
+  RiFileCopyLine,
+  RiWallet3Fill,
+  RiWallet3Line,
+} from "@remixicon/react";
+import { Button } from "@solana/ui/button";
+import { Collapsible } from "@solana/ui/collapsible";
+import { icon } from "@solana/ui/icon";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 import type { RunResult } from "@/features/tutorial-conversation";
+import { AsyncButton } from "@/shared/ds/async-button";
+import { CopyButton } from "@/shared/ds/copy-button";
 import { devnetExplorerUrl } from "@/shared/lib/devnet-explorer";
 import { DEVNET_FAUCET_SOL, faucetUrlWith } from "@/shared/lib/faucet";
 import { airdropCause } from "@/shared/lib/faucet-limit";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 import { shortKey } from "@/shared/lib/short-key";
 import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/shared/ui/collapsible";
-import { CopyButton } from "@/shared/ui/copy-button";
 
 import BaseStoppedCard from "./BaseStoppedCard";
 import FaucetSteps from "./FaucetSteps";
 import { formatSeconds, Prose, READ } from "./Prose";
 import WalletAddress from "./WalletAddress";
+
+const CircleX = icon(RiCloseCircleLine, RiCloseCircleFill);
+const Wallet = icon(RiWallet3Line, RiWallet3Fill);
 
 /**
  * A deploy's or a build-and-deploy's result, landed or not, or an airdrop's
@@ -79,12 +81,12 @@ const aboutSol = (lamports: number) =>
 const FailedHead = ({ title, open }: { title: string; open: boolean }) => (
   <div
     className={cn(
-      "flex items-center gap-2 bg-error/[0.08]",
-      open ? "h-12 px-4" : "h-9 px-3"
+      "flex items-center gap-xs bg-danger-muted",
+      open ? "h-12 px-lg" : "h-9 px-md"
     )}
   >
-    <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />
-    <span className="text-[0.8125rem] font-label text-foreground">{title}</span>
+    <CircleX aria-hidden="true" className="size-icon-sm shrink-0 text-danger" />
+    <span className="type-label-sm text-strong">{title}</span>
   </div>
 );
 
@@ -100,13 +102,13 @@ const FailedCard = ({
   <div
     role="status"
     className={cn(
-      "overflow-hidden border border-error/40 bg-surface-panel",
-      open ? "rounded-panel" : "rounded-control"
+      "overflow-hidden border border-danger bg-elevated",
+      open ? "rounded-card" : "rounded-control"
     )}
   >
     <FailedHead title={title} open={open} />
     {open && (
-      <div className="flex flex-col gap-4 border-t border-error/20 px-4 py-4">
+      <div className="flex flex-col gap-lg border-t border-separator px-lg py-lg">
         {children}
       </div>
     )}
@@ -151,33 +153,41 @@ const BaseDeployResultCard = ({
           <FaucetSteps />
           {/* The whole address, to check against a faucet's field: it
               breaks across lines only where the card is too narrow for it */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
-            <span className="shrink-0 text-muted-foreground">Your wallet</span>
+          <div className="flex flex-wrap items-center gap-x-md gap-y-1 type-body-xs">
+            <span className="shrink-0 text-subtle">Your wallet</span>
             <WalletAddress address={result.address}>
               <CopyButton
                 value={result.address}
                 label="Copy the wallet address"
                 onError={reportButtonFailure("copy the wallet address")}
                 // 44 px under a finger, without growing the row
-                className="ml-1 align-middle pointer-coarse:-my-2.5 pointer-coarse:size-11"
+                className="ms-1 align-middle pointer-coarse:-my-2.5 pointer-coarse:size-11"
               />
             </WalletAddress>
           </div>
-          <div className="flex flex-wrap gap-2 max-sm:flex-col max-sm:items-stretch">
-            <Button asChild variant="outline">
-              <a
-                href={faucetUrlWith(DEVNET_FAUCET_SOL)("devnet")(
-                  result.address
-                )}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open the web faucet
-                <ExternalLink aria-hidden="true" className="size-4" />
-              </a>
+          <div className="flex flex-wrap gap-2xs max-sm:flex-col max-sm:items-stretch">
+            <Button
+              variant="tertiary"
+              nativeButton={false}
+              render={
+                // The Button's label fills it; Base UI gives a non-native
+                // button the button role, and this one is a link
+                // eslint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/no-redundant-roles -- see above
+                <a
+                  href={faucetUrlWith(DEVNET_FAUCET_SOL)("devnet")(
+                    result.address
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  role="link"
+                />
+              }
+              endIcon={<RiExternalLinkLine aria-hidden="true" />}
+            >
+              Open the web faucet
             </Button>
             {onFund && (
-              <Button variant="outline" onClick={onFund}>
+              <Button variant="tertiary" onClick={onFund}>
                 Send from your wallet
               </Button>
             )}
@@ -193,12 +203,13 @@ const BaseDeployResultCard = ({
           </p>
           <div className="flex max-sm:flex-col max-sm:items-stretch">
             <AsyncButton
+              variant="primary"
               onClick={async () => {
                 await onCreateWallet();
               }}
               onError={reportButtonFailure("create the wallet")}
+              startIcon={<Wallet aria-hidden="true" />}
             >
-              <Wallet aria-hidden="true" className="size-4" />
               Create wallet
             </AsyncButton>
           </div>
@@ -213,7 +224,9 @@ const BaseDeployResultCard = ({
             and ships to a fresh address.
           </p>
           <div className="flex max-sm:flex-col max-sm:items-stretch">
-            <Button onClick={onNewProgramId}>{NEW_PROGRAM_ID}</Button>
+            <Button variant="primary" onClick={onNewProgramId}>
+              {NEW_PROGRAM_ID}
+            </Button>
           </div>
         </FailedCard>
       );
@@ -236,7 +249,7 @@ const BaseDeployResultCard = ({
           title={result.act === "airdrop" ? "Airdrop failed" : "Deploy failed"}
           open={open}
         >
-          <p className="break-words border-l-2 border-error/40 pl-3 font-mono text-[0.8125rem] text-foreground/90">
+          <p className="break-words border-s-2 border-danger ps-md type-mono-code text-strong">
             {result.message}
           </p>
         </FailedCard>
@@ -252,9 +265,16 @@ const BaseDeployResultCard = ({
   }
 };
 
-/** The details' quiet controls: caption size, muted, brightening on hover */
+/** The details' quiet controls: small text, subtle, brightening on hover */
 const QUIET =
-  "inline-flex items-center gap-1.5 rounded-sm whitespace-nowrap text-[0.875rem] leading-[1.125rem] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11";
+  "inline-flex items-center gap-2xs rounded-item whitespace-nowrap type-body-sm text-subtle transition-colors hover:text-strong focus-visible:focus-ring max-sm:min-h-11";
+
+/**
+ * The landed head as the disclosure: the row's full width and height, its
+ * own hover, a focus ring drawn inside the card's clip
+ */
+const TRIGGER =
+  "h-9 w-full gap-xs rounded-none px-md text-start hover:bg-elevated-hover focus-visible:focus-ring-inset max-sm:h-11";
 
 /**
  * What a landed deploy did, in one sentence as the prototype's
@@ -301,34 +321,32 @@ const LandedCard = ({
     ? `Upgraded ${shortKey(result.programId)}`
     : "Deployed to devnet";
   return (
-    <Collapsible
+    <Collapsible.Root
       open={open}
       onOpenChange={setOpen}
-      className="overflow-hidden rounded-control border border-border bg-surface-panel"
+      className="overflow-hidden rounded-control border border-default bg-elevated"
     >
-      <div role="status">
-        <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-foreground/[0.04] focus-visible:outline-2 focus-visible:outline-ring max-sm:h-11">
-          <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
-          <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-label text-foreground">
+      {/* A column, so the inline trigger is laid out as a block, the row's width */}
+      <div role="status" className="flex flex-col">
+        {/* The design system's disclosure: its chevron comes last, turning as it opens */}
+        <Collapsible.Trigger className={TRIGGER}>
+          <RiCheckLine
+            aria-hidden="true"
+            className="size-icon-sm shrink-0 text-success"
+          />
+          <span className="min-w-0 flex-1 truncate type-label-sm text-strong">
             {title}
           </span>
           <span className="sr-only">Details</span>
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              "size-4 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground motion-reduce:transition-none",
-              open && "rotate-180"
-            )}
-          />
-        </CollapsibleTrigger>
+        </Collapsible.Trigger>
       </div>
-      <CollapsibleContent>
-        <div className="mx-3 flex flex-col gap-2 border-t border-border pt-3 pb-3">
+      <Collapsible.Panel>
+        <div className="mx-md flex flex-col gap-xs border-t border-separator pt-md pb-md">
           {/* The short id is one chip: broken across lines it reads as two keys */}
           <p className={cn(READ, "text-pretty [&_code]:whitespace-nowrap")}>
             <Prose text={sentenceOf(result)} />
           </p>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-lg gap-y-1">
             {/* Labelled, as the prototype's details row: an icon alone read
                 as decoration beside Explorer and Log. `CopyButton` draws an
                 icon only, and `shared/ui` changes in the design system, not
@@ -345,9 +363,9 @@ const LandedCard = ({
               className={QUIET}
             >
               {copied ? (
-                <Check aria-hidden="true" className="size-3.5" />
+                <RiCheckLine aria-hidden="true" className="size-3.5" />
               ) : (
-                <Copy aria-hidden="true" className="size-3.5" />
+                <RiFileCopyLine aria-hidden="true" className="size-3.5" />
               )}
               <span aria-live="polite">{copied ? "Copied" : "Copy id"}</span>
             </button>
@@ -360,7 +378,7 @@ const LandedCard = ({
               rel="noreferrer"
               className={QUIET}
             >
-              <ExternalLink aria-hidden="true" className="size-3.5" />
+              <RiExternalLinkLine aria-hidden="true" className="size-3.5" />
               Explorer
             </a>
             <a
@@ -370,21 +388,21 @@ const LandedCard = ({
               title={result.signature}
               className={QUIET}
             >
-              <ExternalLink aria-hidden="true" className="size-3.5" />
+              <RiExternalLinkLine aria-hidden="true" className="size-3.5" />
               Transaction
             </a>
             <button
               type="button"
               onClick={onShowLog}
-              className={cn(QUIET, "ml-auto")}
+              className={cn(QUIET, "ms-auto")}
             >
               Log
-              <ChevronDown aria-hidden="true" className="size-3.5" />
+              <RiArrowDownSLine aria-hidden="true" className="size-3.5" />
             </button>
           </div>
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 };
 

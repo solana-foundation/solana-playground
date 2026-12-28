@@ -161,9 +161,11 @@ it.each(["footer", "rail"] as const)(
   async (which) => {
     draw(which);
     await openMenu();
-    expect(eventsNamed("session_account_menu_opened")).toEqual([
-      { via: which },
-    ]);
+    await waitFor(() =>
+      expect(eventsNamed("session_account_menu_opened")).toEqual([
+        { via: which },
+      ])
+    );
   }
 );
 

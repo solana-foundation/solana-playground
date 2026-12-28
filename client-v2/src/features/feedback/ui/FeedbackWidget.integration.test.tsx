@@ -1,5 +1,6 @@
 // The whole slice over the real reporter and SDK, with a recording transport and the legacy modules mocked
 import * as Sentry from "@sentry/react";
+import { Menu } from "@solana/ui/menu";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,11 +10,6 @@ import {
   memoryProvider,
   resetTelemetry,
 } from "@/shared/lib/telemetry";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
 
 import {
   FeedbackHost,
@@ -30,15 +26,8 @@ vi.mock("@/utils", () => ({
   },
   PgView: { setToast: (...args: unknown[]) => setToast(...args) },
 }));
-// Only what the widget reads: the font its portaled menu and modal are set in
-const theme = {
-  font: { code: { family: "monospace", size: { medium: "13px" } } },
-};
 vi.mock("@/hooks", () => ({
   useRenderOnChange: () => undefined,
-}));
-vi.mock("@/shared/lib/hooks/use-pg-theme", () => ({
-  usePgTheme: () => theme,
 }));
 
 type Transport = NonNullable<
@@ -89,16 +78,22 @@ afterEach(async () => {
 const AccountControl = () => {
   const { sending, triggerRef } = useFeedbackSend();
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button ref={triggerRef} type="button" aria-busy={sending || undefined}>
-          Account
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <FeedbackMenuItems />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Menu.Root>
+      <Menu.Trigger
+        ref={triggerRef}
+        aria-busy={sending || undefined}
+        render={<button type="button" />}
+      >
+        Account
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner>
+          <Menu.Popup>
+            <FeedbackMenuItems />
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   );
 };
 

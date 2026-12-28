@@ -36,6 +36,8 @@
  */
 @import "./app/styles/playground-tokens.css";
 @import "./app/styles/playground-theme.css";
+@import "./app/styles/code-colors.css";
+@import "./app/styles/code-colors-ds.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -288,9 +290,14 @@
 /*
  * The legacy theme provider sets the code font on the app's root, so a
  * design-system element names the text font itself. Goes with the provider.
+ * Old-kit parts only: inside a design-system area, or one of its popups, an
+ * element with a `data-slot` and no type style of its own (a label, a list)
+ * inherits the DS's text font from the area, and this rule would give it
+ * the old kit's instead.
  */
 @layer base {
-  :where([data-slot]) {
+  :where([data-slot]):not(:where([data-ds], [data-ds]
+        *, [data-base-ui-portal], [data-base-ui-portal] *)) {
     font-family: var(--font-text);
   }
 }

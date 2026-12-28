@@ -103,6 +103,10 @@ export const reportButtonFailure =
       ? `Can't ${action} here: ${wayOut}.`
       : `Could not ${action}.`;
     PgView.setToast(() => <span>{text}</span>, {
-      options: { name: BUTTON_FAILED_TOAST, id: BUTTON_FAILED_TOAST },
+      options: {
+        name: BUTTON_FAILED_TOAST,
+        id: BUTTON_FAILED_TOAST,
+        tone: "danger",
+      },
     });
   };

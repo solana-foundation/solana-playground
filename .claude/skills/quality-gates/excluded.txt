@@ -348,7 +348,6 @@ specs/scenario-has-test: wallet-signing: The local provider signs for an account
 specs/scenario-has-test: wallet-signing: The page's wallet signs through the key page
 specs/scenario-has-test: wallet-signing: The user closes Add without adding
 specs/scenario-has-test: wallet-signing: The wallet and Deploy share the first account
-specs/scenario-has-test: wallet-signing: solana balance with the built-in wallet
 specs/scenario-has-test: wallet-storage: A new wallet under the key-origin provider
 specs/scenario-has-test: wallet-storage: Remove stores the record, then forgets the key
 specs/scenario-has-test: wallet-storage: The key cannot be forgotten

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { usePanelRef } from "react-resizable-panels";
 
+import { DsSheet } from "@/shared/ds/sheet";
 import type { Viewport } from "@/shared/lib/hooks/use-viewport";
 import { RAIL_WIDTH } from "@/shared/lib/hooks/use-viewport";
 import { KeybindsActive } from "@/shared/lib/keybinds-active";
@@ -15,7 +16,6 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/shared/ui/resizable";
-import { Sheet, SheetContent, SheetTitle } from "@/shared/ui/sheet";
 import {
   Sidebar,
   SidebarInset,
@@ -66,11 +66,71 @@ export const PANEL_SIZES = {
 } as const;
 
 /**
- * The navigation's open and rail widths, as the design system's migration
- * map has them; the one place they are set.
+ * The navigation's open and rail widths, the one place they are set: 280 open
+ * (the design lead's, 2 Dec: wider than the design system's
+ * `layout/sidebar-w` of 240) and the DS's `-collapsed` 52. Written as values,
+ * since the DS's tokens are set only inside its scope and this frame's
+ * column sits outside it.
  */
+/*
+ * The gap round the two cards: the design system's 4 px step on every side,
+ * so 4 px between them too (the handle between draws no width). Set inline:
+ * the sheet has no margin utility for that step.
+ */
+const CARD_GAP = "var(--padding-3xs)";
+/**
+ * The card's corners are the DS card's, less the gap round it, so they run
+ * parallel to the frame's: the docs' component preview sets its page panel
+ * inside its canvas the same way
+ */
+const CARD_RADIUS = "calc(var(--radius-card) - var(--spacing))";
+/**
+ * Half the gap goes to each side of the line between the two cards, so the
+ * edge of each stays inside its own panel: a resizable panel clips what
+ * draws outside it, which is where a card's light edge falls
+ */
+const HALF_GAP = "calc(var(--padding-3xs) / 2)";
+const ASSISTANT_CARD_MARGIN = {
+  margin: `${CARD_GAP} ${HALF_GAP} ${CARD_GAP} ${CARD_GAP}`,
+  borderRadius: CARD_RADIUS,
+} as const;
+const WORK_CARD_MARGIN = {
+  margin: `${CARD_GAP} ${CARD_GAP} ${CARD_GAP} ${HALF_GAP}`,
+  borderRadius: CARD_RADIUS,
+} as const;
+/** A page is the frame's one card, so the gap is the same on every side */
+const PAGE_CARD_MARGIN = {
+  margin: CARD_GAP,
+  borderRadius: CARD_RADIUS,
+} as const;
+
+/**
+ * A page (Home, New project, Tutorials, Programs) as the one card of the
+ * frame, set off by the same gap and corners as the workspace's two: its bar,
+ * then its content, which scrolls
+ */
+const PageCard = ({
+  bar,
+  children,
+}: {
+  bar: ReactNode;
+  children: ReactNode;
+}) => (
+  <div
+    data-ds
+    data-slot="page-card"
+    style={PAGE_CARD_MARGIN}
+    className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-page shadow-elevation-1"
+  >
+    {bar}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+      {children}
+    </div>
+  </div>
+);
+
 const SIDEBAR_STYLE = {
-  "--sidebar-width": "14.5rem",
+  "--sidebar-width": "17.5rem",
   "--sidebar-width-icon": RAIL_WIDTH,
 } as CSSProperties;
 
@@ -81,8 +141,7 @@ const SIDEBAR_STYLE = {
  * width at 1440, and the tablet is unchanged by 5.25. Home's assistant Sheet,
  * at every width, keeps the same.
  */
-const ASSISTANT_SHEET_WIDTH =
-  "data-[side=right]:w-[21.75rem] data-[side=right]:sm:max-w-[21.75rem]";
+const ASSISTANT_SHEET_WIDTH = "21.75rem";
 
 export interface PanelState {
   open: boolean;
@@ -428,18 +487,16 @@ const AssistantSheet = ({
   sheetFont?: CSSProperties;
   children: ReactNode;
 }) => (
-  <Sheet open={state.open} onOpenChange={state.onOpenChange}>
-    <SheetContent
-      side="right"
-      showCloseButton={false}
-      aria-describedby={undefined}
-      className={cn("p-0", ASSISTANT_SHEET_WIDTH)}
-      style={sheetFont}
-    >
-      <SheetTitle className="sr-only">Assistant</SheetTitle>
-      {children}
-    </SheetContent>
-  </Sheet>
+  <DsSheet
+    open={state.open}
+    onOpenChange={state.onOpenChange}
+    side="right"
+    title="Assistant"
+    width={ASSISTANT_SHEET_WIDTH}
+    style={sheetFont}
+  >
+    {children}
+  </DsSheet>
 );
 
 /** The stock Sidebar's content: the navigation, as a column or its rail */
@@ -718,7 +775,9 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
       <ResizablePanel id="stage" className="flex min-h-0 flex-col">
         <Outlet node={stageNode} className="flex min-h-0 flex-1 flex-col" />
       </ResizablePanel>
-      <ResizableHandle />
+      {/* The editor's line over the terminal: the design system's separator,
+          its muted border */}
+      <ResizableHandle className="bg-(--border-separator)" />
       <ResizablePanel
         id="console"
         panelRef={consoleRef}
@@ -799,7 +858,7 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
           </div>
         </ResizablePanel>
       )}
-      {filesShown && <ResizableHandle />}
+      {filesShown && <ResizableHandle className="bg-(--border-separator)" />}
       <ResizablePanel
         id="center"
         minSize={PANEL_SIZES.stage.min}
@@ -910,12 +969,21 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
           Flow draws the sync banner above the provider, so the Sidebar sits
           inside the provider instead, where the banner pushes it down rather
           than being covered by it. The frame is flush (design.md, "Frame
-          chrome (5.25)"): the container keeps its right line, the columns'
-          divider. Its fill is the page's colour, so it covers the window's
-          pattern as the prototype's navigation does. */}
+          chrome (5.25)"), and the container has no right line: the column
+          is set apart by its fill alone (design lead, 2 Dec). Its fill is the
+          page's colour, so it covers the window's pattern as the prototype's
+          navigation does. */}
             <Sidebar
               collapsible="icon"
-              className="absolute inset-y-0 left-0 h-auto border-border [&>[data-slot=sidebar-inner]]:bg-background"
+              // Docked, the column takes no fill of its own: the frame's
+              // ground (the design system's canvas) shows. Opened over a
+              // page, the overlay needs one, the old kit's background, which
+              // is the same colour
+              className={`absolute inset-y-0 left-0 h-auto group-data-[side=left]:border-r-0 ${
+                overlay
+                  ? "[&>[data-slot=sidebar-inner]]:bg-background"
+                  : "[&>[data-slot=sidebar-inner]]:bg-transparent!"
+              }`}
               // A pick in the overlay closes it. Bubble phase, so the pick's
               // own click (the pin's) runs before the close unmounts it. Only
               // a pick in the column itself: React bubbles a click in a menu or
@@ -942,12 +1010,7 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
               {!workInFrame ? (
                 // The column bar over Home (or over a page in Home's place),
                 // with no stage tabs or editor head, since no stage shows
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  {inPlace.bar}
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-                    {inPlace.content}
-                  </div>
-                </div>
+                <PageCard bar={inPlace.bar}>{inPlace.content}</PageCard>
               ) : (
                 <>
                   {/* Under a page the work stays laid out and mounted, out of
@@ -959,10 +1022,24 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
                         data-testid="tutorial-frame"
                         className="flex min-h-0 min-w-0 flex-1"
                       >
-                        {props.tutorial?.chat}
+                        {/* The chat and the stage as two cards, as a project's
+                      assistant and work area are */}
+                        <div
+                          data-ds
+                          data-slot="workspace-card"
+                          style={ASSISTANT_CARD_MARGIN}
+                          className="flex min-h-0 shrink-0 overflow-hidden bg-page shadow-elevation-1"
+                        >
+                          {props.tutorial?.chat}
+                        </div>
                         {/* The stage alone: the frame has no files column, the
                       workspace head holds the tree */}
-                        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                        <div
+                          data-ds
+                          data-slot="workspace-card"
+                          style={WORK_CARD_MARGIN}
+                          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-page shadow-elevation-1"
+                        >
                           {workGroup}
                         </div>
                       </div>
@@ -1024,19 +1101,31 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
                                 }
                               }}
                             >
-                              {assistant}
+                              {/* A card of its own, set off from the frame by a gap
+                                  and rounded corners; folded, it takes no width and
+                                  so no card */}
+                              <div
+                                data-ds
+                                data-slot="workspace-card"
+                                style={
+                                  props.assistantState.open
+                                    ? ASSISTANT_CARD_MARGIN
+                                    : undefined
+                                }
+                                className={cn(
+                                  "flex min-h-0 min-w-0 flex-1 flex-col",
+                                  props.assistantState.open &&
+                                    "overflow-hidden bg-page shadow-elevation-1"
+                                )}
+                              >
+                                {assistant}
+                              </div>
                             </ResizablePanel>
                           )}
                           {/* Hidden, the assistant takes no width and its handle would double
               the navigation's line; it stays a drag target, only unseen */}
                           {wide && (
-                            <ResizableHandle
-                              className={
-                                props.assistantState.open
-                                  ? undefined
-                                  : "bg-transparent"
-                              }
-                            />
+                            <ResizableHandle className="w-0 bg-transparent" />
                           )}
                           <ResizablePanel
                             id="work"
@@ -1046,13 +1135,22 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
                             {/* Over the files column and the stage both: the stage tabs,
                 then the editor head, the work's one bar. A `stageBar`, when a
                 caller gives one here, goes first; `LayoutShell` gives none */}
-                            {props.stageBar}
-                            {props.stageTabs}
-                            {props.workHead}
-                            {/* Hidden, the group holds only the
+                            <div
+                              data-ds
+                              data-slot="workspace-card"
+                              // Below `compact` the assistant is a Sheet, so the
+                              // work is the frame's one card, set off on every side
+                              style={wide ? WORK_CARD_MARGIN : PAGE_CARD_MARGIN}
+                              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-page shadow-elevation-1"
+                            >
+                              {props.stageBar}
+                              {props.stageTabs}
+                              {props.workHead}
+                              {/* Hidden, the group holds only the
                 stage and, like the horizontal group below `compact`, neither
                 takes nor saves its layout */}
-                            {workGroup}
+                              {workGroup}
+                            </div>
                           </ResizablePanel>
                         </ResizablePanelGroup>
                         {props.viewport !== "wide" && (
@@ -1079,10 +1177,9 @@ const BaseLayoutShell = (props: BaseLayoutShellProps) => {
                       data-testid="layout-cover"
                       className="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col bg-background"
                     >
-                      {screen.cover.bar}
-                      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+                      <PageCard bar={screen.cover.bar}>
                         {screen.cover.content}
-                      </div>
+                      </PageCard>
                     </div>
                   )}
                 </>

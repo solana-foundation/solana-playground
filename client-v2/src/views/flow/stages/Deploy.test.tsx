@@ -5,6 +5,7 @@ import {
   fireEvent,
   render as rtlRender,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
@@ -1425,9 +1426,7 @@ describe("Who pays on devnet", () => {
     });
     const action = screen.getByRole("button", { name: "Deploy to devnet" });
     return {
-      hasPlayMark: Boolean(
-        action.querySelector('[data-slot="brand-button-icon"]')
-      ),
+      action: action.textContent,
       line: screen.getByLabelText("Who pays").textContent,
     };
   };
@@ -1440,9 +1439,9 @@ describe("Who pays on devnet", () => {
   });
 
   describe("client-v2-deploy: Devnet with the flag on", () => {
-    it("draws the plain action, and Change after the payer", async () => {
+    it("names the network on the action, and ends the payer line in Change", async () => {
       expect(await drawStage({ flag: "true", isSignedIn: true })).toEqual({
-        hasPlayMark: false,
+        action: "Deploy to devnet",
         line: "Free, paid by Kora · Change",
       });
     });
@@ -1450,22 +1449,22 @@ describe("Who pays on devnet", () => {
 
   describe("client-v2-deploy: Signed out on devnet", () => {
     it("names the Playground wallet, then Change", async () => {
-      const { hasPlayMark, line } = await drawStage({
+      const { action, line } = await drawStage({
         flag: "true",
         isSignedIn: false,
       });
-      expect(hasPlayMark).toBe(false);
+      expect(action).toBe("Deploy to devnet");
       expect(line).toMatch(/^From .*Playground wallet.* · Change$/);
     });
   });
 
   describe("client-v2-deploy: Flag off", () => {
-    it("keeps the play mark and offers no Change", async () => {
-      const { hasPlayMark, line } = await drawStage({
+    it("names the wallet and offers no Change", async () => {
+      const { action, line } = await drawStage({
         flag: "",
         isSignedIn: true,
       });
-      expect(hasPlayMark).toBe(true);
+      expect(action).toBe("Deploy to devnet");
       expect(line).toMatch(/^From .*Playground wallet/);
       expect(line).not.toContain("Change");
     });
@@ -1492,7 +1491,7 @@ describe("Who pays on devnet", () => {
         })
       );
 
-      expect(screen.queryByRole("menu")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       expect(screen.getByLabelText("Who pays").textContent).toMatch(
         /^From .*Playground wallet/
       );

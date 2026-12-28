@@ -442,24 +442,24 @@ still wait out the rate limit before the next round.
 - **WHEN** the cluster refuses a buffer write and later in the same round the RPC rate-limits another
 - **THEN** the terminal prints the refusal line only, and the next round starts after the rate-limit wait
 
-### Requirement: The deploy action is plain on the Kora path
+### Requirement: The payer line offers Change on the Kora path
 
-While the Kora path is offered (`client-v2-kora-deploy`), the stage's deploy action SHALL read "Deploy to devnet" ("Redeploy to devnet" for an existing program) with no play mark and no pill, and the who-pays line under it SHALL end in a "Change" link (`aria-label="Change who pays"`). Elsewhere the action and the line SHALL stay as they are.
+While the Kora path is offered (`client-v2-kora-deploy`), the stage's deploy action SHALL read "Deploy to devnet" ("Redeploy to devnet" for an existing program), and the who-pays line under it SHALL end in a "Change" link (`aria-label="Change who pays"`). Elsewhere the action and the line SHALL stay as they are.
 
 #### Scenario: Devnet with the flag on
 
 - **WHEN** a signed-in user opens the built Deploy stage on devnet in a build with the flag on
-- **THEN** the action reads "Deploy to devnet" with no play mark, and the line under it reads "Free, paid by Kora · Change"
+- **THEN** the action reads "Deploy to devnet", and the line under it reads "Free, paid by Kora · Change"
 
 #### Scenario: Signed out on devnet
 
 - **WHEN** a signed-out user opens the built Deploy stage on devnet in a build with the flag on
-- **THEN** the action reads "Deploy to devnet" with no play mark, and the line under it names the Playground wallet as in "The stage names who pays", followed by " · Change"
+- **THEN** the action reads "Deploy to devnet", and the line under it names the Playground wallet as in "The stage names who pays", followed by " · Change"
 
 #### Scenario: Flag off
 
 - **WHEN** the same stage opens in a build without the flag
-- **THEN** the action keeps its play mark and the line has no "Change"
+- **THEN** the action reads "Deploy to devnet", and the line names the wallet and has no "Change"
 
 ### Requirement: Change lists both ways
 

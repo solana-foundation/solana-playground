@@ -1,14 +1,13 @@
-import { InfoIcon } from "lucide-react";
+import { RiInformationFill } from "@remixicon/react";
+import { Alert } from "@solana/ui/alert";
 import { type ReactNode, useState } from "react";
-import styled, { css } from "styled-components";
 
+import { AsyncButton } from "@/shared/ds/async-button";
+import { ValidatedField } from "@/shared/ds/validated-input";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 import { PgWallet, PgWeb3 } from "../../../utils";
-import Input from "../../Input";
 import { useBusyPanels, useDraftKey } from "../hooks";
 import { SaveKeyPanel } from "./SaveKeyPanel";
 
@@ -24,7 +23,8 @@ const LocalAdd = () => {
       {(name) => (
         <AsyncButton
           type="button"
-          variant="outline"
+          variant="tertiary"
+          className="mt-xs w-fit"
           onClick={() => PgWallet.export({ name, keypair })}
           onError={reportButtonFailure("save the keypair")}
         >
@@ -61,7 +61,7 @@ const KeyOriginAdd = () => {
             }
             onError={setError}
             onBusy={onBusy}
-            className="mt-2"
+            className="mt-xs"
           />
           {error && <Desc>{error}</Desc>}
         </>
@@ -89,7 +89,7 @@ const AddBody = ({
   const [error, setError] = useState("");
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="wallet-add"
       title
       buttonProps={{
@@ -99,64 +99,35 @@ const AddBody = ({
         isHeld,
       }}
     >
-      <MainContent>
-        <MainText>Are you sure you want to create a new wallet?</MainText>
+      <div className="flex flex-col">
+        <p className="type-body-sm-strong">
+          Are you sure you want to create a new wallet?
+        </p>
         <Desc>This will create a brand new keypair.</Desc>
 
-        <InputWrapper>
-          <InputLabel>Account name</InputLabel>
-          <Input
-            value={name}
-            onChange={(ev) => setName(ev.target.value)}
-            validator={PgWallet.validateAccountName}
-            error={error}
-            setError={setError}
-          />
-        </InputWrapper>
+        <ValidatedField
+          label="Account name"
+          className="mt-md"
+          value={name}
+          onChange={(ev) => setName(ev.target.value)}
+          validator={PgWallet.validateAccountName}
+          error={error}
+          setError={setError}
+        />
 
-        <Callout variant="info" className="mt-4">
-          <InfoIcon />
-          <CalloutDescription>
+        <Alert.Root tone="info" className="mt-lg">
+          <RiInformationFill aria-hidden />
+          <Alert.Description className="type-body-sm">
             Saving the keypair will allow you to recover the wallet.
-          </CalloutDescription>
-        </Callout>
+          </Alert.Description>
+        </Alert.Root>
         {children(name)}
-      </MainContent>
-    </ModalFrame>
+      </div>
+    </DsModalFrame>
   );
 };
 
-const MainContent = styled.div`
-  display: flex;
-  flex-direction: column;
-  padding: 0 1rem;
-
-  & > a {
-    margin-top: 1rem;
-  }
-
-  & > button {
-    margin-top: 0.5rem;
-    width: fit-content;
-  }
-`;
-const MainText = styled.span`
-  font-weight: bold;
-`;
-
-const Desc = styled.span`
-  ${({ theme }) => css`
-    font-size: ${theme.font.code.size.small};
-    color: ${theme.colors.default.textSecondary};
-    margin-top: 0.5rem;
-  `}
-`;
-
-const InputWrapper = styled.div`
-  margin-top: 0.75rem;
-`;
-
-const InputLabel = styled.div`
-  margin-bottom: 0.25rem;
-  font-weight: bold;
-`;
+/** A quiet line under the question, or what the key page said */
+const Desc = ({ children }: { children: string }) => (
+  <p className="mt-xs type-body-xs text-subtle">{children}</p>
+);

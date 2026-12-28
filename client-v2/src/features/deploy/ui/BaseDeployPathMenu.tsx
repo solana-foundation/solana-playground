@@ -1,14 +1,8 @@
+import { Link } from "@solana/ui/link";
+import { Menu } from "@solana/ui/menu";
+
 import type { DeployPath } from "@/entities/deploy-run";
 import { isDeployPath } from "@/entities/deploy-run";
-import { Button } from "@/shared/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
-import { MenuItemDescription, MenuItemText } from "@/shared/ui/menu-extras";
 
 import { CLOSES_RULE } from "../model/closes";
 import type { AuthorityHolder } from "../model/path";
@@ -73,42 +67,44 @@ const PATHS: readonly DeployPath[] = ["kora", "own_sol"];
  * out is disabled and says why.
  */
 const BaseDeployPathMenu = (p: BaseDeployPathMenuProps) => (
-  <DropdownMenu onOpenChange={(open) => open && p.onOpen()}>
-    <DropdownMenuTrigger asChild>
-      <Button
-        variant="link"
-        size="xs"
-        aria-label="Change who pays"
-        className="h-auto border-0 px-0 py-0 align-baseline text-[length:inherit] leading-[inherit] text-foreground"
-      >
-        Change
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" className="w-80">
-      <DropdownMenuRadioGroup
-        value={p.path}
-        onValueChange={(value) => {
-          if (isDeployPath(value)) p.onPick(value);
-        }}
-      >
-        {PATHS.map((path) => (
-          <DropdownMenuRadioItem
-            key={path}
-            value={path}
-            disabled={p.locked?.path === path}
-            className="items-start py-2"
+  <Menu.Root onOpenChange={(open) => open && p.onOpen()}>
+    <Menu.Trigger
+      render={
+        <Link render={<button type="button" />} aria-label="Change who pays">
+          Change
+        </Link>
+      }
+    />
+    <Menu.Portal>
+      <Menu.Positioner align="start">
+        <Menu.Popup className="w-80 max-w-[calc(100vw-2rem)]">
+          <Menu.RadioGroup
+            value={p.path}
+            onValueChange={(value) => {
+              if (isDeployPath(value)) p.onPick(value);
+            }}
           >
-            <MenuItemText>
-              <span className="font-act">{labelOf(p.redeploy, path)}</span>
-              <MenuItemDescription className="line-clamp-none">
-                {descriptionOf(p, path)}
-              </MenuItemDescription>
-            </MenuItemText>
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-    </DropdownMenuContent>
-  </DropdownMenu>
+            {PATHS.map((path) => (
+              <Menu.RadioItem
+                key={path}
+                value={path}
+                disabled={p.locked?.path === path}
+                closeOnClick
+              >
+                <Menu.RadioItemIndicator />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span>{labelOf(p.redeploy, path)}</span>
+                  <span className="type-body-xs text-subtle">
+                    {descriptionOf(p, path)}
+                  </span>
+                </span>
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>
 );
 
 export default BaseDeployPathMenu;

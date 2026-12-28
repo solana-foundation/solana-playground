@@ -9,7 +9,6 @@ import {
 } from "@/features/auth";
 import { useDraft } from "@/shared/lib/draft";
 import { createLogger } from "@/shared/lib/logger";
-import { Callout, CalloutDescription } from "@/shared/ui/callout";
 
 import { PgExplorer } from "../../../utils/explorer/explorer";
 import { PgProgramInfo } from "../../../utils/program-info";
@@ -36,6 +35,7 @@ import {
 } from "./BaseAssistantComposer";
 import { BaseEffortMenu } from "./BaseEffortMenu";
 import { BaseModelMenu } from "./BaseModelMenu";
+import { Notice } from "./Notice";
 
 const log = createLogger("assistant:composer");
 
@@ -288,7 +288,7 @@ export function AssistantComposer({
     ) : null;
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 px-3 pt-2 pb-3">
+    <div className="flex shrink-0 flex-col gap-xs px-md pt-xs pb-md">
       {off && (
         <BaseAiOffRow
           reason={off}
@@ -304,12 +304,10 @@ export function AssistantComposer({
       {!off && turn.promptWaiting && (
         // With no default at all the off row says it; this is the wait for a
         // thread's own key, or for the deployment's answer
-        <Callout variant="info" role="status">
-          <CalloutDescription>
-            Connect a backend, or sign in for the default one, to send this to
-            the assistant. Your prompt is waiting in the composer.
-          </CalloutDescription>
-        </Callout>
+        <Notice tone="info" role="status">
+          Connect a backend, or sign in for the default one, to send this to the
+          assistant. Your prompt is waiting in the composer.
+        </Notice>
       )}
       <BaseAssistantComposer
         chips={contextChips(contextFiles)}

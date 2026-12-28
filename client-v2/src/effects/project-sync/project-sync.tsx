@@ -25,6 +25,14 @@ import type { Disposable } from "../../utils/types";
 /** Long enough that typing is one upload, short enough to survive a crash */
 const DEBOUNCE_MS = 3000;
 
+/**
+ * The waits before an upload that did not get through (`unsent`) is tried
+ * again: then every two minutes until it lands, the project is left or the tab
+ * goes to the background. Without them the edit waited for the next keystroke,
+ * switch or reload (SOLANA-PLAYGROUND-53).
+ */
+const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
+
 const isVisible = () =>
   typeof document === "undefined" || document.visibilityState === "visible";
 
@@ -52,11 +60,69 @@ const isVisible = () =>
 export const projectSync = (): Disposable => {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  /**
+   * An upload that did not get through (`unsent`), owed until one lands. Only
+   * the open project's: a switch hands the one left to reconcile, which finds
+   * its mark dirty. `epoch` moves on a switch and on dispose, so a push still
+   * in flight across either does not take up a debt that is not its own.
+   */
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let owed = false;
+  let attempts = 0;
+  let epoch = 0;
+  let disposed = false;
+  /** The project the effect last saw open; a switch to it again is a re-open */
+  let openId = PgExplorer.currentWorkspaceId;
+  const clearRetry = () => {
+    if (retry) clearTimeout(retry);
+    retry = undefined;
+  };
+  const forgetRetry = () => {
+    clearRetry();
+    owed = false;
+    attempts = 0;
+  };
+  /**
+   * The next attempt, later each time. Not from a tab in the background,
+   * which leaves uploads to the tab in front and tries again on coming back.
+   */
+  const scheduleRetry = () => {
+    clearRetry();
+    if (disposed || !isVisible()) return;
+    const delay =
+      RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length - 1)];
+    attempts++;
+    retry = setTimeout(() => {
+      retry = undefined;
+      void push();
+    }, delay);
+  };
+
   const push = async () => {
-    const result = await PgProjectSync.pushCurrent();
+    // Whatever was owed goes up with this one
+    clearRetry();
+    const started = epoch;
+    let result: Awaited<ReturnType<typeof PgProjectSync.pushCurrent>>;
+    try {
+      result = await PgProjectSync.pushCurrent();
+    } catch (e) {
+      // Thrown before any request (the lock, the store): ours, and asking
+      // again on a timer would only report it again. The mark stays dirty.
+      report("push current project", e);
+      if (started === epoch) forgetRetry();
+      return "skipped";
+    }
+    // Pushed for a project since left, or by an effect since disposed
+    if (started !== epoch) return result;
     // The mark now says what the server took, so the next edit has something
     // new to record
     if (result === "ok") flagged = false;
+    if (result === "unsent") {
+      owed = true;
+      scheduleRetry();
+    } else {
+      forgetRetry();
+    }
     return result;
   };
 
@@ -87,6 +153,10 @@ export const projectSync = (): Disposable => {
 
   const scheduleOnly = () => {
     if (timer) clearTimeout(timer);
+    // A new edit is an upload of its own, and a failure of that one waits
+    // from the start again
+    clearRetry();
+    attempts = 0;
     // A hidden tab records the change and leaves it there. Whatever is visible
     // owns the upload, and this tab reconciles before it pushes again.
     if (!isVisible()) return;
@@ -201,6 +271,15 @@ export const projectSync = (): Disposable => {
     PgExplorer.onDidSwitchWorkspace(() => {
       isLastViewTemporary = PgExplorer.isTemporary;
       flush();
+      // A merge or adoption re-opens the project it rewrote (`_catchUp`):
+      // that upload is still this project's, and still owed if it did not
+      // get through
+      const id = PgExplorer.currentWorkspaceId;
+      if (id !== openId) {
+        openId = id;
+        epoch++;
+        forgetRetry();
+      }
       // A different project, so whatever was flagged was the last one's
       flagged = false;
       void shadow();
@@ -390,8 +469,18 @@ export const projectSync = (): Disposable => {
   );
 
   const onVisibilityChange = () => {
-    if (!isVisible()) return flush();
+    if (!isVisible()) {
+      clearRetry();
+      return flush();
+    }
     refresh("focus");
+    // Waits behind the pass on the push gate
+    if (owed) void push();
+  };
+
+  // The likeliest moment for an owed upload to land
+  const onOnline = () => {
+    if (owed && isVisible()) void push();
   };
 
   // The project already on screen. `<Effects />` mounts after a delay, by
@@ -406,13 +495,18 @@ export const projectSync = (): Disposable => {
   // the `hidden` transition above covers an ordinary tab close -- at which
   // point the document is still alive and a normal fetch completes.
   window.addEventListener("pagehide", flush);
+  window.addEventListener("online", onOnline);
 
   return {
     dispose: () => {
       if (timer) clearTimeout(timer);
+      disposed = true;
+      epoch++;
+      clearRetry();
       for (const sub of subscriptions) sub.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", onOnline);
     },
   };
 };

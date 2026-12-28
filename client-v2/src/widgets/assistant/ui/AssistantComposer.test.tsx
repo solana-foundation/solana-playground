@@ -183,7 +183,7 @@ afterEach(() => {
  * submenu closes it first
  */
 const openAddFile = async (user: ReturnType<typeof userEvent.setup>) => {
-  screen.getByRole("menuitem", { name: "Add a file" }).focus();
+  (await screen.findByRole("menuitem", { name: "Add a file" })).focus();
   await user.keyboard("{ArrowRight}");
 };
 
@@ -192,7 +192,7 @@ const pickFile = async (
   user: ReturnType<typeof userEvent.setup>,
   path: string
 ) => {
-  screen.getByRole("menuitem", { name: path }).focus();
+  (await screen.findByRole("menuitem", { name: path })).focus();
   await user.keyboard("{Enter}");
 };
 
@@ -306,7 +306,7 @@ describe("AssistantComposer, the + menu", () => {
     render(<Harness />);
     const user = await openMenu(/Add context/);
     await user.click(
-      screen.getByRole("menuitem", { name: /Sources and tools/ })
+      await screen.findByRole("menuitem", { name: /Sources and tools/ })
     );
     expect(openSources).toHaveBeenCalledTimes(1);
   });
@@ -323,7 +323,9 @@ describe("AssistantComposer, connected", () => {
   it("tunes to another model of the connected backend and keeps the thread", async () => {
     render(<Harness />);
     const user = await openMenu(/Opus 5.5/);
-    await user.click(screen.getByRole("menuitemradio", { name: /Sonnet 5.5/ }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: /Sonnet 5.5/ })
+    );
 
     expect(PgAssistant.items.length).toBe(1);
     expect(PgAssistant.connection?.settings?.model).toBe("claude-sonnet-5-5");
@@ -335,9 +337,9 @@ describe("AssistantComposer, connected", () => {
   it("opens Connect a model on the backend of the model picked, not connected", async () => {
     render(<Harness />);
     const user = await openMenu(/Opus 5.5/);
-    const other = screen
-      .getAllByRole("menuitemradio")
-      .find((item) => /Gemini/.test(item.textContent ?? ""));
+    const other = (await screen.findAllByRole("menuitemradio")).find((item) =>
+      /Gemini/.test(item.textContent ?? "")
+    );
     await user.click(requireFor("the Gemini menu item")(other));
 
     expect(openConnect).toHaveBeenCalledTimes(1);
@@ -360,7 +362,7 @@ describe("AssistantComposer, connected", () => {
     render(<Harness />);
     const user = await openMenu(/Opus 5.5/);
     await user.click(
-      screen.getByRole("menuitemradio", { name: /GLM 5.3 Flash/ })
+      await screen.findByRole("menuitemradio", { name: /GLM 5.3 Flash/ })
     );
 
     expect(PgAssistant.connection?.id).toBe("default");
@@ -375,7 +377,7 @@ describe("AssistantComposer, connected", () => {
     render(<Harness />);
     const user = await openMenu(/Opus 5.5/);
     await user.click(
-      screen.getByRole("menuitemradio", { name: /GLM 5.3 Flash/ })
+      await screen.findByRole("menuitemradio", { name: /GLM 5.3 Flash/ })
     );
 
     expect(PgAssistant.connection?.id).toBe("anthropic");
@@ -387,7 +389,9 @@ describe("AssistantComposer, connected", () => {
   it("tracks nothing when the effort picked is the one set", async () => {
     render(<Harness />);
     const user = await openMenu(/Medium/);
-    await user.click(screen.getByRole("menuitemradio", { name: "Medium" }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "Medium" })
+    );
 
     expect(tracked()).toEqual([]);
     expect(PgAssistant.connection).toEqual(anthropic);
@@ -396,7 +400,9 @@ describe("AssistantComposer, connected", () => {
   it("tunes to another effort and tracks it", async () => {
     render(<Harness />);
     const user = await openMenu(/Medium/);
-    await user.click(screen.getByRole("menuitemradio", { name: "High" }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "High" })
+    );
 
     expect(PgAssistant.connection?.settings).toEqual({
       model: "claude-opus-5-5",
@@ -412,7 +418,9 @@ describe("AssistantComposer, connected", () => {
     const tune = vi.spyOn(PgAssistant, "tune");
     render(<Harness />);
     const user = await openMenu(/Medium/);
-    await user.click(screen.getByRole("menuitemradio", { name: "High" }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "High" })
+    );
 
     expect(tune).not.toHaveBeenCalled();
     expect(tracked()).toEqual([]);
@@ -432,7 +440,9 @@ describe("AssistantComposer, connected", () => {
     try {
       render(<Harness />);
       const user = await openMenu(/Medium/);
-      await user.click(screen.getByRole("menuitemradio", { name: "High" }));
+      await user.click(
+        await screen.findByRole("menuitemradio", { name: "High" })
+      );
     } finally {
       window.removeEventListener("error", swallow);
     }
@@ -451,7 +461,9 @@ describe("AssistantComposer, re-picking and busy", () => {
     const tune = vi.spyOn(PgAssistant, "tune");
     render(<Harness />);
     const user = await openMenu(/Opus 5.5/);
-    await user.click(screen.getByRole("menuitemradio", { name: /Opus 5.5/ }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: /Opus 5.5/ })
+    );
 
     expect(tune).not.toHaveBeenCalled();
     expect(tracked()).toEqual([]);
@@ -471,7 +483,7 @@ describe("AssistantComposer, re-picking and busy", () => {
     render(<Harness />);
     const user = await openMenu(/GLM 5.3 Flash/);
     await user.click(
-      screen.getByRole("menuitemradio", { name: /GLM 5.3 Flash/ })
+      await screen.findByRole("menuitemradio", { name: /GLM 5.3 Flash/ })
     );
 
     expect(connect).not.toHaveBeenCalled();
@@ -613,8 +625,8 @@ describe("AssistantComposer, nothing connected", () => {
     act(() => PgAssistant.requestPrompt("Explain this error"));
 
     const hint = await screen.findByRole("status");
-    expect(hint.getAttribute("data-slot")).toBe("callout");
-    expect(hint.getAttribute("data-variant")).toBe("info");
+    // The DS alert's info tone
+    expect(hint.className).toContain("bg-info-muted");
     expect(hint.textContent).toBe(
       "Connect a backend, or sign in for the default one, to send this to the assistant. Your prompt is waiting in the composer."
     );
@@ -670,7 +682,7 @@ describe("AssistantComposer, the off row", () => {
 
   it("titles each reason over its line", async () => {
     const titleOf = () =>
-      row()?.querySelector('[data-slot="callout-title"]')?.textContent;
+      row()?.querySelector('[data-slot="alert-title"]')?.textContent;
     backend = { state: "absent" };
     const { unmount } = render(<Harness />);
     expect(titleOf()).toBe("The assistant has no model");

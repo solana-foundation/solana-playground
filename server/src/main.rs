@@ -12,7 +12,11 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use solpg_server::log::{self, error, info};
+use solpg_server::{
+    isolation,
+    log::{self, error, info},
+    program::Builder,
+};
 use tokio::net::TcpListener;
 
 use self::{config::Config, middlewares::*, routes::*};
@@ -33,6 +37,7 @@ fn app(config: Config) -> Router {
             post(build).with_state(BuildState::new(
                 config.build_concurrency,
                 config.build_queue,
+                config.builder,
             )),
         )
         .route("/deploy/{uuid}", get(deploy))
@@ -107,6 +112,10 @@ async fn main() -> Result<()> {
     #[cfg_attr(not(feature = "unstable"), allow(unused_mut))]
     let mut config = Config::from_env()?;
     log::init(config.verbose);
+
+    // Before anything is built: a build must not read the keys in this process's environment
+    isolation::hide_from_builds()?;
+    isolation::close_new_files();
     info!("Config loaded: {config:#?}");
 
     // Before `setup`, so a server that would refuse builds no image
@@ -135,6 +144,25 @@ async fn main() -> Result<()> {
             "Neither PG_API_KEYS nor PG_API_KEY is set: build, deploy and unstable routes are open"
         ),
     }
+    // Fatal both ways: a server whose builds could read its files must not start, so a broken image,
+    // or an environment that lost `PG_BUILD_USER`, fails its deploy instead of serving them
+    match &config.builder {
+        Builder::User(user) => {
+            let home = isolation::close_home(&std::env::current_dir()?)?;
+            config
+                .builder
+                .check(config.build_concurrency, &home)
+                .map_err(|e| anyhow!("Builds cannot run safely as {user}: {e}"))?;
+            info!("Builds run as {user}-<slot>, which cannot read the server's files nor each other's");
+        }
+        Builder::Server => {
+            return Err(anyhow!(
+                "PG_BUILD_USER is not set: builds would run as the server's own user and could \
+                 read the server's files, so the server does not start"
+            ))
+        }
+    }
+
     let port = config.port;
     let app = app(config);
 

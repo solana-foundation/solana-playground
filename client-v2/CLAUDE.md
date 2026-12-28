@@ -80,6 +80,12 @@ boundary check ignores them, both what they import and what imports them.
 
 ## Components
 
+**The Solana design system (`@solana/ui`) is replacing the kit below, one
+area at a time.** An area on it opts in with `data-ds`, and inside it the
+design system's components, tokens and Remix icons apply as its docs say;
+[`docs/design-system.md`](docs/design-system.md) says how. The rest of this
+section is about the old kit, which the areas not moved yet keep.
+
 **Install before you build.** When the design system has a component, install
 it into `shared/ui`. Do not rewrite it.
 
@@ -234,7 +240,8 @@ done is archived, without `tasks.md`, so `openspec/specs/` carries its
 requirements; no change stays open as a standing record, however wide its
 scope. An archived change under `changes/archive/<date>-<name>/` is a record,
 not work: never apply, tick or edit one, and read its `proposal.md` and
-`design.md` for the reasoning behind code it introduced.
+`design.md` for the reasoning behind code it introduced. One that is not in the
+folder is in git history: `git log --diff-filter=D --name-only -- openspec/changes/archive`.
 
 **Where the superpowers skills write.** Their default locations
 (`docs/superpowers/specs/`, `docs/superpowers/plans/`) are not used in this

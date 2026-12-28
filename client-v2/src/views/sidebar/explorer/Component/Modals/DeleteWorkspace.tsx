@@ -1,7 +1,7 @@
 import type { FC } from "react";
 
 import { PgSession } from "@/features/auth";
-import { ModalFrame } from "@/widgets/overlays";
+import { DsModalFrame } from "@/widgets/overlays";
 
 import { useRenderOnChange } from "../../../../../hooks/useRenderOnChange";
 import { PgExplorer } from "../../../../../utils";
@@ -27,7 +27,7 @@ export const DeleteWorkspace: FC<
   const signedIn = PgSession.get() !== undefined;
 
   return (
-    <ModalFrame
+    <DsModalFrame
       name="delete-workspace"
       title={`Delete ${workspaceName}?`}
       openFocus="cancel"
@@ -37,7 +37,7 @@ export const DeleteWorkspace: FC<
         onSubmit: () => PgExplorer.deleteWorkspace(workspaceName),
       }}
     >
-      <div className="flex flex-col gap-2 text-control font-read text-muted-foreground">
+      <div className="flex flex-col gap-xs type-body-sm text-subtle">
         <p>
           Its files, its program keypair and its assistant chat are deleted from
           this browser.
@@ -49,6 +49,6 @@ export const DeleteWorkspace: FC<
           <p>It's also deleted from your account and your other devices.</p>
         )}
       </div>
-    </ModalFrame>
+    </DsModalFrame>
   );
 };

@@ -18,7 +18,7 @@ vi.mock("../../../utils", () => ({
 
 // The frame is the overlay system's; what is under test is the body.
 vi.mock("@/widgets/overlays", () => ({
-  ModalFrame: ({ children }: { children: React.ReactNode }) => (
+  DsModalFrame: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
   useModalId: () => "localnet",

@@ -141,7 +141,9 @@ describe("BaseStageNotice", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     const busy = screen.getByRole("button", { name: /Trying…/ });
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    // The DS button stays focusable while it waits: unavailable to a
+    // press, not taken out of the tab order
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
     await act(async () => finish());
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(setToast).not.toHaveBeenCalled();

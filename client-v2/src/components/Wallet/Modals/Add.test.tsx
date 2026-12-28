@@ -47,7 +47,7 @@ vi.mock("../KeyPanel", () => ({
 
 vi.mock("@/widgets/overlays", () => ({
   useBlockDismiss: () => () => () => {},
-  ModalFrame: ({
+  DsModalFrame: ({
     children,
     buttonProps,
   }: {
@@ -146,12 +146,12 @@ describe("wallet Add under the key-origin provider", () => {
 
     const placeholder = screen.getByRole("button", { name: "Save keypair" });
     expect(placeholder.hasAttribute("disabled")).toBe(true);
-    expect(placeholder.className).toContain("mt-2");
+    expect(placeholder.className).toContain("mt-xs");
     made(MADE);
     const panel = await screen.findByRole("button", {
       name: "Save keypair (panel)",
     });
-    expect(panel.className).toContain("mt-2");
+    expect(panel.className).toContain("mt-xs");
   });
 
   it("says the key storage did not load when making the key throws at once", async () => {

@@ -601,9 +601,9 @@ export const projectRow = (page: Page, name: string) =>
 
 /** The open project's row (`aria-current="page"`) in the navigation's list */
 export const currentProject = (page: Page) =>
-  page.locator(
-    '[data-sidebar="group"] [data-sidebar="menu-button"][aria-current="page"]'
-  );
+  page
+    .getByRole("group", { name: "Projects" })
+    .locator('[data-sidebar="menu-button"][aria-current="page"]');
 
 /** Opens a project's menu in the navigation's list and returns it */
 export const projectMenu = async (page: Page, name: string) => {
@@ -778,6 +778,17 @@ export const replaceFile =
     await expect(lines).toContainText(last.trim());
     await page.waitForTimeout(1000);
   };
+
+/** The editor's text for the open file, off its model (dev-only hook) */
+export const openText = (page: Page) =>
+  page.evaluate(
+    async () =>
+      (await (
+        window as unknown as {
+          __pgWorkspace?: { openText: () => Promise<string | null> };
+        }
+      ).__pgWorkspace?.openText()) ?? null
+  );
 
 /** The terminal's rows in view */
 export const terminalRows = (page: Page) => page.locator(".xterm-rows").first();

@@ -1,5 +1,6 @@
+import { Button } from "@solana/ui/button";
+
 import type { Proposal } from "@/features/tutorial-conversation";
-import { Button } from "@/shared/ui/button";
 import {
   Diff,
   DiffContent,
@@ -8,7 +9,7 @@ import {
   DiffLine,
   DiffStat,
   DiffTitle,
-} from "@/shared/ui/diff";
+} from "@/shared/ds/diff";
 
 export interface BaseApplyCardProps {
   proposal: Proposal;
@@ -34,7 +35,7 @@ const SETTLED: Record<"applied" | "kept", string> = {
 };
 
 /**
- * A change the live assistant proposed: the line's diff and two outline
+ * A change the live assistant proposed: the line's diff and two tertiary
  * buttons, "Apply to <file>" and "Keep it". It never applies by itself
  * (spec "One composer; free questions go to the live assistant"). An Apply
  * that did not land leaves the card open and says why: the line changed
@@ -56,23 +57,23 @@ const BaseApplyCard = ({ proposal, onApply, onKeep }: BaseApplyCardProps) => {
       </DiffContent>
       <DiffFooter>
         {proposal.state === "open" ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-xs">
             {proposal.applyFailed && (
-              <p role="status" className="text-caption text-error">
+              <p role="status" className="type-body-xs text-danger">
                 {FAILED[proposal.applyFailed]}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={onApply}>
+            <div className="flex flex-wrap gap-2xs">
+              <Button variant="tertiary" size="sm" onClick={onApply}>
                 Apply to {file}
               </Button>
-              <Button variant="outline" size="sm" onClick={onKeep}>
+              <Button variant="tertiary" size="sm" onClick={onKeep}>
                 Keep it
               </Button>
             </div>
           </div>
         ) : (
-          <p className="text-caption text-subtle">{SETTLED[proposal.state]}</p>
+          <p className="type-body-xs text-subtle">{SETTLED[proposal.state]}</p>
         )}
       </DiffFooter>
     </Diff>

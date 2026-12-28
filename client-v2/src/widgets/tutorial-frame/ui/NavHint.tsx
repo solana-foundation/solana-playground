@@ -19,7 +19,7 @@ interface NavHintProps {
 /**
  * The one-time line beside the folded mark (the prototype's `NavHint`): on
  * the first fold only, for 6 s or until a pointer down or a key. In the
- * tooltip's look, one line, and clicks go through it. The prototype's line
+ * tooltip's look (the design system's), one line, and clicks go through it. The prototype's line
  * carries no ⌘B, so neither does this one.
  */
 const NavHint = ({ folded }: NavHintProps) => {
@@ -56,9 +56,10 @@ const NavHint = ({ folded }: NavHintProps) => {
   if (hint !== "shown" && hint !== "leaving") return null;
   return (
     <div
+      data-ds
       role="status"
       data-leaving={hint === "leaving" || undefined}
-      className="pointer-events-none absolute top-[7px] left-[3.75rem] z-50 flex h-[1.875rem] items-center rounded-md border border-border bg-popover px-3 text-xs whitespace-nowrap text-muted-foreground shadow-md transition-opacity duration-[120ms] data-[leaving]:opacity-0 motion-reduce:transition-none"
+      className="pointer-events-none absolute top-[7px] left-[3.75rem] z-50 flex h-[1.875rem] items-center rounded-item bg-inverse px-xs type-body-xs whitespace-nowrap text-inverse-strong shadow-elevation-3 transition-opacity data-[leaving]:opacity-0 motion-reduce:transition-none"
     >
       {NAV_HINT_TEXT}
     </div>

@@ -28,7 +28,7 @@ type HomeEvents = {
   home_shown: { via: HomeVia };
   /** The work took over from Home, and how (`HomeLeaveVia`) */
   home_left: { via: HomeLeaveVia };
-  /** A user opened one of Home's tiles */
+  /** A user opened one of Home's tiles, or "See all" beside Tutorials (`tutorials`) */
   home_tile_opened: { tile: HomeTile };
   /** A user opened a tutorial from Home's cards */
   home_tutorial_opened: NoParams;

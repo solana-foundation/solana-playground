@@ -118,10 +118,9 @@ New project SHALL be a page like Tutorials and Programs, under a column bar
 named "New project", that holds the line "Start clean, open a real program,
 or learn through a tutorial. Everything stays in this browser until you
 deploy.", then a "New project" button that opens the New project dialog,
-then Import from GitHub, then Tutorials and Programs as one choice with a
-count each beside a search field, then the chosen list's cards as the pages
-draw them. The page SHALL NOT hold a Framework row. The Tutorials
-list and its count SHALL hold only the start ladder's tutorials (Hello
+then Import from GitHub, then Tutorials and Programs as two
+tabs beside a search field, then the chosen list as rows. The page SHALL NOT hold a Framework row. The Tutorials
+list SHALL hold only the start ladder's tutorials (Hello
 Anchor, Lumberjack and Zero Copy, as the Tutorials page and Home list them);
 every other registered tutorial keeps its link. No dialog named
 "What do you want to build?" SHALL exist. The `/new` route, the empty
@@ -130,8 +129,7 @@ project tile SHALL open the page, and no dialog. A
 project made in the dialog SHALL close the page; opening a card SHALL open
 its tutorial or import its program and close the page, and a failure SHALL
 stay on its card. On a phone every card, here and on the other pages, SHALL
-be one target. A tutorial card SHALL end in its corner square, and a program
-card SHALL end in a chevron.
+be one target.
 
 #### Scenario: Starting an Anchor project from New project
 
@@ -144,7 +142,7 @@ card SHALL end in a chevron.
 
 - **WHEN** a user opens New project while Hello Solana and Hello Seahorse are
   registered beside Hello Anchor, Lumberjack and Zero Copy
-- **THEN** the Tutorials count reads 3 and the cards are Hello Anchor,
+- **THEN** the Tutorials tab is selected and its three rows are Hello Anchor,
   Lumberjack and Zero Copy
 
 #### Scenario: Opening a program from New project
@@ -162,8 +160,7 @@ card SHALL end in a chevron.
 
 - **WHEN** a user on a 390 px wide screen opens New project
 - **THEN** the work page shows "New project" in its bar, with no sideways
-  scroll, each tutorial card ends in its corner square, and each program
-  card ends in a chevron
+  scroll, and each row is one target
 
 ### Requirement: A start with no project opens on Home
 
@@ -171,10 +168,10 @@ A page load on `/` with no project SHALL show Home in place of the
 assistant and the work, with the navigation beside it (on a phone, its menu
 page), and SHALL NOT open the New project page. Home SHALL hold the question "Where
 should we begin?" and a composer that opens the assistant. In the desktop and
-tablet layouts it SHALL hold three tiles, New project, Follow a tutorial and
-Open a program, and four tutorial cards; the three tiles SHALL open the New
-project, Tutorials and Programs pages in Home's place, and no dialog. In the phone layout it SHALL hold quick starts for a new Anchor
-project and a beginner tutorial, a Browse row that opens the Tutorials
+tablet layouts it SHALL hold two tiles, New project and Open a program, and a Tutorials list
+of the start ladder's three with "See all"; the tiles and "See all" SHALL open the
+New project, Programs and Tutorials pages in Home's place, and no dialog. In the phone layout it SHALL hold quick starts for a new Anchor
+project and a beginner tutorial, a "Browse tutorials" row that opens the Tutorials
 page, and the composer at its foot. Home SHALL give way to the work once a
 project is created or opened or a tutorial opens; projects listed
 with none open SHALL still show Home. Until the projects are known Home's
@@ -185,8 +182,8 @@ shows with no project open.
 #### Scenario: An empty install
 
 - **WHEN** a user with no project opens `/` on a 1280 px wide window
-- **THEN** Home shows "Where should we begin?", the composer, the three
-  tiles and four tutorial cards, no page opens, and no editor is mounted
+- **THEN** Home shows "Where should we begin?", the composer, the two
+  tiles and the three tutorials, no page opens, and no editor is mounted
 
 #### Scenario: New project from Home
 
@@ -197,7 +194,7 @@ shows with no project open.
 
 #### Scenario: A tutorial from Home
 
-- **WHEN** a user on Home opens a tutorial card
+- **WHEN** a user on Home opens a tutorial's row
 - **THEN** the tutorial opens in the work, with its step in the stage
 
 #### Scenario: Tiles that open a page

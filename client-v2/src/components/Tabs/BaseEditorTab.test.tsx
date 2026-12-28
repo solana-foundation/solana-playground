@@ -79,10 +79,9 @@ describe("BaseEditorTab", () => {
     const { onSelect } = setup(false);
     const root = screen.getByTitle("/src/lib.rs");
     const trigger = screen.getByRole("tab");
-    expect(root.className.split(" ")).toContain("pl-0");
-    expect(root.className.split(" ")).not.toContain("pl-3");
+    expect(root.className).not.toMatch(/\bps-/);
     expect(root.className.split(" ")).not.toContain("gap-1");
-    expect(trigger.className.split(" ")).toContain("pl-3");
+    expect(trigger.className.split(" ")).toContain("ps-sm");
     fireEvent.click(trigger);
     expect(onSelect).toHaveBeenCalledTimes(1);
   });

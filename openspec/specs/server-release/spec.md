@@ -116,3 +116,42 @@ Deploying a tagged release SHALL NOT move traffic.
 #### Scenario: Tagged release (manual)
 - **WHEN** a tagged commit deploys
 - **THEN** the new version is uploaded with no traffic, and going live takes a promote run
+
+### Requirement: Deploy passes the API keys from Secret Manager
+A deploy SHALL read the server's API keys from Secret Manager and pass them to the version it creates as `PG_API_KEYS`. No key SHALL appear in the run's log.
+
+#### Scenario: The secret holds keys
+- **WHEN** a deploy reads a secret that holds keys
+- **THEN** the `app.yaml` it deploys holds them as `PG_API_KEYS`, and the run prints each key only in the command that masks it
+
+#### Scenario: No keys to pass
+- **WHEN** the secret is missing, empty, or closed to the deploy account, and the version is new or has no keys
+- **THEN** the deploy goes on, and the run carries an error annotation saying the version gets no API keys
+
+#### Scenario: No keys for a version that has them
+- **WHEN** the secret is missing, empty, or closed to the deploy account, and the version already has keys
+- **THEN** the run fails before the deploy, which would remove them
+
+#### Scenario: No keys and no answer from App Engine
+- **WHEN** the secret is missing, empty, or closed to the deploy account, and App Engine does not answer whether the version exists or has keys
+- **THEN** the run fails before the deploy, which could remove them
+
+### Requirement: Deploy reports a version without API keys
+After a deploy the run SHALL say whether the version App Engine holds has API keys. It SHALL fail when the deploy passed
+keys and App Engine does not say the version has them, and SHALL NOT fail when the deploy had none to pass.
+
+#### Scenario: The deployed version has keys
+- **WHEN** the deployed version has `PG_API_KEYS` or `PG_API_KEY`
+- **THEN** the run's summary says it has API keys
+
+#### Scenario: The deployed version has no keys
+- **WHEN** the deploy had no keys to pass and the deployed version has neither variable
+- **THEN** the run passes, with an error annotation and a summary saying the version is deployed without API keys and must not be released
+
+#### Scenario: The deployed version cannot be read
+- **WHEN** the deploy had no keys to pass and App Engine does not answer whether the deployed version has keys
+- **THEN** the run passes, with an error annotation and a summary saying it is not known whether the version has API keys
+
+#### Scenario: The deploy passed keys the version may not have
+- **WHEN** the deploy passed keys, and App Engine answers that the version has none, that it holds no such version, or nothing
+- **THEN** the run fails, with an error annotation and a summary saying which

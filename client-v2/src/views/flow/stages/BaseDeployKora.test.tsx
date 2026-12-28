@@ -104,13 +104,10 @@ const draw = (
 const action = () =>
   screen.getByRole("button", { name: /^(Re)?[Dd]eploy to devnet$/ });
 
-describe("The deploy action is plain on the Kora path", () => {
-  it("reads Deploy to devnet with no play mark and names Kora as the payer, ending in Change", () => {
+describe("The payer line ends in Change on the Kora path", () => {
+  it("reads Deploy to devnet and names Kora as the payer, ending in Change", () => {
     draw({ deployPath: KORA, onPickPath: vi.fn() });
 
-    expect(
-      action().querySelector('[data-slot="brand-button-icon"]')
-    ).toBeNull();
     const line = screen.getByLabelText("Who pays");
     expect(line.textContent).toBe("Free, paid by Kora · Change");
     expect(
@@ -130,9 +127,6 @@ describe("The deploy action is plain on the Kora path", () => {
       history: [recordOf("kora")],
     });
     expect(action().textContent).toBe("Redeploy to devnet");
-    expect(
-      action().querySelector('[data-slot="brand-button-icon"]')
-    ).toBeNull();
   });
 
   it("names the Playground wallet on the own-wallet path, still ending in Change", () => {
@@ -150,11 +144,9 @@ describe("The deploy action is plain on the Kora path", () => {
     );
   });
 
-  it("keeps the play mark and no Change where the Kora path is not offered", () => {
+  it("offers no Change where the Kora path is not offered", () => {
     draw({ deployPath: undefined });
-    expect(
-      action().querySelector('[data-slot="brand-button-icon"]')
-    ).not.toBeNull();
+    expect(action().textContent).toBe("Deploy to devnet");
     expect(
       screen.queryByRole("button", { name: "Change who pays" })
     ).toBeNull();

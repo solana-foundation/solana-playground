@@ -187,10 +187,7 @@ const draw = (onPicked?: () => void) =>
   );
 
 const menuOf = (name: string) => {
-  fireEvent.pointerDown(
-    screen.getByRole("button", { name: `Actions for ${name}` }),
-    { button: 0, ctrlKey: false }
-  );
+  fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
   return screen.getByRole("menu");
 };
 
@@ -239,18 +236,16 @@ describe("ProjectList", () => {
     ).toHaveLength(0);
   });
 
-  it("offers the ways in once the explorer holds no project", () => {
+  it("draws no Projects group once the explorer holds no project", () => {
     app.state.names = [];
     render(
       <TooltipProvider>
         <SidebarProvider>
-          <ProjectList
-            empty={{ onStartProject: vi.fn(), onOpenTutorials: vi.fn() }}
-          />
+          <ProjectList />
         </SidebarProvider>
       </TooltipProvider>
     );
-    expect(screen.getByText("No projects")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
   });
 
   it("says nothing of projects in a preview, which has none of its own", () => {
@@ -259,13 +254,11 @@ describe("ProjectList", () => {
     render(
       <TooltipProvider>
         <SidebarProvider>
-          <ProjectList
-            empty={{ onStartProject: vi.fn(), onOpenTutorials: vi.fn() }}
-          />
+          <ProjectList />
         </SidebarProvider>
       </TooltipProvider>
     );
-    expect(screen.queryByText("No projects")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
   });
 
   it("lists the stored projects while a repository link's project is open", () => {

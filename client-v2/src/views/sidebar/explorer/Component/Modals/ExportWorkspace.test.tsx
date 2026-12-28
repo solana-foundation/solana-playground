@@ -12,7 +12,7 @@ import {
   memoryProvider as telemetryMemory,
   resetTelemetry,
 } from "@/shared/lib/telemetry";
-import { Modal } from "@/shared/ui/modal";
+import { ModalDismissRequestContext } from "@/widgets/overlays/ui/modal-layer";
 import {
   ModalIdContext,
   ModalLayerContext,
@@ -81,13 +81,13 @@ afterEach(() => {
 
 const draw = (name?: string) =>
   render(
-    <Modal open>
+    <ModalDismissRequestContext.Provider value={vi.fn()}>
       <ModalIdContext.Provider value="export">
         <ModalLayerContext.Provider value>
           <ExportWorkspace name={name} />
         </ModalLayerContext.Provider>
       </ModalIdContext.Provider>
-    </Modal>
+    </ModalDismissRequestContext.Provider>
   );
 
 /** The dialog's export events, apart from the frame's own `overlay_*` ones */

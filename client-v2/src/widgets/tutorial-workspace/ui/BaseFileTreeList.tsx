@@ -1,5 +1,12 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import { BookOpen, ChevronDown, FileCode } from "lucide-react";
+import {
+  RiArrowDownSLine,
+  RiBookOpenFill,
+  RiBookOpenLine,
+  RiFileCodeFill,
+  RiFileCodeLine,
+} from "@remixicon/react";
+import { icon } from "@solana/ui/icon";
 import type { FC, KeyboardEvent } from "react";
 
 import { cn } from "@/shared/lib/utils";
@@ -7,12 +14,15 @@ import { cn } from "@/shared/lib/utils";
 import type { TreeRow } from "../model/tree";
 import { moveFocus } from "../model/tree";
 
+const BookIcon = icon(RiBookOpenLine, RiBookOpenFill);
+const FileCodeIcon = icon(RiFileCodeLine, RiFileCodeFill);
+
 /** One row's shape, the navigation's: 28 px, 13 px, the glyph in a 16 px box */
 const ROW =
-  "flex h-7 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[0.8125rem] whitespace-nowrap outline-none transition-colors duration-100 hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-purple motion-reduce:transition-none";
+  "flex h-control-xs w-full items-center gap-xs rounded-control-sm px-xs text-start type-body-xs whitespace-nowrap outline-none transition-colors hover:bg-emphasized-hover hover:text-strong focus-visible:focus-ring-inset motion-reduce:transition-none";
 
 /** A row on the phone: a fingertip tall, at the sheet's reading size */
-const TALL = "h-11 text-[0.9375rem]";
+const TALL = "h-11 type-control-md";
 
 /** A level's indent: a folder's caret (12) and the gap after it (8) */
 const STEP_PX = 20;
@@ -97,21 +107,19 @@ const BaseFileTreeList: FC<BaseFileTreeListProps> = ({
         className={cn(
           ROW,
           tall && TALL,
-          "relative disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted-foreground",
-          row.open
-            ? "bg-surface-hover text-foreground"
-            : "text-muted-foreground"
+          "relative disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-subtle",
+          row.open ? "bg-emphasized-selected text-strong" : "text-subtle"
         )}
       >
-        <FileCode
+        <FileCodeIcon
           aria-hidden="true"
-          className="size-[15px] shrink-0 text-subtle"
+          className="size-icon-sm shrink-0 text-subtle"
         />
         {/* The name keeps its letters; the note beside it gives way */}
         <span className="max-w-[60%] shrink-0 truncate">{row.name}</span>
         {/* Not there yet, said once in words: no fade, no lock */}
         {waiting && (
-          <span className="ml-auto min-w-0 truncate pl-3 text-caption text-muted-foreground">
+          <span className="ms-auto min-w-0 truncate ps-md type-body-xs text-subtle">
             Created in step {row.waiting}
           </span>
         )}
@@ -119,7 +127,7 @@ const BaseFileTreeList: FC<BaseFileTreeListProps> = ({
           <span
             role="img"
             aria-label="This step's file"
-            className="ml-auto size-1.5 shrink-0 rounded-full bg-brand-purple"
+            className="ms-auto size-1.5 shrink-0 rounded-full bg-brand"
           />
         )}
       </button>
@@ -139,12 +147,12 @@ const BaseFileTreeList: FC<BaseFileTreeListProps> = ({
       className={cn(
         ROW,
         tall && TALL,
-        row.open ? "bg-surface-hover text-foreground" : "text-muted-foreground"
+        row.open ? "bg-emphasized-selected text-strong" : "text-subtle"
       )}
     >
-      <BookOpen
+      <BookIcon
         aria-hidden="true"
-        className="size-[15px] shrink-0 text-subtle"
+        className="size-icon-sm shrink-0 text-subtle"
       />
       <span className="min-w-0 truncate">{row.name}</span>
     </button>
@@ -175,11 +183,11 @@ const BaseFileTreeList: FC<BaseFileTreeListProps> = ({
               style={indentOf(group.folder.depth)}
               className={cn(
                 ROW,
-                tall && "h-9 text-[0.9375rem]",
-                "cursor-default text-muted-foreground hover:bg-transparent hover:text-muted-foreground"
+                tall && "h-control-md type-control-md",
+                "cursor-default text-subtle hover:bg-transparent hover:text-subtle"
               )}
             >
-              <ChevronDown className="size-3 shrink-0" />
+              <RiArrowDownSLine className="size-icon-xs shrink-0" />
               {group.folder.name}
             </div>
             <div role="group" className="flex flex-col gap-px">

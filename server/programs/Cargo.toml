@@ -2,6 +2,8 @@
 name = "solpg"
 version = "0.1.0"
 edition = "2021"
+# Only the library is the program: a `src/main.rs` or `src/bin/` a user sends is not built
+autobins = false
 
 [lib]
 crate-type = ["cdylib", "lib"]

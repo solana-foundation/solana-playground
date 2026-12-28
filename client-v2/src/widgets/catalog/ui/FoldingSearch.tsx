@@ -1,14 +1,9 @@
-import { Search } from "lucide-react";
+import { RiSearchLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 import { useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/shared/ui/input-group";
+import { InputGroup, InputGroupInput } from "@/shared/ds/input-group";
 
 export interface FoldingSearchProps {
   /** The list's things, plural and lowercase; names the field */
@@ -61,23 +56,15 @@ const FoldingSearch = ({
   return (
     <>
       <InputGroup
-        className={cn(
-          "relative w-80 max-w-80",
+        size="sm"
+        className={`relative w-80 max-w-80 ${
           open
-            ? "max-md:h-11 max-md:w-auto max-md:max-w-none max-md:min-w-0 max-md:flex-1 max-md:rounded-[10px]"
+            ? "max-md:w-auto max-md:max-w-none max-md:min-w-0 max-md:flex-1"
             : // With no filter after it, the glass's glyph meets the gutter
-              "max-md:size-11 max-md:justify-center max-md:border-transparent max-md:bg-transparent max-md:last:-mr-[11px] max-md:dark:bg-transparent"
-        )}
+              "max-md:size-control-lg max-md:justify-center max-md:border-transparent max-md:bg-transparent"
+        }`}
       >
-        <InputGroupAddon
-          className={cn(!open && "max-md:p-0 max-md:text-muted-foreground/80")}
-        >
-          <Search
-            strokeWidth={1.5}
-            aria-hidden="true"
-            className={cn("size-4", !open && "max-md:size-[1.375rem]")}
-          />
-        </InputGroupAddon>
+        <RiSearchLine aria-hidden="true" />
         <InputGroupInput
           ref={input}
           type="search"
@@ -91,11 +78,9 @@ const FoldingSearch = ({
             if (query) onQuery("");
             else if (open) fold();
           }}
-          // 16 px on a phone: under it the browser zooms the page in on focus
-          className={cn(
-            "max-md:text-[1rem]",
-            !open && "max-md:invisible max-md:absolute max-md:w-px"
-          )}
+          className={
+            open ? undefined : "max-md:invisible max-md:absolute max-md:w-px"
+          }
         />
         {!open && (
           <Button
@@ -103,15 +88,16 @@ const FoldingSearch = ({
             variant="ghost"
             aria-label={`Search ${label}`}
             onClick={handleGlass}
-            className="absolute inset-0 hidden size-auto rounded-[inherit] p-0 hover:bg-transparent max-md:block dark:hover:bg-transparent"
+            className="absolute inset-0 hidden size-auto rounded-[inherit] p-0 max-md:block"
           />
         )}
       </InputGroup>
       {open && (
         <Button
           variant="ghost"
+          trim="end"
           onClick={handleCancel}
-          className="-mr-2 hidden h-11 shrink-0 px-2 text-[0.9375rem] font-normal text-foreground/80 max-md:inline-flex"
+          className="hidden shrink-0 max-md:inline-flex"
         >
           Cancel
         </Button>

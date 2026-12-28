@@ -8,9 +8,11 @@ import {
   grantClipboard,
   json,
   LONG,
+  openText,
   projectMenu,
   projectRow,
   seedWorkspace,
+  settled,
   startProject,
   stubAiStatus,
   stubSession,
@@ -48,7 +50,8 @@ type Write = {
   changed?: Files;
   removed?: string[];
 };
-type Row = { id: string; name: string; files: Files };
+type Kind = "project" | "tutorial";
+type Row = { id: string; name: string; kind?: Kind; files: Files };
 
 const ROW_ID = "7c1d0e5c-2222-4222-8222-222222222222";
 const OTHER_ID = "7c1d0e5c-3333-4333-8333-333333333333";
@@ -76,17 +79,6 @@ const bigFiles = (count: number, bytes: number) => {
   return files;
 };
 
-/** The editor's text for the open file, off its model (dev-only hook) */
-const openText = (page: Page) =>
-  page.evaluate(
-    async () =>
-      (await (
-        window as unknown as {
-          __pgWorkspace?: { openText: () => Promise<string | null> };
-        }
-      ).__pgWorkspace?.openText()) ?? null
-  );
-
 /**
  * An account holding `rows`, the first of them the newest, so the one a
  * fresh browser opens; a file map is one row named `Limits`. It stores what
@@ -107,6 +99,7 @@ const stubAccount = async (
         {
           id: row.id,
           name: row.name,
+          kind: row.kind ?? "project",
           snapshot: { files: row.files },
           updatedAt: new Date(Date.UTC(2026, 9, 1) - i * 60_000).toISOString(),
         },
@@ -138,6 +131,7 @@ const stubAccount = async (
       account.rows.set(body.id, {
         id: body.id,
         name: held?.name ?? body.id,
+        kind: held?.kind ?? "project",
         snapshot: applyWrite(held?.snapshot, body),
         updatedAt,
       });
@@ -155,7 +149,7 @@ const stubAccount = async (
         projects: Array.from(account.rows.values()).map((row) => ({
           id: row.id,
           name: row.name,
-          kind: "project",
+          kind: row.kind,
           updatedAt: row.updatedAt,
         })),
       });
@@ -166,7 +160,7 @@ const stubAccount = async (
           project: {
             id: row.id,
             name: row.name,
-            kind: "project",
+            kind: row.kind,
             updatedAt: row.updatedAt,
             snapshot: row.snapshot,
           },
@@ -218,6 +212,40 @@ const newFileIn = async (page: Page, folder: string, name: string) => {
   await page.keyboard.press("Enter");
   return input;
 };
+
+/** What the browser last agreed with the account on, off the sync mark in IndexedDB: file hashes and the row's time */
+const agreedIn = (page: Page) =>
+  page.evaluate(async (projectName) => {
+    const found: string[] = [];
+    for (const { name: dbName } of await indexedDB.databases()) {
+      if (!dbName) continue;
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(dbName);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      for (const store of Array.from(db.objectStoreNames)) {
+        const values: unknown[] = await new Promise((resolve, reject) => {
+          const request = db.transaction(store).objectStore(store).getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        for (const value of values) {
+          // The file system's own index is a Map; a file is its bytes
+          if (!(value instanceof Uint8Array)) continue;
+          const text = new TextDecoder().decode(value);
+          // Only a JSON object naming `updatedAt` can be a mark, and one that does not parse fails the test
+          if (!text.startsWith("{") || !text.includes('"updatedAt"')) continue;
+          const mark = JSON.parse(text);
+          if (mark.name === projectName && mark.files && mark.updatedAt) {
+            found.push(JSON.stringify([mark.files, mark.updatedAt]));
+          }
+        }
+      }
+      db.close();
+    }
+    return found;
+  }, NAME);
 
 /** The limit events the page sent, as their log lines */
 const limitEvents = (lines: string[]) =>
@@ -326,6 +354,8 @@ test("project-sync-limits: A one-line edit to a large project is not sent", asyn
   const lines = linesOn(page);
   const account = await stubAccount(page, bigFiles(5, 122_880));
   await openRestored(page);
+  await expect.poll(() => agreedIn(page), LONG).toHaveLength(1);
+  const agreed = await agreedIn(page);
 
   await editFile(page);
 
@@ -338,6 +368,7 @@ test("project-sync-limits: A one-line edit to a large project is not sent", asyn
   await expect.poll(() => limitEvents(lines)).toHaveLength(1);
   expect(limitEvents(lines)[0]).toMatch(/by\W+client/);
   expect(account.writes).toEqual([]);
+  expect(await agreedIn(page)).toEqual(agreed);
 });
 
 test("project-sync-limits: Other projects keep syncing", async ({ page }) => {
@@ -585,19 +616,22 @@ test("project-sync-limits: The client check is bypassed", async ({ page }) => {
 
 /* ---------------------------- The account cap --------------------------- */
 
-/** The server's answer to a new project's first write past the account's cap */
-const projectCapRefusal = (r: Route) =>
-  r.fulfill({
-    status: 413,
-    contentType: "application/json",
-    body: JSON.stringify({
-      error: "The account syncs as many projects as it can",
-      reason: "too-many-projects",
-      kind: "project",
-      limit: 10,
-      count: 11,
-    }),
-  });
+/** The server's answer to a new row's first write past the account's cap for its kind */
+const refuseCapFor =
+  (kind: Kind) => (limit: number) => (count: number) => (r: Route) =>
+    r.fulfill({
+      status: 413,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "The account syncs as many projects as it can",
+        reason: "too-many-projects",
+        kind,
+        limit,
+        count,
+      }),
+    });
+const projectCapRefusal = refuseCapFor("project")(10)(11);
+const tutorialCapRefusal = refuseCapFor("tutorial")(32)(33);
 
 test("project-sync-limits: The account is at the project cap", async ({
   page,
@@ -625,18 +659,31 @@ test("project-sync-limits: The account is at the project cap", async ({
 test("project-sync-limits: A tutorial project", async ({ page }) => {
   const lines = linesOn(page);
   // 12 KB in 3 files, the size of the largest bundled tutorial
-  const account = await stubAccount(page, {
-    "src/lib.rs": "// program\n".repeat(700),
-    "client/client.ts": "// client\n".repeat(300),
-    "tests/index.test.ts": "// test\n".repeat(150),
-  });
-  await openRestored(page);
+  const account = await stubAccount(page, [
+    {
+      id: "tut:hello-anchor",
+      name: "Hello Anchor",
+      kind: "tutorial",
+      files: {
+        "src/lib.rs": "// program\n".repeat(700),
+        "client/client.ts": "// client\n".repeat(300),
+        "tests/index.test.ts": "// test\n".repeat(150),
+      },
+    },
+  ]);
+  await openRestored(page, "Hello Anchor");
 
   await editFile(page);
 
   await expect
     .poll(() => account.sent("src/lib.rs", "// edited"), LONG)
     .toBe(true);
+  // Generated files may upload on their own; the edit goes up once
+  await settled(page, account.writes);
+  const edits = account.writes.filter((write) =>
+    (write.changed ?? write.files ?? {})["src/lib.rs"]?.includes("// edited")
+  );
+  expect(edits).toHaveLength(1);
   await expect(banner(page)).toHaveCount(0);
   await linesRead(lines);
   expect(limitEvents(lines)).toEqual([]);
@@ -701,6 +748,27 @@ test("project-sync-limits: sync_file_limit_exceeded", async ({ page }) => {
   expect(line).toMatch(/files\W+1\b/);
 });
 
+test("a path over the limit raises sync_file_limit_exceeded for the path", async ({
+  page,
+}) => {
+  const lines = linesOn(page);
+  await stubAccount(page, {
+    "src/lib.rs": "// lib\n",
+    [`src/${"q".repeat(300)}.rs`]: "// q\n",
+  });
+  await openRestored(page);
+
+  await editFile(page);
+
+  await expect(banner(page)).toBeVisible(LONG);
+  await expect.poll(() => limitEvents(lines)).toHaveLength(1);
+  const [line] = limitEvents(lines);
+  expect(line).toContain("sync_file_limit_exceeded");
+  expect(line).toMatch(/by\W+client/);
+  expect(line).toMatch(/limit\W+path/);
+  expect(line).toMatch(/files\W+1\b/);
+});
+
 test("project-sync-limits: sync_project_limit_exceeded", async ({ page }) => {
   const lines = linesOn(page);
   await stubAccount(page, bigFiles(5, 122_688));
@@ -748,6 +816,22 @@ test("project-sync-limits: sync_projects_count_limit_exceeded", async ({
   expect(line).toMatch(/by\W+server/);
   expect(line).toMatch(/kind\W+project/);
   expect(line).toMatch(/projects\W+11\b/);
+});
+
+test("a refusal at the tutorial cap raises sync_projects_count_limit_exceeded for tutorials", async ({
+  page,
+}) => {
+  const lines = linesOn(page);
+  await stubAccount(page, [], tutorialCapRefusal);
+  await page.goto("/tutorials/hello-anchor");
+
+  await expect(banner(page)).toBeVisible(LONG);
+  await expect.poll(() => limitEvents(lines)).toHaveLength(1);
+  const [line] = limitEvents(lines);
+  expect(line).toContain("sync_projects_count_limit_exceeded");
+  expect(line).toMatch(/by\W+server/);
+  expect(line).toMatch(/kind\W+tutorial/);
+  expect(line).toMatch(/projects\W+33\b/);
 });
 
 test("project-sync-limits: A banner already up sends nothing more", async ({
@@ -928,7 +1012,9 @@ test("project-sync-limits: A folder of 64 files from disk", async ({
     "This project has 64 files. A project can have at most 50."
   );
   await expect(dialog).toBeVisible();
-  await expect(currentProject(page)).not.toHaveText("from-disk");
+  await expect(
+    currentProject(page).filter({ hasText: "from-disk" })
+  ).toHaveCount(0);
 });
 
 test("project-sync-limits: A GitHub repository with one large file", async ({
@@ -967,7 +1053,9 @@ test("project-sync-limits: A GitHub repository with one large file", async ({
     "src/data.rs is 140 KB. A file can be at most 128 KB.",
     LONG
   );
-  await expect(currentProject(page)).not.toContainText("github-e2e");
+  await expect(
+    currentProject(page).filter({ hasText: "github-e2e" })
+  ).toHaveCount(0);
 });
 
 /* ---------------------- Editor writes and restores ---------------------- */

@@ -314,14 +314,26 @@ async function checkProgramFor(path: DeployPath) {
   // owner of an upgrade itself; the authority is the paymaster
   if (path === "kora") return;
 
-  if (!PgProgramInfo.onChain.deployed) {
+  checkOwnSolProgram({
+    pk: PgProgramInfo.pk,
+    onChain: PgProgramInfo.onChain,
+  });
+}
+
+/** Check that the wallet can deploy or upgrade the program with own SOL */
+function checkOwnSolProgram(program: {
+  pk: NonNullable<typeof PgProgramInfo.pk>;
+  onChain: NonNullable<typeof PgProgramInfo.onChain>;
+}) {
+  const { pk, onChain } = program;
+  if (!onChain.deployed) {
     if (!PgProgramInfo.kp) {
       throw new Error(
         "Initial deployment needs a keypair but you've only provided a public key."
       );
     }
 
-    if (!PgProgramInfo.kp.publicKey.equals(PgProgramInfo.pk)) {
+    if (!PgProgramInfo.kp.publicKey.equals(pk)) {
       throw new Error(
         `Entered program ID doesn't match the program ID derived from program's keypair.
 You can fix this in 3 different ways:
@@ -333,16 +345,16 @@ You can fix this in 3 different ways:
     }
   }
 
-  if (!PgProgramInfo.onChain.upgradable) {
+  if (!onChain.upgradable) {
     throw new Error("The program is not upgradable.");
   }
 
-  const authority = PgProgramInfo.onChain.authority;
+  const authority = onChain.authority;
   if (!authority) return;
   const address = PgWallet.current!.publicKey;
   if (!authority.equals(address)) {
     throw new Error(`You don't have the authority to upgrade this program.
-Program ID: ${PgProgramInfo.pk}
+Program ID: ${pk}
 Program authority: ${authority}
 Your address: ${address}`);
   }

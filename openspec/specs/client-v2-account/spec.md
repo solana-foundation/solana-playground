@@ -153,12 +153,31 @@ the row's actions while the row is hovered or focused, as the pin does.
 #### Scenario: ACC-26 Signed in, offline (manual)
 
 - **WHEN** signed in, the person goes offline and edits a synced project
-- **THEN** the account row reads "Offline · saving here", the project shows "Not synced", and back online the marker clears with no question once the next upload or reconcile lands (an edit, a switch or a refocus)
+- **THEN** the account row reads "Offline · saving here", the project shows "Not synced", and back online the marker clears with no question once the next upload or reconcile lands (an edit, a switch, a refocus, the connection coming back, or the editor's retry)
 
 #### Scenario: A conflict on another project (manual)
 
 - **WHEN** a project has an unanswered sync conflict and the person opens another project
 - **THEN** the first project's row shows "Not synced"
+
+### Requirement: An upload that did not get through is tried again
+
+The editor SHALL try again an upload of the open project that did not get through (`unsent`): one whose request timed out or lost its connection, one the server answered with a 5xx or 429, or the upload of a merge a 409 started. It SHALL wait 5, 15 and 45 seconds, then every 120 seconds, and SHALL try at once when the connection comes back (`online`) or the tab returns to the front. It SHALL stop when the upload lands, is declined for another reason or fails before any request is sent, when the person opens another project (whose dirty mark reconcile then reads), when the tab goes to the background, and when the effect is disposed. Until the upload lands the project SHALL read "Not synced". A 5xx or 429 SHALL be reported once per project until an upload of it is accepted, not on every try.
+
+#### Scenario: A timed-out upload lands on its own
+
+- **WHEN** the upload after an edit times out
+- **THEN** the editor sends it again 5 seconds later (at once if the connection comes back) with no keystroke, and "Not synced" clears once it lands
+
+#### Scenario: An outage is reported once
+
+- **WHEN** the server answers every upload of a project with 503 for ten minutes
+- **THEN** the editor keeps trying, and one failure is reported for that project until an upload is accepted
+
+#### Scenario: Leaving the project drops the retry
+
+- **WHEN** an upload is owed and the person opens another project
+- **THEN** no retry runs for either project; the one left is uploaded by reconcile through its dirty mark
 
 ### Requirement: A session is expired only if nobody signed out
 
@@ -187,3 +206,19 @@ After a session ended, the account menu's first sign-in item SHALL read "Sign in
 #### Scenario: The first account returns after another signed out (manual)
 - **WHEN** account B, having signed in after A's session ended, signs out, and A signs in again
 - **THEN** A's conversation is back in the assistant panel on its project and uploads to A
+
+### Requirement: The account menu links the privacy policy
+
+The account menu SHALL hold a "Privacy policy" item, signed in and signed out,
+that opens `https://solana.com/privacy-policy` in a new tab. Picking it SHALL
+emit `session_account_item_picked` with `item: "privacy-policy"`.
+
+#### Scenario: Opening the privacy policy signed out (manual)
+Pinned by `client-v2/src/widgets/session-footer/ui/BaseAccountMenu.test.tsx` and `SessionFooter.test.tsx`, under `yarn test-unit`.
+- **WHEN** a signed-out person opens the account menu and picks Privacy policy
+- **THEN** `https://solana.com/privacy-policy` opens in a new tab and `session_account_item_picked` with `item: "privacy-policy"` is sent
+
+#### Scenario: The link beside sign-in (manual)
+Pinned by `client-v2/src/widgets/session-footer/ui/BaseAccountMenu.test.tsx` and `SessionFooter.test.tsx`, under `yarn test-unit`.
+- **WHEN** a signed-out person opens the account menu
+- **THEN** Privacy policy is listed in the same menu as Sign in with GitHub

@@ -1,19 +1,13 @@
-import type { ComponentProps, ReactNode } from "react";
+import { Button } from "@solana/ui/button";
+import { mergeClass } from "@solana/ui/class-name";
+import { Popover } from "@solana/ui/popover";
+import { Tooltip } from "@solana/ui/tooltip";
+import type { ComponentProps, ReactElement } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { AsyncButton } from "@/shared/ds/async-button";
+import { StatusDot } from "@/shared/ds/status-dot";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { AsyncButton } from "@/shared/ui/async-button";
-import { Button } from "@/shared/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/shared/ui/popover";
-import { StatusDot } from "@/shared/ui/status-dot";
 
 import type {
   IndicatorId,
@@ -44,18 +38,39 @@ export const DOT: Record<
   idle: "idle",
 };
 
+/**
+ * A navigation row of the status, on the navigation items' lines (the design
+ * lead's, 2 Dec): 32 px, the dot in the icons' 16 px column at 18 px and the
+ * words at 42; the icon and name in the strong text, as Get set up's steps,
+ * the state in grey (`BaseStatusRow`); a fill on hover; below md a fingertip
+ * tall. Not the DS's `Sidebar.Item`: the column around it is not on the DS yet
+ */
+export const ROW_ITEM =
+  "flex h-control-sm w-full min-w-0 items-center gap-xs overflow-hidden rounded-control-sm ps-sm pe-sm text-start type-body-xs text-strong outline-none transition-colors hover:bg-emphasized-hover hover:text-strong focus-visible:focus-ring-inset data-popup-open:bg-emphasized-hover max-md:h-9 max-md:gap-xs max-md:rounded-card max-md:px-2.5 max-md:type-label-md";
+
+/**
+ * A rail button, as the old rail's: a 32 px square with the icon in the
+ * middle; a fingertip wide and tall on a touch screen (Spec 06,
+ * "Accessibility"), the margin keeping the icon on the rail's centre line.
+ */
+export const RAIL_ITEM =
+  "grid size-control-sm shrink-0 place-items-center rounded-control-sm text-subtle outline-none transition-colors hover:bg-emphasized-hover hover:text-strong focus-visible:focus-ring-inset data-popup-open:bg-emphasized-hover pointer-coarse:-ms-1.5 pointer-coarse:size-11";
+
 /** Asks again; busy until it settles, and a rejection says "Could not reach …" */
 export const RetryButton = ({
   indicator,
   onRetry,
   className,
+  variant = "tertiary",
 }: {
   indicator: StatusIndicator;
   onRetry: (indicator: StatusIndicator) => Promise<unknown>;
   className?: string;
+  /** The look: outlined in the panels, `secondary` in the phone's sheet */
+  variant?: "tertiary" | "secondary";
 }) => (
   <AsyncButton
-    variant="outline"
+    variant={variant}
     size="sm"
     className={className}
     loadingText="Trying…"
@@ -80,10 +95,10 @@ export const StatusDetail = ({
 }) => (
   <>
     {indicator.detail && (
-      <p className="text-sm text-muted-foreground">{indicator.detail}</p>
+      <p className="type-body-sm text-subtle">{indicator.detail}</p>
     )}
     {(indicator.panel?.retry || indicator.action) && (
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2xs">
         {indicator.panel?.retry && (
           <RetryButton
             indicator={indicator}
@@ -94,7 +109,7 @@ export const StatusDetail = ({
         )}
         {indicator.action && (
           <Button
-            variant="outline"
+            variant="tertiary"
             size="sm"
             className="max-md:min-h-11"
             onClick={() => onAction(indicator)}
@@ -130,9 +145,35 @@ export const IndicatorDot = ({
   state: StatusState;
   className?: string;
 }) => (
-  <span className={cn("grid size-4 shrink-0 place-items-center", className)}>
+  <span
+    className={mergeClass(
+      "grid size-icon-sm shrink-0 place-items-center",
+      className
+    )}
+  >
     <StatusDot variant={DOT[state]} size="lg" />
   </span>
+);
+
+/**
+ * A rail button's tip beside the rail, in the row's words. `trigger` is the
+ * button itself, or a popup's trigger rendered as it.
+ */
+export const RailTip = ({
+  tip,
+  trigger,
+}: {
+  tip: string;
+  trigger: ReactElement;
+}) => (
+  <Tooltip.Root>
+    <Tooltip.Trigger render={trigger} />
+    <Tooltip.Portal>
+      <Tooltip.Positioner side="right">
+        <Tooltip.Popup>{tip}</Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
 );
 
 /**
@@ -153,13 +194,16 @@ export const StatusPanel = ({
   onAction,
   onRetry,
   onGone,
+  tip,
 }: {
   indicator: StatusIndicator;
   /** The indicator's button, which the panel hangs from */
-  trigger: ReactNode;
-  side: ComponentProps<typeof PopoverContent>["side"];
-  align: ComponentProps<typeof PopoverContent>["align"];
-  sideOffset?: ComponentProps<typeof PopoverContent>["sideOffset"];
+  trigger: ReactElement;
+  /** On the rail: the button's tip, shown on hover and focus */
+  tip?: string;
+  side: ComponentProps<typeof Popover.Positioner>["side"];
+  align: ComponentProps<typeof Popover.Positioner>["align"];
+  sideOffset?: number;
   /** The panel opened */
   onPick: (indicator: StatusIndicator) => void;
   onAction: (indicator: StatusIndicator) => void;
@@ -182,43 +226,46 @@ export const StatusPanel = ({
     },
     []
   );
-  // The installed title is a plain element, so the panel names itself by it
+  // The panel names itself by its title, as the old kit's did
   const titleId = useId();
   return (
-    <Popover
+    <Popover.Root
       open={open}
       onOpenChange={(next) => {
         if (next) onPick(indicator);
         setOpen(next);
       }}
     >
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        className="w-72"
-        aria-labelledby={titleId}
-      >
-        <PopoverHeader className="gap-1">
-          <PopoverTitle id={titleId} className="font-act">
-            {indicator.name}
-          </PopoverTitle>
-          <PopoverDescription className="flex items-center gap-1.5 font-label text-foreground">
-            <StatusDot variant={DOT[indicator.state]} />
-            {stateWords(indicator)}
-          </PopoverDescription>
-        </PopoverHeader>
-        <StatusDetail
-          indicator={indicator}
-          onAction={(picked) => {
-            setOpen(false);
-            onAction(picked);
-          }}
-          onRetry={onRetry}
-        />
-      </PopoverContent>
-    </Popover>
+      {tip === undefined ? (
+        <Popover.Trigger render={trigger} />
+      ) : (
+        <RailTip tip={tip} trigger={<Popover.Trigger render={trigger} />} />
+      )}
+      <Popover.Portal>
+        <Popover.Positioner side={side} align={align} sideOffset={sideOffset}>
+          <Popover.Popup
+            className="flex w-72 flex-col gap-lg"
+            aria-labelledby={titleId}
+          >
+            <div className="flex flex-col gap-1">
+              <Popover.Title id={titleId}>{indicator.name}</Popover.Title>
+              <Popover.Description className="flex items-center gap-2xs type-label-md text-strong">
+                <StatusDot variant={DOT[indicator.state]} />
+                {stateWords(indicator)}
+              </Popover.Description>
+            </div>
+            <StatusDetail
+              indicator={indicator}
+              onAction={(picked) => {
+                setOpen(false);
+                onAction(picked);
+              }}
+              onRetry={onRetry}
+            />
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 };
 

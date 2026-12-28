@@ -212,7 +212,8 @@ it("reads Sending… and locks the form until the call settles", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   const busy = await screen.findByRole("button", { name: /Sending…/ });
-  expect((busy as HTMLButtonElement).disabled).toBe(true);
+  // The DS button is busy, not disabled: it keeps its focus and refuses the press
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(container.querySelector("fieldset")?.disabled).toBe(true);
   expect(
     (

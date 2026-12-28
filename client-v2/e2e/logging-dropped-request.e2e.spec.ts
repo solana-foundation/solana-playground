@@ -6,8 +6,8 @@ import { lineOf, linesOn, linesRead } from "./telemetry";
 /**
  * What a signed-in browser logs when the thread pull (`GET
  * /api/conversations?threadId=`) fails. The page's own logger is the
- * observable: a dropped connection is a `warn` and a telemetry count, a
- * timeout is reported as an `error`.
+ * observable: a dropped connection and a timeout are each a `warn` and a
+ * telemetry count by `cause`, never an `error` (SOLANA-PLAYGROUND-53).
  */
 
 const DIAGNOSTICS = "[persistence:diagnostics]";
@@ -62,6 +62,7 @@ test("client-v2-logging: A sync pull loses its connection", async ({
       return lineOf(lines, "sync_request_dropped");
     })
     .toContain("op: pull");
+  expect(lineOf(lines, "sync_request_dropped")).toContain("cause: connection");
   expect(entries.filter((entry) => entry.type === "error")).toEqual([]);
 });
 
@@ -75,12 +76,26 @@ test("client-v2-logging: A sync request times out", async ({ page }) => {
   // Opening a project opens its thread, which pulls the account's copy
   await seedWorkspace(page);
 
-  // Still reported, since a timeout is a fault on our side of the wire
+  // A slow connection, as a dropped one is: a warning, named by what timed
+  // out, and the next pull asks again
   await expect
-    .poll(() => entries.some((entry) => entry.type === "error"), {
-      timeout: 45_000,
+    .poll(
+      () =>
+        entries.find(
+          (entry) =>
+            entry.type === "warning" &&
+            entry.text.includes("pull ") &&
+            entry.text.includes("timed out")
+        ),
+      { timeout: 45_000 }
+    )
+    .toBeDefined();
+  // ...and it is counted by its cause instead of reported
+  await expect
+    .poll(async () => {
+      await linesRead(lines);
+      return lineOf(lines, "sync_request_dropped");
     })
-    .toBe(true);
-  await linesRead(lines);
-  expect(lineOf(lines, "sync_request_dropped")).toBeUndefined();
+    .toContain("cause: timeout");
+  expect(entries.filter((entry) => entry.type === "error")).toEqual([]);
 });

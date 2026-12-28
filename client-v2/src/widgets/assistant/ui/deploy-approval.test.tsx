@@ -1,6 +1,6 @@
 // The deploy tool's approval as the panel draws it: the tool's question on the thread's card
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlaygroundBridge } from "../../../views/sidebar/assistant/bridge/playground-bridge";
 import { createTools } from "../../../views/sidebar/assistant/model/tools";
@@ -18,6 +18,19 @@ vi.mock("@/utils/package", () => ({ PgPackage: {} }));
 vi.mock("../../../views/sidebar/assistant/bridge/playground-bridge", () => ({
   realBridge: {},
 }));
+
+// The design system's thinking mark watches its own visibility; jsdom has no
+// IntersectionObserver (setupTests leaves it out on purpose)
+beforeEach(() => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+});
 
 afterEach(() => {
   act(() => PgAssistant.clear());

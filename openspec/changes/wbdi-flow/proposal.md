@@ -122,7 +122,9 @@ settings slices, which own its events.
 
 ### Modified Capabilities
 
-None. `client-v2-stages` in `ui-migration` describes how the Build, Deploy and
+- `client-v2-idl`: a Codama IDL is read instead of refused.
+
+`client-v2-stages` in `ui-migration` describes how the Build, Deploy and
 Interact stages look; this change describes what they do, and the two do not
 overlap.
 

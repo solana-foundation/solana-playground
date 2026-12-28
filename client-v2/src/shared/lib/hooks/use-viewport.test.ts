@@ -51,14 +51,15 @@ afterEach(() => {
   window.innerWidth = initialInnerWidth;
 });
 
-it("should draw the lines at 1024 and 768", () => {
-  expect(LAYOUT_BREAKPOINTS).toEqual({ compact: 1024, phone: 768 });
+it("should draw the lines at 1180 and 768", () => {
+  expect(LAYOUT_BREAKPOINTS).toEqual({ compact: 1180, phone: 768 });
 });
 
 it.each([
   [1440, "wide"],
-  [1024, "wide"],
-  [1023, "compact"],
+  [1180, "wide"],
+  [1179, "compact"],
+  [1024, "compact"],
   [768, "compact"],
   // Zoomed, the width is fractional: below the stock Sidebar's `md:` (48rem)
   // it is the pager's, or the frame would show with no Sidebar in it

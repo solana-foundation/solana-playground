@@ -127,10 +127,8 @@ describe("features/fund-wallet/ui/BaseFundDialog", () => {
   it("shows the connected payer as a badge, then its short address and balance", () => {
     renderDialog({ payer: PAYER });
 
-    const badge = screen.getByText("Phantom", {
-      selector: '[data-slot="badge"]',
-    });
-    expect(badge.querySelector("img")?.getAttribute("src")).toBe(PHANTOM.icon);
+    const badge = screen.getByText("Phantom").closest('[data-slot="badge"]');
+    expect(badge?.querySelector("img")?.getAttribute("src")).toBe(PHANTOM.icon);
     expect(screen.getByText("7Hq5…Xk2P")).toBeTruthy();
     expect(screen.getByText(/· 2 SOL$/)).toBeTruthy();
     expect(screen.getByLabelText("Amount (SOL)").id).toBe("fund-amount");
@@ -284,7 +282,8 @@ describe("features/fund-wallet/ui/BaseFundDialog", () => {
     renderDialog({ payer: PAYER, isPhone: true });
 
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-    expect(sendButton().getAttribute("data-variant")).toBe("accent");
+    expect(sendButton().getAttribute("data-variant")).toBe("primary");
+    expect(sendButton().className).toContain("w-full");
   });
 
   it("draws no foot on a phone before a payer connects", () => {
@@ -299,14 +298,22 @@ describe("features/fund-wallet/ui/BaseFundDialog", () => {
     expect(screen.getByText("Arrives in Wallet 1 on mainnet.")).toBeTruthy();
   });
 
-  it("makes Send the brand call to action, with a spinner while it waits", () => {
-    renderDialog({ payer: PAYER, onSend: () => new Promise<void>(() => {}) });
+  it("makes Send the primary call to action, busy while it waits", async () => {
+    const onSend = vi.fn(() => new Promise<void>(() => {}));
+    renderDialog({ payer: PAYER, onSend });
 
-    expect(sendButton().getAttribute("data-slot")).toBe("brand-button");
-    fireEvent.click(sendButton());
+    expect(sendButton().getAttribute("data-variant")).toBe("primary");
+    await act(async () => {
+      fireEvent.click(sendButton());
+    });
 
-    expect(sendButton().hasAttribute("disabled")).toBe(true);
     expect(sendButton().getAttribute("aria-busy")).toBe("true");
+    expect(sendButton().hasAttribute("data-loading")).toBe(true);
+    // Busy takes no second press
+    await act(async () => {
+      fireEvent.click(sendButton());
+    });
+    expect(onSend).toHaveBeenCalledTimes(1);
   });
 
   it("warns above Send on mainnet only", () => {

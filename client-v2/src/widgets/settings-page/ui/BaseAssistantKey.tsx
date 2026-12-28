@@ -1,8 +1,6 @@
-import { Check } from "lucide-react";
+import { RiCheckLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 import type { Ref } from "react";
-
-import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
 
 import type { KeyHold } from "../../../views/sidebar/assistant/model/types";
 import BaseSettingRow from "./BaseSettingRow";
@@ -74,25 +72,25 @@ const BaseAssistantKey = ({
     // Quiet until there is a key to delete
     small={!phone}
     control={
-      <div className={cn("flex items-center gap-3", phone && "w-full")}>
+      <div className={`flex items-center gap-md ${phone ? "w-full" : ""}`}>
         {/* Always in the tree, so a screen reader announces the word as it appears */}
         <span
           ref={doneRef}
           role="status"
           tabIndex={-1}
-          className="flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground outline-none empty:hidden max-md:text-control"
+          className="flex shrink-0 items-center gap-2xs type-body-xs text-subtle outline-none empty:hidden"
         >
           {isDeleted && (
             <>
-              <Check className="size-3.5" aria-hidden />
+              <RiCheckLine className="size-icon-xs" aria-hidden />
               Deleted
             </>
           )}
         </span>
         <Button
-          variant={state === "ready" ? "destructive" : "ghost"}
-          size={phone ? "default" : "sm"}
-          className={phone ? "h-11 flex-1 rounded-lg" : undefined}
+          variant={state === "ready" ? "danger" : "ghost"}
+          size={phone ? "lg" : "sm"}
+          className={phone ? "flex-1" : undefined}
           disabled={state !== "ready"}
           onClick={onDelete}
         >

@@ -95,20 +95,33 @@ for (const [name, open] of DIALOGS) {
     // Around the dialog twice over: every stop, and Tab never leaves it
     for (let i = 0; i < stops * 2 + 2; i++) {
       await page.keyboard.press("Tab");
-      const stop = await dialog.evaluate((root) =>
-        root.contains(document.activeElement)
-          ? document.activeElement?.getAttribute("data-kb-stop") ?? "frame"
-          : "outside"
-      );
-      expect(stop, `Tab ${i + 1} left the dialog`).not.toBe("outside");
+      // At the dialog's ends, Base UI's focus guard holds the focus for an
+      // instant before it wraps round: wait for it to be back inside
+      let stop = "outside";
+      await expect
+        .poll(
+          async () => {
+            stop = await dialog.evaluate((root) =>
+              root.contains(document.activeElement)
+                ? document.activeElement?.getAttribute("data-kb-stop") ??
+                  "frame"
+                : "outside"
+            );
+            return stop;
+          },
+          { message: `Tab ${i + 1} left the dialog` }
+        )
+        .not.toBe("outside");
       reached.add(stop);
     }
     expect(await unreached(dialog, reached)).toEqual([]);
 
     await page.keyboard.press("Shift+Tab");
-    expect(
-      await dialog.evaluate((root) => root.contains(document.activeElement))
-    ).toBe(true);
+    await expect
+      .poll(() =>
+        dialog.evaluate((root) => root.contains(document.activeElement))
+      )
+      .toBe(true);
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

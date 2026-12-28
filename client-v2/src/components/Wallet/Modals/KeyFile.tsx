@@ -1,9 +1,8 @@
-import { useState } from "react";
-import styled, { css } from "styled-components";
+import { type ReactNode, useState } from "react";
 
 import { createLogger } from "@/shared/lib/logger";
 import { isPlainRefusal } from "@/shared/lib/plain-refusal";
-import { ModalFrame, useModalId } from "@/widgets/overlays";
+import { DsModalFrame, useModalId } from "@/widgets/overlays";
 
 import { PgView, PgWallet } from "../../../utils";
 import { useBusyPanels } from "../hooks";
@@ -45,20 +44,22 @@ export const ImportKey = () => {
     }
   };
   return (
-    <ModalFrame name="wallet-import" title="Import keypair">
-      <MainContent>
-        <Desc>Pick a .json file saved from Playground or the Solana CLI.</Desc>
+    <DsModalFrame name="wallet-import" title="Import keypair">
+      <div className="flex flex-col">
+        <Desc isFirst>
+          Pick a .json file saved from Playground or the Solana CLI.
+        </Desc>
         <KeyPanel
           action="import"
           look="primary"
           onImported={handleImported}
           onError={setText}
           onBusy={onBusy}
-          className="mt-6 self-end"
+          className="mt-lg self-end"
         />
         {text && <Desc>{text}</Desc>}
-      </MainContent>
-    </ModalFrame>
+      </div>
+    </DsModalFrame>
   );
 };
 
@@ -73,9 +74,9 @@ export const ExportKey = () => {
   const { onBusy } = useBusyPanels();
   const current = PgWallet.accounts[PgWallet.currentIndex];
   return (
-    <ModalFrame name="wallet-export" title="Export keypair">
-      <MainContent>
-        <Desc>
+    <DsModalFrame name="wallet-export" title="Export keypair">
+      <div className="flex flex-col">
+        <Desc isFirst>
           Save {current?.name ?? "the wallet"}'s keypair to recover the wallet
           later.
         </Desc>
@@ -88,29 +89,25 @@ export const ExportKey = () => {
             onError={setText}
             onExported={() => PgView.closeModal(undefined, id)}
             onBusy={onBusy}
-            className="mt-6 self-end"
+            className="mt-lg self-end"
           />
         )}
         {text && <Desc>{text}</Desc>}
-      </MainContent>
-    </ModalFrame>
+      </div>
+    </DsModalFrame>
   );
 };
 
-const MainContent = styled.div`
-  display: flex;
-  flex-direction: column;
-  padding: 0 1rem;
-`;
-
-const Desc = styled.span`
-  ${({ theme }) => css`
-    font-size: ${theme.font.code.size.small};
-    color: ${theme.colors.default.textSecondary};
-    margin-top: 0.5rem;
-
-    &:first-child {
-      margin-top: 0;
-    }
-  `}
-`;
+/** A quiet line: what to do, or what the key page said */
+const Desc = ({
+  isFirst = false,
+  children,
+}: {
+  /** The dialog's first line, with no room above it */
+  isFirst?: boolean;
+  children: ReactNode;
+}) => (
+  <p className={`type-body-xs text-subtle ${isFirst ? "" : "mt-xs"}`}>
+    {children}
+  </p>
+);

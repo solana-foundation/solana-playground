@@ -29,7 +29,9 @@ const openFileLines = (page: Page) =>
 
 /**
  * Hello Anchor has a definition: opening it opens the frame on its intro
- * card, and the card's Start begins step 1
+ * card, and the card's Start begins step 1. Ends once the step's start file is
+ * written: the step then opens it again (`openWhenWritten`), which gives the
+ * editor the focus, and on a slow machine that landed in the middle of a test
  */
 const startHelloAnchor = async (page: Page) => {
   // No default backend, whatever the dev server is configured with
@@ -38,10 +40,23 @@ const startHelloAnchor = async (page: Page) => {
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/tutorials/hello-anchor");
-  await page
+  const start = page
     .getByRole("complementary", { name: "Tutorial chat" })
-    .getByRole("button", { name: /Start step 1/ })
-    .click(LONG);
+    .getByRole("button", { name: /Start step 1/ });
+  await expect(start).toBeVisible(LONG);
+  await Promise.all([
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          document.addEventListener(
+            "explorerondidcreateitem",
+            () => resolve(),
+            { once: true }
+          );
+        })
+    ),
+    start.click(),
+  ]);
   await expect(head(page)).toBeVisible(LONG);
 };
 
@@ -196,9 +211,11 @@ test.describe("tutorial-workspace", () => {
     // The page never opens by itself; the link opens it, beside lib.rs
     await expect(link).toBeVisible(LONG);
     await expect(head(page).getByRole("tab", { name: "IDL" })).toHaveCount(0);
-    // One underline on hover: the link's own border, which runs under its icon
+    // One underline on hover: the design system's link draws it as a text
+    // decoration, with no border of its own beside it
     await link.hover();
-    await expect(link).toHaveCSS("text-decoration-line", "none");
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+    await expect(link).toHaveCSS("border-bottom-width", "0px");
     await link.click();
     const tab = head(page).getByRole("tab", { name: "IDL" });
     await expect(tab).toHaveAttribute("aria-selected", "true");

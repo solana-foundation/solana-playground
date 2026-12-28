@@ -223,8 +223,7 @@ describe("BaseApprovalCard", () => {
     const apply = screen.getByRole("button", { name: "Apply" });
     const discard = screen.getByRole("button", { name: "Discard" });
     for (const button of [apply, discard]) {
-      expect(button.classList.contains("h-11")).toBe(true);
-      expect(button.classList.contains("md:h-8")).toBe(true);
+      expect(button.classList.contains("max-md:h-11")).toBe(true);
     }
   });
 

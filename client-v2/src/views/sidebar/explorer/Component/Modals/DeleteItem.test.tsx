@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { Modal } from "@/shared/ui/modal";
 import {
+  ModalDismissRequestContext,
   ModalIdContext,
   ModalLayerContext,
 } from "@/widgets/overlays/ui/modal-layer";
@@ -45,24 +45,29 @@ beforeEach(() => {
 
 const draw = (path: string) =>
   render(
-    <Modal open>
+    // The design system's frame draws its own dialog, and asks ModalHost to
+    // close it
+    <ModalDismissRequestContext.Provider value={vi.fn()}>
       <ModalIdContext.Provider value="delete">
         <ModalLayerContext.Provider value>
           <DeleteItem path={path} />
         </ModalLayerContext.Provider>
       </ModalIdContext.Provider>
-    </Modal>
+    </ModalDismissRequestContext.Provider>
   );
 
 const title = () => screen.getByRole("heading").textContent;
 
-it("names a file, says it cannot be undone, with Cancel focused", () => {
+it("names a file, says it cannot be undone, with Cancel focused", async () => {
   draw("/src/lib.rs");
   expect(title()).toBe("Delete lib.rs?");
   expect(screen.getByText("You can't undo this.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
-  expect(document.activeElement).toBe(
-    screen.getByRole("button", { name: "Cancel" })
+  // Base UI moves focus in once the dialog has opened
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" })
+    )
   );
 });
 

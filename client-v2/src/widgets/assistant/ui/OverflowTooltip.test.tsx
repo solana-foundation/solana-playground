@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/shared/ui/tooltip";
+import { findPopupText, queryPopupText } from "@/test-utils/tooltip";
 
 import { OverflowTooltip } from "./OverflowTooltip";
 
@@ -38,19 +39,19 @@ describe("OverflowTooltip", () => {
   it("shows the whole label on focus when the text is cut", async () => {
     const user = setup(true);
     await user.tab();
-    expect((await screen.findByRole("tooltip")).textContent).toBe(LONG);
+    expect(await findPopupText(LONG)).toBeTruthy();
   });
 
   it("shows the whole label on hover when the text is cut", async () => {
     const user = setup(true);
     await user.hover(screen.getByRole("button"));
-    expect((await screen.findByRole("tooltip")).textContent).toBe(LONG);
+    expect(await findPopupText(LONG)).toBeTruthy();
   });
 
   it("shows nothing when the text fits", async () => {
     const user = setup(false);
     await user.tab();
     await user.hover(screen.getByRole("button"));
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(queryPopupText(LONG)).toBeUndefined();
   });
 });

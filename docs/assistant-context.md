@@ -216,10 +216,9 @@ Done:
   model; the composer's model button
   always shows the model) and its Collapse hides the assistant. Across the
   top of the work area runs the stepper (Write → Build → Deploy → Interact,
-  state derived from real build/deploy events); under it the editor head,
-  the work's one bar, with the open files' tabs on the left and, on the
-  right, Files, Terminal, Share, "Expand assistant" (only while the
-  assistant is hidden) and More (Solana documentation). Home keeps a bar of
+  state derived from real build/deploy events) with, at its right end, Files, Terminal, Share, "Expand assistant" (only while the
+  assistant is hidden) and More (Solana documentation); under it the editor
+  head, with the open files' tabs. Home keeps a bar of
   its own. The project tree works as in a tutorial: docked, as a column left
   of the stage with an unpin at its top, or as a dropdown under the head
   with a pin that docks it. A first visit docks it, and it takes a column
@@ -231,16 +230,16 @@ Done:
   takes the key. Under the head sit the docked tree and the stage, with the
   terminal in a console
   drawer under the stage (Cmd+J). The assistant is a resizable panel on
-  screens 1024 px and wider and a side Sheet from 768 to 1023 px, where the
+  screens 1180 px and wider and a side Sheet from 768 to 1179 px, where the
   navigation starts as a rail. Below 768 px the app is three swiped
   pages: the navigation, Work (Chat or Code, with Files in a Sheet) and
   Preview (the Build, Deploy or Interact stage over the console); there the assistant is the Chat view
   of Work, not a Sheet. The editor edits at every width. A start with no
   project opens Home ("Where should we begin?"), not a popup. From 768 px
-  Home has a composer, New project, Follow a tutorial and Open a program
-  tiles, and the three start tutorials (Hello Anchor, Lumberjack, Zero
-  Copy, one per level); below 768 px it has quick starts (a new
-  Anchor project, a beginner tutorial), a Browse button that opens the
+  Home has a composer, New project and Open a program tiles, and the three
+  start tutorials (Hello Anchor, Lumberjack, Zero Copy, one per level) with
+  "See all"; below 768 px it has quick starts (a new
+  Anchor project, a beginner tutorial), a Browse tutorials row that opens the
   Tutorials page, and the composer. The navigation's Home opens Home from an
   open project too, and deleting the last project lands there; picking the
   open project in the list (or Continue on a phone) goes back to it with the

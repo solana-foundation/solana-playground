@@ -6,7 +6,7 @@ The Tutorials page and Home SHALL list only the tutorials of the start
 ladder, Hello Anchor (Beginner), Lumberjack (Intermediate) and Zero Copy
 (Advanced), in that order, and so SHALL New project's Tutorials list; every
 other tutorial stays registered (its link keeps it) but leaves the start.
-Home shows the three and its link to the Tutorials page reads "All 3".
+Home shows the three and its link to the Tutorials page reads "See all".
 
 The Tutorials page SHALL open with the heading "Tutorials" (its only `h1`),
 a search field whose placeholder reads "Search <n> tutorials" with `n` the

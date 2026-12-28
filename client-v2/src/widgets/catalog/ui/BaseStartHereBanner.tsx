@@ -1,11 +1,9 @@
 /* eslint-disable unicorn/no-null -- tutorial flow v2 predates this rule; cleanup tracked from SF#94 */
-import { ArrowRight, Check } from "lucide-react";
+import { RiArrowRightLine, RiCheckLine } from "@remixicon/react";
+import { Button } from "@solana/ui/button";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
-import { cn } from "@/shared/lib/utils";
-import { BrandButton } from "@/shared/ui/brand-button";
-import { Button } from "@/shared/ui/button";
 
 import type { Banner } from "../model/banner";
 import { IsoVoxels } from "./art/IsoVoxels";
@@ -59,103 +57,87 @@ const BaseStartHereBanner = ({
   return (
     <section
       ref={box}
+      data-ds
       aria-labelledby={titleId}
-      // A soft light of the brand's purple from the corner the sculpture sits in
-      style={{
-        background:
-          "radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--brand-purple) 14%, transparent), transparent 62%), var(--surface-panel)",
-      }}
-      className="relative isolate mb-4 overflow-hidden rounded-card border border-border"
+      className="relative mb-lg overflow-hidden rounded-card bg-emphasized"
     >
       <IsoVoxels corner={!wide} />
-      <div className="relative p-7 max-md:p-5">
+      <div className="relative p-3xl max-md:p-xl">
         {/* The words keep to where the sculpture has faded out */}
         <div className="max-w-[19rem] min-w-0">
           <p
-            className={cn(
-              "flex items-center gap-1.5 text-[0.8125rem]",
-              b.state === "fresh"
-                ? "text-brand-periwinkle"
-                : "text-muted-foreground"
-            )}
+            className={`flex items-center gap-2xs type-caption ${
+              b.state === "fresh" ? "text-brand" : "text-subtle"
+            }`}
           >
             {b.state === "completed" ? (
               <span
                 aria-hidden="true"
-                className="flex size-4 items-center justify-center rounded-full bg-brand-green/15 text-brand-green"
+                className="flex size-4 items-center justify-center rounded-full bg-green-muted text-green"
               >
-                <Check strokeWidth={2.5} className="size-2.5" />
+                <RiCheckLine className="size-icon-xs" />
               </span>
             ) : null}
             {b.label}
           </p>
-          <h2
-            id={titleId}
-            className="mt-1.5 font-heading text-[1.5rem] font-normal tracking-[-0.015em] text-foreground"
-          >
+          <h2 id={titleId} className="mt-xs type-heading-xl text-strong">
             {b.title}
           </h2>
-          <p className="mt-2 max-w-[44ch] text-[0.9375rem] leading-[1.35] text-balance text-foreground/78">
+          <p className="mt-xs max-w-[44ch] type-body-sm text-balance text-subtle">
             {b.line}
           </p>
           {b.state === "started" ? (
-            <div className="mt-3 flex max-w-xs items-center gap-3">
+            <div className="mt-md flex max-w-xs items-center gap-md">
               <span
                 aria-hidden="true"
-                className="h-[3px] flex-1 overflow-hidden rounded-[2px] bg-border"
+                className="h-[3px] flex-1 overflow-hidden rounded-[2px] bg-emphasized"
               >
                 <span
-                  className="block h-full bg-[linear-gradient(90deg,var(--brand-purple),var(--brand-green))]"
+                  className="block h-full bg-primary"
                   style={{ width: `${(b.meter.done / b.meter.of) * 100}%` }}
                 />
               </span>
-              <span className="text-[0.75rem] leading-4 font-[380] text-muted-foreground/80 tabular-nums">
+              <span className="type-body-xs text-subtle">
                 {`${b.meter.done} of ${b.meter.of}`}
               </span>
             </div>
           ) : null}
           {b.state === "fresh" ? (
-            <p className="mt-3 text-[0.75rem] leading-4 font-[380] text-muted-foreground/80 tabular-nums">
+            <p className="mt-md type-body-xs text-subtle">
               <span className="max-md:hidden">{b.meta}</span>
               {/* A phone's column takes the facts that decide a start; the
                   framework and the author are on the card below */}
               <span className="md:hidden">{b.phoneMeta}</span>
             </p>
           ) : null}
-          <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="mt-2xl flex flex-wrap items-center gap-x-lg gap-y-xs">
             {b.action === "Open again" ? (
-              // The quiet action: words and an arrow, no box
+              // The quiet action: words and an arrow, no fill
               <Button
                 variant="ghost"
+                trim="start"
                 disabled={busy}
                 onClick={press}
-                // The quiet action: words and an arrow, no box even under the pointer
-                className="group/quiet -mx-2 h-10 text-[0.8125rem] text-muted-foreground hover:bg-transparent hover:text-foreground dark:hover:bg-transparent"
+                endIcon={<RiArrowRightLine aria-hidden="true" />}
               >
                 Open again
-                <ArrowRight
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                  className="size-3.5 transition-transform duration-150 group-hover/quiet:translate-x-0.5 motion-reduce:transition-none"
-                />
               </Button>
             ) : (
-              <BrandButton
+              <Button
+                variant="primary"
                 disabled={busy}
                 onClick={press}
-                className="px-5 max-md:h-12 max-md:w-full"
+                className="max-md:w-full"
               >
                 {b.action}
-              </BrandButton>
+              </Button>
             )}
           </div>
           {open?.state === "running" && open.text ? (
-            <p className="mt-2 text-caption text-muted-foreground">
-              {open.text}
-            </p>
+            <p className="mt-xs type-body-xs text-subtle">{open.text}</p>
           ) : null}
           {open?.state === "failed" ? (
-            <p role="alert" className="mt-2 text-caption text-error">
+            <p role="alert" className="mt-xs type-body-xs text-danger">
               {open.message}
             </p>
           ) : null}

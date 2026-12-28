@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -22,8 +22,12 @@ const menu = (over: Partial<BaseDeployPathMenuProps>) => {
   return props;
 };
 
-const open = () =>
-  userEvent.click(screen.getByRole("button", { name: "Change who pays" }));
+const open = async () => {
+  await userEvent.click(
+    screen.getByRole("button", { name: "Change who pays" })
+  );
+  await screen.findByRole("menu");
+};
 
 const item = (name: string) => {
   const found = screen
@@ -150,7 +154,7 @@ describe("BaseDeployPathMenu", () => {
     await open();
     await userEvent.click(item("Deploy with your own wallet"));
     expect(props.onPick).toHaveBeenCalledExactlyOnceWith("own_sol");
-    expect(screen.queryByRole("menu")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
   it("passes no pick for a locked item", async () => {

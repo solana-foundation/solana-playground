@@ -1,6 +1,9 @@
 **/node_modules
 **/target
 
+# At deploy time it holds the API keys (cicd.yml), and no image needs it
+app.yaml
+
 packages/*
 !packages/plugins
 !packages/polyfills

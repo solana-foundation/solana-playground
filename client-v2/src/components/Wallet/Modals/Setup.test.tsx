@@ -80,7 +80,7 @@ const submits = vi.hoisted(() => [] as Promise<unknown>[]);
 // what Continue does.
 vi.mock("@/widgets/overlays", () => ({
   useBlockDismiss: () => () => () => {},
-  ModalFrame: ({
+  DsModalFrame: ({
     children,
     buttonProps,
   }: {
