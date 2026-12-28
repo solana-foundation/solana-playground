@@ -79,7 +79,8 @@ export const trackClosingWarnedFor = (programId: string) => {
 };
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi } = import.meta.vitest;
+  const { describe, it, expect, vi, beforeAll, beforeEach, afterEach } =
+    import.meta.vitest;
 
   /** 4 December, noon in the reader's zone, as the scenarios' "latest transaction" */
   const at = (month: number, day: number) =>
@@ -147,6 +148,28 @@ if (import.meta.vitest) {
 
       it("warns for a date already past", () => {
         expect(isSoon(at(11, 3))).toBe(true);
+      });
+    });
+
+    describe("trackClosingWarnedFor", () => {
+      let telemetry: typeof import("@/shared/lib/telemetry");
+      let sent: ReturnType<typeof telemetry.memoryProvider>;
+      beforeAll(async () => {
+        telemetry = await import("@/shared/lib/telemetry");
+      });
+      beforeEach(() => {
+        sent = telemetry.memoryProvider();
+        telemetry.initTelemetry({ providers: [sent] });
+      });
+      afterEach(() => telemetry.resetTelemetry());
+
+      // The session's memory outlives a test, so each test takes ids of its own
+      it("sends it again for another program, and once for each", () => {
+        trackClosingWarnedFor("ProgramC");
+        trackClosingWarnedFor("ProgramC");
+        trackClosingWarnedFor("ProgramD");
+
+        expect(sent.events).toHaveLength(2);
       });
     });
 

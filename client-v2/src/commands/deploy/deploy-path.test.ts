@@ -30,6 +30,7 @@ const env = vi.hoisted(() => ({
   lines: [] as string[],
   deployState: "ready",
   hasKeypair: true,
+  OWN_SOL_RUN: "the own-SOL deploy asked for the binary",
 }));
 
 // The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
@@ -89,7 +90,12 @@ vi.mock("../../utils", () => ({
       return env.onChain;
     },
   },
-  PgServer: {},
+  // Only the own-SOL deploy gets here, since the Kora one is played: how a run on that path ends
+  PgServer: {
+    deploy: async () => {
+      throw new Error(env.OWN_SOL_RUN);
+    },
+  },
   PgTerminal: {
     info: String,
     success: String,
@@ -251,9 +257,9 @@ describe("The terminal picks the path with flags", () => {
     it("takes the stage's pick of own SOL, which hands nothing to Kora", async () => {
       deployPathPicks.set("counter", "own_sol");
       env.onChain = { deployed: false, upgradable: true };
-      const { resolveDeployPath } = await import("./deploy-path");
 
-      expect((await resolveDeployPath(undefined)).path).toBe("own_sol");
+      expect(await runTerminal(["deploy"])).toBe(env.OWN_SOL_RUN);
+      expect(env.koraRuns).toBe(0);
     });
 
     it("lets a flag override the stage's pick", async () => {
@@ -266,9 +272,8 @@ describe("The terminal picks the path with flags", () => {
 
   describe("--own-sol on a new program", () => {
     it("takes own SOL, with no request to the deployer", async () => {
-      const { resolveDeployPath } = await import("./deploy-path");
-
-      expect((await resolveDeployPath("own_sol")).path).toBe("own_sol");
+      expect(await runTerminal(["deploy", "--own-sol"])).toBe(env.OWN_SOL_RUN);
+      expect(env.koraRuns).toBe(0);
       expect(deployerCalls).toEqual([]);
     });
   });
@@ -285,22 +290,22 @@ describe("A new devnet program defaults to the Kora path", () => {
   describe("client-v2-kora-deploy: Signed out", () => {
     it("takes own SOL for a new program when signed out and nothing is picked", async () => {
       env.isSignedIn = false;
-      const { resolveDeployPath } = await import("./deploy-path");
 
-      expect((await resolveDeployPath(undefined)).path).toBe("own_sol");
+      expect(await runTerminal(["deploy"])).toBe(env.OWN_SOL_RUN);
+      expect(env.koraRuns).toBe(0);
     });
   });
 
   describe("client-v2-kora-deploy: Testnet", () => {
     it("takes own SOL and offers no Kora choice on testnet", async () => {
       env.cluster = "testnet";
-      const { resolveDeployPath } = await import("./deploy-path");
       // The stage's view is the slice's own; the command shares its rule
       const { getDeployPathView } = await import(
         "@/features/deploy/model/path-view"
       );
 
-      expect((await resolveDeployPath(undefined)).path).toBe("own_sol");
+      expect(await runTerminal(["deploy"])).toBe(env.OWN_SOL_RUN);
+      expect(env.koraRuns).toBe(0);
       expect(deployerCalls).toEqual([]);
       expect(
         getDeployPathView({
@@ -557,12 +562,14 @@ describe("commands/deploy/deploy-path", () => {
 
   it("reads the payer once per session", async () => {
     seedKora(1000);
+    // A fresh module: an earlier test's payer is not cached
+    vi.resetModules();
     const { resolveDeployPath } = await import("./deploy-path");
 
     await resolveDeployPath(undefined);
     await resolveDeployPath(undefined);
 
-    expect(deployerCalls.length).toBeLessThanOrEqual(1);
+    expect(deployerCalls).toEqual(["getPayerSigner"]);
   });
 
   it("upgrades an own-SOL program while the deployer is down", async () => {

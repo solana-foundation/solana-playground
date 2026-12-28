@@ -248,7 +248,7 @@ describe("features/deploy/model/kora/quota", () => {
         Buffer.from(txBase64, "base64")
       ).instructions.some((ix) => ix.data[0] === 2 && ix.data.length === 12);
       const signature = `sig-${number}`;
-      if (isFinal) chain.send(txBase64, PAYER, signature);
+      if (isFinal) chain.send({ txBase64, payer: PAYER, signature });
       else chain.apply(txBase64, PAYER);
       return signature;
     });

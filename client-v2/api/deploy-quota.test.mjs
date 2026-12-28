@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { initServerLogger } from "../src/shared/lib/logger/server.mjs";
-import { deployQuotaWith } from "./deploy-quota.mjs";
+import { deployQuotaWith, getRouteDepsFor } from "./deploy-quota.mjs";
 
 const SECRET = "test-secret-not-a-real-one";
 const NOW = 1_800_000_000_000;
@@ -61,6 +61,42 @@ const route = ({
     },
   };
 };
+
+/** Run `body` with these environment variables, and put the old values back */
+const withEnv = async (values, body) => {
+  const before = Object.keys(values).map((name) => [name, process.env[name]]);
+  Object.assign(process.env, values);
+  try {
+    return await body();
+  } finally {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+};
+
+/** A reserve by `userId` on the route as deployed: its own tier reader over `query`, its own environment */
+const reserveAsDeployed = async (query, { userId, lamports }) => {
+  const deps = getRouteDepsFor(query);
+  const res = makeRes();
+  await deployQuotaWith({
+    readSession: async () => ({ status: "signed-in", user: { id: userId } }),
+    readTier: deps.readTier,
+    config: deps.config,
+    now: () => NOW,
+  })(
+    {
+      method: "POST",
+      headers: {},
+      body: { action: "reserve", lamports, upgrade: false },
+    },
+    res
+  );
+  return { status: res.statusCode, json: JSON.parse(res.body) };
+};
+
+const DB = process.env.DATABASE_URL;
 
 const RESERVE = { action: "reserve", lamports: 1_000_000, upgrade: false };
 
@@ -152,14 +188,117 @@ describe("client-v2-deploy-quota: Two grants of one user", () => {
 });
 
 describe("client-v2-deploy-quota: Unknown age", () => {
-  it("grants the newcomer tier", async () => {
-    // `readTier` answers newcomer for a user with no stored date; the route
-    // passes what it answers through
-    const res = await route({ tier: "newcomer" }).post(RESERVE);
-    assert.equal(res.json.tier, "newcomer");
+  it(
+    "grants the newcomer tier to a user whose GitHub date is not stored",
+    { skip: !DB && "DATABASE_URL not set" },
+    async () => {
+      const pg = (await import("pg")).default;
+      const pool = new pg.Pool({ connectionString: DB, max: 1 });
+      // An idle client's dropped connection must not crash the test process
+      pool.on("error", () => {});
+      const query = (text, params) => pool.query(text, params);
+      const userId = "test-user-quota-unknown-age";
+      const clean = () => query(`delete from "user" where id = $1`, [userId]);
+      try {
+        await clean();
+        await query(
+          `insert into "user" (id, name, email, "emailVerified", login, "createdAt", "updatedAt")
+           values ($1, 'Test', $1 || '@example.com', false, $1, now(), now())`,
+          [userId]
+        );
+        const res = await withEnv({ AUTH_SECRET: SECRET }, () =>
+          reserveAsDeployed(query, { userId, lamports: 1 })
+        );
 
-    const established = await route({ tier: "established" }).post(RESERVE);
-    assert.equal(established.json.tier, "established");
+        assert.equal(res.status, 200);
+        assert.equal(res.json.tier, "newcomer");
+      } finally {
+        await clean();
+        await pool.end();
+      }
+    }
+  );
+
+  it("grants the newcomer tier when the user has no row", async () => {
+    const res = await withEnv({ AUTH_SECRET: SECRET }, () =>
+      reserveAsDeployed(async () => ({ rows: [] }), {
+        userId: "account-A",
+        lamports: 1,
+      })
+    );
+
+    assert.equal(res.json.tier, "newcomer");
+  });
+});
+
+describe("the allowance variables", () => {
+  it("cap each tier by its own", async () => {
+    const reserveIn = (tier) =>
+      withEnv(
+        {
+          AUTH_SECRET: SECRET,
+          KORA_DEPLOY_MAX_LAMPORTS_NEWCOMER: "2000",
+          KORA_DEPLOY_MAX_LAMPORTS_ESTABLISHED: "9000",
+        },
+        () =>
+          reserveAsDeployed(async () => ({ rows: [{ tier }] }), {
+            userId: "account-A",
+            lamports: 10_000,
+          })
+      );
+
+    assert.equal((await reserveIn("newcomer")).json.maxLamports, 2000);
+    assert.equal((await reserveIn("established")).json.maxLamports, 9000);
+  });
+});
+
+describe("requests the route does not serve", () => {
+  it("answers 403 to another site's request, before the session is read", async () => {
+    const res = makeRes();
+    await withEnv({ AUTH_BASE_URL: "https://play.test" }, () =>
+      deployQuotaWith({
+        readSession: async () => assert.fail("the session was read"),
+        readTier: async () => "newcomer",
+        config: () => ({ secret: SECRET, allowances: {} }),
+      })(
+        {
+          method: "POST",
+          headers: { origin: "https://elsewhere.test" },
+          body: RESERVE,
+        },
+        res
+      )
+    );
+
+    assert.equal(res.statusCode, 403);
+    assert.deepEqual(JSON.parse(res.body), {
+      error: "Cross-origin request refused",
+    });
+  });
+
+  it("answers 503 while the session cannot be read", async () => {
+    const res = await route({ status: "unavailable" }).post(RESERVE);
+
+    assert.equal(res.status, 503);
+    assert.deepEqual(res.json, {
+      error: "Sign-in is unavailable right now. Try again shortly.",
+    });
+  });
+
+  it("answers 503 for a malformed allowance, and reports it", async () => {
+    const entries = [];
+    initServerLogger({ providers: [{ log: (entry) => entries.push(entry) }] });
+    const res = await route({ allowances: { newcomer: "2 SOL" } }).post(
+      RESERVE
+    );
+
+    assert.equal(res.status, 503);
+    assert.deepEqual(res.json, {
+      error: "Deploy quota is unavailable right now. Try again shortly.",
+    });
+    const reported = entries.filter((e) => e.report);
+    assert.equal(reported.length, 1);
+    assert.equal(reported[0].context.malformedAllowance, true);
   });
 });
 

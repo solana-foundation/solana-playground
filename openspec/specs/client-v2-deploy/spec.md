@@ -39,7 +39,7 @@ standalone labels (pickers, chips, Explorer links) keep it capitalised.
   Deploy stage
 - **THEN** the who-pays line reads "From Wallet 2 · {short address} · {balance} SOL"
 
-#### Scenario: Kora path (manual)
+#### Scenario: Kora path
 
 - **WHEN** the current path is Kora on the built Deploy stage
 - **THEN** the who-pays line reads "Free, paid by Kora"
@@ -219,7 +219,7 @@ second sentence SHALL read "It's free, paid by Kora." The card for a build SHALL
 - **THEN** the card reads "Deploy {project} to devnet? It costs about
   {cost} devnet SOL from your Playground wallet." with Allow and Deny
 
-#### Scenario: Kora approval (manual)
+#### Scenario: Kora approval
 
 - **WHEN** the assistant asks to deploy a new program on devnet on the Kora path
 - **THEN** the card reads "Deploy {project} to devnet? It's free, paid by
@@ -446,17 +446,17 @@ still wait out the rate limit before the next round.
 
 While the Kora path is offered (`client-v2-kora-deploy`), the stage's deploy action SHALL read "Deploy to devnet" ("Redeploy to devnet" for an existing program) with no play mark and no pill, and the who-pays line under it SHALL end in a "Change" link (`aria-label="Change who pays"`). Elsewhere the action and the line SHALL stay as they are.
 
-#### Scenario: Devnet with the flag on (manual)
+#### Scenario: Devnet with the flag on
 
 - **WHEN** a signed-in user opens the built Deploy stage on devnet in a build with the flag on
 - **THEN** the action reads "Deploy to devnet" with no play mark, and the line under it reads "Free, paid by Kora · Change"
 
-#### Scenario: Signed out on devnet (manual)
+#### Scenario: Signed out on devnet
 
 - **WHEN** a signed-out user opens the built Deploy stage on devnet in a build with the flag on
 - **THEN** the action reads "Deploy to devnet" with no play mark, and the line under it names the Playground wallet as in "The stage names who pays", followed by " · Change"
 
-#### Scenario: Flag off (manual)
+#### Scenario: Flag off
 
 - **WHEN** the same stage opens in a build without the flag
 - **THEN** the action keeps its play mark and the line has no "Change"
@@ -465,7 +465,7 @@ While the Kora path is offered (`client-v2-kora-deploy`), the stage's deploy act
 
 "Change" SHALL open a menu (`role="menu"`) of two `menuitemradio` items, the current one checked: "Deploy free with Kora", described "Solana's devnet paymaster pays the rent. Closes after 7 days with no transactions.", and "Deploy with your own wallet", described "Your wallet pays about {cost} SOL in rent and keeps the upgrade authority." ("Upgrade …" for an existing program). Picking one SHALL set the path for the project's next deploy without deploying.
 
-#### Scenario: Pick own SOL (manual)
+#### Scenario: Pick own SOL
 
 - **WHEN** the user presses "Change" and picks "Deploy with your own wallet"
 - **THEN** the menu closes, the line names the Playground wallet as in "The stage names who pays", and no deploy starts

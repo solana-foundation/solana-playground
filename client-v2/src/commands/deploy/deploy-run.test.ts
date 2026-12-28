@@ -577,6 +577,29 @@ describe("deploy run", () => {
     expect(upgrades).toContain(true);
   });
 
+  describe("a balance at the buffer's rent", () => {
+    // The stubbed rent is one lamport per byte, and `sbpf` makes 100 bytes
+    const RENT = 100;
+
+    it("is enough", async () => {
+      balance.mockResolvedValueOnce(RENT);
+
+      await expect(
+        PgDeployRun.runWith(answersWithoutAirdrop(true))(handleDeploy)
+      ).resolves.toMatchObject({ signature: "sig-deploy" });
+    });
+
+    it("is too little by one lamport", async () => {
+      balance.mockResolvedValueOnce(RENT - 1);
+
+      await expect(
+        PgDeployRun.runWith(answersWithoutAirdrop(true))(handleDeploy)
+      ).rejects.toMatchObject({
+        detail: { balance: RENT - 1, needed: RENT },
+      });
+    });
+  });
+
   it("sends no extend on an upgrade to a binary that outgrew the program data", async () => {
     const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
     Object.assign(PgProgramInfo, {

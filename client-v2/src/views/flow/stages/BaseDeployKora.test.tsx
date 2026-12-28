@@ -211,7 +211,7 @@ describe("client-v2-deploy: Kora result", () => {
   });
 });
 
-describe("client-v2-kora-deploy: Two days left", () => {
+describe("The closing callout", () => {
   it("shows the callout with the date", () => {
     draw({ deployPath: KORA, onPickPath: vi.fn(), closingWarning: "6 Dec" });
     expect(screen.getByRole("alert").textContent).toBe(

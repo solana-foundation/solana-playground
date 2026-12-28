@@ -132,6 +132,15 @@ const fetchDeployPath = async (tokens: readonly string[] | undefined) => {
   return path;
 };
 
+/** Pause the run under way. A Kora run has no pause: its transactions expire while it waits */
+const pauseRun = () => {
+  if (turn.kind === "running" && turn.path === "kora") {
+    PgTerminal.println(PgTerminal.info(KORA_NO_PAUSE_LINE));
+    return;
+  }
+  PgGlobal.update({ deployState: "paused" });
+};
+
 export const deploy = createCmd({
   name: "deploy",
   description: "Deploy your program",
@@ -156,12 +165,7 @@ export const deploy = createCmd({
         PgGlobal.update({ deployState: "loading" });
         break;
       case "loading":
-        // The Kora flow has no pause: its transactions expire while it waits
-        if (turn.kind === "running" && turn.path === "kora") {
-          PgTerminal.println(PgTerminal.info(KORA_NO_PAUSE_LINE));
-          return;
-        }
-        PgGlobal.update({ deployState: "paused" });
+        pauseRun();
         return;
       case "paused":
         PgGlobal.update({ deployState: "loading" });

@@ -261,9 +261,9 @@ export const fakeChainFor = (endpoint: string) => {
     apply: (txBase64: string, payer: PublicKey) =>
       land({ txBase64, payer, signature: undefined, err: undefined }),
     /** Send a transaction without landing it: devnet tells nothing of `signature` until `landSent` */
-    send: (txBase64: string, payer: PublicKey, signature: string) => {
-      pending.set(signature, { txBase64, payer });
-      unknownSignatures.add(signature);
+    send: (sent: { txBase64: string; payer: PublicKey; signature: string }) => {
+      pending.set(sent.signature, sent);
+      unknownSignatures.add(sent.signature);
     },
     /** The transaction sent as `signature` lands now; one whose blockhash expired throws */
     landSent: (signature: string) => {

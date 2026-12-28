@@ -288,7 +288,7 @@ With the flag on and the cluster devnet, a deploy whose program id holds an acco
 
 For a program on devnet whose upgrade authority is the deployer's payer, the Flow's stage bar SHALL show "Closes {date}" (`id="flow-program-closes"`), with a tooltip "Closes after 7 days with no transactions." that opens on hover and on keyboard focus. The date SHALL be the time of the program's latest transaction plus 7 days, read again after each deploy from the stage and each transaction the Interact stage sends.
 
-#### Scenario: Header after a deploy (manual)
+#### Scenario: Header after a deploy
 
 - **WHEN** a Kora program's latest transaction was on 4 December
 - **THEN** the stage bar shows "Closes 11 Dec"

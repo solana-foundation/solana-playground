@@ -1370,6 +1370,137 @@ describe("client-v2-kora-deploy: Path changed after the stage was read", () => {
   });
 });
 
+describe("client-v2-kora-deploy: Two days left", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const drawClosingOn = (day: number) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 4, 12));
+    mocks.programInfo = {
+      // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for a failed chain read
+      onChain: null,
+      pk: { toBase58: () => "ProgramClosing" },
+      // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for no build
+      uuid: null,
+    } as unknown as typeof mocks.programInfo;
+    vi.spyOn(PgProgramCloses, "get").mockImplementation((id) =>
+      id === "ProgramClosing"
+        ? new Date(2026, 11, day, 12).getTime()
+        : undefined
+    );
+    render(<Deploy onChangeNetwork={() => {}} />);
+  };
+
+  it("shows the callout with the closing date", () => {
+    drawClosingOn(6);
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This program closes on 6 Dec. After that, deploying gets a new program id. Send it a transaction to keep it."
+    );
+  });
+
+  it("shows no callout three days before", () => {
+    drawClosingOn(7);
+
+    expect(screen.queryByText(/This program closes on/)).toBeNull();
+  });
+});
+
+describe("Who pays on devnet", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    deployPathPicks.set("counter", undefined);
+  });
+
+  /** The connected stage for a new program on devnet with the Playground wallet */
+  const drawStage = async (build: { flag: string; isSignedIn: boolean }) => {
+    vi.stubEnv("REACT_APP_KORA_DEPLOY", build.flag);
+    vi.mocked(auth.useSignedIn).mockReturnValue(build.isSignedIn);
+    mocks.wallet.current = pgWallet();
+    await act(async () => {
+      render(<Deploy onChangeNetwork={() => {}} />);
+    });
+    const action = screen.getByRole("button", { name: "Deploy to devnet" });
+    return {
+      hasPlayMark: Boolean(
+        action.querySelector('[data-slot="brand-button-icon"]')
+      ),
+      line: screen.getByLabelText("Who pays").textContent,
+    };
+  };
+
+  describe("client-v2-deploy: Kora path", () => {
+    it("names Kora as the payer", async () => {
+      const { line } = await drawStage({ flag: "true", isSignedIn: true });
+      expect(line).toContain("Free, paid by Kora");
+    });
+  });
+
+  describe("client-v2-deploy: Devnet with the flag on", () => {
+    it("draws the plain action, and Change after the payer", async () => {
+      expect(await drawStage({ flag: "true", isSignedIn: true })).toEqual({
+        hasPlayMark: false,
+        line: "Free, paid by Kora · Change",
+      });
+    });
+  });
+
+  describe("client-v2-deploy: Signed out on devnet", () => {
+    it("names the Playground wallet, then Change", async () => {
+      const { hasPlayMark, line } = await drawStage({
+        flag: "true",
+        isSignedIn: false,
+      });
+      expect(hasPlayMark).toBe(false);
+      expect(line).toMatch(/^From .*Playground wallet.* · Change$/);
+    });
+  });
+
+  describe("client-v2-deploy: Flag off", () => {
+    it("keeps the play mark and offers no Change", async () => {
+      const { hasPlayMark, line } = await drawStage({
+        flag: "",
+        isSignedIn: true,
+      });
+      expect(hasPlayMark).toBe(true);
+      expect(line).toMatch(/^From .*Playground wallet/);
+      expect(line).not.toContain("Change");
+    });
+  });
+
+  describe("client-v2-deploy: Pick own SOL", () => {
+    it("closes the menu, names the wallet and starts no deploy", async () => {
+      // Radix's popper measures with it; jsdom has none
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        }
+      );
+      await drawStage({ flag: "true", isSignedIn: true });
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change who pays" })
+      );
+      await userEvent.click(
+        await screen.findByRole("menuitemradio", {
+          name: /^Deploy with your own wallet/,
+        })
+      );
+
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.getByLabelText("Who pays").textContent).toMatch(
+        /^From .*Playground wallet/
+      );
+      expect(mocks.execute).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe("client-v2-deploy: Pick events", () => {
   beforeEach(() => {
     vi.stubEnv("REACT_APP_KORA_DEPLOY", "true");

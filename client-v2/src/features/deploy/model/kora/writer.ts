@@ -142,6 +142,19 @@ export const writeBufferWith =
       );
     };
 
+    /** Pace what follows a write that failed but is sent again */
+    const recordFailedWrite = (e: unknown) => {
+      if (e instanceof KoraRefusedError) lastRefusal = e;
+      if (e instanceof KoraRefusedError && e.kind === "rate-limit") {
+        pace.recordRateLimit();
+      } else {
+        pace.recordFailure();
+      }
+      log.info("A buffer write failed; it is sent again next round", {
+        context: { error: toError(e).message },
+      });
+    };
+
     /** Send the chunks `missing` names once, through {@link WRITE_CONCURRENCY} workers */
     const sendRound = async (missing: number[]) => {
       let next = 0;
@@ -183,15 +196,7 @@ export const writeBufferWith =
                 return;
               }
               failures++;
-              if (e instanceof KoraRefusedError) lastRefusal = e;
-              if (e instanceof KoraRefusedError && e.kind === "rate-limit") {
-                pace.recordRateLimit();
-              } else {
-                pace.recordFailure();
-              }
-              log.info("A buffer write failed; it is sent again next round", {
-                context: { error: toError(e).message },
-              });
+              recordFailedWrite(e);
               backoff = nextBackoff(backoff);
               await pause(backoff);
             }

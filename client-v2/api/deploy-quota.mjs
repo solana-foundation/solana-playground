@@ -173,10 +173,16 @@ export const deployQuotaWith =
     }
   };
 
-const handler = deployQuotaWith({
+/**
+ * What the deployed route reads from outside, its tiers through `query`
+ *
+ * @param {typeof query} runQuery
+ */
+export const getRouteDepsFor = (runQuery) => ({
   readSession,
+  /** @param {string} userId */
   readTier: (userId) =>
-    readTierWith(query)(userId, agentEnv().NEWCOMER_AGE_DAYS),
+    readTierWith(runQuery)(userId, agentEnv().NEWCOMER_AGE_DAYS),
   config: () => {
     const env = koraDeployEnv();
     return {
@@ -188,6 +194,8 @@ const handler = deployQuotaWith({
     };
   },
 });
+
+const handler = deployQuotaWith(getRouteDepsFor(query));
 
 /**
  * @param {import("node:http").IncomingMessage} req

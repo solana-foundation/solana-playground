@@ -19,7 +19,6 @@ const sbpf = (version: number) => {
 /** What reached the Kora run: the grant's reserve and every request come after this */
 const kora = vi.hoisted(() => ({
   run: vi.fn(),
-  deps: vi.fn(),
 }));
 
 // The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
@@ -55,6 +54,9 @@ afterEach(() => {
 });
 
 describe("A Kora deploy checks the binary before it spends the paymaster's SOL", () => {
+  /** Every request of the deploy; the played run sends one through the real transport */
+  let requests: string[];
+
   beforeEach(() => {
     kora.run.mockResolvedValue({
       signature: "sig",
@@ -63,13 +65,15 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
       path: "kora",
       cluster: "devnet",
     });
-    vi.spyOn(deploySlice, "getBuildTransport").mockReturnValue(
-      {} as ReturnType<typeof deploySlice.getBuildTransport>
-    );
+    requests = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      requests.push(String(url));
+      return Response.json({ result: { signature: "kora-sig" } });
+    });
     vi.spyOn(deploySlice, "runKoraDeployWithQuotaWith").mockImplementation(
-      (deps) => {
-        kora.deps(deps);
-        return kora.run;
+      (deps) => async (input) => {
+        await deps.transport.signAndSend("dHg=", "user-1");
+        return await kora.run(input);
       }
     );
     PgProgramInfo.uuid = "build-1";
@@ -85,8 +89,7 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
           "This build is sBPF v0, which this network no longer deploys. Build it again, then deploy."
         )
       );
-      expect(kora.deps).not.toHaveBeenCalled();
-      expect(kora.run).not.toHaveBeenCalled();
+      expect(requests).toEqual([]);
     });
   });
 
@@ -102,7 +105,7 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
       await expect(processKoraDeploy(lockStop, signal)).rejects.toThrow(
         RebuildNeededError
       );
-      expect(kora.run).not.toHaveBeenCalled();
+      expect(requests).toEqual([]);
     });
   });
 
@@ -120,7 +123,7 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
       expect((error as Error).message).toContain(
         "`.so` that `cargo build-sbf` writes"
       );
-      expect(kora.run).not.toHaveBeenCalled();
+      expect(requests).toEqual([]);
     });
   });
 
@@ -132,6 +135,8 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
       expect.objectContaining({ bytes, signal })
     );
     expect(result.signature).toBe("sig");
+    // What the refused deploys above must not reach
+    expect(requests).toHaveLength(1);
   });
 
   it("deploys to the selected program id, a custom one before the keypair's, and passes the stop lock", async () => {

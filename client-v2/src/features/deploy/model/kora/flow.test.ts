@@ -1014,41 +1014,44 @@ describe("features/deploy/model/kora/flow", () => {
 
 /**
  * A deploy on devnet through the build's own transport, with the deployer's
- * address answering through `fetch`: `answerSend` plays the deployer's answer
+ * address answering through `fetch`: `refuseSend` may answer a send the chain
+ * never gets, and `answerSend` plays the deployer's answer
  * to a send, after the chain applied it
  */
-const deployThroughFetch = (
-  answerSend: (applied: { signature: string }) => Response,
-  refuseSend: (sent: { txBase64: string }) => Response | undefined = () =>
-    undefined
-) => {
-  const chain = fakeChainFor(Endpoint.DEVNET);
-  const urls: string[] = [];
-  let sends = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-    urls.push(String(url));
-    const { method, params } = JSON.parse(String(init?.body));
-    if (method === "getPayerSigner") {
-      return Response.json({ result: { signer_address: PAYER.toBase58() } });
-    }
-    const refusal = refuseSend({ txBase64: params.transaction });
-    if (refusal) return refusal;
-    sends += 1;
-    chain.apply(params.transaction, PAYER);
-    return answerSend({ signature: `sig-${sends}` });
-  });
-  const program = Keypair.generate();
-  const run = () =>
-    runKoraDeployWith({
-      transport: getBuildTransport(),
-      connection: chain.connection,
-      bufferConnection: chain.connection,
-      wallet: playgroundWallet(Keypair.generate()),
-      onLine: () => undefined,
-      onProgress: () => undefined,
-    })(inputFor(new AbortController().signal)(program, binary(100)));
-  return { run, urls, chain, program };
-};
+const deployThroughFetchWith =
+  (refuseSend: (sent: { txBase64: string }) => Response | undefined) =>
+  (answerSend: (applied: { signature: string }) => Response) => {
+    const chain = fakeChainFor(Endpoint.DEVNET);
+    const urls: string[] = [];
+    let sends = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      urls.push(String(url));
+      const { method, params } = JSON.parse(String(init?.body));
+      if (method === "getPayerSigner") {
+        return Response.json({ result: { signer_address: PAYER.toBase58() } });
+      }
+      const refusal = refuseSend({ txBase64: params.transaction });
+      if (refusal) return refusal;
+      sends += 1;
+      chain.apply(params.transaction, PAYER);
+      return answerSend({ signature: `sig-${sends}` });
+    });
+    const program = Keypair.generate();
+    const run = () =>
+      runKoraDeployWith({
+        transport: getBuildTransport(),
+        connection: chain.connection,
+        bufferConnection: chain.connection,
+        wallet: playgroundWallet(Keypair.generate()),
+        onLine: () => undefined,
+        onProgress: () => undefined,
+      })(inputFor(new AbortController().signal)(program, binary(100)));
+    return { run, urls, chain, program };
+  };
+const deployThroughFetch = deployThroughFetchWith(() => undefined);
+
+const answerSignature = ({ signature }: { signature: string }) =>
+  Response.json({ result: { signature } });
 
 describe("client-v2-kora-deploy: Deployer address from the build", () => {
   afterEach(() => {
@@ -1103,18 +1106,15 @@ describe("client-v2-kora-deploy: Rejected transaction", () => {
 describe("client-v2-kora-deploy: Rate-limited write", () => {
   it("sends the write again on the deployer's rate-limit code and goes on with the deploy", async () => {
     let refused = 0;
-    const { run, chain, program } = deployThroughFetch(
-      ({ signature }) => Response.json({ result: { signature } }),
-      ({ txBase64 }) => {
-        if (refused > 0 || !loaderVariantsOf(txBase64).includes(1)) return;
-        refused += 1;
-        return Response.json({
-          jsonrpc: "2.0",
-          id: 1,
-          error: { code: -32030, message: "Rate limit exceeded" },
-        });
-      }
-    );
+    const { run, chain, program } = deployThroughFetchWith(({ txBase64 }) => {
+      if (refused > 0 || !loaderVariantsOf(txBase64).includes(1)) return;
+      refused += 1;
+      return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32030, message: "Rate limit exceeded" },
+      });
+    })(answerSignature);
 
     await run();
 
@@ -1128,18 +1128,15 @@ describe("client-v2-kora-deploy: Deployer's own failure on a write", () => {
     "sends the write again on code %s and goes on with the deploy",
     async (code) => {
       let refused = 0;
-      const { run, chain, program } = deployThroughFetch(
-        ({ signature }) => Response.json({ result: { signature } }),
-        ({ txBase64 }) => {
-          if (refused > 0 || !loaderVariantsOf(txBase64).includes(1)) return;
-          refused += 1;
-          return Response.json({
-            jsonrpc: "2.0",
-            id: 1,
-            error: { code, message: "error sending request" },
-          });
-        }
-      );
+      const { run, chain, program } = deployThroughFetchWith(({ txBase64 }) => {
+        if (refused > 0 || !loaderVariantsOf(txBase64).includes(1)) return;
+        refused += 1;
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code, message: "error sending request" },
+        });
+      })(answerSignature);
 
       await run();
 
@@ -1154,7 +1151,7 @@ describe("client-v2-kora-deploy: Stopped before the create landed", () => {
     const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
     kora.answerSendsWith(({ txBase64, number }) => {
       if (loaderVariantsOf(txBase64).includes(0)) {
-        chain.send(txBase64, PAYER, "sig-create");
+        chain.send({ txBase64, payer: PAYER, signature: "sig-create" });
         setTimeout(() => abort.abort(), 1000);
         setTimeout(() => chain.landSent("sig-create"), 5000);
         return "sig-create";
@@ -1178,7 +1175,7 @@ describe("client-v2-kora-deploy: Stopped before the create landed", () => {
   it("closes nothing once the create can no longer land", async () => {
     const { chain, kora, lines, runWith, abort } = setup(Endpoint.DEVNET);
     kora.answerSendsWith(({ txBase64 }) => {
-      chain.send(txBase64, PAYER, "sig-create");
+      chain.send({ txBase64, payer: PAYER, signature: "sig-create" });
       setTimeout(() => abort.abort(), 1000);
       setTimeout(() => chain.expireBlockhashes(), 5000);
       return "sig-create";
@@ -1201,7 +1198,7 @@ describe("client-v2-kora-deploy: Stopped before the create landed", () => {
     initLogger({ providers: [logged] });
     const { chain, kora, runWith, abort } = setup(Endpoint.DEVNET);
     kora.answerSendsWith(({ txBase64 }) => {
-      chain.send(txBase64, PAYER, "sig-create");
+      chain.send({ txBase64, payer: PAYER, signature: "sig-create" });
       setTimeout(() => abort.abort(), 1000);
       return "sig-create";
     });
@@ -1228,8 +1225,11 @@ describe("client-v2-kora-deploy: Buffers only the native RPC returns", () => {
   /** A provider's RPC, which answers no account for a loader buffer */
   const hideBuffersOf = (chain: ReturnType<typeof setup>["chain"]) => {
     const read = chain.connection.getAccountInfo;
-    chain.connection.getAccountInfo = (async (address, config) => {
-      const account = await read(address, config);
+    chain.connection.getAccountInfo = (async (
+      ...args: Parameters<typeof read>
+    ) => {
+      const [address] = args;
+      const account = await read(...args);
       const isBuffer =
         account?.owner.equals(BPF_LOADER_UPGRADEABLE_ID) &&
         address.toBase58() === getCreatedBuffer(chain.applied);

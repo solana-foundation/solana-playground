@@ -34,34 +34,40 @@ const env = vi.hoisted(() => ({
 }));
 
 // The legacy barrel reads webpack's globals and imports the wasm packages, which a plain test lacks
-vi.mock("@/utils", () => ({
-  PgCommand: {
-    deploy: {
-      onDidFinish: (cb: () => void) => {
-        env.deployFinished.add(cb);
-        return { dispose: () => env.deployFinished.delete(cb) };
-      },
-    },
-  },
-  PgConnection: {
-    cluster: "devnet",
-    get current() {
-      return env.connection;
-    },
-    onDidChangeCluster: () => ({ dispose: () => undefined }),
-  },
-  PgProgramInfo: {
+vi.mock("@/utils", () => {
+  const programInfo = {
     get pk() {
       return PROGRAM;
     },
     getPkStr: () => PROGRAM.toBase58(),
-    onDidChange: (cb: () => void) => {
-      env.programInfoChanged.add(cb);
-      return { dispose: () => env.programInfoChanged.delete(cb) };
+    // As the real store: a listener, and the value the first render reads
+    onDidChange: Object.assign(
+      (cb: () => void) => {
+        env.programInfoChanged.add(cb);
+        return { dispose: () => env.programInfoChanged.delete(cb) };
+      },
+      { getValue: (): unknown => programInfo }
+    ),
+  };
+  return {
+    PgCommand: {
+      deploy: {
+        onDidFinish: (cb: () => void) => {
+          env.deployFinished.add(cb);
+          return { dispose: () => env.deployFinished.delete(cb) };
+        },
+      },
     },
-  },
-}));
-vi.mock("@/hooks", () => ({ useProgramInfo: () => ({ pk: PROGRAM }) }));
+    PgConnection: {
+      cluster: "devnet",
+      get current() {
+        return env.connection;
+      },
+      onDidChangeCluster: () => ({ dispose: () => undefined }),
+    },
+    PgProgramInfo: programInfo,
+  };
+});
 
 /** The date `getSignaturesForAddress` answers as the program's latest transaction */
 let latest = at(11, 4);
@@ -143,6 +149,18 @@ const showStageBar = async () => {
   });
   expect(await screen.findByText("Closes 11 Dec")).toBeTruthy();
 };
+
+describe("client-v2-kora-deploy: Header after a deploy", () => {
+  it("shows Closes 11 Dec for a latest transaction on 4 December", async () => {
+    latest = at(11, 4);
+
+    await showStageBar();
+
+    expect(document.getElementById("flow-program-closes")?.textContent).toBe(
+      "Closes 11 Dec"
+    );
+  });
+});
 
 describe("client-v2-kora-deploy: The date moves", () => {
   it("shows Closes 13 Dec once a deploy lands a transaction on 6 December", async () => {
