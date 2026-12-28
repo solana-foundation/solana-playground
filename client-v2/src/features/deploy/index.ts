@@ -7,12 +7,10 @@ export {
   shortKey,
 } from "./model/format";
 export { answerBackup, isBackupAnswered } from "./model/backup";
-export {
-  deployPathFor,
-  deployPathPicks,
-  fetchProgramStateWith,
-} from "./model/path";
-export type { DeployPath, ProgramState } from "./model/path";
+export { deployPathFor, deployPathPicks } from "./model/path";
+export type { DeployPath } from "./model/path";
+export { fetchProgramStateWith } from "./model/program-state";
+export type { ProgramState } from "./model/program-state";
 export { getKoraConfig } from "./model/kora/config";
 export { runKoraDeployWithQuotaWith } from "./model/kora/quota";
 export { DEVNET_ONLY_SENTENCE } from "./model/kora/flow";

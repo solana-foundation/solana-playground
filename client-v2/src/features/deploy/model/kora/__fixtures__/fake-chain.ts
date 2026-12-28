@@ -3,9 +3,10 @@
 import type { Commitment, Keypair } from "@solana/web3.js";
 import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 
+import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/program";
+
 import type { KoraConnection } from "../flow";
 import {
-  BPF_LOADER_UPGRADEABLE_ID,
   getProgramDataAddress,
   getRegistryEntryAddress,
   KORA_REGISTRY_PROGRAM_ID,

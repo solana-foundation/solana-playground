@@ -8,10 +8,11 @@ import { PgConnection, PgExplorer } from "@/utils";
 
 import { getKoraConfig } from "./kora/config";
 import { fetchPayer } from "./kora/transport";
-import type { ProgramState } from "./path";
-import { deployPathPicks, fetchProgramStateWith } from "./path";
+import { deployPathPicks } from "./path";
 import type { DeployPathView } from "./path-view";
 import { getDeployPathView } from "./path-view";
+import type { ProgramState } from "./program-state";
+import { fetchProgramStateWith } from "./program-state";
 
 const log = createLogger("deploy:path-view");
 

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PgDeployRun } from "@/commands/deploy/run";
 import { Endpoint } from "@/entities/cluster";
+import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/program";
 import { StoppedError } from "@/utils/stopped";
 
 import { fakeChainFor } from "./__fixtures__/fake-chain";
@@ -21,11 +22,7 @@ import {
   runKoraDeployWith,
   UNCONFIRMED_STEP_SENTENCE,
 } from "./flow";
-import {
-  BPF_LOADER_UPGRADEABLE_ID,
-  getRegistryEntryAddress,
-  getWriteInstruction,
-} from "./instructions";
+import { getRegistryEntryAddress, getWriteInstruction } from "./instructions";
 import { runKoraDeployWithQuotaWith } from "./quota";
 import { getBuildTransport, KoraRefusedError } from "./transport";
 import { KORA_WRITE_CHUNK_SIZE, PACKET_SIZE } from "./writer";
@@ -148,7 +145,7 @@ describe("features/deploy/model/kora/flow", () => {
         expect(chain.applied.length).toBeGreaterThan(3);
         for (const tx of chain.applied)
           expect(tx.feePayer?.equals(PAYER)).toBe(true);
-        const state = await import("../path").then((m) =>
+        const state = await import("../program-state").then((m) =>
           m.fetchProgramStateWith(chain.connection)(program.publicKey)
         );
         expect(state).toMatchObject({ kind: "deployed" });

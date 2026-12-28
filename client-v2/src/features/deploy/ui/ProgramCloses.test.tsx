@@ -11,9 +11,9 @@ import {
   vi,
 } from "vitest";
 
+import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/program";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
-import { BPF_LOADER_UPGRADEABLE_ID } from "../model/kora/instructions";
 import { PgProgramCloses } from "../model/program-closes";
 import ProgramCloses from "./ProgramCloses";
 

@@ -7,7 +7,7 @@ import { PgCallHistory } from "@/views/flow/state/call-history";
 import { fetchClosingDateWith } from "./closes";
 import { getKoraConfig } from "./kora/config";
 import { fetchPayer } from "./kora/transport";
-import { fetchProgramStateWith } from "./path";
+import { fetchProgramStateWith } from "./program-state";
 
 const log = createLogger("deploy:program-closes");
 

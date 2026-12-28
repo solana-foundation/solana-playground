@@ -8,6 +8,12 @@ import {
   TransactionInstruction,
 } from "@solana/web3.js";
 
+import {
+  BPF_LOADER_UPGRADEABLE_ID,
+  BUFFER_METADATA_LEN,
+  PROGRAM_ACCOUNT_LEN,
+} from "@/entities/program";
+
 // The layouts below are `kora-deploy`'s at solana-foundation/kora commit
 // bd2b3731779ad8854f76486f59f7f326ba71ef7d (`crates/kora-deploy/src/lib.rs`):
 // the loader-v3 builders come from `solana-loader-v3-interface`
@@ -20,23 +26,10 @@ import {
 // SIMD-0433 `Upgrade` resizes the program data itself, the loader no longer
 // has `ExtendProgramChecked`, and the plugin refuses plain `ExtendProgram`.
 
-export const BPF_LOADER_UPGRADEABLE_ID = new PublicKey(
-  "BPFLoaderUpgradeab1e11111111111111111111111"
-);
-
 /** The deploy registry the devnet deployer allowlists (`DEFAULT_REGISTRY_PROGRAM`) */
 export const KORA_REGISTRY_PROGRAM_ID = new PublicKey(
   "CPoBCCbvawmR2S6joHjXgfFkh9pGqzSixBe2BaBwbVkx"
 );
-
-/** `UpgradeableLoaderState::size_of_buffer_metadata()` */
-export const BUFFER_METADATA_LEN = 37;
-
-/** `UpgradeableLoaderState::size_of_program()`: tag (4), program-data address (32) */
-export const PROGRAM_ACCOUNT_LEN = 36;
-
-/** `UpgradeableLoaderState::size_of_programdata_metadata()`: tag (4), slot (8), authority option (1 + 32) */
-export const PROGRAM_DATA_METADATA_LEN = 45;
 
 /** `UpgradeableLoaderInstruction` variants, in declaration order (bincode: a little-endian `u32`) */
 const LOADER_VARIANT = {

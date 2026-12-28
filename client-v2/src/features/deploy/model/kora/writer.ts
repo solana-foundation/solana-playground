@@ -3,9 +3,9 @@ import {
   nextBackoff,
   paceFor,
 } from "@/commands/deploy/pacing";
+import { BUFFER_METADATA_LEN } from "@/entities/program";
 import { createLogger, toError } from "@/shared/lib/logger";
 
-import { BUFFER_METADATA_LEN } from "./instructions";
 import { KoraRefusedError } from "./transport";
 
 const log = createLogger("deploy:kora-writer");

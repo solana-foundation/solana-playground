@@ -1,19 +1,16 @@
-import { createLogger, toError } from "@/shared/lib/logger";
-
-import type { ProgramState } from "../path";
-import {
-  CLOSED_PROGRAM_SENTENCE,
-  fetchProgramStateWith,
-  FOREIGN_ACCOUNT_SENTENCE,
-} from "../path";
-import { deployTelemetry } from "../telemetry";
-import type { KoraConnection, KoraDeployDeps, KoraDeployInput } from "./flow";
-import { KoraUnconfirmedError, runKoraDeployWith } from "./flow";
 import {
   BUFFER_METADATA_LEN,
   PROGRAM_ACCOUNT_LEN,
   PROGRAM_DATA_METADATA_LEN,
-} from "./instructions";
+} from "@/entities/program";
+import { createLogger, toError } from "@/shared/lib/logger";
+
+import { CLOSED_PROGRAM_SENTENCE, FOREIGN_ACCOUNT_SENTENCE } from "../path";
+import type { ProgramState } from "../program-state";
+import { fetchProgramStateWith } from "../program-state";
+import { deployTelemetry } from "../telemetry";
+import type { KoraConnection, KoraDeployDeps, KoraDeployInput } from "./flow";
+import { KoraUnconfirmedError, runKoraDeployWith } from "./flow";
 import { KoraQuotaRefusedError } from "./quota-refused";
 
 const log = createLogger("deploy:kora-quota");

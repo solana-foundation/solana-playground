@@ -15,25 +15,24 @@ import {
   isDevnet,
   UnknownClusterError,
 } from "@/entities/cluster";
+import { BUFFER_METADATA_LEN, PROGRAM_ACCOUNT_LEN } from "@/entities/program";
 import { createLogger, toError } from "@/shared/lib/logger";
 import type { Wallet } from "@/utils";
 import { StoppedError, throwIfStopped } from "@/utils/stopped";
 
 import {
   CLOSED_PROGRAM_SENTENCE,
-  fetchProgramStateWith,
   FOREIGN_ACCOUNT_SENTENCE,
   OWN_AUTHORITY_SENTENCE,
 } from "../path";
+import { fetchProgramStateWith } from "../program-state";
 import {
-  BUFFER_METADATA_LEN,
   getCloseBufferInstruction,
   getCreateBufferInstructions,
   getDeployInstructions,
   getRegisterInstruction,
   getUpgradeInstruction,
   getWriteInstruction,
-  PROGRAM_ACCOUNT_LEN,
 } from "./instructions";
 import { fetchRegistryOwnerWith } from "./registry";
 import type { KoraTransport } from "./transport";
