@@ -357,6 +357,14 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
   });
 
   describe("a cleared thread", () => {
+    /** `on(n)` from a device that heard of the clear at `clearedAt` */
+    const heardOf = (n, clearedAt) => ({
+      threadId: thread(n),
+      projectId: "p1",
+      // As the client sends it: the ISO string the JSON answer carried
+      clearedAt: clearedAt.toISOString(),
+    });
+
     const count = async (n) => {
       const { rows } = await query(
         "select count(*)::int as n from messages where conversation_id = $1",
@@ -425,11 +433,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       // keep as if they came before it
       await appendMessages(userId, on(1), [item(2), item(1)]);
       const { clearedAt } = await clearThread(userId, thread(1));
-      await appendMessages(
-        userId,
-        on(1, { clearedAt: clearedAt.toISOString() }),
-        [item(4), item(3)]
-      );
+      await appendMessages(userId, heardOf(1, clearedAt), [item(4), item(3)]);
 
       const read = await readThread(userId, thread(1));
 
@@ -475,12 +479,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       await clearThread(userId, thread(1));
 
       await assert.rejects(
-        () =>
-          appendMessages(
-            userId,
-            on(1, { clearedAt: first.clearedAt.toISOString() }),
-            [item(1)]
-          ),
+        () => appendMessages(userId, heardOf(1, first.clearedAt), [item(1)]),
         ThreadCleared
       );
       assert.equal(await count(1), 0);
@@ -490,12 +489,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       await appendMessages(userId, on(1), [item(1)]);
       const { clearedAt } = await clearThread(userId, thread(1));
 
-      // As the client sends it: the ISO string the JSON answer carried
-      await appendMessages(
-        userId,
-        on(1, { clearedAt: clearedAt.toISOString() }),
-        [item(3)]
-      );
+      await appendMessages(userId, heardOf(1, clearedAt), [item(3)]);
 
       assert.deepEqual(
         (await listMessages(userId, thread(1))).map((i) => i.text),
@@ -507,12 +501,7 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       await appendMessages(userId, on(1), [item(1)]);
 
       await assert.rejects(
-        () =>
-          appendMessages(
-            userId,
-            on(1, { clearedAt: new Date().toISOString() }),
-            [item(2)]
-          ),
+        () => appendMessages(userId, heardOf(1, new Date()), [item(2)]),
         ThreadCleared
       );
       assert.equal(await count(1), 1);
