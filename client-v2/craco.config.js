@@ -45,6 +45,10 @@ const {
   readSupportedPackages,
 } = require("./scripts/lib/supported-packages.cjs");
 const { sourcemapsEnabled } = require("./scripts/sourcemap-gate.mjs");
+const {
+  deploymentQuery,
+  pinLazyFiles,
+} = require("./scripts/skew-protection.mjs");
 
 const { esbuildMinifyOptions } = require("./scripts/esbuild-minify.mjs");
 const {
@@ -356,6 +360,7 @@ module.exports = {
         if (!process.env.VERCEL) {
           webpackConfig.plugins.push(new BundleModulesPlugin());
         }
+        pinLazyFiles(deploymentQuery(process.env), webpackConfig);
       }
 
       // `build:bundle` passes GENERATE_SOURCEMAP=false, so CRA emits none; hidden maps

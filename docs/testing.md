@@ -771,7 +771,7 @@ any of the packages `REAL_WASM_MARKERS` names (in `client-v2/scripts/wasm-stubs.
 
 ```sh
 base=<deployment URL>
-curl -s "$base/asset-manifest.json" | jq -r '.files[] | select(endswith(".js"))' > <run folder>/chunks.txt
+curl -s "$base/asset-manifest.json" | jq -r '.files[] | sub("\\?.*"; "") | select(endswith(".js"))' > <run folder>/chunks.txt
 while read -r f; do curl -s -o "<run folder>/$(basename "$f")" "$base$f"; done < <run folder>/chunks.txt
 grep -l 'local dev stub' <run folder>/*.js
 grep -o -h '[a-z_]*_wasm_bg' <run folder>/*.js | sort -u

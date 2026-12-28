@@ -226,6 +226,8 @@ Optional. Without them the app uses the public Solana endpoints.
    ([cloud-sql.md, step 3](cloud-sql.md#3-vercel-oidc)).
 4. Settings → Environment Variables: **Automatically expose System Environment Variables** on. The application
    decides by `VERCEL_ENV` which database it may open, and the build by `VERCEL_ENV` whether to report to Sentry.
+   Then Settings → Advanced → **Skew Protection** on, so a deploy does not break open tabs
+   ([deploy-client-vercel.md, "Skew Protection"](deploy-client-vercel.md#skew-protection) on the maximum age).
 5. Team Settings → Security: **Enforce Sensitive Environment Variables** off, or at least not covering this
    project's Production. With it on, `SENTRY_AUTH_TOKEN` and the database variables become Secrets, a local build
    pulls them as empty, and the production build and `migrate-production-db` fail.
