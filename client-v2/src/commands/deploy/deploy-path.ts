@@ -120,18 +120,3 @@ export const resolveDefaultDeployPath = resolveDeployPathWith(() => undefined);
 /** The `deploy` flag that forces `path` */
 export const getPathFlag = (path: DeployPath) =>
   path === "kora" ? "--kora" : "--own-sol";
-
-/**
- * Whether a deploy with no pick would take the Kora path, for a question put
- * to the user before it starts. A refusal answers `false`: the deploy ends
- * with its sentence, and a card promising Kora would be wrong.
- */
-export const isDefaultPathKora = async () => {
-  try {
-    const { path } = await resolveDefaultDeployPath(undefined);
-    return path === "kora";
-  } catch (e) {
-    if (e instanceof TerminalLineError) return false;
-    throw e;
-  }
-};

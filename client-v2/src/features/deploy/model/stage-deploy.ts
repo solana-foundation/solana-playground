@@ -117,6 +117,38 @@ const ensurePlaygroundWallet = async (
   }
 };
 
+/** A press that deploys */
+export interface StagePress {
+  /** The path on screen; `undefined` where the stage showed none */
+  shown: DeployPath | undefined;
+  /**
+   * Called with a failure before it is reported, so the stage can mark one it
+   * already shows in place (Spec 08's one message per cause)
+   */
+  onFailed: (error: unknown) => void;
+}
+
+/**
+ * The path of a press the stage showed none for. When it cannot be told, or
+ * the deploy would be refused, the reason goes to the terminal and the press
+ * ends: a later read could answer a payer nobody saw.
+ */
+const fetchUnshownPath = async (
+  resolve: (command: undefined) => Promise<{ path: DeployPath }>
+) => {
+  try {
+    return (await resolve(undefined)).path;
+  } catch (e) {
+    const { PgTerminal } = await import("@/utils");
+    const { message } = toError(e);
+    log.info("who pays is not known; no deploy", {
+      context: { error: message },
+    });
+    PgTerminal.println(PgTerminal.error(message));
+    throw e;
+  }
+};
+
 /** The Deploy stage's runs: started, answered and finished here */
 export class PgStageDeploy {
   static get state(): StageDeployState {
@@ -130,24 +162,17 @@ export class PgStageDeploy {
     };
   }
 
-  /**
-   * Deploy the project's program from the stage; a second press is ignored
-   *
-   * @param onFailed called with a failure before it is reported, so the stage
-   * can mark one it already shows in place (Spec 08's one message per cause)
-   */
-  static start(): Promise<void>;
-  static start(onFailed: (error: unknown) => void): Promise<void>;
-  static start(...handlers: [] | [onFailed: (error: unknown) => void]) {
-    return PgStageDeploy._startWith("setting")(...handlers);
+  /** Deploy the project's program from the stage; a second press is ignored */
+  static start(press: StagePress) {
+    return PgStageDeploy._startWith("setting")(press);
   }
 
   /**
    * Deploy as `start` does, and request an airdrop if the wallet is short:
    * the user pressed "Request airdrop" or signed in for the faucet
    */
-  static startWithAirdrop(onFailed: (error: unknown) => void) {
-    return PgStageDeploy._startWith("airdrop")(onFailed);
+  static startWithAirdrop(press: StagePress) {
+    return PgStageDeploy._startWith("airdrop")(press);
   }
 
   /**
@@ -156,8 +181,7 @@ export class PgStageDeploy {
    */
   private static _startWith =
     (funding: "setting" | "airdrop") =>
-    async (...handlers: [] | [onFailed: (error: unknown) => void]) => {
-      const [onFailed] = handlers;
+    async ({ shown, onFailed }: StagePress) => {
       if (PgStageDeploy._running()) return;
       // Loaded here, not at the top: the slice's parts and helpers render in
       // places that never load the playground's runtime
@@ -185,40 +209,31 @@ export class PgStageDeploy {
       // A step recorded by an earlier run says nothing about this one, which
       // may fail before it reaches the deploy command
       let reachedRun = false;
-      // Who pays, as the command will take it; `undefined` for a deploy the
-      // command will refuse before its path is known, which is no attempt
+      // Who pays; `undefined` until that is known. A press that ends before
+      // is no deploy attempt, and sends no event
       let path: DeployPath | undefined;
+      let hasSentStart = false;
       let result: Awaited<ReturnType<typeof PgCommand.deploy.execute>>;
       try {
         // First, as the command's own pre-check: a mainnet deploy creates no
         // wallet and is no deploy attempt (HOO-2728). Only that refusal stops
         // here; an endpoint that did not answer is the command's to refuse,
         // in the terminal, with its own line.
-        const [{ checkNotMainnet }, { resolveDeployPath }] = await Promise.all([
-          import("@/commands/deploy/check-not-mainnet"),
-          import("@/commands/deploy/deploy-path"),
-        ]);
+        const [{ checkNotMainnet }, { getPathFlag, resolveDeployPath }] =
+          await Promise.all([
+            import("@/commands/deploy/check-not-mainnet"),
+            import("@/commands/deploy/deploy-path"),
+          ]);
         await checkNotMainnet().catch((error: unknown) => {
           if (error instanceof MainnetDeployRefusedError) throw error;
           log.info("network unread before the wallet; the command refuses it", {
             context: { error: String(error) },
           });
         });
-        // The command's own resolution, so the event and the run agree. A
-        // refusal or an unread network is the command's to report, and no
-        // deploy attempt: no event goes out for it.
-        path = await resolveDeployPath(undefined).then(
-          (resolved) => resolved.path,
-          (error: unknown) => {
-            log.info(
-              "path unresolved before the deploy; the command refuses it",
-              { context: { error: toError(error).message } }
-            );
-            return undefined;
-          }
-        );
-        if (cluster && path) {
+        path = shown ?? (await fetchUnshownPath(resolveDeployPath));
+        if (cluster) {
           deployTelemetry.track("deploy_started", { cluster, redeploy, path });
+          hasSentStart = true;
         }
         await ensurePlaygroundWallet(PgWallet);
         // Both waits above can be long (a slow endpoint, a new wallet). The
@@ -235,10 +250,12 @@ export class PgStageDeploy {
           return;
         }
         reachedRun = true;
+        // Forced by its flag: the command must not take a path of its own
+        const flag = getPathFlag(path);
         result = await PgDeployRun.runWith({
           confirmStaleBuild: PgStageDeploy._askStaleBuild,
           airdrop: funding === "airdrop" || PgSettings.wallet.automaticAirdrop,
-        })(() => PgCommand.deploy.execute());
+        })(() => PgCommand.deploy.execute(flag));
       } catch (error) {
         PgStageDeploy._failed(error, {
           cluster,
@@ -276,7 +293,8 @@ export class PgStageDeploy {
         // The network the run deployed to, which the user may have changed
         // since it started. A run on a network of its own (`cluster` null)
         // sends no event: the network selected may not be the one it ran on.
-        if (result.cluster) {
+        // Nor does one whose start went unsent, so the funnel stays whole.
+        if (result.cluster && hasSentStart) {
           deployTelemetry.track("deploy_succeeded", {
             cluster: result.cluster,
             redeploy,
@@ -352,7 +370,7 @@ export class PgStageDeploy {
       reachedRun: boolean;
       /** `undefined` when the path was refused before the run: no event */
       path: DeployPath | undefined;
-      onFailed?: (error: unknown) => void;
+      onFailed: (error: unknown) => void;
     }
   ) {
     const { cluster, workspace } = run;
@@ -401,7 +419,7 @@ export class PgStageDeploy {
       return;
     }
     PgStageDeploy._set({ phase: "idle" });
-    run.onFailed?.(error);
+    run.onFailed(error);
     // Nothing broke: the toast names the way on, not "Could not deploy."
     if (error instanceof MainnetDeployRefusedError) {
       markUnavailableHere(error, MAINNET_DEPLOY_WAY_OUT);

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { NETWORKS } from "@/constants";
+import type { DeployPath } from "@/entities/deploy-run";
 import { payingAccountName } from "@/entities/wallet";
 import { isSignInFailure, PgSession, useSignedIn } from "@/features/auth";
 import type { GuideFrom } from "@/features/cli-deploy";
@@ -69,13 +70,17 @@ const KeyPanel = lazy(
 const readHistory = () =>
   PgDeployHistory.list(PgExplorer.currentWorkspaceName ?? "");
 
+const markDeployFailure = (error: unknown) =>
+  markIfToldByStage("deploy", error);
+
 /**
  * Sign in for the faucet, then run the deploy the funding card stopped. A
  * failed sign-in shows on the account row, which `PgSession` updates. The
  * popup can stay open long enough to move elsewhere: a deploy the user no
- * longer looks at would pay for another project or network, so it stops.
+ * longer looks at would pay for another project or network, so it stops. The
+ * run keeps `shown`, the path the card stood on: signing in moves the default.
  */
-const signInThenDeploy = async () => {
+const signInThenDeployOn = async (shown: DeployPath | undefined) => {
   const cluster = PgConnection.cluster;
   const workspace = PgExplorer.currentWorkspaceName;
   try {
@@ -98,9 +103,7 @@ const signInThenDeploy = async () => {
     return;
   }
   // Signing in from the card is the user's request for SOL
-  await PgStageDeploy.startWithAirdrop((error) =>
-    markIfToldByStage("deploy", error)
-  );
+  await PgStageDeploy.startWithAirdrop({ shown, onFailed: markDeployFailure });
 };
 
 /**
@@ -275,17 +278,21 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
           linkWith((c) => explorer.getTxUrl(signature, c))(cluster)
         }
         onDeploy={() =>
-          void PgStageDeploy.start((error) =>
-            markIfToldByStage("deploy", error)
-          ).catch(reportButtonFailure("deploy"))
+          void PgStageDeploy.start({
+            shown: deployPath?.path,
+            onFailed: markDeployFailure,
+          }).catch(reportButtonFailure("deploy"))
         }
         onAirdrop={() =>
-          void PgStageDeploy.startWithAirdrop((error) =>
-            markIfToldByStage("deploy", error)
-          ).catch(reportButtonFailure("deploy"))
+          void PgStageDeploy.startWithAirdrop({
+            shown: deployPath?.path,
+            onFailed: markDeployFailure,
+          }).catch(reportButtonFailure("deploy"))
         }
         onSignIn={() =>
-          void signInThenDeploy().catch(reportButtonFailure("deploy"))
+          void signInThenDeployOn(deployPath?.path).catch(
+            reportButtonFailure("deploy")
+          )
         }
         fundFor={fundFor("deploy-card")}
         backupSave={backupSave}

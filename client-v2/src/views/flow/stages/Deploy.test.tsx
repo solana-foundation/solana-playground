@@ -20,6 +20,7 @@ import {
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   report: vi.fn(),
+  println: vi.fn(),
   markShown: vi.fn(),
   markUnavailable: vi.fn(),
   flow: { build: "done", deploy: "active" },
@@ -86,6 +87,7 @@ vi.mock("../../../utils", async () => ({
     },
   },
   PgProgramInfo: { update: mocks.update },
+  PgTerminal: { error: String, println: mocks.println },
   PgSettings: {
     connection: {
       endpoint: (await import("@/entities/cluster/model/endpoint")).Endpoint
@@ -1016,7 +1018,9 @@ describe("Deploy stage", () => {
     mocks.deployState = "loading";
     render(<Deploy onChangeNetwork={() => {}} />);
 
-    await act(async () => PgStageDeploy.start());
+    await act(async () =>
+      PgStageDeploy.start({ shown: undefined, onFailed: () => undefined })
+    );
 
     expect(mocks.execute).not.toHaveBeenCalled();
   });
@@ -1145,20 +1149,60 @@ describe("Deploy stage", () => {
     ]);
   });
 
-  it("sends no deploy event for a deploy whose path the command refuses", async () => {
+  it("runs no deploy and sends no deploy event when who pays cannot be told", async () => {
     mocks.wallet.current = pgWallet();
     mocks.deployPath = new Error("This program was closed.");
-    mocks.execute.mockRejectedValue(new Error("This program was closed."));
     render(<Deploy onChangeNetwork={() => {}} />);
 
     await pressDeploy();
 
-    expect(mocks.execute).toHaveBeenCalledOnce();
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.println).toHaveBeenCalledExactlyOnceWith(
+      "This program was closed."
+    );
+    expect(mocks.report).toHaveBeenCalledOnce();
     expect(
       sent.events.filter(
         (e) => e.name === "deploy_started" || e.name === "deploy_failed"
       )
     ).toEqual([]);
+  });
+
+  it("forces the path it resolved, so the command cannot take another", async () => {
+    mocks.wallet.current = pgWallet();
+    mocks.deployPath = "kora";
+    render(<Deploy onChangeNetwork={() => {}} />);
+
+    await pressDeploy();
+
+    expect(mocks.execute).toHaveBeenCalledExactlyOnceWith("--kora");
+  });
+
+  it("sends no success for a run whose start it did not send", async () => {
+    const utils = (await import("../../../utils")) as unknown as {
+      PgConnection: { cluster: string | undefined };
+    };
+    mocks.wallet.current = pgWallet();
+    mocks.execute.mockResolvedValueOnce({
+      signature: "sig",
+      cost: 0,
+      upgraded: false,
+      path: "own_sol",
+      cluster: "devnet",
+    });
+    render(<Deploy onChangeNetwork={() => {}} />);
+    const button = screen.getByRole("button", { name: "Deploy to devnet" });
+    utils.PgConnection.cluster = undefined;
+
+    try {
+      await act(async () => fireEvent.click(button));
+    } finally {
+      utils.PgConnection.cluster = "devnet";
+    }
+
+    expect(mocks.execute).toHaveBeenCalledOnce();
+    expect(events()).not.toContain("deploy_started");
+    expect(events()).not.toContain("deploy_succeeded");
   });
 
   it("names the quota as the step of a deploy the quota refused, and sends no more", async () => {
@@ -1305,6 +1349,25 @@ describe("client-v2-deploy: Warning shown twice", () => {
     expect(events().filter((name) => name === "deploy_closing_warned")).toEqual(
       ["deploy_closing_warned"]
     );
+  });
+});
+
+describe("The path the stage shows", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is the one the deploy runs on, whatever a later read would answer", async () => {
+    vi.stubEnv("REACT_APP_KORA_DEPLOY", "true");
+    mocks.wallet.current = pgWallet();
+    mocks.deployPath = "kora";
+    render(<Deploy onChangeNetwork={() => {}} />);
+    // Signed out, a new program: the stage names the user's own wallet
+    await screen.findByRole("button", { name: "Change who pays" });
+
+    await pressDeploy();
+
+    expect(mocks.execute).toHaveBeenCalledExactlyOnceWith("--own-sol");
   });
 });
 

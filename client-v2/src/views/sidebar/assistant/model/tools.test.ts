@@ -344,7 +344,7 @@ describe("build and deploy", () => {
         network: "devnet",
         cost: null,
         playground: false,
-        isKora: false,
+        path: "own_sol",
       })),
       getProjectContext: () => ({ buildError, cluster: "devnet" }),
     } as unknown as PlaygroundBridge);
@@ -430,33 +430,33 @@ describe("build and deploy approvals", () => {
     network: "devnet",
     cost: 1_420_000_000,
     playground: true,
-    isKora: false,
+    path: "own_sol",
   };
   const CONNECTED_WALLET: Quote = {
     network: "devnet",
     cost: 1_420_000_000,
     playground: false,
-    isKora: false,
+    path: "own_sol",
   };
   const NO_NETWORK: Quote = {
     network: undefined,
     cost: 1_420_000_000,
     playground: true,
-    isKora: false,
+    path: "own_sol",
   };
   const NO_COST: Quote = {
     network: "devnet",
     // eslint-disable-next-line unicorn/no-null -- `quoteDeploy().cost` is `number | null`, null meaning no estimate
     cost: null,
     playground: true,
-    isKora: false,
+    path: "own_sol",
   };
   const NO_NETWORK_NO_COST: Quote = {
     network: undefined,
     // eslint-disable-next-line unicorn/no-null -- `quoteDeploy().cost` is `number | null`, null meaning no estimate
     cost: null,
     playground: true,
-    isKora: false,
+    path: "own_sol",
   };
 
   /** A bridge whose deploy quote is the one given */
@@ -500,7 +500,7 @@ describe("build and deploy approvals", () => {
       network: "devnet",
       cost: 1_420_000_000,
       playground: true,
-      isKora: true,
+      path: "kora",
     };
     expect(await askedWith("deploy", commandBridge(KORA))).toBe(
       "Deploy hello_anchor to devnet? It's free, paid by Kora."
@@ -558,6 +558,33 @@ describe("build and deploy approvals", () => {
       status: "failed",
       outcome: "not deployed: network changed",
     });
+  });
+
+  it("deploys on the path the card named", async () => {
+    const b = commandBridge(PRICED);
+    const found = createTools(b).find((t) => t.name === "deploy");
+    if (!found) throw new Error("createTools has no tool named deploy");
+    const run = found.run({});
+    await vi.waitFor(() => expect(PgAssistant.items).toHaveLength(1));
+    PgAssistant.resolveApproval(PgAssistant.items[0].id, true);
+    await run;
+
+    expect(b.deploy).toHaveBeenCalledExactlyOnceWith("own_sol");
+  });
+
+  it("asks nothing and deploys nothing when who pays cannot be told", async () => {
+    const b = commandBridge(PRICED);
+    b.quoteDeploy = async () => {
+      throw new Error("This program was closed.");
+    };
+    const found = createTools(b).find((t) => t.name === "deploy");
+    if (!found) throw new Error("createTools has no tool named deploy");
+
+    expect(await found.run({})).toBe(
+      "The deploy did not start, and nothing was sent: This program was closed."
+    );
+    expect(PgAssistant.items).toHaveLength(0);
+    expect(b.deploy).not.toHaveBeenCalled();
   });
 
   it("asks whether to build the program", async () => {
@@ -681,7 +708,7 @@ describe("deploy", () => {
           network: "devnet",
           cost: 1_420_000_000,
           playground: true,
-          isKora: false,
+          path: "own_sol",
         }),
         deploy: async () => {
           throw new NetworkRefusedError(

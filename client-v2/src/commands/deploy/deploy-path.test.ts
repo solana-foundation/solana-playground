@@ -28,6 +28,8 @@ const env = vi.hoisted(() => ({
   workspace: "counter",
   koraRuns: 0,
   lines: [] as string[],
+  deployState: "ready",
+  hasKeypair: true,
 }));
 
 // The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
@@ -63,7 +65,14 @@ vi.mock("../../utils", () => ({
       return env.workspace;
     },
   },
-  PgGlobal: { deployState: "ready", update: vi.fn() },
+  PgGlobal: {
+    get deployState() {
+      return env.deployState;
+    },
+    update: (next: { deployState: string }) => {
+      env.deployState = next.deployState;
+    },
+  },
   PgBlockExplorer: {},
   PgProgramInfo: {
     getPkStr: () => undefined,
@@ -74,7 +83,7 @@ vi.mock("../../utils", () => ({
       return programKeypair.publicKey;
     },
     get kp() {
-      return programKeypair;
+      return env.hasKeypair ? programKeypair : undefined;
     },
     get onChain() {
       return env.onChain;
@@ -195,6 +204,8 @@ beforeEach(() => {
   env.workspace = "counter";
   env.koraRuns = 0;
   env.lines = [];
+  env.deployState = "ready";
+  env.hasKeypair = true;
   deployerCalls = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
     const method = JSON.parse(String(init?.body)).method;
@@ -313,34 +324,35 @@ describe("The assistant takes the default path", () => {
         "@/views/sidebar/assistant/bridge/playground-bridge"
       );
 
-      await realBridge.deploy();
+      const { path } = await realBridge.quoteDeploy();
+      await realBridge.deploy(path);
 
       expect(env.koraRuns).toBe(1);
     });
 
     it("reads the stage's pick again once the assistant's deploy is over", async () => {
       deployPathPicks.set("counter", "own_sol");
-      const { isDefaultPathKora, resolveDeployPath } = await import(
+      const { resolveDefaultDeployPath, resolveDeployPath } = await import(
         "./deploy-path"
       );
 
-      await isDefaultPathKora();
+      await resolveDefaultDeployPath(undefined);
 
       expect((await resolveDeployPath(undefined)).path).toBe("own_sol");
     });
 
     it("takes own SOL when signed out", async () => {
       env.isSignedIn = false;
-      const { isDefaultPathKora } = await import("./deploy-path");
+      const { resolveDefaultDeployPath } = await import("./deploy-path");
 
-      expect(await isDefaultPathKora()).toBe(false);
+      expect((await resolveDefaultDeployPath(undefined)).path).toBe("own_sol");
     });
 
     it("takes own SOL with the flag off", async () => {
       vi.stubEnv("REACT_APP_KORA_DEPLOY", "");
-      const { isDefaultPathKora } = await import("./deploy-path");
+      const { resolveDefaultDeployPath } = await import("./deploy-path");
 
-      expect(await isDefaultPathKora()).toBe(false);
+      expect((await resolveDefaultDeployPath(undefined)).path).toBe("own_sol");
     });
 
     it("runs the deploy command on Kora", async () => {
@@ -459,15 +471,42 @@ describe("An id holding another account says so", () => {
   });
 });
 
+describe("client-v2-kora-deploy: Second deploy during a Kora run", () => {
+  it("says a Kora deploy cannot be paused, and the run goes on", async () => {
+    let finish = () => {};
+    vi.mocked(koraCommand.processKoraDeploy).mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      env.koraRuns += 1;
+      return { signature: "kora-sig" } as Awaited<
+        ReturnType<typeof koraCommand.processKoraDeploy>
+      >;
+    });
+    const first = runTerminal(["deploy"]);
+    await vi.waitFor(() =>
+      expect(koraCommand.processKoraDeploy).toHaveBeenCalledOnce()
+    );
+
+    expect(await runTerminal(["deploy"])).toBeUndefined();
+
+    expect(env.lines).toContain(
+      "A Kora deploy can't be paused, so it goes on. Press Stop to end it."
+    );
+    expect(env.deployState).toBe("loading");
+    finish();
+    expect(await first).toBeUndefined();
+    expect(env.koraRuns).toBe(1);
+  });
+});
+
 describe("commands/deploy/deploy-path", () => {
-  it("runs the path pre-check after the mainnet check and before checkProgram", async () => {
+  it("takes the path last, after the mainnet check", async () => {
     const { deploy } = await import("./deploy");
     const names = [deploy.preChecks].flat().map((check) => check?.name);
 
     expect(names[0]).toBe("checkNotMainnet");
-    const at = names.indexOf("checkDeployPath");
-    expect(at).toBeGreaterThan(names.indexOf("checkNotMainnet"));
-    expect(at).toBe(names.indexOf("checkProgram") - 1);
+    expect(names.at(-1)).toBe("checkPathAndProgram");
   });
 
   it("falls back to own SOL, without a deployer request, off devnet", async () => {
@@ -476,6 +515,26 @@ describe("commands/deploy/deploy-path", () => {
 
     expect((await resolveDeployPath("own_sol")).path).toBe("own_sol");
     expect(deployerCalls).toEqual([]);
+  });
+
+  it("refuses a second deploy during the first one's checks, whose path stays", async () => {
+    const first = runPreChecks(["deploy", "--kora"]);
+    const second = runPreChecks(["deploy", "--own-sol"]);
+
+    await expect(second).rejects.toThrow(
+      "Another deploy is starting; nothing was deployed."
+    );
+    await first;
+    await runHandle();
+
+    expect(env.koraRuns).toBe(1);
+  });
+
+  it("hands a first deploy without the keypair to the Kora deploy, which names the id", async () => {
+    env.hasKeypair = false;
+
+    expect(await runTerminal(["deploy", "--kora"])).toBeUndefined();
+    expect(env.koraRuns).toBe(1);
   });
 
   it("reads the payer once per session", async () => {

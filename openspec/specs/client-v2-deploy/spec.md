@@ -240,6 +240,10 @@ The `features/deploy` slice SHALL emit, with prefix `deploy`:
 - `deploy_backup_shown`, `deploy_backup_saved` and `deploy_backup_dismissed`
   for the backup line, with no parameters.
 
+A press that ends before its path is known (a network or paymaster that did not
+answer, a program no deploy can reach) SHALL send none of the first three, and
+`deploy_succeeded` SHALL follow only a `deploy_started`.
+
 No event SHALL carry an address, a program id, a signature or an amount.
 
 #### Scenario: Events of a stage deploy (manual)

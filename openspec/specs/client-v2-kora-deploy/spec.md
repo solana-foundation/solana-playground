@@ -268,7 +268,7 @@ From 2 days before the closing date, the stage bar's label SHALL read as a warni
 
 ### Requirement: The terminal picks the path with flags
 
-The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its path under the rules above; `--kora` off devnet with the flag on SHALL be refused with "Kora deploys run on devnet only.", never fall back to own SOL; both together SHALL be refused with "Pick one of --kora and --own-sol.". Without either, the command SHALL take the stage's current pick, else the default path.
+The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its path under the rules above; `--kora` off devnet with the flag on SHALL be refused with "Kora deploys run on devnet only.", never fall back to own SOL; both together SHALL be refused with "Pick one of --kora and --own-sol.". Without either, the command SHALL take the stage's current pick, else the default path. A Kora deploy cannot be paused: a second `deploy` during one SHALL print "A Kora deploy can't be paused, so it goes on. Press Stop to end it." and change nothing. A second `deploy` during the checks of the first SHALL end with "Another deploy is starting; nothing was deployed.", leaving the first one's path as it was.
 
 #### Scenario: Both flags
 
@@ -280,9 +280,18 @@ The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its
 - **WHEN** the flag is on and the user runs `deploy --kora` on testnet
 - **THEN** the terminal prints "Kora deploys run on devnet only." and nothing is sent
 
+#### Scenario: Second deploy during a Kora run
+
+- **WHEN** a Kora deploy runs and the user runs `deploy` again
+- **THEN** the terminal prints "A Kora deploy can't be paused, so it goes on. Press Stop to end it." and the first deploy finishes
+
+### Requirement: The stage deploys on the path it shows
+
+A deploy from the Deploy stage SHALL run on the path the stage showed when it was pressed, whatever a later read answers. Where the stage showed no path, the deploy SHALL resolve one before it starts; when it cannot be told, or the deploy would be refused, the terminal SHALL print the reason and nothing SHALL run.
+
 ### Requirement: The assistant takes the default path
 
-A deploy the assistant's `deploy_program` tool starts SHALL take the path the stage would take with no pick, under the same rules, whatever the stage's pick.
+A deploy the assistant's `deploy_program` tool starts SHALL take the path the stage would take with no pick, under the same rules, whatever the stage's pick. The path SHALL be told before the approval card is shown, and the approved deploy SHALL run on the path the card named. When it cannot be told, or the deploy would be refused, no card SHALL show and nothing SHALL be sent.
 
 #### Scenario: Assistant deploy on devnet
 

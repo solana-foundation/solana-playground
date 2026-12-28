@@ -40,7 +40,7 @@ const recordingBridge = () => {
       cost: null,
       network: "devnet",
       playground: true,
-      isKora: false,
+      path: "own_sol",
     }),
   } as unknown as PlaygroundBridge;
   return { bridge, changes };

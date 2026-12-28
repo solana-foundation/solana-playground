@@ -1,5 +1,9 @@
-import type { DeployResult, FundingFailure } from "@/entities/deploy-run";
-import type { StoppedBuffer } from "@/entities/deploy-run";
+import type {
+  DeployPath,
+  DeployResult,
+  FundingFailure,
+  StoppedBuffer,
+} from "@/entities/deploy-run";
 import {
   DeployCancelledError,
   DeployFundingError,
@@ -43,7 +47,6 @@ import { createCmd } from "../create";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
-import type { ResolvedDeployPath } from "./deploy-path";
 import { fetchDeployableBytesFor } from "./deployable-bytes";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
@@ -83,26 +86,51 @@ const reclaimRejectedLineFor = (readBufferUrl: string | undefined) =>
   )}\` to close unused buffer accounts and reclaim SOL.`;
 
 /**
- * The path the run in flight takes, set by `checkDeployPath` before
- * `checkProgram` reads it and cleared when the run ends. Nothing runs
- * between a command's pre-checks and its handle, and a second `deploy` only
- * pauses or resumes this run.
+ * Where the one deploy stands: none, in its last checks, checked and about to
+ * start, or running, with the path it takes once that is known. A second
+ * `deploy` reads it, so it never changes who pays for the first.
  */
-let runPath: ResolvedDeployPath | undefined;
+type DeployTurn =
+  | { kind: "none" }
+  | { kind: "checking" }
+  | { kind: "checked" | "running"; path: DeployPath };
+
+let turn: DeployTurn = { kind: "none" };
+
+const DEPLOY_STARTING_SENTENCE =
+  "Another deploy is starting; nothing was deployed.";
+
+const KORA_NO_PAUSE_LINE =
+  "A Kora deploy can't be paused, so it goes on. Press Stop to end it.";
 
 /**
- * Take the deploy's path before `checkProgram`, which needs it: a Kora
- * program's authority is the paymaster, not the wallet. A fresh start only;
- * the same command pauses and resumes a run under way.
+ * Take the deploy's path, then check the program for it: a Kora program's
+ * authority is the paymaster, not the wallet. A fresh start only, one at a
+ * time; the same command pauses and resumes a run under way.
  */
-async function checkDeployPath(tokens: readonly string[] | undefined) {
+async function checkPathAndProgram(tokens: readonly string[] | undefined) {
   if (PgGlobal.deployState !== "ready") return;
-  runPath = undefined;
+  if (turn.kind === "checking") {
+    throw new TerminalLineError(DEPLOY_STARTING_SENTENCE);
+  }
+  turn = { kind: "checking" };
+  try {
+    const path = await fetchDeployPath(tokens);
+    await checkProgramFor(path);
+    turn = { kind: "checked", path };
+  } catch (e) {
+    turn = { kind: "none" };
+    throw e;
+  }
+}
+
+const fetchDeployPath = async (tokens: readonly string[] | undefined) => {
   // Loaded here: the slice's whole entry comes with it, and a run on the
   // own-SOL path or a pause never needs it
   const { getFlaggedPath, resolveDeployPath } = await import("./deploy-path");
-  runPath = await resolveDeployPath(getFlaggedPath(tokens));
-}
+  const { path } = await resolveDeployPath(getFlaggedPath(tokens));
+  return path;
+};
 
 export const deploy = createCmd({
   name: "deploy",
@@ -120,13 +148,7 @@ export const deploy = createCmd({
     },
   ],
   // Mainnet first: refused before the wallet question and before any send
-  preChecks: [
-    checkNotMainnet,
-    checkNetwork,
-    checkWallet,
-    checkDeployPath,
-    checkProgram,
-  ],
+  preChecks: [checkNotMainnet, checkNetwork, checkWallet, checkPathAndProgram],
   stoppable: true,
   handle: async ({ signal, lockStop }): Promise<DeployResult | undefined> => {
     switch (PgGlobal.deployState) {
@@ -134,6 +156,11 @@ export const deploy = createCmd({
         PgGlobal.update({ deployState: "loading" });
         break;
       case "loading":
+        // The Kora flow has no pause: its transactions expire while it waits
+        if (turn.kind === "running" && turn.path === "kora") {
+          PgTerminal.println(PgTerminal.info(KORA_NO_PAUSE_LINE));
+          return;
+        }
         PgGlobal.update({ deployState: "paused" });
         return;
       case "paused":
@@ -142,6 +169,9 @@ export const deploy = createCmd({
       case "cancelled":
         throw new Error("Deployment has been cancelled.");
     }
+
+    const path = turn.kind === "checked" ? turn.path : "own_sol";
+    turn = { kind: "running", path };
 
     PgView.setMainSecondaryProgress(0.1);
     PgTerminal.println(
@@ -157,7 +187,7 @@ export const deploy = createCmd({
     try {
       const startTime = performance.now();
       const result =
-        runPath?.path === "kora"
+        path === "kora"
           ? await (
               await import("./deploy-kora")
             ).processKoraDeploy(lockStop, signal)
@@ -170,7 +200,7 @@ export const deploy = createCmd({
       );
       return result;
     } finally {
-      runPath = undefined;
+      turn = { kind: "none" };
       releaseAccount();
       PgView.setMainSecondaryProgress(0);
       PgDeployRun.reset();
@@ -213,8 +243,8 @@ function checkNetwork() {
     throw new NetworkRefusedError(`${hold}. Deploy waits for the network.`);
 }
 
-/** Check whether the state is valid for deployment. */
-async function checkProgram() {
+/** Check whether the state is valid for a deployment on `path`. */
+async function checkProgramFor(path: DeployPath) {
   if (!PgProgramInfo.uuid && !PgProgramInfo.importedProgram?.bytes.length) {
     PgTerminal.println(PgTerminal.warning("Warning: Program is not built."), {
       noColor: true,
@@ -276,6 +306,10 @@ async function checkProgram() {
     );
   }
 
+  // The Kora deploy checks the keypair of a first deploy and the registry's
+  // owner of an upgrade itself; the authority is the paymaster
+  if (path === "kora") return;
+
   if (!PgProgramInfo.onChain.deployed) {
     if (!PgProgramInfo.kp) {
       throw new Error(
@@ -299,9 +333,6 @@ You can fix this in 3 different ways:
     throw new Error("The program is not upgradable.");
   }
 
-  // On the Kora path the authority is the paymaster; the flow checks the
-  // registry's owner instead
-  if (runPath?.path === "kora") return;
   const authority = PgProgramInfo.onChain.authority;
   if (!authority) return;
   const address = PgWallet.current!.publicKey;
