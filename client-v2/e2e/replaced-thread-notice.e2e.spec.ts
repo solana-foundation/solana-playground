@@ -88,9 +88,12 @@ const makeServer = () => {
         return json(r, {});
       }
       const params = new URL(request.url()).searchParams;
-      if (params.has("projectId")) {
+      // The account's threads: all of them at sign-in, one project's later
+      if (!params.has("threadId")) {
         return json(r, {
-          threads: restarted ? [{ id: RESTARTED_THREAD }] : [],
+          threads: restarted
+            ? [{ id: RESTARTED_THREAD, projectId: TUTORIAL.id }]
+            : [],
         });
       }
       if (restarted && params.get("threadId") === RESTARTED_THREAD) {
