@@ -23,6 +23,7 @@ use crate::{
     proc_macro, return_types, snippet, to_proto,
     utils::{
         create_source_root, get_crate_id, get_enabled_features, get_file_id, get_file_position,
+        get_offset,
     },
 };
 
@@ -456,33 +457,7 @@ version = "0.0.0""#
 
     /// Get hover info.
     pub fn hover(&self, line_number: u32, column: u32) -> JsValue {
-        let line_index = self.line_index();
-        let hover = line_index
-            .offset(ide::LineCol {
-                line: line_number - 1,
-                col: column - 1,
-            })
-            .map(|offset| ide::TextRange::new(offset, offset))
-            .and_then(|range| {
-                self.analysis()
-                    .hover(
-                        &HoverConfig {
-                            links_in_hover: true,
-                            documentation: Some(HoverDocFormat::Markdown),
-                        },
-                        ide::FileRange {
-                            file_id: self.file_id,
-                            range,
-                        },
-                    )
-                    .unwrap()
-            })
-            .map(|hover_result| return_types::Hover {
-                contents: vec![to_proto::markdown_string(hover_result.info.markup.as_str())],
-                range: to_proto::text_range(hover_result.range, &line_index),
-            });
-
-        serde_wasm_bindgen::to_value(&hover).unwrap()
+        serde_wasm_bindgen::to_value(&self.hover_info(line_number, column)).unwrap()
     }
 
     /// Get code lenses.
@@ -785,6 +760,32 @@ impl WorldState {
         self.analysis().file_line_index(self.file_id).unwrap()
     }
 
+    /// Get hover info as a Rust value, which a host test can read, unlike a `JsValue`.
+    fn hover_info(&self, line_number: u32, column: u32) -> Option<return_types::Hover> {
+        let line_index = self.line_index();
+        let offset = get_offset(line_number, column, &line_index)?;
+        let hover_result = self
+            .analysis()
+            .hover(
+                &HoverConfig {
+                    links_in_hover: true,
+                    documentation: Some(HoverDocFormat::Markdown),
+                },
+                ide::FileRange {
+                    file_id: self.file_id,
+                    range: ide::TextRange::new(offset, offset),
+                },
+            )
+            .unwrap()?;
+
+        Some(return_types::Hover {
+            contents: vec![to_proto::markdown_string(
+                hover_result.info.markup.as_str(),
+            )],
+            range: to_proto::text_range(hover_result.range, &line_index),
+        })
+    }
+
     /// Get the last file id from source roots.
     fn last_file_id(&self) -> FileId {
         FileId(
@@ -898,5 +899,26 @@ version = "0.0.0"
         // and because nothing else depends on this code, this is going to be the solution until
         // if/when we decide to support multiple local crates(workspace) in playground.
         unsafe { &mut *ptr }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hovers_after_an_emoji() {
+        let text = "fn main() { let s = \"\u{1F389}\"; s; }\n";
+        let before = &text[..text.find("s; }").unwrap()];
+        let column = before.encode_utf16().count() as u32 + 1;
+
+        let mut state = WorldState::new();
+        state.load_default_crates(String::new(), String::new(), String::new());
+        let mut change = Change::new();
+        change.change_file(WorldState::LOCAL_FILE_ID, Some(Arc::new(text.into())));
+        state.host.apply_change(change);
+
+        let range = state.hover_info(1, column).unwrap().range;
+        assert_eq!((range.start_column, range.end_column), (column, column + 1));
     }
 }
