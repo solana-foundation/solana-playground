@@ -145,7 +145,7 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
         // Another tab's changes
         PgExplorer.onDidReloadFiles,
       ]),
-    loadProject
+    () => loadProject(savedText)
   );
 
   // Import crates when necessary
@@ -156,7 +156,7 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
 
   // Text typed before `importTypes` listened fires no event above: without
   // this, a file edited during the start and left for another keeps its old text
-  await loadProject();
+  await loadProject(typedText);
 
   // Registered last, once the workspace files are loaded. The editor's text
   // still runs ahead of the analyzer's later on, so every provider asks through
@@ -240,8 +240,22 @@ const fetchTransitiveCrates = async (): Promise<string[]> => {
   return names;
 };
 
-/** Load the open project's name and files, then the open model's text. */
-const loadProject = async () => {
+/** A file's text in the explorer */
+const savedText = (path: string) => PgExplorer.getFileContent(path);
+
+/**
+ * A file's text in the editor, which autosave has up to 500 ms to store. Not
+ * for `onDidReloadFiles`: it fires before the editor drops its old texts.
+ */
+const typedText = (path: string) =>
+  PgExplorer.editorBuffers?.read(path) ?? savedText(path);
+
+/**
+ * Load the open project's name and files, then the open model's text.
+ *
+ * @param textOf where a file's text comes from
+ */
+const loadProject = async (textOf: typeof savedText) => {
   // No name when no project is open: the last one was just deleted
   if (PgExplorer.isTemporary || PgExplorer.currentWorkspaceName) {
     await state.setLocalCrateName(
@@ -250,17 +264,17 @@ const loadProject = async () => {
   }
 
   // Also without a `lib.rs`: the last project's files must go
-  await loadLocalFiles();
+  await loadLocalFiles(textOf);
 
   const model = monaco.editor.getEditors()[0]?.getModel();
   if (model) await update(model);
 };
 
 /** Load all local Rust files in the workspace. */
-const loadLocalFiles = async () => {
+const loadLocalFiles = async (textOf: typeof savedText) => {
   const files = Object.keys(PgExplorer.files)
     .filter((path) => path.endsWith(".rs"))
-    .map((path) => [path, PgExplorer.getFileContent(path)]);
+    .map((path) => [path, textOf(path)]);
   heldText.replaceFiles(files.map(([path]) => path));
   await state.loadLocalFiles(files);
 };

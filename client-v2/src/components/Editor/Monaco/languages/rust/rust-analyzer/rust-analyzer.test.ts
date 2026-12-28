@@ -56,6 +56,9 @@ const fire = (event: ExplorerEvent) => {
   for (const cb of explorerListeners[event]) cb();
 };
 
+/** What the editor holds and autosave has not stored yet, by path */
+const unsavedTexts = new Map<string, string>();
+
 /** Gives the real `utils` the test's files and crate requests; no network or stored workspace */
 const stubUtils = async (files: Record<string, string>) => {
   // `resetModules` gives every test its own copy, so the spies go on that one
@@ -77,6 +80,11 @@ const stubUtils = async (files: Record<string, string>) => {
       Object.entries(files).map(([path, content]) => [path, { content }])
     )
   );
+  vi.spyOn(PgExplorer, "editorBuffers", "get").mockReturnValue({
+    read: (path) => unsavedTexts.get(path),
+    write: () => {},
+    discard: () => {},
+  });
   for (const event of explorerEvents) {
     vi.spyOn(PgExplorer, event).mockImplementation((cb: () => unknown) => {
       explorerListeners[event].push(cb);
@@ -194,6 +202,7 @@ describe("initRustAnalyzer", () => {
     crateRequests.length = 0;
     for (const event of explorerEvents) explorerListeners[event].length = 0;
     duringStart = undefined;
+    unsavedTexts.clear();
     answeredFrom.length = 0;
     calledMethods.length = 0;
   });
@@ -390,6 +399,19 @@ describe("initRustAnalyzer", () => {
       await startWith(files);
 
       expect(heldFiles.get(OLD)).toBe(TEXT);
+    });
+
+    // Autosave stores typing after 500 ms, and the start can end sooner
+    it("is known when it is text not saved yet", async () => {
+      const files = { [LIB]: "mod old;", [OLD]: "fn a() {}" };
+      duringStart = () => {
+        unsavedTexts.set(OLD, TEXT);
+      };
+
+      await startWith(files);
+
+      expect(heldFiles.get(OLD)).toBe(TEXT);
+      expect(heldFiles.get(LIB)).toContain("mod old;");
     });
 
     it("is known when `lib.rs` is gone before the first load", async () => {
