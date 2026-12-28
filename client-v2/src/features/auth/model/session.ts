@@ -654,7 +654,6 @@ export class PgSession {
 
     PgSession._hasLastReadFailed = failed;
     // A failed read keeps the user it had: it says nothing new about them
-    PgSession._hasLastReadFailed = failed;
     if (failed) {
       PgSession._setRead("failed", PgSession._user);
       return;
@@ -1209,7 +1208,6 @@ export class PgSession {
     PgSession._pendingScopes = [];
     PgSession._signInState = IDLE;
     PgSession._readState = "unread";
-    PgSession._hasLastReadFailed = false;
     PgSession._readWaiters.clear();
     PgSession._reading = undefined;
   }
@@ -1245,8 +1243,6 @@ export class PgSession {
   private static readonly _readWaiters = new Set<() => void>();
   /** How session reads have gone, sticky once `answered`; see `readState` */
   private static _readState: ReadState = "unread";
-  /** Whether the last read to settle failed, which a sticky `answered` hides */
-  private static _hasLastReadFailed = false;
   private static _reading: Promise<void> | undefined;
   private static _signInState: SignInState = IDLE;
 
