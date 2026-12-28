@@ -13,7 +13,7 @@ so the replacement is found while the user is away from it.
 
 `PgAssistant` (`views/sidebar/assistant/store.ts`) already holds panel state
 that is never stored with the thread (`unsaved`, `limitReached`), and
-`BaseThread` draws `unsaved` as a `Callout` above the items.
+`BaseThread` draws `unsaved` as a `Notice` above the items.
 
 ## Goals / Non-Goals
 

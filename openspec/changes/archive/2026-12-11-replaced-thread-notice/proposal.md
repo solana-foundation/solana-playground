@@ -44,7 +44,7 @@ None.
 - `client-v2/src/views/sidebar/assistant/store.ts`: a local flag on
   `PgAssistant`, cleared by `closeThread`, `clear` and dismissal.
 - `client-v2/src/widgets/assistant/ui/` (`BaseThread`, `Thread`): the
-  notice, drawn with the design system's `Callout`.
+  notice, drawn with the assistant's `Notice` (the design system's `Alert`).
 - Out of scope: the device that restarted the tutorial (it gets no notice,
   its new conversation is the true one); a replacement found by a tab closed
   before the user saw it (nothing on screen to explain); the project-deleted

@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { DOCK_DESK } from "../src/test-utils/fixtures/viewports";
 import { currentProject, json, LONG } from "./fixtures";
-import { DOCK_DESK } from "./viewports";
 
 test.use({ viewport: DOCK_DESK });
 
