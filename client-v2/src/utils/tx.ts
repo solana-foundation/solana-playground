@@ -1,3 +1,4 @@
+import { BLOCKHASH_NOT_FOUND } from "@/entities/cluster";
 import { createLogger } from "@/shared/lib/logger";
 
 import { PgCommon } from "./common";
@@ -44,7 +45,7 @@ const log = createLogger("utils:tx");
  */
 const RESENT_ON = [
   "This transaction has already been processed",
-  "Blockhash not found",
+  BLOCKHASH_NOT_FOUND,
 ];
 
 /**

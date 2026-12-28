@@ -1,4 +1,6 @@
 /* eslint-disable layers/curry-order, max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
+import { BLOCKHASH_NOT_FOUND } from "@/entities/cluster";
+
 /**
  * One transaction a run handed to the chain: the signature the RPC
  * answered, or the refusal it threw (the preflight's simulation failed, or
@@ -12,11 +14,11 @@ export type Captured =
 /**
  * Send errors `PgTx.send` answers by sending again with a fresh blockhash:
  * the refusal is a try of a transaction that may land on the retry, not the
- * program's answer. After its last resend `PgTx.send` throws the answer, so
- * the run gets it as its error, not as a captured refusal
+ * program's answer. One that no send followed may be the answer:
+ * `fromSends` in `run-call.ts` decides
  */
 const RETRIED = [
-  "Blockhash not found",
+  BLOCKHASH_NOT_FOUND,
   "This transaction has already been processed",
 ];
 
@@ -104,9 +106,18 @@ export const captureSends = async <T>(
 };
 
 if (import.meta.vitest) {
-  const { describe, it, expect } = import.meta.vitest;
+  const { describe, it, expect, beforeAll } = import.meta.vitest;
 
   describe("features/tutorial-conversation/model/runners/capture", () => {
+    let buildConnectionWith: typeof import("@/entities/cluster").buildConnectionWith;
+    let DEVNET: string;
+    beforeAll(async () => {
+      ({ buildConnectionWith } = await import("@/entities/cluster"));
+      ({
+        TEST_ENDPOINT: { DEVNET },
+      } = await import("@/test-utils/endpoints.mjs"));
+    });
+
     /** A prototype whose send answers `sig:<tx>`, or throws for "bad" */
     class FakeConnection {
       async sendEncodedTransaction(encoded: string): Promise<string> {
@@ -197,6 +208,22 @@ if (import.meta.vitest) {
       expect(isRetriedSend(refused("custom program error: 0x1770"))).toBe(
         false
       );
+    });
+
+    it("tells a blockhash retry the RPC names only in data.err", async () => {
+      // As production answered on 2026-12-25
+      const conn = buildConnectionWith(
+        async () =>
+          new Response(
+            '{"jsonrpc":"2.0","id":"1","error":{"code":-32002,"message":"Transaction simulation failed","data":{"err":"BlockhashNotFound","logs":[]}}}'
+          )
+      )(DEVNET);
+      const { captured } = await captureSends(
+        Object.getPrototypeOf(conn) as Sender,
+        () => conn.sendEncodedTransaction("AQID")
+      );
+      expect(captured).toHaveLength(1);
+      expect(isRetriedSend(captured[0])).toBe(true);
     });
 
     it("restores an instance's own send without leaving the wrapper behind", async () => {

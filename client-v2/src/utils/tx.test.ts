@@ -2,6 +2,9 @@
 // A file of its own: `./settings`, `./connection` and `./wallet` need the build's globals, so they are mocked
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { buildConnectionWith } from "@/entities/cluster";
+import { TEST_ENDPOINT } from "@/test-utils/endpoints.mjs";
+
 import { PgCommon } from "./common";
 import { PgTx } from "./tx";
 import { PgWeb3 } from "./web3";
@@ -39,6 +42,41 @@ const connectionAnswering = (answers: string[]) => {
   };
   return { connection, blockhashes };
 };
+
+/** The JSON-RPC error of an RPC that names the cause only in `data.err`, as production answered on 2026-12-25 */
+const refusalNaming = (err: unknown) => ({
+  code: -32002,
+  message: "Transaction simulation failed",
+  data: { err, logs: [] },
+});
+
+/** A real web3.js connection whose RPC refuses the first sends with `refusals`, then takes them */
+const connectionRefusing = (refusals: unknown[]) => {
+  /** The transactions sent, in base64 */
+  const sent: string[] = [];
+  const connection = buildConnectionWith(async (_url, init) => {
+    const { id, method, params } = JSON.parse(String(init?.body));
+    if (method === "getLatestBlockhash") {
+      const blockhash = PgWeb3.Keypair.generate().publicKey.toBase58();
+      const value = { blockhash, lastValidBlockHeight: 1 };
+      const result = { context: { slot: 1 }, value };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    }
+    sent.push(params[0]);
+    const error = refusals.shift();
+    return new Response(
+      JSON.stringify(
+        error
+          ? { jsonrpc: "2.0", id, error }
+          : { jsonrpc: "2.0", id, result: "sig" }
+      )
+    );
+  })(TEST_ENDPOINT.DEVNET);
+  return { connection, sent };
+};
+
+const blockhashOf = (encoded: string) =>
+  PgWeb3.Transaction.from(Buffer.from(encoded, "base64")).recentBlockhash;
 
 const ix = PgWeb3.SystemProgram.transfer({
   fromPubkey: payer.publicKey,
@@ -113,5 +151,26 @@ describe("utils/tx", () => {
       PgTx.send(ix, { wallet, connection: connection as never })
     ).rejects.toThrow("Insufficient funds for fee");
     expect(connection.sendRawTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends again with a fresh blockhash after an RPC names BlockhashNotFound only in data.err", async () => {
+    const { connection, sent } = connectionRefusing([
+      refusalNaming("BlockhashNotFound"),
+    ]);
+
+    await expect(PgTx.send(ix, { wallet, connection })).resolves.toBe("sig");
+    expect(sent).toHaveLength(2);
+    expect(blockhashOf(sent[1])).not.toBe(blockhashOf(sent[0]));
+  });
+
+  it("throws at once a refusal whose data.err names another cause", async () => {
+    const { connection, sent } = connectionRefusing([
+      refusalNaming({ InstructionError: [0, { Custom: 1 }] }),
+    ]);
+
+    await expect(PgTx.send(ix, { wallet, connection })).rejects.toThrow(
+      "Transaction simulation failed"
+    );
+    expect(sent).toHaveLength(1);
   });
 });

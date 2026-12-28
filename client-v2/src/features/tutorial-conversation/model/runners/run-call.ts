@@ -281,6 +281,21 @@ interface Sent {
 }
 
 /**
+ * Whether the refusal of the last send, one `PgTx.send` retries, is what the
+ * run ended on: `PgTx.send` gave up, or a script sent it, which nothing
+ * retries. Not when the cluster had taken the same transaction before, and
+ * not when something else was thrown, such as a declined signature for the
+ * resend.
+ */
+const isAnswerWith =
+  (captured: Captured[]) =>
+  (error: unknown) =>
+  (last: Captured): boolean =>
+    last.kind === "refused" &&
+    !captured.some((c) => c.kind === "sent" && c.encoded === last.encoded) &&
+    (error === undefined || messageOf(error).includes(last.message));
+
+/**
  * The result of what a run or call sent: nothing sent, the refusals, and
  * each sent transaction read back from devnet
  */
@@ -294,9 +309,12 @@ const fromSends = async ({
   fail,
   onConfirming,
 }: Sent): Promise<TxResult> => {
-  // A try `PgTx.send` answered by sending again is not a refusal; after its last resend the answer arrives as `error`
-  const captured = sends.captured.filter((c) => !isRetriedSend(c));
   const { error } = sends;
+  // A refusal another send followed counts as retried, also when a script caught it and sent something else instead
+  const captured = sends.captured.filter(
+    (c, i, all) =>
+      !isRetriedSend(c) || (i === all.length - 1 && isAnswerWith(all)(error)(c))
+  );
   // A guard (see `stoppedOf`): a stop after some sends is still a stop,
   // since the run did not finish
   if (isStopped(error)) return stoppedOf(act, seconds, error);
@@ -1158,6 +1176,72 @@ if (import.meta.vitest) {
       expect((await stagesOf(port, "call")).result).toMatchObject({
         ok: true,
         signatures: ["5ig"],
+      });
+    });
+
+    describe("a refusal for the blockhash that no send followed", () => {
+      const REASON = "Transaction simulation failed: Blockhash not found";
+      const refused: Captured = {
+        kind: "refused",
+        encoded: "tx",
+        message: REASON,
+        log: [],
+      };
+      const resultOfSends = async (
+        act: "run" | "call",
+        captured: Captured[],
+        error: unknown
+      ) => {
+        const send = async () => ({ captured, error });
+        return (await stagesOf(portWith({ send }), act)).result;
+      };
+
+      it.each(["run", "call"] as const)(
+        "fails a %s with the RPC's reason, not web3.js's whole message",
+        async (act) => {
+          const thrown = new Error(
+            `Simulation failed. \nMessage: ${REASON}. \nLogs: \n[]. \nCatch the \`SendTransactionError\``
+          );
+          expect(
+            await resultOfSends(act, [refused, refused], thrown)
+          ).toMatchObject({ ok: false, message: REASON });
+        }
+      );
+
+      it("fails a run whose script caught it, after a send that landed too", async () => {
+        const sent: Captured = {
+          kind: "sent",
+          signature: "5ig",
+          encoded: "other",
+        };
+        expect(
+          await resultOfSends("run", [sent, refused], undefined)
+        ).toMatchObject({ ok: false, message: REASON });
+      });
+
+      it("gives way to what stopped the resend, such as a declined signature", async () => {
+        const declined = new Error("User rejected the request.");
+        expect(await resultOfSends("call", [refused], declined)).toMatchObject({
+          ok: false,
+          message: "User rejected the request.",
+        });
+      });
+
+      it("is no failure when the cluster had already taken the same transaction", async () => {
+        const sent: Captured = {
+          kind: "sent",
+          signature: "5ig",
+          encoded: "tx",
+        };
+        const again: Captured = {
+          kind: "refused",
+          encoded: "tx",
+          message: "This transaction has already been processed",
+          log: [],
+        };
+        expect(
+          await resultOfSends("run", [sent, again], undefined)
+        ).toMatchObject({ ok: true, signatures: ["5ig"] });
       });
     });
 

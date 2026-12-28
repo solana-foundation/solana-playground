@@ -1,3 +1,4 @@
+import { fetchNamingCauseWith } from "@/entities/cluster";
 import { createLogger } from "@/shared/lib/logger";
 
 import { PgWeb3 } from "../web3";
@@ -80,7 +81,8 @@ const reasonOf = (error: unknown) =>
 /**
  * Carries the sandbox's RPC requests out with the page's `fetch`. The
  * sandbox gets the RPC's status and body back as they came, a refusal
- * included.
+ * included, except that a send refused for its blockhash says so in its
+ * message (`fetchNamingCauseWith`).
  *
  * A base64 `sendTransaction` the RPC answered (2xx) is then handed to
  * `sendEncodedWith` with that answer, so whatever watches the page's sends
@@ -116,7 +118,7 @@ export const relayRpcWith =
 
     let reply: { status: number; body: string };
     try {
-      const response = await fetchNow()(request.url, {
+      const response = await fetchNamingCauseWith(fetchNow())(request.url, {
         method: request.method,
         headers: request.headers,
         body: request.body,
@@ -331,6 +333,25 @@ if (import.meta.vitest) {
       expect(await relay(sendRequest())).toEqual({ status: 200, body: ANSWER });
       expect(seen).toEqual(["AQID"]);
       expect(fetchSpy).toHaveBeenCalledOnce();
+    });
+
+    it("names a cause the RPC gave only in data.err, to the sandbox and to the page's send", async () => {
+      // As production answered on 2026-12-25
+      const refusalSaying = (message: string) =>
+        `{"jsonrpc":"2.0","id":"2","error":{"code":-32002,"message":"${message}","data":{"err":"BlockhashNotFound","logs":[]}}}`;
+      const named = "Transaction simulation failed: Blockhash not found";
+      const read: string[] = [];
+      const relay = relayRpcWith(() =>
+        answering(refusalSaying("Transaction simulation failed"))
+      )((fetch) => () => async () => {
+        read.push(await (await fetch()).text());
+      })(ORIGIN);
+
+      expect(await relay(sendRequest())).toEqual({
+        status: 200,
+        body: refusalSaying(named),
+      });
+      expect(read).toEqual([refusalSaying(named)]);
     });
   });
 }
