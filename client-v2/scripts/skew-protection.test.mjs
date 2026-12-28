@@ -41,15 +41,25 @@ const EMPTY_WASM = Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 const SOURCES = {
   "main.js":
     'import("./lazy.js"); new Worker(new URL("./worker.js", import.meta.url));',
-  "lazy.js": 'import "./lazy.css"; import "./empty.wasm"; export default 1;',
+  "lazy.js":
+    'import "./lazy.css"; import "./empty.wasm"; import url from "./image.png"; export default url;',
   "lazy.css": '@font-face { font-family: a; src: url("./font.ttf"); }',
   "font.ttf": "font",
+  "image.png": "image",
   "worker.js": "postMessage(1);",
   "empty.wasm": EMPTY_WASM,
 };
 
+const cssPlugin = () =>
+  new MiniCssExtractPlugin({
+    filename: "static/css/[name].[contenthash:8].css",
+    chunkFilename: "static/css/[name].[contenthash:8].chunk.css",
+  });
+
 /** The names CRA's production build gives its files, over a small app with one of each lazy file */
-const configFor = (dir) => ({
+const configFor = ({ dir, cache, plugins }) => ({
+  cache,
+  plugins,
   mode: "production",
   context: dir,
   entry: "./main.js",
@@ -67,15 +77,9 @@ const configFor = (dir) => ({
         test: /\.css$/,
         use: [MiniCssExtractPlugin.loader, require.resolve("css-loader")],
       },
-      { test: /\.ttf$/, type: "asset/resource" },
+      { test: /\.(ttf|png)$/, type: "asset/resource" },
     ],
   },
-  plugins: [
-    new MiniCssExtractPlugin({
-      filename: "static/css/[name].[contenthash:8].css",
-      chunkFilename: "static/css/[name].[contenthash:8].chunk.css",
-    }),
-  ],
 });
 
 const run = (config) =>
@@ -93,7 +97,7 @@ describe("pinLazyFiles", () => {
 
   /** Builds the app pinned with `query`; the emitted files' paths, and their text by kind */
   const build = async (cache, query) => {
-    const config = { ...configFor(dir), cache };
+    const config = configFor({ dir, cache, plugins: [cssPlugin()] });
     pinLazyFiles(query, config);
     fs.rmSync(config.output.path, { recursive: true, force: true });
     await run(config);
@@ -120,17 +124,24 @@ describe("pinLazyFiles", () => {
 
   it("requests every lazy file from the deployment that built it", async () => {
     const { files, js, css } = await build(false, QUERY);
-    // The JS chunk and the worker share one name template in the runtime
     assert.ok(js.includes(`.chunk.js${QUERY}`), "a JS chunk");
     assert.ok(js.includes(`.chunk.css${QUERY}`), "a CSS chunk");
     assert.ok(js.includes(`.module.wasm${QUERY}`), "a wasm module");
+    assert.match(js, /\.png\?dpl=dpl_/);
     assert.match(css, /\.ttf\?dpl=dpl_/);
-    assert.doesNotMatch(js, /\.(js|css|wasm)"/, "a request without the id");
+    assert.doesNotMatch(js, /\.(js|css|wasm|png)"/, "a request without the id");
     // The query is part of the request, never of a file's name on disk
     assert.deepEqual(
       files.filter((file) => file.includes("?")),
       []
     );
+    // The worker is a chunk, so the chunks' template names it
+    const worker = files.find((file) =>
+      fs
+        .readFileSync(path.join(dir, "build", file), "utf8")
+        .includes("postMessage(1)")
+    );
+    assert.match(worker, /\.chunk\.js$/);
     for (const kind of [/\.chunk\.js$/, /\.chunk\.css$/, /\.wasm$/, /\.ttf$/]) {
       assert.ok(
         files.some((file) => kind.test(file)),
@@ -159,7 +170,7 @@ describe("pinLazyFiles", () => {
   });
 
   it("fails when CRA's CSS plugin is gone", () => {
-    const config = { ...configFor(dir), plugins: [] };
+    const config = configFor({ dir, cache: false, plugins: [] });
     assert.throws(() => pinLazyFiles(QUERY, config), /MiniCssExtractPlugin/);
   });
 });

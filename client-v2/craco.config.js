@@ -360,7 +360,15 @@ module.exports = {
         if (!process.env.VERCEL) {
           webpackConfig.plugins.push(new BundleModulesPlugin());
         }
-        pinLazyFiles(deploymentQuery(process.env), webpackConfig);
+        const query = deploymentQuery(process.env);
+        pinLazyFiles(query, webpackConfig);
+        if (query) {
+          console.log(`craco: pinned lazy files to this deployment, ${query}`);
+        } else if (process.env.VERCEL) {
+          console.warn(
+            "warning: lazy files are not pinned to this deployment; Skew Protection is off, or the build has no VERCEL_DEPLOYMENT_ID"
+          );
+        }
       }
 
       // `build:bundle` passes GENERATE_SOURCEMAP=false, so CRA emits none; hidden maps

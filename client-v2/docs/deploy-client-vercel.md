@@ -277,14 +277,14 @@ Every build writes `robots.txt` per deployment: `RobotsTxtPlugin` in `craco.conf
 
 ## Skew Protection
 
-A deploy replaces every hashed file, so a tab opened before it asks for chunks that are gone. With [Skew Protection](https://vercel.com/docs/skew-protection) on, Vercel serves such a request from the deployment the tab came from, when the URL names it as `?dpl=<deployment id>`. No framework preset adds that query here, so `pinLazyFiles` (`scripts/skew-protection.mjs`) adds it at build time to JS, CSS and worker chunks, wasm, and media imported from code or CSS. A build adds it only when Vercel sets `VERCEL_SKEW_PROTECTION_ENABLED=1`, so with the setting off nothing changes.
+A deploy removes the hashed files it changed, so a tab opened before it asks for chunks that are gone. With [Skew Protection](https://vercel.com/docs/skew-protection) on, Vercel serves such a request from the deployment the tab came from, when the URL names it as `?dpl=<deployment id>`. No framework preset adds that query here, so `pinLazyFiles` (`scripts/skew-protection.mjs`) adds it at build time to JS, CSS and worker chunks, wasm, and media imported from code or CSS. A build adds it only when Vercel sets `VERCEL_SKEW_PROTECTION_ENABLED=1`, so with the setting off no URL changes.
 
-To turn it on: Settings → Environment Variables, check that **Automatically expose System Environment Variables** is on; Settings → Advanced → **Skew Protection**, enable it and set the maximum age; then redeploy production. Only deployments built after that carry the id, so the first deploy after the switch still breaks the tabs opened before it.
+To turn it on: Settings → Environment Variables, check that **Automatically expose System Environment Variables** is on; Settings → Advanced → **Skew Protection**, enable it and set the maximum age; then redeploy production. The build log then says `craco: pinned lazy files to this deployment`. Only deployments built after the switch carry the id, so the first deploy still breaks the tabs opened before it.
 
-- **Maximum age** counts from when the deployment was created. Past it, or once the deployment is deleted, the request gets the current release's answer, and the reload in `src/shared/lib/stale-release` takes over. Set it above the usual time between a tab's opening and its last use.
+- **Maximum age** counts from when the deployment was created, not from when the tab opened. Set it above how long a release stays current plus how long a tab stays open after the next one. Past it, or once the deployment is deleted, the request goes to the current release; for a missing JS or CSS chunk the reload in `src/shared/lib/stale-release` then takes over.
 - **A security fix in the client** does not reach a pinned tab until it reloads. To cut old releases off, open the fixed deployment's menu and set **Skew Protection Threshold**.
-- **Not pinned:** page loads, `/api/*` calls, the Monaco workers (`*.worker.js` have fixed names, so they never go missing), SVGs imported from code, and files in `public/`. A build made on your machine (`vercel deploy --prebuilt`) has no deployment id and pins nothing.
-- **The project-code sandbox** (`runtime.html`) has an opaque origin, and Vercel ignores the id on cross-origin requests by default, so its lazy chunks are not protected.
+- **Not pinned:** page loads, `/api/*` calls, SVGs imported from code, files in `public/`, and the Monaco workers (`*.worker.js`), whose fixed names always answer, with the current release's worker. A build made on your machine (`vercel deploy --prebuilt`) has no deployment id and pins nothing.
+- **The project-code sandbox** (`runtime.html`) is a page load, so each run gets the current release's sandbox. A chunk that a running sandbox asks for after a deploy can still be missing: its origin is opaque, and Vercel ignores the id on cross-origin requests by default.
 
 ## Public variables
 
