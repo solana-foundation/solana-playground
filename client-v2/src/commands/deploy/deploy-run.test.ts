@@ -244,6 +244,39 @@ describe("deploy run", () => {
     expect(PgDeployRun.state.step).toBeNull();
   });
 
+  it.each([
+    { verb: "deploys", deployed: false, last: "deployProgram" },
+    { verb: "upgrades", deployed: true, last: "upgradeProgram" },
+  ] as const)(
+    "$verb the program it started with when another project opens during the write",
+    async ({ deployed, last }) => {
+      const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
+      const { pk, kp } = PgProgramInfo;
+      const otherPk = { toBase58: () => "0ther", equals: () => true };
+      Object.assign(PgProgramInfo, {
+        onChain: { deployed, upgradable: true, programDataLen: 1000 },
+      });
+      vi.mocked(BpfLoaderUpgradeable.loadBuffer).mockImplementationOnce(
+        async () => {
+          Object.assign(PgProgramInfo, {
+            pk: otherPk,
+            kp: { publicKey: otherPk },
+          });
+        }
+      );
+
+      try {
+        await handleDeploy();
+      } finally {
+        Object.assign(PgProgramInfo, { pk, kp });
+      }
+
+      const [target] =
+        vi.mocked(BpfLoaderUpgradeable[last]).mock.calls[0] ?? [];
+      expect(target).toBe(deployed ? pk : kp);
+    }
+  );
+
   it("reports a confirmed deploy with no cost when the balance after it cannot be read", async () => {
     balance
       .mockResolvedValueOnce(10_000_000_000) // read against what it needs

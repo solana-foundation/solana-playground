@@ -158,6 +158,7 @@ vi.mock("../../utils", () => ({
       return env.onChain;
     },
     pk: {},
+    kp: {},
   },
   PgExplorer: { currentWorkspaceId: "id-a" },
   PgServer: { deploy: vi.fn() },

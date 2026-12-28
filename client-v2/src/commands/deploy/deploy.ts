@@ -360,6 +360,17 @@ Your address: ${address}`);
   }
 }
 
+/** What the final transaction needs of the current program: its id for an upgrade, its keypair for a first deploy */
+const getDeployTarget = (deployed: boolean) => {
+  const { pk, kp } = PgProgramInfo;
+  if (deployed) {
+    if (!pk) throw new Error("The program ID was not found");
+    return { programExists: true as const, pk };
+  }
+  if (!kp) throw new Error("The program keypair was not found");
+  return { programExists: false as const, kp };
+};
+
 /**
  * Deploy the current program.
  *
@@ -378,10 +389,12 @@ const processDeploy = async (
   // change from here on must not split it across two networks, so the binary
   // is checked on this connection too.
   // Taken together, before any network read: a network change during one
-  // refreshes the program info for the other network.
+  // refreshes the program info for the other network, and a project opened
+  // meanwhile replaces it, which must not give this binary another program's id.
   const connection = PgConnection.current;
   const onChain = PgProgramInfo.onChain;
   if (!onChain) throw new Error("Failed to get on-chain program info");
+  const target = getDeployTarget(onChain.deployed);
   const imported = PgProgramInfo.importedProgram?.bytes;
   const programBytes = await fetchDeployableBytesFor(
     connection,
@@ -397,7 +410,7 @@ const processDeploy = async (
     ? [wallet, null]
     : [PgWallet.create(PgWallet.accounts[0]), wallet];
 
-  const programExists = onChain.deployed;
+  const { programExists } = target;
   // Again on the run's own connection, before any send: the network can move
   // to mainnet while the pre-checks' wallet question waits (HOO-2728). Read
   // from its endpoint, so the record files under the network it went to.
@@ -958,7 +971,9 @@ const processDeploy = async (
           null,
     });
     try {
-      signature = await (programExists ? upgrade() : deployNew());
+      signature = await (target.programExists
+        ? upgrade(target.pk)
+        : deployNew(target.kp));
     } finally {
       // eslint-disable-next-line unicorn/no-null -- no approval is asked any more
       PgDeployRun.update({ approval: null });
@@ -1000,11 +1015,11 @@ const processDeploy = async (
     cluster,
   };
 
-  function deployNew() {
+  function deployNew(programKp: PgWeb3.Keypair) {
     return sendAndConfirmTxWithRetries(
       async () => {
         return await BpfLoaderUpgradeable.deployProgram(
-          PgProgramInfo.kp!,
+          programKp,
           bufferKp.publicKey,
           programLen,
           { wallet, connection }
@@ -1019,11 +1034,9 @@ const processDeploy = async (
     );
   }
 
-  function upgrade() {
+  function upgrade(programPk: PgWeb3.PublicKey) {
     return sendAndConfirmTxWithRetries(
       async () => {
-        const programPk = PgProgramInfo.pk;
-        if (!programPk) throw new Error("The program ID was not found");
         return await BpfLoaderUpgradeable.upgradeProgram(
           programPk,
           bufferKp.publicKey,
