@@ -6,7 +6,7 @@ use hir::db::DefDatabase;
 use ide::{
     Analysis, AnalysisHost, Change, CompletionConfig, CrateGraph, CrateId, DiagnosticsConfig,
     Edition, FileId, FilePosition, HoverConfig, HoverDocFormat, Indel, InlayHintsConfig, InlayKind,
-    LineIndex, SourceRoot, TextSize,
+    LineIndex, NavigationTarget, RangeInfo, SourceRoot, TextSize,
 };
 use ide_db::{
     base_db::{
@@ -466,7 +466,10 @@ version = "0.0.0""#
         let mut res = vec![];
         for ref_result in ref_results {
             if include_declaration {
-                if let Some(r) = ref_result.declaration {
+                let declaration = ref_result
+                    .declaration
+                    .filter(|it| self.is_local_file(it.nav.file_id));
+                if let Some(r) = declaration {
                     let r = r.nav.focus_range.unwrap_or(r.nav.full_range);
                     res.push(return_types::Highlight {
                         tag: None,
@@ -507,22 +510,7 @@ version = "0.0.0""#
 
     /// Get rename info.
     pub fn rename(&self, line_number: u32, column: u32, new_name: &str) -> JsValue {
-        let line_index = self.line_index();
-
-        let pos = get_file_position(line_number, column, &line_index, self.file_id);
-        let change = match self.analysis().rename(pos, new_name).unwrap() {
-            Ok(change) => change,
-            Err(_) => return JsValue::NULL,
-        };
-
-        let result = change
-            .source_file_edits
-            .iter()
-            .flat_map(|(_, edit)| edit.iter())
-            .map(|atom: &Indel| to_proto::text_edit(atom, &line_index))
-            .collect::<Vec<_>>();
-
-        serde_wasm_bindgen::to_value(&result).unwrap()
+        serde_wasm_bindgen::to_value(&self.rename_edits(line_number, column, new_name)).unwrap()
     }
 
     /// Get signature help.
@@ -549,16 +537,7 @@ version = "0.0.0""#
 
     /// Get definition.
     pub fn definition(&self, line_number: u32, column: u32) -> JsValue {
-        let line_index = self.line_index();
-
-        let pos = get_file_position(line_number, column, &line_index, self.file_id);
-        let nav_info = match self.analysis().goto_definition(pos) {
-            Ok(Some(nav_info)) => nav_info,
-            _ => return JsValue::NULL,
-        };
-
-        let res = to_proto::location_links(nav_info, &line_index);
-        serde_wasm_bindgen::to_value(&res).unwrap()
+        serde_wasm_bindgen::to_value(&self.definition_links(line_number, column)).unwrap()
     }
 
     /// Get type definition.
@@ -572,7 +551,7 @@ version = "0.0.0""#
             _ => return JsValue::NULL,
         };
 
-        let res = to_proto::location_links(nav_info, &line_index);
+        let res = self.location_links(nav_info, &line_index);
         serde_wasm_bindgen::to_value(&res).unwrap()
     }
 
@@ -668,7 +647,7 @@ version = "0.0.0""#
             _ => return JsValue::NULL,
         };
 
-        let res = to_proto::location_links(nav_info, &line_index);
+        let res = self.location_links(nav_info, &line_index);
         serde_wasm_bindgen::to_value(&res).unwrap()
     }
 }
@@ -683,10 +662,10 @@ impl WorldState {
     /// `std` library name
     const STD_NAME: &str = "std";
 
-    /// Empty impls that mark `core` as a crate with methods of the primitive types.
+    /// Empty impls that mark `core` as a crate with inherent methods of the primitive types.
     ///
-    /// Rust Analyzer looks for a primitive type's methods only in the crates where an `impl` has
-    /// the type's `lang` attribute, and then reads every `impl` there. The standard library dropped
+    /// Rust Analyzer looks for these methods only in the crates where an `impl` has the type's
+    /// `lang` attribute, and then reads every `impl` there. The standard library dropped
     /// these attributes for `rustc_coherence_is_core` and `rustc_allow_incoherent_impl`, which this
     /// version of Rust Analyzer does not know. Appended, so offsets in the library stay the same.
     const CORE_LANG_IMPLS: &str = r#"
@@ -867,6 +846,69 @@ impl WorldState {
                 range: to_proto::text_range(ih.range, &line_index),
             })
             .collect()
+    }
+
+    /// Get rename edits as Rust values, which a host test can read, unlike a `JsValue`.
+    fn rename_edits(
+        &self,
+        line_number: u32,
+        column: u32,
+        new_name: &str,
+    ) -> Option<Vec<return_types::TextEdit>> {
+        let line_index = self.line_index();
+
+        let pos = get_file_position(line_number, column, &line_index, self.file_id);
+        let change = self.analysis().rename(pos, new_name).unwrap().ok()?;
+
+        // The editor applies every edit to the open file, so an edit in a library would land there
+        if change
+            .source_file_edits
+            .keys()
+            .any(|id| !self.is_local_file(*id))
+        {
+            return None;
+        }
+
+        Some(
+            change
+                .source_file_edits
+                .iter()
+                .flat_map(|(_, edit)| edit.iter())
+                .map(|atom: &Indel| to_proto::text_edit(atom, &line_index))
+                .collect(),
+        )
+    }
+
+    /// Get definition links as Rust values, which a host test can read, unlike a `JsValue`.
+    fn definition_links(
+        &self,
+        line_number: u32,
+        column: u32,
+    ) -> Option<Vec<return_types::LocationLink>> {
+        let line_index = self.line_index();
+
+        let pos = get_file_position(line_number, column, &line_index, self.file_id);
+        let nav_info = self.analysis().goto_definition(pos).unwrap()?;
+
+        Some(self.location_links(nav_info, &line_index))
+    }
+
+    /// Convert navigation targets to links, without the targets in a library: the editor resolves
+    /// every link in the open file.
+    fn location_links(
+        &self,
+        mut nav_info: RangeInfo<Vec<NavigationTarget>>,
+        line_index: &LineIndex,
+    ) -> Vec<return_types::LocationLink> {
+        nav_info.info.retain(|nav| self.is_local_file(nav.file_id));
+        to_proto::location_links(nav_info, line_index)
+    }
+
+    /// Get whether the file belongs to the user's project, not to a library.
+    fn is_local_file(&self, file_id: FileId) -> bool {
+        self.source_roots
+            .first()
+            .map_or(false, |root| root.path_for_file(&file_id).is_some())
     }
 
     /// Get the last file id from source roots.
@@ -1121,21 +1163,21 @@ mod tests {
         assert_ne!(id_of(&state, CORE_LIB), core);
     }
 
-    /// Complete after `receiver.` in `main`, with the given default crates, and get the labels.
-    fn complete_method(crates: [&str; 3], receiver: &str) -> Vec<String> {
-        let line = format!("fn main() {{ let s = \"ab\"; {receiver}.");
+    /// Create a state with the given default crates and `text` as the open file.
+    fn state_with_crates(crates: [&str; 3], text: &str) -> WorldState {
         let [core_lib, alloc_lib, std_lib] = crates.map(String::from);
-
         let mut state = WorldState::new();
         state.load_default_crates(core_lib, alloc_lib, std_lib);
         let mut change = Change::new();
-        change.change_file(
-            WorldState::LOCAL_FILE_ID,
-            Some(Arc::new(format!("{line} }}\n"))),
-        );
+        change.change_file(WorldState::LOCAL_FILE_ID, Some(Arc::new(text.into())));
         state.host.apply_change(change);
-
         state
+    }
+
+    /// Complete after `receiver.` in `main`, with the given default crates, and get the labels.
+    fn complete_method(crates: [&str; 3], receiver: &str) -> Vec<String> {
+        let line = format!("fn main() {{ let s = \"ab\"; {receiver}.");
+        state_with_crates(crates, &format!("{line} }}\n"))
             .completion_items(1, line.len() as u32 + 1)
             .unwrap()
             .into_iter()
@@ -1201,5 +1243,19 @@ mod tests {
         }
 
         assert!(missing.is_empty(), "missing: {missing:?}");
+    }
+
+    #[test]
+    fn keeps_library_targets_out_of_the_open_file() {
+        let core_lib = "impl str { pub fn in_core(&self) {} }";
+        let text = "fn local() {} fn main() { local(); \"ab\".in_core(); }\n";
+        let state = state_with_crates([core_lib, "", ""], text);
+        let local = text.find("local();").unwrap() as u32 + 1;
+        let library = text.find("in_core").unwrap() as u32 + 1;
+
+        assert_eq!(state.rename_edits(1, local, "new_name").unwrap().len(), 2);
+        assert!(state.rename_edits(1, library, "new_name").is_none());
+        assert_eq!(state.definition_links(1, local).unwrap().len(), 1);
+        assert!(state.definition_links(1, library).unwrap().is_empty());
     }
 }

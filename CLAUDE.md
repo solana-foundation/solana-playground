@@ -190,11 +190,12 @@ Asked to build something in the client, look in `openspec/changes/` first.
   and the last one's text. So of several programs in one project, only one is
   analyzed as a crate.
 - **`wasm/rust-analyzer` appends empty `#[lang = "..."]` impls to `core`,
-  `alloc` and `std`, which an upstream sync must keep.** Without them
-  (`CORE_LANG_IMPLS` and the two after it in `src/world_state.rs`) completions
-  list no methods of `str`, `u64` and the other primitive types. The pinned
-  analyzer finds those methods by an attribute the standard library no longer
-  has.
+  `alloc` and `std`, which an upstream sync must keep** (`CORE_LANG_IMPLS`,
+  `ALLOC_LANG_IMPLS` and `STD_LANG_IMPLS` in `src/world_state.rs`). Without
+  them completions miss the inherent methods of `str`, `u64` and the other
+  primitive types, such as `len`, and still list trait methods. The pinned
+  analyzer finds inherent methods by an attribute the standard library no
+  longer has.
 - **`wasm/` also carries the built-in wallet's CLI signing, which an upstream
   sync must keep:** the wallet signs the CLIs' transactions at the send step
   under the key origin (OpenSpec `wallet-signing`). Keep
