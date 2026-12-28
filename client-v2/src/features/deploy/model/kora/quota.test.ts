@@ -12,7 +12,6 @@ import {
 
 import { fakeChainFor } from "./__fixtures__/fake-chain";
 import { fakeKoraFor } from "./__fixtures__/fake-transport";
-import type { KoraWallet } from "./flow";
 import {
   QUOTA_UNAVAILABLE_SENTENCE,
   runKoraDeployWithQuotaWith,
@@ -22,6 +21,7 @@ import {
   OVER_ALLOWANCE_SENTENCE,
   SIGNED_OUT_SENTENCE,
 } from "./quota-refused";
+import type { KoraWallet } from "./send";
 
 vi.mock("@/utils", () => import("./__fixtures__/mock-utils"));
 

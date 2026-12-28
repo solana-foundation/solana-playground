@@ -10,20 +10,19 @@ import { StoppedError } from "@/utils/stopped";
 
 import { fakeChainFor } from "./__fixtures__/fake-chain";
 import { fakeKoraFor } from "./__fixtures__/fake-transport";
-import type { KoraWallet } from "./flow";
+import { CLOSED_BUFFER_LINE } from "./buffer";
+import { getUnconfirmedSentence, KoraUnconfirmedError } from "./confirm";
 import {
-  CLOSED_BUFFER_LINE,
   DEVNET_ONLY_SENTENCE,
   getKeypairNeededSentence,
   getNetworkUnreadSentence,
-  getUnconfirmedSentence,
-  KoraUnconfirmedError,
   NOT_OWNER_SENTENCE,
   runKoraDeployWith,
   UNCONFIRMED_STEP_SENTENCE,
 } from "./flow";
 import { getRegistryEntryAddress, getWriteInstruction } from "./instructions";
 import { runKoraDeployWithQuotaWith } from "./quota";
+import type { KoraWallet } from "./send";
 import { getBuildTransport, KoraRefusedError } from "./transport";
 import { KORA_WRITE_CHUNK_SIZE, PACKET_SIZE } from "./writer";
 

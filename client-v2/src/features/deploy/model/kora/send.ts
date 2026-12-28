@@ -1,0 +1,124 @@
+import type { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import type { TransactionInstruction } from "@solana/web3.js";
+import { Transaction } from "@solana/web3.js";
+
+import { deployStoppedLine } from "@/entities/deploy-run";
+import { createLogger } from "@/shared/lib/logger";
+import type { Wallet } from "@/utils";
+import { throwIfStopped } from "@/utils/stopped";
+
+import { READ_LIMIT_MS, withinFor } from "./bounded";
+import type { Sent } from "./confirm";
+import { confirmWith } from "./confirm";
+import type { KoraTransport } from "./transport";
+
+const log = createLogger("deploy:kora-send");
+
+export const EXPIRED_SENTENCE =
+  "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL.";
+
+/** A blockhash is reused for this long: the writes are many, and a blockhash lives about a minute */
+const BLOCKHASH_REUSE_MS = 20_000;
+
+/** Sends of one transaction, each with a fresh blockhash, before the run gives up on an expiring one */
+const MAX_SEND_ATTEMPTS = 3;
+
+/** What the flow asks of a wallet: its address, and a partial signature on a legacy transaction it does not pay for */
+export type KoraWallet = Pick<Wallet, "publicKey" | "signTransaction">;
+
+/** A transaction of the flow: what it runs, who signs it besides the payer and the wallet, and whether the wallet signs */
+export interface Step {
+  instructions: TransactionInstruction[];
+  /** Keypairs of the run: the buffer, the program */
+  keypairs: Keypair[];
+  /** The wallet is an owner signer of an instruction (Register, Upgrade) */
+  isOwnerSigned: boolean;
+}
+
+/** The sends of one run: every transaction is paid by `payer` and counted for `userId` */
+export const senderWith =
+  (deps: {
+    transport: Pick<KoraTransport, "signAndSend">;
+    connection: Pick<
+      Connection,
+      "getLatestBlockhash" | "getSignatureStatuses" | "getBlockHeight"
+    >;
+    wallet: KoraWallet;
+  }) =>
+  (run: { payer: PublicKey; userId: string }) => {
+    const { transport, connection, wallet } = deps;
+    const { payer, userId } = run;
+
+    /** The writes share a blockhash for {@link BLOCKHASH_REUSE_MS}; a transaction sent again takes a fresh one */
+    let shared:
+      | { blockhash: string; lastValidBlockHeight: number; at: number }
+      | undefined;
+    const fetchBlockhash = async (isFresh: boolean) => {
+      const now = Date.now();
+      if (!isFresh && shared && now - shared.at < BLOCKHASH_REUSE_MS) {
+        return shared;
+      }
+      const latest = await withinFor(READ_LIMIT_MS)(
+        connection.getLatestBlockhash()
+      );
+      shared = { ...latest, at: now };
+      return shared;
+    };
+
+    /**
+     * Build, sign with the keypairs and, when it owns an instruction, the
+     * wallet, and hand it to the deployer. `onHandOff` runs once it is signed,
+     * just before it leaves, with the last block height its blockhash is good
+     * for: a send whose answer is lost may still land.
+     */
+    const sendWith =
+      (onHandOff: (lastValidBlockHeight: number) => void) =>
+      async (step: Step, isFresh: boolean): Promise<Sent> => {
+        const { blockhash, lastValidBlockHeight } = await fetchBlockhash(
+          isFresh
+        );
+        const transaction = new Transaction({
+          feePayer: payer,
+          recentBlockhash: blockhash,
+        }).add(...step.instructions);
+        if (step.keypairs.length > 0) transaction.partialSign(...step.keypairs);
+        let signed = transaction;
+        if (step.isOwnerSigned) {
+          signed = await wallet.signTransaction(transaction);
+          // A wallet may hand back a transaction of its own: the run's keypairs sign it again, with the same signatures
+          if (step.keypairs.length > 0) signed.partialSign(...step.keypairs);
+        }
+        // The payer's signature slot stays empty: the deployer fills it
+        const base64 = signed
+          .serialize({ requireAllSignatures: false, verifySignatures: false })
+          .toString("base64");
+        onHandOff(lastValidBlockHeight);
+        const signature = await transport.signAndSend(base64, userId);
+        return { signature, lastValidBlockHeight };
+      };
+
+    /**
+     * Send `step` and wait until it lands, sending it again with a fresh
+     * blockhash when the last one expired, up to {@link MAX_SEND_ATTEMPTS}
+     * times. `onHandOff` runs as each send leaves, as `sendWith` says.
+     */
+    const sendConfirmedWith =
+      (confirmSignal: AbortSignal) =>
+      (onHandOff: (lastValidBlockHeight: number) => void) =>
+      async (step: Step) => {
+        const confirmStep = confirmWith(connection)(confirmSignal);
+        const send = sendWith(onHandOff);
+        for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt++) {
+          const sent = await send(step, true);
+          const outcome = await confirmStep(sent);
+          if (outcome !== "expired") return sent.signature;
+          log.info("a transaction's blockhash expired before it landed", {
+            context: { signature: sent.signature, attempt },
+          });
+          throwIfStopped(confirmSignal, deployStoppedLine({ state: "none" }));
+        }
+        throw new Error(EXPIRED_SENTENCE);
+      };
+
+    return { sendWith, sendConfirmedWith };
+  };

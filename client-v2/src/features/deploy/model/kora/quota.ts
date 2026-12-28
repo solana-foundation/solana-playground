@@ -9,8 +9,9 @@ import { CLOSED_PROGRAM_SENTENCE, FOREIGN_ACCOUNT_SENTENCE } from "../path";
 import type { ProgramState } from "../program-state";
 import { fetchProgramStateWith } from "../program-state";
 import { deployTelemetry } from "../telemetry";
+import { KoraUnconfirmedError } from "./confirm";
 import type { KoraConnection, KoraDeployDeps, KoraDeployInput } from "./flow";
-import { KoraUnconfirmedError, runKoraDeployWith } from "./flow";
+import { runKoraDeployWith } from "./flow";
 import { KoraQuotaRefusedError } from "./quota-refused";
 
 const log = createLogger("deploy:kora-quota");
