@@ -173,9 +173,15 @@ impl WorldState {
 
         // Set file contents
         change.change_file(Self::LOCAL_FILE_ID, Some(Arc::new("".into())));
-        change.change_file(CORE_FILE_ID, Some(Arc::new(core_lib)));
-        change.change_file(ALLOC_FILE_ID, Some(Arc::new(alloc_lib)));
-        change.change_file(STD_FILE_ID, Some(Arc::new(std_lib)));
+        change.change_file(
+            CORE_FILE_ID,
+            Some(Arc::new(core_lib + Self::CORE_LANG_IMPLS)),
+        );
+        change.change_file(
+            ALLOC_FILE_ID,
+            Some(Arc::new(alloc_lib + Self::ALLOC_LANG_IMPLS)),
+        );
+        change.change_file(STD_FILE_ID, Some(Arc::new(std_lib + Self::STD_LANG_IMPLS)));
 
         self.host.apply_change(change);
     }
@@ -385,23 +391,7 @@ version = "0.0.0""#
 
     /// Get completions.
     pub fn completions(&self, line_number: u32, column: u32) -> JsValue {
-        let line_index = self.line_index();
-
-        let pos = get_file_position(line_number, column, &line_index, self.file_id);
-        let res = match self
-            .analysis()
-            .completions(&self.completion_config, pos)
-            .unwrap()
-        {
-            Some(items) => items,
-            None => return JsValue::NULL,
-        };
-
-        let items = res
-            .into_iter()
-            .map(|item| to_proto::completion_item(item, &line_index))
-            .collect::<Vec<_>>();
-        serde_wasm_bindgen::to_value(&items).unwrap()
+        serde_wasm_bindgen::to_value(&self.completion_items(line_number, column)).unwrap()
     }
 
     /// Get hover info.
@@ -693,6 +683,48 @@ impl WorldState {
     /// `std` library name
     const STD_NAME: &str = "std";
 
+    /// Empty impls that mark `core` as a crate with methods of the primitive types.
+    ///
+    /// Rust Analyzer looks for a primitive type's methods only in the crates where an `impl` has
+    /// the type's `lang` attribute, and then reads every `impl` there. The standard library dropped
+    /// these attributes for `rustc_coherence_is_core` and `rustc_allow_incoherent_impl`, which this
+    /// version of Rust Analyzer does not know. Appended, so offsets in the library stay the same.
+    const CORE_LANG_IMPLS: &str = r#"
+#[lang = "str"] impl str {}
+#[lang = "slice"] impl<T> [T] {}
+#[lang = "array"] impl<T, const N: usize> [T; N] {}
+#[lang = "const_ptr"] impl<T: ?Sized> *const T {}
+#[lang = "mut_ptr"] impl<T: ?Sized> *mut T {}
+#[lang = "bool"] impl bool {}
+#[lang = "char"] impl char {}
+#[lang = "f32"] impl f32 {}
+#[lang = "f64"] impl f64 {}
+#[lang = "i8"] impl i8 {}
+#[lang = "i16"] impl i16 {}
+#[lang = "i32"] impl i32 {}
+#[lang = "i64"] impl i64 {}
+#[lang = "i128"] impl i128 {}
+#[lang = "isize"] impl isize {}
+#[lang = "u8"] impl u8 {}
+#[lang = "u16"] impl u16 {}
+#[lang = "u32"] impl u32 {}
+#[lang = "u64"] impl u64 {}
+#[lang = "u128"] impl u128 {}
+#[lang = "usize"] impl usize {}
+"#;
+
+    /// Same as [`Self::CORE_LANG_IMPLS`], for the methods `alloc` adds, such as `to_uppercase`.
+    const ALLOC_LANG_IMPLS: &str = r#"
+#[lang = "str_alloc"] impl str {}
+#[lang = "slice_alloc"] impl<T> [T] {}
+"#;
+
+    /// Same as [`Self::CORE_LANG_IMPLS`], for the methods `std` adds, such as `powi`.
+    const STD_LANG_IMPLS: &str = r#"
+#[lang = "f32_runtime"] impl f32 {}
+#[lang = "f64_runtime"] impl f64 {}
+"#;
+
     /// Default local file id.
     const LOCAL_FILE_ID: FileId = FileId(0);
 
@@ -756,6 +788,28 @@ impl WorldState {
         self.source_roots[0] = SourceRoot::new_local(file_set);
         change.set_roots(self.source_roots.clone());
         self.host.apply_change(change);
+    }
+
+    /// Get completions as Rust values, which a host test can read, unlike a `JsValue`.
+    fn completion_items(
+        &self,
+        line_number: u32,
+        column: u32,
+    ) -> Option<Vec<return_types::CompletionItem>> {
+        let line_index = self.line_index();
+
+        let pos = get_file_position(line_number, column, &line_index, self.file_id);
+        let items = self
+            .analysis()
+            .completions(&self.completion_config, pos)
+            .unwrap()?;
+
+        Some(
+            items
+                .into_iter()
+                .map(|item| to_proto::completion_item(item, &line_index))
+                .collect(),
+        )
     }
 
     /// Get hover info as a Rust value, which a host test can read, unlike a `JsValue`.
@@ -1065,5 +1119,87 @@ mod tests {
         let core = id_of(&state, CORE_LIB);
         state.set_local_files(vec![file(LIB, ""), file(CORE_LIB, "")]);
         assert_ne!(id_of(&state, CORE_LIB), core);
+    }
+
+    /// Complete after `receiver.` in `main`, with the given default crates, and get the labels.
+    fn complete_method(crates: [&str; 3], receiver: &str) -> Vec<String> {
+        let line = format!("fn main() {{ let s = \"ab\"; {receiver}.");
+        let [core_lib, alloc_lib, std_lib] = crates.map(String::from);
+
+        let mut state = WorldState::new();
+        state.load_default_crates(core_lib, alloc_lib, std_lib);
+        let mut change = Change::new();
+        change.change_file(
+            WorldState::LOCAL_FILE_ID,
+            Some(Arc::new(format!("{line} }}\n"))),
+        );
+        state.host.apply_change(change);
+
+        state
+            .completion_items(1, line.len() as u32 + 1)
+            .unwrap()
+            .into_iter()
+            .map(|item| item.label)
+            .collect()
+    }
+
+    #[test]
+    fn completes_the_methods_of_primitive_types() {
+        // As in the generated crates: no `impl` of a primitive type carries a `lang` attribute
+        let core_lib = "
+            impl str { pub fn in_core(&self) {} }
+            impl<T> [T] { pub fn in_core(&self) {} }
+            impl<T, const N: usize> [T; N] { pub fn in_core(&self) {} }
+            impl<T: ?Sized> *const T { pub fn in_core(self) {} }
+            impl<T: ?Sized> *mut T { pub fn in_core(self) {} }
+            impl bool { pub fn in_core(self) {} }
+            impl char { pub fn in_core(self) {} }
+            impl f32 { pub fn in_core(self) {} }
+            impl f64 { pub fn in_core(self) {} }
+            macro_rules! ints { ($($t:ty)*) => { $(impl $t { pub fn in_core(self) {} })* } }
+            ints! { i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize }
+        ";
+        let alloc_lib = "
+            impl str { pub fn in_alloc(&self) {} }
+            impl<T> [T] { pub fn in_alloc(&self) {} }
+        ";
+        let std_lib = "
+            impl f32 { pub fn in_std(self) {} }
+            impl f64 { pub fn in_std(self) {} }
+        ";
+
+        let mut missing = vec![];
+        for (receiver, methods) in [
+            ("s", &["in_core", "in_alloc"][..]),
+            ("(&[1u8] as &[u8])", &["in_core", "in_alloc"]),
+            ("[1u8]", &["in_core"]),
+            ("(s as *const str)", &["in_core"]),
+            ("(s as *mut str)", &["in_core"]),
+            ("true", &["in_core"]),
+            ("'a'", &["in_core"]),
+            ("1f32", &["in_core", "in_std"]),
+            ("1f64", &["in_core", "in_std"]),
+            ("1i8", &["in_core"]),
+            ("1i16", &["in_core"]),
+            ("1i32", &["in_core"]),
+            ("1i64", &["in_core"]),
+            ("1i128", &["in_core"]),
+            ("1isize", &["in_core"]),
+            ("1u8", &["in_core"]),
+            ("1u16", &["in_core"]),
+            ("1u32", &["in_core"]),
+            ("1u64", &["in_core"]),
+            ("1u128", &["in_core"]),
+            ("1usize", &["in_core"]),
+        ] {
+            let labels = complete_method([core_lib, alloc_lib, std_lib], receiver);
+            for method in methods {
+                if !labels.iter().any(|label| label.starts_with(method)) {
+                    missing.push(format!("{receiver}.{method}"));
+                }
+            }
+        }
+
+        assert!(missing.is_empty(), "missing: {missing:?}");
     }
 }
