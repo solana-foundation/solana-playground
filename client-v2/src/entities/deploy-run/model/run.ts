@@ -1,6 +1,6 @@
-import type { DeployPath } from "@/features/deploy";
+import type { Cluster, Disposable } from "@/utils";
 
-import type { Cluster, Disposable } from "../../utils";
+import type { DeployPath } from "./path";
 
 /** A step of a deploy run, in the order the run takes them */
 export type DeployStep = "funding" | "buffer" | "write" | "deploy";

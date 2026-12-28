@@ -1,3 +1,5 @@
+import type { DeployPath } from "@/entities/deploy-run";
+import { isDeployPath } from "@/entities/deploy-run";
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
@@ -7,8 +9,6 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { MenuItemDescription, MenuItemText } from "@/shared/ui/menu-extras";
-
-import type { DeployPath } from "../model/path";
 
 export const KORA_LOCKED_REASON =
   "The Kora paymaster holds this program's upgrade authority. To use your own wallet, deploy it as a new program.";
@@ -35,9 +35,6 @@ export interface BaseDeployPathMenuProps {
   /** The menu opened, so the connected part can read what the items quote */
   onOpen: () => void;
 }
-
-const isDeployPath = (value: string): value is DeployPath =>
-  value === "kora" || value === "own_sol";
 
 const lockedReasons: Record<DeployPath, string> = {
   kora: OWN_LOCKED_REASON,

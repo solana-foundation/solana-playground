@@ -1,10 +1,6 @@
-import {
-  awaitAnswerWith,
-  nextBackoff,
-  paceFor,
-} from "@/commands/deploy/pacing";
 import { BUFFER_METADATA_LEN } from "@/entities/program";
 import { createLogger, toError } from "@/shared/lib/logger";
+import { awaitAnswerWith, nextBackoff, paceFor } from "@/shared/lib/pacing";
 
 import { KoraRefusedError } from "./transport";
 

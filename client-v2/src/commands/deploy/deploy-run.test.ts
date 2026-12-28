@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { DeployRunState } from "@/entities/deploy-run";
+import {
+  DeployCancelledError,
+  DeployFundingError,
+  PgDeployRun,
+} from "@/entities/deploy-run";
 import { initLogger, memoryProvider, resetLogger } from "@/shared/lib/logger";
 import { TEST_ENDPOINT } from "@/test-utils/endpoints.mjs";
 
@@ -15,8 +21,6 @@ import { getAirdropVia } from "../airdrop/via";
 import { deploy } from "./deploy";
 import { DEPLOY_NETWORK_UNREAD } from "./mainnet-block";
 import { RebuildNeededError } from "./rebuild-needed";
-import type { DeployRunState } from "./run";
-import { DeployCancelledError, DeployFundingError, PgDeployRun } from "./run";
 
 const WALLET = "Wa11et1111111111111111111111111111111111111";
 /** The RPC airdrops go to; hoisted, as the `../../utils` mock reads it */

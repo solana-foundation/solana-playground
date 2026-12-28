@@ -3,8 +3,8 @@
 import { Keypair, Transaction } from "@solana/web3.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PgDeployRun } from "@/commands/deploy/run";
 import { Endpoint } from "@/entities/cluster";
+import type { DeployRunState } from "@/entities/deploy-run";
 import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/program";
 import { StoppedError } from "@/utils/stopped";
 
@@ -65,6 +65,7 @@ const setup = (endpoint: string) => {
   const chain = fakeChainFor(endpoint);
   const kora = fakeKoraFor(PAYER);
   const lines: string[] = [];
+  const progress: Array<Partial<DeployRunState>> = [];
   const abort = new AbortController();
   kora.answerSendsWith(({ txBase64, number }) => {
     chain.apply(txBase64, PAYER);
@@ -77,8 +78,9 @@ const setup = (endpoint: string) => {
       bufferConnection: chain.connection,
       wallet,
       onLine: (line) => lines.push(line),
+      onProgress: (moved) => progress.push(moved),
     });
-  return { chain, kora, lines, abort, runWith };
+  return { chain, kora, lines, progress, abort, runWith };
 };
 
 const inputFor =
@@ -112,10 +114,6 @@ const isCloseTx = (tx: Transaction) =>
   tx.instructions.length === 1 &&
   tx.instructions[0].programId.equals(BPF_LOADER_UPGRADEABLE_ID) &&
   tx.instructions[0].data.readUInt32LE(0) === 5;
-
-afterEach(() => {
-  PgDeployRun.reset();
-});
 
 describe("features/deploy/model/kora/flow", () => {
   describe("first deploy", () => {
@@ -190,22 +188,17 @@ describe("features/deploy/model/kora/flow", () => {
     });
 
     it("reports the buffer, write and deploy steps, the write with its percent", async () => {
-      const { runWith, abort } = setup(Endpoint.DEVNET);
-      const seen: Array<[string | null, number]> = [];
-      const listener = PgDeployRun.onDidChange((state) =>
-        seen.push([state.step, state.percent])
-      );
+      const { progress, runWith, abort } = setup(Endpoint.DEVNET);
 
       await runWith(playgroundWallet(Keypair.generate()))(
         inputFor(abort.signal)(Keypair.generate(), binary(2000))
       );
-      listener.dispose();
 
-      const steps = Array.from(new Set(seen.map(([step]) => step)));
+      const steps = Array.from(new Set(progress.map(({ step }) => step)));
       expect(steps).toEqual(["buffer", "write", "deploy"]);
-      const percents = seen
-        .filter(([step]) => step === "write")
-        .map(([, p]) => p);
+      const percents = progress
+        .filter(({ step }) => step === "write")
+        .map(({ percent }) => percent);
       expect(percents.at(-1)).toBe(100);
     });
   });
@@ -231,6 +224,7 @@ describe("features/deploy/model/kora/flow", () => {
         bufferConnection: chain.connection,
         wallet: playgroundWallet(Keypair.generate()),
         onLine: () => undefined,
+        onProgress: () => undefined,
       })(inputFor(abort.signal)(Keypair.generate(), binary(2000)));
 
       const sends = kora.requests.filter((r) => r.method === "signAndSend");
@@ -1013,6 +1007,7 @@ const deployThroughFetch = (
       bufferConnection: chain.connection,
       wallet: playgroundWallet(Keypair.generate()),
       onLine: () => undefined,
+      onProgress: () => undefined,
     })(inputFor(new AbortController().signal)(Keypair.generate(), binary(100)));
   return { run, urls };
 };

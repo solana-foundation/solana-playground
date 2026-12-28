@@ -1,7 +1,8 @@
 import type { PublicKey } from "@solana/web3.js";
 
 import { isDevnet } from "@/entities/cluster";
-import type { DeployPath, ProgramState } from "@/features/deploy";
+import type { DeployPath } from "@/entities/deploy-run";
+import type { ProgramState } from "@/features/deploy";
 import {
   deployPathFor,
   deployPathPicks,

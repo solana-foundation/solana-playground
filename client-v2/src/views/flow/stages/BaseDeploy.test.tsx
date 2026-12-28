@@ -10,7 +10,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MAINNET_DEPLOY_BLOCKED_LINE } from "@/commands/deploy/mainnet-block";
-import type { DeployRunState } from "@/commands/deploy/run";
+import type { DeployRunState } from "@/entities/deploy-run";
 import { shortKey } from "@/features/deploy";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 import { requireFor } from "@/test-utils/require-for";

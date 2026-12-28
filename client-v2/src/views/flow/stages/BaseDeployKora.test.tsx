@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { DeployRunState } from "@/commands/deploy/run";
+import type { DeployRunState } from "@/entities/deploy-run";
 import type { DeployPathView } from "@/features/deploy";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 

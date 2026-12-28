@@ -4,12 +4,10 @@ import { PublicKey } from "@solana/web3.js";
 
 import type { Cluster } from "@/entities/cluster";
 import { isDevnet } from "@/entities/cluster";
+import type { DeployPath } from "@/entities/deploy-run";
 import type { Disposable } from "@/utils";
 
 import type { ProgramState } from "./program-state";
-
-/** Who pays for a deploy: the Kora paymaster, or the user's own SOL */
-export type DeployPath = "kora" | "own_sol";
 
 /** What a deploy decides its path from */
 export interface DeployPathInput {

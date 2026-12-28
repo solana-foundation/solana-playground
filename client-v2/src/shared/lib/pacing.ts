@@ -1,10 +1,9 @@
-// The pace and timeouts of buffer writes, shared by `BpfLoaderUpgradeable.loadBuffer` and the Kora writer
-// (`features/deploy/model/kora/writer.ts`). A leaf module: importing `../../utils` here would load the settings with
-// the slice's index, which component tests cannot.
+// The pace and timeouts of repeated sends, shared by `BpfLoaderUpgradeable.loadBuffer` and the Kora writer
+// (`features/deploy/model/kora/writer.ts`)
 
-import { createLogger, toError } from "@/shared/lib/logger";
+import { createLogger, toError } from "./logger";
 
-const log = createLogger("commands:deploy");
+const log = createLogger("shared:pacing");
 
 // The write rates are guesses for an RPC whose cluster has no send cap (`PgConnection.getSendTxPerSecond`)
 

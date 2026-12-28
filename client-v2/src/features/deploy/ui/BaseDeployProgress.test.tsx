@@ -2,7 +2,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { DeployRunState } from "@/commands/deploy/run";
+import type { DeployRunState } from "@/entities/deploy-run";
 
 import BaseDeployProgress from "./BaseDeployProgress";
 

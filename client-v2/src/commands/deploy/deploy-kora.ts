@@ -1,3 +1,5 @@
+import type { DeployResult } from "@/entities/deploy-run";
+import { PgDeployRun } from "@/entities/deploy-run";
 import {
   getBuildTransport,
   runKoraDeployWithQuotaWith,
@@ -5,7 +7,6 @@ import {
 
 import { PgConnection, PgProgramInfo, PgTerminal, PgWallet } from "../../utils";
 import { fetchDeployableBytesFor } from "./deployable-bytes";
-import type { DeployResult } from "./run";
 
 /** Where the binary comes from: an imported file, else the build server's build */
 const getDeploySource = () => {
@@ -48,6 +49,7 @@ export const processKoraDeploy = async (
     onLine: (line) => {
       PgTerminal.println(line);
     },
+    onProgress: (progress) => PgDeployRun.update(progress),
   })({
     programId,
     programKeypair: PgProgramInfo.kp ?? undefined,

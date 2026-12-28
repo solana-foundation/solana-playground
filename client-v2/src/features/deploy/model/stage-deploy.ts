@@ -5,11 +5,12 @@ import {
   MainnetDeployRefusedError,
 } from "@/commands/deploy/mainnet-block";
 import { RebuildNeededError } from "@/commands/deploy/rebuild-needed";
+import type { DeployPath } from "@/entities/deploy-run";
 import {
   DeployCancelledError,
   DeployFundingError,
   PgDeployRun,
-} from "@/commands/deploy/run";
+} from "@/entities/deploy-run";
 import { createLogger, toError } from "@/shared/lib/logger";
 import {
   markUnavailableHere,
@@ -20,7 +21,6 @@ import { isStopped } from "@/utils/stopped";
 
 import { answerBackup, isBackupAnswered } from "./backup";
 import { KoraQuotaRefusedError } from "./kora/quota-refused";
-import type { DeployPath } from "./path";
 import { deployTelemetry } from "./telemetry";
 
 const log = createLogger("deploy:stage");

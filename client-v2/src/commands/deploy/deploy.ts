@@ -1,3 +1,15 @@
+import type { DeployResult, FundingFailure } from "@/entities/deploy-run";
+import type { StoppedBuffer } from "@/entities/deploy-run";
+import {
+  DeployCancelledError,
+  DeployFundingError,
+  PgDeployRun,
+} from "@/entities/deploy-run";
+import {
+  bufferLeftLine,
+  closeBuffersCommandFor,
+  deployStoppedLine,
+} from "@/entities/deploy-run";
 import { faucetClosedLineFor, isFaucetClosed } from "@/shared/lib/faucet";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { networkHold } from "@/widgets/status";
@@ -36,14 +48,6 @@ import { fetchDeployableBytesFor } from "./deployable-bytes";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
 import { refusedWriteLine } from "./refused-write";
-import type { DeployResult, FundingFailure } from "./run";
-import { DeployCancelledError, DeployFundingError, PgDeployRun } from "./run";
-import type { StoppedBuffer } from "./stopped";
-import {
-  bufferLeftLine,
-  closeBuffersCommandFor,
-  deployStoppedLine,
-} from "./stopped";
 
 const log = createLogger("commands:deploy");
 

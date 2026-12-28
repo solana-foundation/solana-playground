@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-import type { DeployRunState } from "@/commands/deploy/run";
-import { PgDeployRun } from "@/commands/deploy/run";
+import type { DeployRunState } from "@/entities/deploy-run";
+import { PgDeployRun } from "@/entities/deploy-run";
 
 const subscribe = (cb: () => void) => {
   const { dispose } = PgDeployRun.onDidChange(cb);

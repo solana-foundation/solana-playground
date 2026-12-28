@@ -1,9 +1,5 @@
 import { getUnretriedConnectionFor } from "@/entities/cluster";
 import { createLogger, toError } from "@/shared/lib/logger";
-import { rateLimitOf } from "@/shared/lib/rpc-rate-limit";
-
-import type { WalletOption } from "../../utils";
-import { PgCommon, PgConnection, PgTx, PgWallet, PgWeb3 } from "../../utils";
 import {
   awaitAnswerWith,
   MAX_WRITES_PER_SECOND,
@@ -11,7 +7,11 @@ import {
   paceFor,
   START_WRITES_PER_SECOND,
   UnansweredWriteError,
-} from "./pacing";
+} from "@/shared/lib/pacing";
+import { rateLimitOf } from "@/shared/lib/rpc-rate-limit";
+
+import type { WalletOption } from "../../utils";
+import { PgCommon, PgConnection, PgTx, PgWallet, PgWeb3 } from "../../utils";
 
 const log = createLogger("commands:deploy");
 

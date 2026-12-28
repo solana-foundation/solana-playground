@@ -111,6 +111,11 @@ vi.mock("@/widgets/layout-shell", () => ({
   requestConsole: mocks.requestConsole,
 }));
 
+import {
+  DeployCancelledError,
+  DeployFundingError,
+  PgDeployRun,
+} from "@/entities/deploy-run";
 import * as auth from "@/features/auth";
 import {
   deployPathPicks,
@@ -131,11 +136,6 @@ import {
   MainnetDeployRefusedError,
 } from "../../../commands/deploy/mainnet-block";
 import { RebuildNeededError } from "../../../commands/deploy/rebuild-needed";
-import {
-  DeployCancelledError,
-  DeployFundingError,
-  PgDeployRun,
-} from "../../../commands/deploy/run";
 import * as keyPanel from "../../../components/Wallet/KeyPanel";
 import * as hooks from "../../../hooks";
 import { FRESH_WALLET, WALLET } from "../__fixtures__/addresses";

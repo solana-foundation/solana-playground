@@ -36,7 +36,7 @@ Groups 1 to 3 touch separate files and may run at the same time; inside group 1,
   verify by taking the three `client-v2-command-stop` build scenarios out of `e2e/known-skips.txt` and running
   `yarn test-e2e e2e/client-v2-command-stop.e2e.spec.ts` (HOO-2362)
 - [ ] 2.2 Single-quote the read-buffer URL in `closeBuffersCommandFor`; verify with `yarn test-unit
-  src/commands/deploy/stopped.test.ts` (HOO-2362)
+  src/entities/deploy-run/model/stopped.ts` (HOO-2362)
 - [x] 2.3 Draw the strip's progress bar from `PgView.setMainSecondaryProgress`; verify with `yarn test-unit
   src/views/flow/console` (HOO-2362)
 

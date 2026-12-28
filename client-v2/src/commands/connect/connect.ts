@@ -1,8 +1,9 @@
+import { PgDeployRun } from "@/entities/deploy-run";
+
 import { PgCommon, PgTerminal, PgView, PgWallet } from "../../utils";
 import { AccountsHeldError } from "../../utils/wallet/accounts-held";
 import type { WalletState } from "../../utils/wallet/types";
 import { createArgs, createCmd } from "../create";
-import { PgDeployRun } from "../deploy/run";
 import { SETUP_REJECTED } from "./setup-rejected";
 import { WalletUnavailableError } from "./wallet-unavailable";
 

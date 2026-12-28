@@ -1,10 +1,10 @@
 import { ExternalLink, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { DeployRunState } from "@/commands/deploy/run";
 import { UNKNOWN_NETWORK } from "@/constants";
+import type { DeployPath, DeployRunState } from "@/entities/deploy-run";
 import type { GuideFrom } from "@/features/cli-deploy";
-import type { DeployPath, DeployPathView } from "@/features/deploy";
+import type { DeployPathView } from "@/features/deploy";
 import {
   BaseBackupLine,
   BaseDeployPathMenu,

@@ -1,5 +1,6 @@
 import { currentMonikerOf } from "@/entities/cluster";
-import type { DeployPath } from "@/features/deploy";
+import type { DeployPath } from "@/entities/deploy-run";
+import { isDeployPath } from "@/entities/deploy-run";
 import { createLogger } from "@/shared/lib/logger";
 import { isRefusedWrite } from "@/shared/lib/storage-fallback";
 
@@ -48,7 +49,7 @@ const isDeployRecord = (r: unknown): r is DeployRecord => {
     typeof rec.at === "number" &&
     (rec.cost === undefined || typeof rec.cost === "number") &&
     (rec.upgraded === undefined || typeof rec.upgraded === "boolean") &&
-    (rec.path === undefined || rec.path === "kora" || rec.path === "own_sol")
+    (rec.path === undefined || isDeployPath(rec.path))
   );
 };
 

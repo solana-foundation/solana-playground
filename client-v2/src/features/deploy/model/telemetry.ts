@@ -1,7 +1,6 @@
+import type { DeployPath } from "@/entities/deploy-run";
 import type { NoParams } from "@/shared/lib/telemetry";
 import { createTracker } from "@/shared/lib/telemetry";
-
-import type { DeployPath } from "./path";
 
 /** The network a deploy went to, as `PgConnection.cluster` names it */
 export type DeployCluster = "mainnet" | "devnet" | "testnet" | "localnet";

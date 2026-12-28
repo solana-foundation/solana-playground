@@ -85,7 +85,7 @@ resume press SHALL send nothing.
 
 ### Requirement: The deploy names its caller
 
-`PgDeployRun` in `commands/deploy/run.ts` SHALL hold the running deploy's
+`PgDeployRun` in `entities/deploy-run` SHALL hold the running deploy's
 `via`: `stage` for a run inside `PgDeployRun.withAnswers`, `assistant` for
 the run `realBridge.deploy` starts, and `terminal` for any other run. The
 `deploy` command SHALL read `via` from it and SHALL NOT change what the

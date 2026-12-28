@@ -1,7 +1,8 @@
 // @vitest-environment node -- web3's public keys reject jsdom's Uint8Array
 import { isDevnet } from "@/entities/cluster";
+import type { DeployPath } from "@/entities/deploy-run";
 
-import type { DeployPath, DeployPathInput } from "./path";
+import type { DeployPathInput } from "./path";
 import { deployPathFor, deployPathPicks } from "./path";
 import { deployTelemetry } from "./telemetry";
 

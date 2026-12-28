@@ -69,7 +69,7 @@ its rows' `pending (funnel-events)` mark in the funnel table with the slice.
 
 - [ ] 4.1 Change `features/deploy/model/telemetry.ts` to `kind`, `via`,
       `custom` and `authority`, keeping `path` and the `quota` step that
-      `kora-deploys` added; let `PgDeployRun` (`commands/deploy/run.ts`)
+      `kora-deploys` added; let `PgDeployRun` (`entities/deploy-run`)
       carry `via`; send the three run events from the `deploy` command's
       `preChecks` and `handle` (`commands/deploy/deploy.ts`) without moving
       the checks; record the `authority` step around `setBufferAuthority`;

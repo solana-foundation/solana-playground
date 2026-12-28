@@ -1,7 +1,7 @@
 import { CircleAlert, ExternalLink } from "lucide-react";
 
-import type { FundingFailure } from "@/commands/deploy/run";
 import { networkInSentence, solOn } from "@/constants";
+import type { FundingFailure } from "@/entities/deploy-run";
 import {
   DEVNET_FAUCET_SOL,
   faucetUrlWith,

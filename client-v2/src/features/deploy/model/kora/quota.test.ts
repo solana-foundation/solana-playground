@@ -3,7 +3,6 @@
 import { Keypair, Transaction } from "@solana/web3.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PgDeployRun } from "@/commands/deploy/run";
 import { Endpoint } from "@/entities/cluster";
 import {
   initTelemetry,
@@ -79,6 +78,7 @@ const setup = () => {
     bufferConnection: chain.connection,
     wallet,
     onLine: () => {},
+    onProgress: () => {},
   });
   const input = (bytes: Uint8Array, program: Keypair) => ({
     programId: program.publicKey,
@@ -100,7 +100,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   resetTelemetry();
-  PgDeployRun.reset();
 });
 
 describe("A Kora deploy needs a grant first", () => {

@@ -5,9 +5,6 @@ import type {
 } from "@solana/web3.js";
 import { Keypair, Transaction } from "@solana/web3.js";
 
-import type { DeployResult } from "@/commands/deploy/run";
-import { PgDeployRun } from "@/commands/deploy/run";
-import { deployStoppedLine } from "@/commands/deploy/stopped";
 import {
   DEVNET,
   fetchClusterByGenesisHash,
@@ -15,6 +12,8 @@ import {
   isDevnet,
   UnknownClusterError,
 } from "@/entities/cluster";
+import type { DeployResult, DeployRunState } from "@/entities/deploy-run";
+import { deployStoppedLine } from "@/entities/deploy-run";
 import { BUFFER_METADATA_LEN, PROGRAM_ACCOUNT_LEN } from "@/entities/program";
 import { createLogger, toError } from "@/shared/lib/logger";
 import type { Wallet } from "@/utils";
@@ -119,6 +118,10 @@ export interface KoraDeployDeps {
   wallet: KoraWallet;
   /** A line for the terminal, such as {@link CLOSED_BUFFER_LINE} */
   onLine(line: string): void;
+  /** The run's step and percent as they move; the caller begins and resets the run */
+  onProgress(
+    progress: Partial<Pick<DeployRunState, "step" | "percent" | "upgrade">>
+  ): void;
 }
 
 /** One deploy */
@@ -337,8 +340,8 @@ const fetchTargetWith =
  * or is stopped after its buffer may exist closes the buffer through the
  * paymaster, unless its final transaction was sent and may still land.
  *
- * It reports through `PgDeployRun.update`; the caller begins and resets the
- * run. Fixed dependencies come first so a caller binds them once.
+ * It reports its steps through `deps.onProgress`. Fixed dependencies come first
+ * so a caller binds them once.
  *
  * @returns the deploy or upgrade signature; `cost` is 0, since the paymaster pays
  * @throws {StoppedError} when `signal` aborts
@@ -352,7 +355,14 @@ const fetchTargetWith =
 export const runKoraDeployWith =
   (deps: KoraDeployDeps) =>
   async (input: KoraDeployInput): Promise<DeployResult> => {
-    const { transport, connection, bufferConnection, wallet, onLine } = deps;
+    const {
+      transport,
+      connection,
+      bufferConnection,
+      wallet,
+      onLine,
+      onProgress,
+    } = deps;
     const { userId, programId: program, programKeypair, bytes } = input;
     const { signal, lockStop } = input;
     const stopLine = deployStoppedLine({ state: "none" });
@@ -516,7 +526,7 @@ export const runKoraDeployWith =
     };
 
     try {
-      PgDeployRun.update({ step: "buffer", percent: 0, upgrade: isUpgrade });
+      onProgress({ step: "buffer", percent: 0, upgrade: isUpgrade });
 
       const bufferLamports = await connection.getMinimumBalanceForRentExemption(
         BUFFER_METADATA_LEN + bytes.length
@@ -535,7 +545,7 @@ export const runKoraDeployWith =
       });
       checkStop();
 
-      PgDeployRun.update({ step: "write", percent: 0 });
+      onProgress({ step: "write", percent: 0 });
       /** The last valid block height of each write's blockhash, for the writer's confirmation */
       const writes = new Map<string, number>();
       const confirmWrite = confirmWith(connection)(signal);
@@ -576,7 +586,7 @@ export const runKoraDeployWith =
             )
           )?.data,
         onProgress: (written, total) =>
-          PgDeployRun.update({
+          onProgress({
             step: "write",
             percent: Math.floor((100 * written) / total),
           }),
@@ -584,7 +594,7 @@ export const runKoraDeployWith =
       })(bytes);
       checkStop();
 
-      PgDeployRun.update({ step: "deploy", percent: 100 });
+      onProgress({ step: "deploy", percent: 100 });
       const finalStep: Step = isUpgrade
         ? {
             instructions: [
