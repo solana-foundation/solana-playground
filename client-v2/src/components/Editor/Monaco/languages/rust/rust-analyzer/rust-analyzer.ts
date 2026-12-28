@@ -131,7 +131,7 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   // Initialize and load the default crates
   await state.loadDefaultCrates(...defaultCrates);
 
-  // The project's files, again after every change to them. `executeInitial`
+  // The project's files, again when the set of them can change. `executeInitial`
   // listens before the first load: the `update` calls that follow it, here and
   // in `importTypes`, can wait on crate downloads, and files change meanwhile
   const { dispose: disposeLoadProject } = await PgCommon.executeInitial(
@@ -142,6 +142,8 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
         PgExplorer.onDidCreateItem,
         PgExplorer.onDidDeleteItem,
         PgExplorer.onDidRenameItem,
+        // Another tab's changes
+        PgExplorer.onDidReloadFiles,
       ]),
     async () => {
       // No name when no project is open: the last one was just deleted

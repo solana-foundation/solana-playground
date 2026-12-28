@@ -46,6 +46,7 @@ const explorerListeners = {
   onDidCreateItem: [] as (() => unknown)[],
   onDidDeleteItem: [] as (() => unknown)[],
   onDidRenameItem: [] as (() => unknown)[],
+  onDidReloadFiles: [] as (() => unknown)[],
   onDidSwitchWorkspace: [] as (() => unknown)[],
 };
 type ExplorerEvent = keyof typeof explorerListeners;
@@ -329,6 +330,11 @@ describe("initRustAnalyzer", () => {
         held: [LIB, OLD, NEW],
       },
       {
+        event: "onDidReloadFiles",
+        change: (files) => (files[NEW] = TEXT),
+        held: [LIB, OLD, NEW],
+      },
+      {
         event: "onDidSwitchWorkspace",
         change: (files) => {
           delete files[OLD];
@@ -337,7 +343,7 @@ describe("initRustAnalyzer", () => {
         held: [LIB, NEW],
       },
     ])("is known once it is ready: $event", async ({ event, change, held }) => {
-      const files = { [LIB]: "mod a;", [OLD]: TEXT };
+      const files: Record<string, string> = { [LIB]: "mod a;", [OLD]: TEXT };
       duringStart = () => {
         change(files);
         fire(event);
@@ -351,11 +357,14 @@ describe("initRustAnalyzer", () => {
     });
 
     it("is known when it comes while the open file's crates download", async () => {
-      const files = { [LIB]: "use anchor_lang::prelude::*;", [OLD]: TEXT };
+      const files: Record<string, string> = {
+        [LIB]: "use anchor_lang::prelude::*;",
+        [OLD]: TEXT,
+      };
       const started = startWith(files);
       await vi.waitFor(() => expect(crateRequests).not.toEqual([]));
       delete files[OLD];
-      Object.assign(files, { [NEW]: TEXT });
+      files[NEW] = TEXT;
       fire("onDidSwitchWorkspace");
       await filesReloaded();
       answerCrates();
@@ -365,10 +374,10 @@ describe("initRustAnalyzer", () => {
     });
 
     it("is known when `lib.rs` is gone before the first load", async () => {
-      const files = { [LIB]: "mod a;", [OLD]: TEXT };
+      const files: Record<string, string> = { [LIB]: "mod a;", [OLD]: TEXT };
       // The default crates are fetched before the analyzer listens to anything
       const started = startWith(files);
-      Reflect.deleteProperty(files, LIB);
+      delete files[LIB];
       await started;
 
       await expect(answeredPaths()).resolves.toEqual([OLD]);
@@ -376,10 +385,12 @@ describe("initRustAnalyzer", () => {
   });
 
   it("answers nothing for `lib.rs` once it is deleted", async () => {
-    const files = { "/src/lib.rs": "mod a; fn text() {}" };
+    const files: Record<string, string> = {
+      "/src/lib.rs": "mod a; fn text() {}",
+    };
     const { model, getStatus } = await startWith(files);
     await expect(highlightWith(15)(model)).resolves.toEqual([]);
-    Reflect.deleteProperty(files, "/src/lib.rs");
+    delete files["/src/lib.rs"];
     fire("onDidDeleteItem");
     await filesReloaded();
 
