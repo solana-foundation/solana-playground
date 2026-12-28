@@ -378,12 +378,18 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
       assert.deepEqual(await listMessages(userId, thread(1)), []);
       const read = await getThread(userId, thread(1));
       assert.equal(read.clearedAt.getTime(), cleared.clearedAt.getTime());
-      // The project still resolves to this one thread
-      const listed = await listThreads(userId, "p1");
-      assert.deepEqual(
-        listed.map((t) => t.id),
-        [thread(1)]
-      );
+      // The project still resolves to this one thread, and both lists a
+      // device reads carry the mark
+      const lists = [
+        await listThreads(userId, "p1"),
+        await listAccountThreads(userId),
+      ];
+      for (const listed of lists) {
+        assert.deepEqual(
+          listed.map((t) => [t.id, t.clearedAt.getTime()]),
+          [[thread(1), cleared.clearedAt.getTime()]]
+        );
+      }
     });
 
     it("leaves the project's other threads and the account's other projects alone", async () => {

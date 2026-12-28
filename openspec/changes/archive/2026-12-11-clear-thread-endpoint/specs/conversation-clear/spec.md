@@ -29,7 +29,7 @@ refused request SHALL change nothing.
 - **WHEN** an account clears a conversation that holds messages
 - **THEN** the answer is 200 with the conversation's id unchanged and `clearedAt` set
 - **AND** a read of that conversation returns no messages and the same `clearedAt`
-- **AND** a read of its project still lists that one conversation
+- **AND** a read of its project, and of the whole account, still lists that one conversation with the same `clearedAt`
 
 #### Scenario: Another account's conversation is not found
 - **WHEN** an account clears a conversation id that belongs to another account
@@ -41,8 +41,8 @@ refused request SHALL change nothing.
 
 ### Requirement: A push cannot bring cleared messages back
 
-A conversation read (`GET ?threadId=` and each conversation of `GET
-?projectId=`) SHALL carry `clearedAt`: null for a conversation never cleared,
+A conversation read (`GET ?threadId=`, and each conversation of `GET
+?projectId=` and of the account-wide `GET` with neither) SHALL carry `clearedAt`: null for a conversation never cleared,
 else the value the last clear set.
 
 `POST /api/conversations` SHALL accept an optional `clearedAt`, null or absent
