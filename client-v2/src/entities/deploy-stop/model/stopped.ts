@@ -101,7 +101,7 @@ export const bufferLeftLine = (buffer: StoppedBuffer) => {
 if (import.meta.vitest) {
   const { describe, it, expect } = import.meta.vitest;
 
-  describe("entities/deploy-run/model/stopped", () => {
+  describe("entities/deploy-stop/model/stopped", () => {
     it.each([
       {
         readBufferUrl: "https://devnet.helius-rpc.com/?api-key=k",

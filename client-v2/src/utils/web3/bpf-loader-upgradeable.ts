@@ -7,7 +7,7 @@ import {
   BUFFER_METADATA_LEN,
   PROGRAM_ACCOUNT_LEN,
   PROGRAM_DATA_METADATA_LEN,
-} from "@/entities/program";
+} from "@/entities/bpf-loader";
 
 import {
   PublicKey,

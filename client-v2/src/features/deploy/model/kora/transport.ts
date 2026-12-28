@@ -28,7 +28,8 @@ export interface KoraTransport {
 /**
  * What the deployer's answer or silence meant. A `rate-limit` passes: the
  * writer slows down and sends again. The others end the deploy, except
- * `unreachable`, which the writer also sends again.
+ * `unreachable`, which the writer also sends again: the deployer did not
+ * answer, or failed itself, and may have sent the transaction before.
  */
 export type KoraRefusalKind =
   | "usage-limit"
@@ -68,11 +69,27 @@ export const getRejectedSentence = (message: string) =>
 const RATE_LIMIT_CODE = -32030;
 const USAGE_LIMIT_CODE = -32031;
 
+/**
+ * The codes of the deployer's own failures: an internal error, and its RPC's.
+ * It may have sent the transaction before it failed, so they mean what a lost
+ * answer means.
+ */
+const FAILURE_CODES: readonly unknown[] = [-32090, -32093];
+
+/** An RPC failure that carries the program's own error: sending again changes nothing */
+const PROGRAM_ERROR = /error processing instruction|custom program error/i;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const getRateLimited = (cause: unknown) =>
   new KoraRefusedError("rate-limit", { message: RATE_LIMIT_SENTENCE, cause });
+
+const getUnreachable = (cause: unknown) =>
+  new KoraRefusedError("unreachable", {
+    message: UNREACHABLE_SENTENCE,
+    cause,
+  });
 
 /** The refusal for a JSON-RPC `error` member */
 const getRefusalOfAnswer = (error: Record<string, unknown>) => {
@@ -84,17 +101,14 @@ const getRefusalOfAnswer = (error: Record<string, unknown>) => {
   }
   if (error.code === RATE_LIMIT_CODE) return getRateLimited(error);
   const message = typeof error.message === "string" ? error.message : "";
+  if (FAILURE_CODES.includes(error.code) && !PROGRAM_ERROR.test(message)) {
+    return getUnreachable(error);
+  }
   return new KoraRefusedError("rejected", {
     message: getRejectedSentence(message || "no reason given"),
     cause: error,
   });
 };
-
-const getUnreachable = (cause: unknown) =>
-  new KoraRefusedError("unreachable", {
-    message: UNREACHABLE_SENTENCE,
-    cause,
-  });
 
 /** The `result` of the JSON-RPC answer, or a {@link KoraRefusedError} */
 const callWith =

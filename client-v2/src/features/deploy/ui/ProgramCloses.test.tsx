@@ -11,7 +11,7 @@ import {
   vi,
 } from "vitest";
 
-import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/program";
+import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/bpf-loader";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
 import { PgProgramCloses } from "../model/program-closes";

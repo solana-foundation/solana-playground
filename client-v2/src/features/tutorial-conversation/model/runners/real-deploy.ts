@@ -1,5 +1,5 @@
 /* eslint-disable max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
-import { unclosedBufferLineFor } from "@/entities/deploy-run";
+import { unclosedBufferLineFor } from "@/entities/deploy-stop";
 import { DEVNET_FAUCET_SOL } from "@/shared/lib/faucet";
 import { createLogger } from "@/shared/lib/logger";
 

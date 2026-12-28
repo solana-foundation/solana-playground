@@ -1,6 +1,6 @@
-// The waits and time limits of the Kora flow's reads
+// The waits and time limits of the slice's network reads
 
-/** How long one read outside a confirmation may take: a stalled RPC must not hold the deploy and the wallet */
+/** How long one read of the RPC may take, but for a confirmation's: a stalled RPC must not hold the deploy and the wallet */
 export const READ_LIMIT_MS = 30_000;
 
 /** `read`, or a rejection once `ms` pass */
@@ -10,7 +10,8 @@ export const withinFor =
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () => reject(new Error(`no answer in ${ms / 1000} s`)),
+        () =>
+          reject(new Error(`The network gave no answer in ${ms / 1000} s.`)),
         ms
       );
     });

@@ -1,7 +1,8 @@
-import { BUFFER_METADATA_LEN } from "@/entities/program";
+import { BUFFER_METADATA_LEN } from "@/entities/bpf-loader";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { awaitAnswerWith, nextBackoff, paceFor } from "@/shared/lib/pacing";
 
+import { withinOrStopFor } from "../bounded";
 import { KoraRefusedError } from "./transport";
 
 const log = createLogger("deploy:kora-writer");
@@ -58,8 +59,8 @@ const MAX_ROUND_FAILURES = 2 * WRITE_CONCURRENCY;
 /** Rounds in a row in which no missing chunk lands before the writer gives up */
 const MAX_STALLED_ROUNDS = 5;
 
-/** Reads of the buffer, {@link BUFFER_READ_INTERVAL_MS} apart, before the writer gives up on the read-back RPC */
-const MAX_BUFFER_READS = 30;
+/** How long the writer reads the buffer, {@link BUFFER_READ_INTERVAL_MS} apart, before it gives up on the read-back RPC */
+const BUFFER_READ_LIMIT_MS = 60_000;
 const BUFFER_READ_INTERVAL_MS = 1000;
 
 /** What the writer needs of the world; the flow binds them to a transport and a connection */
@@ -102,6 +103,8 @@ export const writeBufferWith =
     if (deps.signal.aborted) onAbort();
     deps.signal.addEventListener("abort", onAbort, { once: true });
 
+    /** Why the deployer took no write lately, `undefined` once it took one */
+    let lastRefusal: KoraRefusedError | undefined;
     const pace = paceFor(MAX_WRITES_PER_SECOND)(START_WRITES_PER_SECOND);
     const pause = pauseWith(abortController);
     const sliceAt = (index: number) =>
@@ -113,11 +116,15 @@ export const writeBufferWith =
     /** The buffer's data, `undefined` once stopped */
     const readBuffer = async () => {
       let failure: unknown;
-      for (let read = 0; read < MAX_BUFFER_READS; read++) {
+      // One limit for all the reads, so an RPC that stalls holds the wallet no longer than one that refuses
+      const deadline = Date.now() + BUFFER_READ_LIMIT_MS;
+      for (let read = 0; Date.now() < deadline; read++) {
         if (read > 0) await pause(BUFFER_READ_INTERVAL_MS);
         if (abortController.signal.aborted) return undefined;
         try {
-          const data = await deps.fetchBufferData();
+          const data = await withinOrStopFor(abortController.signal)(
+            Math.max(deadline - Date.now(), 0)
+          )(deps.fetchBufferData());
           if (data) return Buffer.from(data);
           failure = new Error("The buffer account was not found");
         } catch (e) {
@@ -130,7 +137,7 @@ export const writeBufferWith =
         }
       }
       throw new Error(
-        `Could not read the buffer account in ${MAX_BUFFER_READS} attempts`,
+        `Could not read the buffer account in ${BUFFER_READ_LIMIT_MS / 1000} s`,
         { cause: failure }
       );
     };
@@ -165,6 +172,7 @@ export const writeBufferWith =
                 })
               );
               landed++;
+              lastRefusal = undefined;
               backoff = 0;
               pace.recordWrite();
             } catch (e) {
@@ -175,7 +183,12 @@ export const writeBufferWith =
                 return;
               }
               failures++;
-              pace.recordFailure();
+              if (e instanceof KoraRefusedError) lastRefusal = e;
+              if (e instanceof KoraRefusedError && e.kind === "rate-limit") {
+                pace.recordRateLimit();
+              } else {
+                pace.recordFailure();
+              }
               log.info("A buffer write failed; it is sent again next round", {
                 context: { error: toError(e).message },
               });
@@ -222,6 +235,8 @@ export const writeBufferWith =
           missing.length < previousMissing ? 0 : stalledRounds + 1;
         previousMissing = missing.length;
         if (stalledRounds >= MAX_STALLED_ROUNDS) {
+          // The deployer took no write since: its own answer says why
+          if (lastRefusal) throw lastRefusal;
           throw new Error(
             `The Kora paymaster accepted buffer writes that never landed: no chunk landed in ${MAX_STALLED_ROUNDS} rounds in a row`
           );

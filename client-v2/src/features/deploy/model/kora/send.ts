@@ -2,12 +2,12 @@ import type { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import type { TransactionInstruction } from "@solana/web3.js";
 import { Transaction } from "@solana/web3.js";
 
-import { deployStoppedLine } from "@/entities/deploy-run";
-import { createLogger } from "@/shared/lib/logger";
+import { deployStoppedLine } from "@/entities/deploy-stop";
+import { createLogger, toError } from "@/shared/lib/logger";
 import type { Wallet } from "@/utils";
 import { throwIfStopped } from "@/utils/stopped";
 
-import { READ_LIMIT_MS, withinFor } from "./bounded";
+import { READ_LIMIT_MS, withinFor } from "../bounded";
 import type { Sent } from "./confirm";
 import { confirmWith } from "./confirm";
 import type { KoraTransport } from "./transport";
@@ -48,6 +48,22 @@ export const senderWith =
   (run: { payer: PublicKey; userId: string }) => {
     const { transport, connection, wallet } = deps;
     const { payer, userId } = run;
+    const stopLine = deployStoppedLine({ state: "none" });
+
+    /** Whether a blockhash is spent; an RPC that does not tell leaves it to the deployer, which checks it */
+    const hasExpired = async (lastValidBlockHeight: number) => {
+      try {
+        const height = await withinFor(READ_LIMIT_MS)(
+          connection.getBlockHeight()
+        );
+        return height > lastValidBlockHeight;
+      } catch (e) {
+        log.warn("could not read the block height after the approval", {
+          context: { error: toError(e).message },
+        });
+        return false;
+      }
+    };
 
     /** The writes share a blockhash for {@link BLOCKHASH_REUSE_MS}; a transaction sent again takes a fresh one */
     let shared:
@@ -70,10 +86,13 @@ export const senderWith =
      * wallet, and hand it to the deployer. `onHandOff` runs once it is signed,
      * just before it leaves, with the last block height its blockhash is good
      * for: a send whose answer is lost may still land.
+     *
+     * Answers `undefined`, sending nothing, when the wallet's approval took
+     * longer than the blockhash lives.
      */
     const sendWith =
       (onHandOff: (lastValidBlockHeight: number) => void) =>
-      async (step: Step, isFresh: boolean): Promise<Sent> => {
+      async (step: Step, isFresh: boolean): Promise<Sent | undefined> => {
         const { blockhash, lastValidBlockHeight } = await fetchBlockhash(
           isFresh
         );
@@ -87,6 +106,10 @@ export const senderWith =
           signed = await wallet.signTransaction(transaction);
           // A wallet may hand back a transaction of its own: the run's keypairs sign it again, with the same signatures
           if (step.keypairs.length > 0) signed.partialSign(...step.keypairs);
+          if (await hasExpired(lastValidBlockHeight)) {
+            log.info("the wallet's approval outlived its blockhash");
+            return undefined;
+          }
         }
         // The payer's signature slot stays empty: the deployer fills it
         const base64 = signed
@@ -110,12 +133,16 @@ export const senderWith =
         const send = sendWith(onHandOff);
         for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt++) {
           const sent = await send(step, true);
+          if (!sent) {
+            throwIfStopped(confirmSignal, stopLine);
+            continue;
+          }
           const outcome = await confirmStep(sent);
           if (outcome !== "expired") return sent.signature;
           log.info("a transaction's blockhash expired before it landed", {
             context: { signature: sent.signature, attempt },
           });
-          throwIfStopped(confirmSignal, deployStoppedLine({ state: "none" }));
+          throwIfStopped(confirmSignal, stopLine);
         }
         throw new Error(EXPIRED_SENTENCE);
       };

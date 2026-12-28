@@ -147,18 +147,34 @@ Every `signAndSendTransaction` request of a Kora deploy SHALL carry, as `user_id
 
 ### Requirement: A failed Kora deploy returns the buffer's rent
 
-When a Kora deploy fails or is stopped after its buffer may exist (from the send of the buffer's create on) and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success. A buffer that does not exist is not closed. A close that fails SHALL be reported to the team, with the buffer's address.
+When a Kora deploy fails or is stopped after its buffer may exist (from the send of the buffer's create on) and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success. The buffer SHALL be read through the RPC its writes are read back through. When the deploy ends before devnet confirmed the create, it SHALL keep reading until the buffer shows, and then close it, or until the create's blockhash expired without it, and then close nothing; when devnet tells neither in time, the buffer's address SHALL be reported to the team. A close the deployer rate-limited, or whose answer was lost, SHALL be sent again, up to four times. A close that fails SHALL be reported to the team, with the buffer's address. The buffer's address SHALL be logged before the create is sent.
 
-A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed. A create or a write of which devnet tells nothing in time SHALL end the deploy with "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL.", close the buffer and settle the grant as failed.
+A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A wallet's approval that outlives the blockhash it was asked with SHALL send nothing and SHALL count as one of the three, the wallet being asked again. A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed. A write that does not land SHALL be sent again, as reading the buffer back shows it missing. A create of which devnet tells nothing in time SHALL end the deploy with "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL.", close the buffer and settle the grant as failed.
 
-When the deployer's answer to the final deploy or upgrade is lost, the deploy SHALL find out from devnet whether it landed, reading the buffer at the commitment it reads the buffer's history at: a buffer gone means it landed, and the deploy SHALL succeed with the signature devnet holds for it; a buffer still held after the blockhash expired means it cannot land, and the deploy SHALL end with the no-answer sentence and close the buffer; with neither known in time, the deploy SHALL end with "The Kora paymaster may have sent the deploy, but its answer was lost and devnet did not tell in time whether it landed. Look the program up in the explorer before deploying again.", keep the buffer and settle the grant as if it landed.
+When the deployer's answer to the final deploy or upgrade is lost, the deploy SHALL find out from devnet whether it landed, from the signatures devnet holds, at `confirmed`, for the program and for the buffer: one that names both and did not fail is the deploy, and the deploy SHALL succeed with it; a buffer still held after the blockhash expired means it cannot land, and the deploy SHALL end with the no-answer sentence and close the buffer; with neither known in time, the deploy SHALL end with "The Kora paymaster may have sent the deploy, but its answer was lost and devnet did not tell in time whether it landed. Look the program up in the explorer before deploying again.", keep the buffer and settle the grant as if it landed.
 
-A stop SHALL end the deploy until the final transaction is handed to the deployer, including while the wallet's approval of it is open; from the hand-off on, a stop SHALL be refused as a step that cannot stop. Every read of a confirmation, and every read of the buffer, SHALL be bounded in time and end on a stop, so an RPC that stops answering holds neither the deploy nor the wallet past the wait.
+A stop SHALL end the deploy until the final transaction is handed to the deployer, including while the wallet's approval of it is open; from the hand-off on, a stop SHALL be refused as a step that cannot stop. Every read of the RPC SHALL be bounded in time and end on a stop, the reads of one wait for the buffer together, so an RPC that stops answering holds neither the deploy nor the wallet past the wait.
 
 #### Scenario: Stopped while writing
 
 - **WHEN** the user stops a Kora deploy during the writes
 - **THEN** the buffer is closed through the paymaster and the terminal prints "Closed the unfinished buffer."
+
+#### Scenario: Stopped before the create landed
+
+- **WHEN** the user stops a Kora deploy after the create was sent, and the create lands seconds later
+- **THEN** the buffer is closed through the paymaster once it shows
+- **AND** a create whose blockhash expires without the buffer showing gets no close, and a buffer devnet tells nothing of is reported with its address
+
+#### Scenario: Buffers only the native RPC returns
+
+- **WHEN** the connection's RPC answers no account for the buffer, the read-back RPC does, and the deploy fails
+- **THEN** the buffer is closed through the paymaster, and no write is taken for a deploy whose answer was lost
+
+#### Scenario: Close refused once
+
+- **WHEN** the deployer rate-limits the close, or its answer to a close that landed is lost
+- **THEN** the buffer ends closed and the terminal prints "Closed the unfinished buffer."
 
 #### Scenario: Create answer lost
 
@@ -175,6 +191,16 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 
 - **WHEN** the final deploy's blockhash expires before it lands, and the second send lands
 - **THEN** the deploy succeeds with the second send's signature
+
+#### Scenario: Slow wallet approval
+
+- **WHEN** the wallet approves the final deploy after the blockhash it was asked with expired
+- **THEN** the wallet is asked again with a fresh blockhash and the deploy succeeds with the writes it made
+
+#### Scenario: Final transaction that fails on devnet
+
+- **WHEN** the final deploy lands and fails
+- **THEN** the deploy ends with an error naming the transaction, and the buffer is closed through the paymaster
 
 #### Scenario: Unconfirmed final transaction
 
@@ -206,13 +232,23 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 - **WHEN** devnet stops answering the reads of the final deploy's confirmation
 - **THEN** the deploy ends with the sentence naming its signature once the wait ends, and the buffer is not closed
 
+#### Scenario: Reads that never answer
+
+- **WHEN** the RPC never answers a read of rent or of the program's state
+- **THEN** a stop ends the deploy at once, closing a buffer that exists, and without a stop the deploy ends once the read's time is up
+
 ### Requirement: The deployer's refusals read as sentences
 
-A Kora deploy SHALL end on a refusal from the deployer with one sentence: for a usage limit, "The Kora paymaster's limit for your account is reached. Try again later, or deploy with your own SOL."; for a rejected transaction, "The Kora paymaster refused the transaction: {message}"; for no answer or a network failure, "The Kora paymaster did not answer. Try again, or deploy with your own SOL." A rate limit (the deployer's code -32030, or HTTP 429) SHALL NOT read as the usage limit: a buffer write it refuses SHALL be sent again, slower, and a step it ends SHALL end with "The Kora paymaster is busy. Try again in a minute, or deploy with your own SOL."
+A Kora deploy SHALL end on a refusal from the deployer with one sentence: for a usage limit, "The Kora paymaster's limit for your account is reached. Try again later, or deploy with your own SOL."; for a rejected transaction, "The Kora paymaster refused the transaction: {message}"; for no answer, a network failure, or a failure of the deployer itself (its codes -32090 and -32093, unless the message carries the program's own error, which makes it a rejected transaction), "The Kora paymaster did not answer. Try again, or deploy with your own SOL." A buffer write the deployer did not answer SHALL be sent again; when it takes none for five rounds, the deploy SHALL end with its last refusal's sentence. A rate limit (the deployer's code -32030, or HTTP 429) SHALL NOT read as the usage limit: a buffer write it refuses SHALL be sent again, slower, and a step it ends SHALL end with "The Kora paymaster is busy. Try again in a minute, or deploy with your own SOL."
 
 #### Scenario: Rate-limited write
 
 - **WHEN** the deployer answers a buffer write with its rate-limit code
+- **THEN** the write is sent again and the deploy goes on
+
+#### Scenario: Deployer's own failure on a write
+
+- **WHEN** the deployer answers a buffer write with code -32090 or -32093
 - **THEN** the write is sent again and the deploy goes on
 
 #### Scenario: Deployer unreachable
@@ -288,6 +324,11 @@ The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its
 ### Requirement: The stage deploys on the path it shows
 
 A deploy from the Deploy stage SHALL run on the path the stage showed when it was pressed, whatever a later read answers. Where the stage showed no path, the deploy SHALL resolve one before it starts; when it cannot be told, or the deploy would be refused, the terminal SHALL print the reason and nothing SHALL run.
+
+#### Scenario: Path changed after the stage was read
+
+- **WHEN** the stage names the user's own wallet as the payer, and a read made after the press would answer Kora
+- **THEN** the deploy runs with the user's own SOL
 
 ### Requirement: The assistant takes the default path
 

@@ -9,9 +9,11 @@ import {
   memoryProvider,
   resetTelemetry,
 } from "@/shared/lib/telemetry";
+import { StoppedError } from "@/utils/stopped";
 
 import { fakeChainFor } from "./__fixtures__/fake-chain";
 import { fakeKoraFor } from "./__fixtures__/fake-transport";
+import { KoraUnconfirmedError } from "./confirm";
 import {
   QUOTA_UNAVAILABLE_SENTENCE,
   runKoraDeployWithQuotaWith,
@@ -22,6 +24,7 @@ import {
   SIGNED_OUT_SENTENCE,
 } from "./quota-refused";
 import type { KoraWallet } from "./send";
+import { KoraRefusedError } from "./transport";
 
 vi.mock("@/utils", () => import("./__fixtures__/mock-utils"));
 
@@ -98,6 +101,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   resetTelemetry();
 });
@@ -216,8 +220,12 @@ describe("features/deploy/model/kora/quota", () => {
   it("settles a failed run with nothing spent and rethrows its error", async () => {
     const calls = routeAnswers({ reserve: () => json(200, GRANT) });
     const { kora, run, input } = setup();
+    const refusal = new KoraRefusedError("rejected", {
+      message: "paymaster refused",
+      cause: undefined,
+    });
     kora.answerSendsWith(() => {
-      throw new Error("paymaster refused");
+      throw refusal;
     });
 
     await expect(
@@ -230,6 +238,59 @@ describe("features/deploy/model/kora/quota", () => {
       lamports: 0,
       outcome: "failed",
     });
+  });
+
+  it("settles a deploy devnet did not confirm as if it landed", async () => {
+    const calls = routeAnswers({ reserve: () => json(200, GRANT) });
+    const { chain, kora, run, input } = setup();
+    kora.answerSendsWith(({ txBase64, number }) => {
+      const isFinal = Transaction.from(
+        Buffer.from(txBase64, "base64")
+      ).instructions.some((ix) => ix.data[0] === 2 && ix.data.length === 12);
+      const signature = `sig-${number}`;
+      if (isFinal) chain.send(txBase64, PAYER, signature);
+      else chain.apply(txBase64, PAYER);
+      return signature;
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+    const ended = run(input(new Uint8Array(2000), Keypair.generate())).catch(
+      (e: unknown) => e
+    );
+    for (let second = 0; second < 200; second++) {
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    expect(await ended).toBeInstanceOf(KoraUnconfirmedError);
+    expect(calls.at(-1)).toEqual({
+      action: "settle",
+      grant: "grant-token",
+      lamports: 20_810,
+      outcome: "succeeded",
+    });
+  });
+
+  it("ends a stopped deploy whose rent is never read, asking the route nothing", async () => {
+    const calls = routeAnswers({ reserve: () => json(200, GRANT) });
+    const { chain, run } = setup();
+    chain.connection.getMinimumBalanceForRentExemption = () =>
+      new Promise(() => undefined);
+    const abort = new AbortController();
+    const program = Keypair.generate();
+    let ended: unknown;
+    void run({
+      programId: program.publicKey,
+      programKeypair: program,
+      bytes: new Uint8Array(500),
+      signal: abort.signal,
+      lockStop: () => undefined,
+    }).catch((e: unknown) => (ended = e));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    abort.abort();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(ended).toBeInstanceOf(StoppedError);
+    expect(calls).toEqual([]);
   });
 
   it("logs a settle that fails and still returns the run's result", async () => {

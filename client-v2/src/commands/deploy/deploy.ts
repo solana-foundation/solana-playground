@@ -2,18 +2,18 @@ import type {
   DeployPath,
   DeployResult,
   FundingFailure,
-  StoppedBuffer,
 } from "@/entities/deploy-run";
 import {
   DeployCancelledError,
   DeployFundingError,
   PgDeployRun,
 } from "@/entities/deploy-run";
+import type { StoppedBuffer } from "@/entities/deploy-stop";
 import {
   bufferLeftLine,
   closeBuffersCommandFor,
   deployStoppedLine,
-} from "@/entities/deploy-run";
+} from "@/entities/deploy-stop";
 import { faucetClosedLineFor, isFaucetClosed } from "@/shared/lib/faucet";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { networkHold } from "@/widgets/status";

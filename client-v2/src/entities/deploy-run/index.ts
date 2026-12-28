@@ -11,10 +11,3 @@ export {
   DeployFundingError,
   PgDeployRun,
 } from "./model/run";
-export type { StoppedBuffer } from "./model/stopped";
-export {
-  bufferLeftLine,
-  closeBuffersCommandFor,
-  deployStoppedLine,
-  unclosedBufferLineFor,
-} from "./model/stopped";

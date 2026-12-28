@@ -7,10 +7,14 @@ import {
   BPF_LOADER_UPGRADEABLE_ID,
   PROGRAM_ACCOUNT_LEN,
   PROGRAM_DATA_METADATA_LEN,
-} from "@/entities/program";
+} from "@/entities/bpf-loader";
 import { createLogger } from "@/shared/lib/logger";
 
+import { READ_LIMIT_MS, withinFor } from "./bounded";
+
 const log = createLogger("deploy:program-state");
+
+const within = withinFor(READ_LIMIT_MS);
 
 /**
  * What devnet holds for a program id.
@@ -69,19 +73,20 @@ const fetchProgramDataLenWith =
     const space = sliced.space;
     if (typeof space === "number" && space >= sliced.data.length) return space;
     log.info("The RPC sent no `space`; reading the whole program data");
-    const whole = await connection.getAccountInfo(programData);
+    const whole = await within(connection.getAccountInfo(programData));
     return whole?.data.length;
   };
 
 /**
  * Read what devnet holds for `program`.
  *
- * @throws the RPC's error, never answering a state it did not read
+ * @throws the RPC's error, or one of its own once a read takes {@link READ_LIMIT_MS}, never answering a state it did
+ * not read
  */
 export const fetchProgramStateWith =
   (connection: ProgramStateConnection) =>
   async (program: PublicKey): Promise<ProgramState> => {
-    const account = await connection.getAccountInfo(program);
+    const account = await within(connection.getAccountInfo(program));
     if (!account) return { kind: "absent" };
 
     const isProgram =
@@ -93,9 +98,11 @@ export const fetchProgramStateWith =
     const programData = new PublicKey(
       account.data.slice(4, PROGRAM_ACCOUNT_LEN)
     );
-    const header = await connection.getAccountInfo(programData, {
-      dataSlice: { offset: 0, length: PROGRAM_DATA_METADATA_LEN },
-    });
+    const header = await within(
+      connection.getAccountInfo(programData, {
+        dataSlice: { offset: 0, length: PROGRAM_DATA_METADATA_LEN },
+      })
+    );
     if (!header) return { kind: "closed" };
 
     const isProgramData =

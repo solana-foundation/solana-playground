@@ -63,7 +63,6 @@ const mocks = vi.hoisted(() => ({
   keyPanel: vi.fn(),
   /** The network the deploy's endpoint answers for, read before any send */
   endpointCluster: "devnet",
-  /** The path the command's own resolution answers the stage */
   /** What the command's resolution answers: a path, or the refusal it throws */
   deployPath: "own_sol" as "kora" | "own_sol" | Error,
   /** Runs while the network is read, as a user acting during a slow read */
@@ -1352,7 +1351,7 @@ describe("client-v2-deploy: Warning shown twice", () => {
   });
 });
 
-describe("The path the stage shows", () => {
+describe("client-v2-kora-deploy: Path changed after the stage was read", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

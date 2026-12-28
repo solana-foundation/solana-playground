@@ -2,9 +2,12 @@ import {
   BUFFER_METADATA_LEN,
   PROGRAM_ACCOUNT_LEN,
   PROGRAM_DATA_METADATA_LEN,
-} from "@/entities/program";
+} from "@/entities/bpf-loader";
+import { deployStoppedLine } from "@/entities/deploy-stop";
 import { createLogger, toError } from "@/shared/lib/logger";
+import { throwIfStopped } from "@/utils/stopped";
 
+import { READ_LIMIT_MS, withinOrStopFor } from "../bounded";
 import { CLOSED_PROGRAM_SENTENCE, FOREIGN_ACCOUNT_SENTENCE } from "../path";
 import type { ProgramState } from "../program-state";
 import { fetchProgramStateWith } from "../program-state";
@@ -148,7 +151,8 @@ export const settleQuota = async (settle: {
  *
  * Rent is read from the cluster, as the own-SOL flow reads it. The flow does
  * not measure what it spent, so a failed run settles with 0: it closes its
- * buffer and keeps nothing.
+ * buffer and keeps nothing. When that close fails too, the rent stays in the
+ * buffer and is not counted; the team hears of the buffer instead.
  */
 export const estimateKoraRentWith =
   (connection: Pick<KoraConnection, "getMinimumBalanceForRentExemption">) =>
@@ -183,22 +187,36 @@ export const estimateKoraRentWith =
 /**
  * Run a Kora deploy inside the free allowance: reserve the estimated rent,
  * pass the grant's `userId` to the flow, then settle what the run spent. The
- * route is asked before the first request to the deployer, and a refusal
- * sends none.
+ * route is asked before any transaction, and a refusal sends none. The
+ * deployer may have been asked for its address before, to tell the path.
  *
  * @throws {KoraQuotaRefusedError} when the route refuses the reserve
- * @throws whatever {@link runKoraDeployWith} throws, after settling it as failed
+ * @throws whatever {@link runKoraDeployWith} throws, after settling it: a
+ * {@link KoraUnconfirmedError} as if the deploy landed, anything else as failed
  */
 export const runKoraDeployWithQuotaWith =
   (deps: KoraDeployDeps) => async (input: Omit<KoraDeployInput, "userId">) => {
-    const state = await fetchProgramStateWith(deps.connection)(input.programId);
+    /** A read bounded in time, which a stop ends as a stopped deploy */
+    const read = async <T>(answer: Promise<T>) => {
+      try {
+        return await withinOrStopFor(input.signal)(READ_LIMIT_MS)(answer);
+      } catch (e) {
+        throwIfStopped(input.signal, deployStoppedLine({ state: "none" }));
+        throw e;
+      }
+    };
+    const state = await read(
+      fetchProgramStateWith(deps.connection)(input.programId)
+    );
     if (state.kind === "closed") throw new Error(CLOSED_PROGRAM_SENTENCE);
     if (state.kind === "foreign") throw new Error(FOREIGN_ACCOUNT_SENTENCE);
 
-    const rent = await estimateKoraRentWith(deps.connection)({
-      bytesLen: input.bytes.length,
-      state,
-    });
+    const rent = await read(
+      estimateKoraRentWith(deps.connection)({
+        bytesLen: input.bytes.length,
+        state,
+      })
+    );
     const quota = await reserveQuota({
       lamports: rent.reserved,
       upgrade: state.kind === "deployed",

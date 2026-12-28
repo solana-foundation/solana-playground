@@ -3,7 +3,7 @@
 import type { Commitment, Keypair } from "@solana/web3.js";
 import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 
-import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/program";
+import { BPF_LOADER_UPGRADEABLE_ID } from "@/entities/bpf-loader";
 
 import type { KoraConnection } from "../flow";
 import {
@@ -25,12 +25,22 @@ export const fakeChainFor = (endpoint: string) => {
   /** The loader instruction variant of each applied instruction, in order (`Write` is 1) */
   const variants: number[] = [];
   let slot = 0;
-  /** The block height `getBlockHeight` answers; past 1, every blockhash handed out has expired */
+  /** The block height `getBlockHeight` answers */
   let blockHeight = 0;
+  /** The last height each blockhash handed out is good for */
+  const blockhashes = new Map<string, number>();
+  /** Transactions the deployer sent that have not landed, by signature */
+  const pending = new Map<string, { txBase64: string; payer: PublicKey }>();
+  /** The error each transaction that landed and failed ended with, by signature */
+  const landedErrors = new Map<string, unknown>();
   /** Signatures devnet tells nothing of, as of a transaction lost on its way */
   const unknownSignatures = new Set<string>();
   /** The signature devnet gives each applied transaction, newest last, with the accounts it touched */
-  const history: Array<{ signature: string; addresses: string[] }> = [];
+  const history: Array<{
+    signature: string;
+    addresses: string[];
+    err: unknown;
+  }> = [];
 
   const hold = (address: PublicKey, held: Held) =>
     accounts.set(address.toBase58(), held);
@@ -129,6 +139,8 @@ export const fakeChainFor = (endpoint: string) => {
       programData.data = resized;
       drop(key(2));
     } else if (variant === 5) {
+      if (!heldAt(key(0)))
+        throw new Error("Close of a buffer that does not exist");
       drop(key(0));
     } else if (variant === 6 || variant === 9) {
       // Devnet has no `ExtendProgramChecked`, and the deployer refuses `ExtendProgram`
@@ -136,8 +148,18 @@ export const fakeChainFor = (endpoint: string) => {
     }
   };
 
-  const applyTransaction = (txBase64: string, payer: PublicKey) => {
+  /** Take a transaction into a block under `signature`, as `err` if it fails there */
+  const land = (landing: {
+    txBase64: string;
+    payer: PublicKey;
+    signature: string | undefined;
+    err: unknown;
+  }) => {
+    const { txBase64, payer, err } = landing;
     const tx = Transaction.from(Buffer.from(txBase64, "base64"));
+    const lastValid = blockhashes.get(tx.recentBlockhash ?? "");
+    if (lastValid === undefined || blockHeight > lastValid)
+      throw new Error("Blockhash not found");
     // Throws on a signature that does not verify; the payer's is left empty for the deployer
     tx.serialize({ requireAllSignatures: false });
     if (!tx.feePayer?.equals(payer))
@@ -145,11 +167,13 @@ export const fakeChainFor = (endpoint: string) => {
     slot += 1;
     applied.push(tx);
     history.push({
-      signature: `chain-sig-${slot}`,
+      signature: landing.signature ?? `chain-sig-${slot}`,
+      err,
       addresses: tx.instructions.flatMap((ix) =>
         ix.keys.map((meta) => meta.pubkey.toBase58())
       ),
     });
+    if (err !== undefined) return;
     for (const ix of tx.instructions) {
       if (ix.programId.equals(SystemProgram.programId)) {
         // CreateAccount: variant 0, lamports, space, owner
@@ -193,17 +217,24 @@ export const fakeChainFor = (endpoint: string) => {
         space: held.data.length,
       };
     }) as unknown as KoraConnection["getAccountInfo"],
-    getLatestBlockhash: (async () => ({
-      blockhash: new PublicKey(new Uint8Array(32).fill(7)).toBase58(),
-      lastValidBlockHeight: 1,
-    })) as unknown as KoraConnection["getLatestBlockhash"],
+    getLatestBlockhash: (async () => {
+      const seed = new Uint8Array(32).fill(7);
+      new DataView(seed.buffer).setUint32(0, blockhashes.size + 1, true);
+      const blockhash = new PublicKey(seed).toBase58();
+      const lastValidBlockHeight = blockHeight + 1;
+      blockhashes.set(blockhash, lastValidBlockHeight);
+      return { blockhash, lastValidBlockHeight };
+    }) as unknown as KoraConnection["getLatestBlockhash"],
     getMinimumBalanceForRentExemption: async (length: number) => length * 10,
     getSignatureStatuses: (async (signatures: string[]) => ({
       value: signatures.map((signature) =>
         unknownSignatures.has(signature)
           ? // eslint-disable-next-line unicorn/no-null -- the RPC answers `null` for a signature it does not know
             null
-          : { confirmationStatus: "confirmed", err: undefined }
+          : {
+              confirmationStatus: "confirmed",
+              err: landedErrors.get(signature),
+            }
       ),
     })) as unknown as KoraConnection["getSignatureStatuses"],
     getBlockHeight: async () => blockHeight,
@@ -216,8 +247,9 @@ export const fakeChainFor = (endpoint: string) => {
         .filter((entry) => entry.addresses.includes(address.toBase58()))
         .reverse()
         .slice(0, options?.limit)
-        .map(({ signature }) => ({
+        .map(({ signature, err }) => ({
           signature,
+          err,
         }))) as unknown as KoraConnection["getSignaturesForAddress"],
   };
 
@@ -225,8 +257,37 @@ export const fakeChainFor = (endpoint: string) => {
     connection,
     applied,
     variants,
-    /** `payer` is who the chain expects as fee payer */
-    apply: applyTransaction,
+    /** Send and land a transaction at once; `payer` is who the chain expects as fee payer */
+    apply: (txBase64: string, payer: PublicKey) =>
+      land({ txBase64, payer, signature: undefined, err: undefined }),
+    /** Send a transaction without landing it: devnet tells nothing of `signature` until `landSent` */
+    send: (txBase64: string, payer: PublicKey, signature: string) => {
+      pending.set(signature, { txBase64, payer });
+      unknownSignatures.add(signature);
+    },
+    /** The transaction sent as `signature` lands now; one whose blockhash expired throws */
+    landSent: (signature: string) => {
+      const sent = pending.get(signature);
+      if (!sent) throw new Error(`Nothing was sent as ${signature}`);
+      land({
+        txBase64: sent.txBase64,
+        payer: sent.payer,
+        signature,
+        err: undefined,
+      });
+      pending.delete(signature);
+      unknownSignatures.delete(signature);
+    },
+    /** Land a transaction that fails on chain with `err`, changing nothing */
+    fail: (sent: {
+      txBase64: string;
+      payer: PublicKey;
+      signature: string;
+      err: unknown;
+    }) => {
+      land(sent);
+      landedErrors.set(sent.signature, sent.err);
+    },
     /** Put a program deployed through Kora on the chain: its authority, its owner in the registry, its program data's length */
     seedDeployed: (args: {
       program: Keypair["publicKey"];
@@ -270,7 +331,7 @@ export const fakeChainFor = (endpoint: string) => {
     forget: (signature: string) => unknownSignatures.add(signature),
     /** Move the block height past every blockhash handed out, so a send devnet does not know has expired */
     expireBlockhashes: () => {
-      blockHeight = 2;
+      blockHeight += 2;
     },
     getProgramBinary: (program: PublicKey) =>
       heldAt(getProgramDataAddress(program))?.data.slice(45),

@@ -2,6 +2,10 @@ import type { Connection, PublicKey } from "@solana/web3.js";
 import { Keypair } from "@solana/web3.js";
 
 import {
+  BUFFER_METADATA_LEN,
+  PROGRAM_ACCOUNT_LEN,
+} from "@/entities/bpf-loader";
+import {
   DEVNET,
   fetchClusterByGenesisHash,
   getKnownCluster,
@@ -9,18 +13,17 @@ import {
   UnknownClusterError,
 } from "@/entities/cluster";
 import type { DeployResult, DeployRunState } from "@/entities/deploy-run";
-import { deployStoppedLine } from "@/entities/deploy-run";
-import { BUFFER_METADATA_LEN, PROGRAM_ACCOUNT_LEN } from "@/entities/program";
+import { deployStoppedLine } from "@/entities/deploy-stop";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { StoppedError, throwIfStopped } from "@/utils/stopped";
 
+import { READ_LIMIT_MS, withinFor, withinOrStopFor } from "../bounded";
 import {
   CLOSED_PROGRAM_SENTENCE,
   FOREIGN_ACCOUNT_SENTENCE,
   OWN_AUTHORITY_SENTENCE,
 } from "../path";
 import { fetchProgramStateWith } from "../program-state";
-import { READ_LIMIT_MS, withinFor, withinOrStopFor } from "./bounded";
 import type { BufferState } from "./buffer";
 import { closeBufferWith, mayBeConsumedBy, shouldCloseAfter } from "./buffer";
 import {
@@ -53,7 +56,11 @@ export const NOT_OWNER_SENTENCE =
 export const getNetworkUnreadSentence = (endpoint: string) =>
   `Could not tell which network ${endpoint} serves, so nothing was sent to the Kora paymaster. Check the RPC, or deploy with your own SOL.`;
 
-/** The sentence for a create or a write whose outcome devnet did not tell: nothing was deployed */
+/**
+ * The sentence for a create whose outcome devnet did not tell: nothing was
+ * deployed. A write never ends so: the writer reads the buffer back and sends
+ * what is missing.
+ */
 export const UNCONFIRMED_STEP_SENTENCE =
   "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL.";
 
@@ -160,7 +167,16 @@ const fetchTargetWith =
     checkStop();
 
     const payer = await transport.getPayer();
-    const state = await fetchProgramStateWith(connection)(program);
+    // The reads below are bounded in time and end on a stop
+    const read = async <T>(answer: Promise<T>) => {
+      try {
+        return await withinOrStopFor(signal)(READ_LIMIT_MS)(answer);
+      } catch (e) {
+        checkStop();
+        throw e;
+      }
+    };
+    const state = await read(fetchProgramStateWith(connection)(program));
     if (state.kind === "closed") throw new Error(CLOSED_PROGRAM_SENTENCE);
     if (state.kind === "foreign") throw new Error(FOREIGN_ACCOUNT_SENTENCE);
 
@@ -169,7 +185,7 @@ const fetchTargetWith =
       if (!state.authority?.equals(payer)) {
         throw new Error(OWN_AUTHORITY_SENTENCE);
       }
-      const owner = await fetchRegistryOwnerWith(connection)(program);
+      const owner = await read(fetchRegistryOwnerWith(connection)(program));
       if (!owner?.equals(wallet.publicKey)) throw new Error(NOT_OWNER_SENTENCE);
     }
     // A first deploy creates the program account, which signs; an upgrade
@@ -222,15 +238,28 @@ export const runKoraDeployWith =
     const buffer = Keypair.generate();
     let bufferState: BufferState = { kind: "none" };
 
-    const closeBuffer = () =>
-      closeBufferWith({ connection, payer, onLine, sendConfirmedWith })(buffer);
+    const closeBuffer = closeBufferWith({
+      connection,
+      bufferConnection,
+      payer,
+      onLine,
+      sendConfirmedWith,
+    });
+    const fetchRent = (size: number) =>
+      withinOrStopFor(signal)(READ_LIMIT_MS)(
+        connection.getMinimumBalanceForRentExemption(size)
+      );
 
     try {
       onProgress({ step: "buffer", percent: 0, upgrade: isUpgrade });
 
-      const bufferLamports = await connection.getMinimumBalanceForRentExemption(
+      const bufferLamports = await fetchRent(
         BUFFER_METADATA_LEN + bytes.length
       );
+      // Before the create: a tab closed mid-run leaves this as the only trace
+      log.info("creating the deploy's buffer", {
+        context: { buffer: buffer.publicKey.toBase58() },
+      });
       await sendConfirmedWith(signal)((lastValidBlockHeight) => {
         bufferState = { kind: "mayExist", lastValidBlockHeight };
       })({
@@ -243,7 +272,9 @@ export const runKoraDeployWith =
         keypairs: [buffer],
         isOwnerSigned: false,
       });
+      // A stop ends the wait for the create before it is known to have landed
       checkStop();
+      bufferState = { kind: "exists" };
 
       onProgress({ step: "write", percent: 0 });
       /** The last valid block height of each write's blockhash, for the writer's confirmation */
@@ -266,6 +297,8 @@ export const runKoraDeployWith =
             },
             false
           );
+          // Only a wallet's approval outlives a blockhash, and no wallet signs a write
+          if (!sent) throw new Error("A write's blockhash expired unsent");
           writes.set(sent.signature, sent.lastValidBlockHeight);
           return sent.signature;
         },
@@ -314,10 +347,7 @@ export const runKoraDeployWith =
                 payer,
                 program,
                 buffer: buffer.publicKey,
-                programLamports:
-                  await connection.getMinimumBalanceForRentExemption(
-                    PROGRAM_ACCOUNT_LEN
-                  ),
+                programLamports: await fetchRent(PROGRAM_ACCOUNT_LEN),
                 maxDataLen: bytes.length,
               }),
               getRegisterInstruction({
@@ -346,7 +376,9 @@ export const runKoraDeployWith =
           e instanceof KoraRefusedError && e.kind === "unreachable";
         const left = bufferState as BufferState;
         if (!isAnswerLost || left.kind !== "handedOff") throw e;
-        signature = await findLostFinalWith(connection)(buffer.publicKey)({
+        signature = await findLostFinalWith({ connection, bufferConnection })({
+          program,
+          buffer: buffer.publicKey,
           lastValidBlockHeight: left.lastValidBlockHeight,
           lost: e,
         });
@@ -365,8 +397,8 @@ export const runKoraDeployWith =
       const left = bufferState as BufferState;
       // An unconfirmed final transaction may still take the buffer: keep it
       const mayBeConsumed = mayBeConsumedBy(e)(left);
-      if (shouldCloseAfter(e)(left)) await closeBuffer();
-      // An unconfirmed create or write deployed nothing: the grant is released
+      if (shouldCloseAfter(e)(left)) await closeBuffer(buffer, left);
+      // An unconfirmed create deployed nothing: the grant is released
       if (e instanceof KoraUnconfirmedError && !mayBeConsumed) {
         throw new Error(UNCONFIRMED_STEP_SENTENCE, { cause: e });
       }

@@ -1,6 +1,7 @@
 import type { Connection } from "@solana/web3.js";
 import { PublicKey } from "@solana/web3.js";
 
+import { READ_LIMIT_MS, withinFor } from "../bounded";
 import {
   getRegistryEntryAddress,
   KORA_REGISTRY_PROGRAM_ID,
@@ -17,8 +18,8 @@ const ENTRY_LEN = 65;
 export const fetchRegistryOwnerWith =
   (connection: Pick<Connection, "getAccountInfo">) =>
   async (program: PublicKey): Promise<PublicKey | undefined> => {
-    const entry = await connection.getAccountInfo(
-      getRegistryEntryAddress(program)
+    const entry = await withinFor(READ_LIMIT_MS)(
+      connection.getAccountInfo(getRegistryEntryAddress(program))
     );
     if (!entry) return undefined;
     // The same checks `assert_registered_owner` of `kora-deploy` makes

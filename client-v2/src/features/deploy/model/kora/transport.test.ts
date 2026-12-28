@@ -112,6 +112,37 @@ describe("features/deploy/model/kora/transport", () => {
     expect(refusal.message).not.toBe(USAGE_LIMIT_SENTENCE);
   });
 
+  it.each([-32090, -32093])(
+    "maps the deployer's own failure %s to no answer, since the transaction may have left",
+    async (code) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        rpcError(code, "error sending request for url")
+      );
+
+      const refusal = await refusalOf(() =>
+        transportFor("https://k.test").signAndSend("dHg=", "user-1")
+      );
+
+      expect(refusal.kind).toBe("unreachable");
+      expect(refusal.message).toBe(UNREACHABLE_SENTENCE);
+    }
+  );
+
+  it("keeps the reason of a transaction that failed on chain, which sending again cannot change", async () => {
+    const reason =
+      "RPC response error: Error processing Instruction 0: custom program error: 0x1";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(rpcError(-32093, reason));
+
+    const refusal = await refusalOf(() =>
+      transportFor("https://k.test").signAndSend("dHg=", "user-1")
+    );
+
+    expect(refusal.kind).toBe("rejected");
+    expect(refusal.message).toBe(
+      `The Kora paymaster refused the transaction: ${reason}`
+    );
+  });
+
   it("keeps the HTTP status of an answer with no result", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("bad", { status: 502 })

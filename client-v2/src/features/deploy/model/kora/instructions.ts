@@ -12,7 +12,7 @@ import {
   BPF_LOADER_UPGRADEABLE_ID,
   BUFFER_METADATA_LEN,
   PROGRAM_ACCOUNT_LEN,
-} from "@/entities/program";
+} from "@/entities/bpf-loader";
 
 // The layouts below are `kora-deploy`'s at solana-foundation/kora commit
 // bd2b3731779ad8854f76486f59f7f326ba71ef7d (`crates/kora-deploy/src/lib.rs`):
