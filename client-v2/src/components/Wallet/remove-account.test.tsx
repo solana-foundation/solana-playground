@@ -9,46 +9,16 @@ import type { DefaultTheme } from "styled-components";
 import { ThemeProvider } from "styled-components";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PgConnection, PgWallet, PgWeb3 } from "../../utils";
 import type { WalletAccount } from "../../utils/wallet/types";
-import { PgWallet } from "../../utils/wallet/wallet";
-import { PgWeb3 } from "../../utils/web3";
 import { WalletName } from "./Wallet";
 
-// The connection module reads build-time globals the unit runner does not
-// define. The wallet's `balance` needs only these: nothing is connected.
-vi.mock("../../utils/connection", () => {
-  const never = () => ({ dispose: () => undefined });
-  return {
-    PgConnection: {
-      isConnected: false,
-      onDidChangeCurrent: never,
-      onDidChangeIsConnected: never,
-    },
-  };
+// `utils/settings.ts` reads this build-time global as the barrel loads
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
 });
-// The barrels need the same globals. The wallet and its hooks are the real
-// ones: the test is about what the menu shows after the wallet changed.
-vi.mock("../../utils", async () => ({
-  PgCommon: (await import("../../utils/common")).PgCommon,
-  PgTheme: { convertToCSS: () => "" },
-  PgView: { ids: {}, classNames: {} },
-  PgWallet: (await import("../../utils/wallet/wallet")).PgWallet,
-}));
-vi.mock("../../hooks", async () => ({
-  useWallet: (await import("../../hooks/useWallet")).useWallet,
-  useRenderOnChange: (await import("../../hooks/useRenderOnChange"))
-    .useRenderOnChange,
-  useKeybind: vi.fn(),
-  useOnClickOutside: vi.fn(),
-}));
-vi.mock("./hooks", () => ({
-  useDarken: () => ({ darken: vi.fn(), lighten: vi.fn() }),
-}));
-// The rest of the wallet window, none of it under test
-vi.mock("./Balance", () => ({ default: () => undefined }));
-vi.mock("./Send", () => ({ default: () => undefined }));
-vi.mock("./Settings", () => ({ default: () => undefined }));
-vi.mock("./Transactions", () => ({ default: () => undefined }));
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("../../utils/package", () => ({ PgPackage: {} }));
 
 /** The menu under test reads no theme value */
 const theme = {} as DefaultTheme;
@@ -87,6 +57,13 @@ describe("removing a wallet account", () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    // The wallet's `balance` subscribes to these, which exist only once the
+    // connection is initialized, and that would reach for the network
+    const never = () => ({ dispose: () => undefined });
+    Object.assign(PgConnection, {
+      onDidChangeCurrent: never,
+      onDidChangeIsConnected: never,
+    });
     wallet = await PgWallet.init();
   });
 
