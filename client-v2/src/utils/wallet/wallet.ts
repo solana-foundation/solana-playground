@@ -903,7 +903,8 @@ class _PgWallet {
   }
 
   /**
-   * Remove the account at the given index, then its key.
+   * Remove the account at the given index, then its key. The last account
+   * left becomes the current one. Does nothing when no account is at `index`.
    *
    * The key goes only once every record that could bring the account back
    * is stored without it (`isSavedForGood`): a key dropped under a record
@@ -919,16 +920,21 @@ class _PgWallet {
    */
   static async remove(index: number = PgWallet.currentIndex) {
     refuseWhileSwitchHeld();
-    const [removed] = PgWallet.accounts.splice(index, 1);
-    const currentIndex = PgWallet.accounts.length - 1;
-
-    // Update the accounts
-    PgWallet.update({ accounts: PgWallet.accounts, currentIndex });
-
+    const removed: WalletAccount | undefined = PgWallet.accounts[index];
     if (!removed) return;
+
+    // A new list, never the old one cut in place: a change is told only when
+    // the value differs, by reference, from the one last told, and
+    // `currentIndex` may stay the same number. With neither told, `current`
+    // stays the removed account, and the account menu keeps listing it with
+    // indexes that no longer match
+    const accounts = PgWallet.accounts.filter((acc) => acc !== removed);
+    const currentIndex = accounts.length - 1;
+    PgWallet.update({ accounts, currentIndex });
+
     const outcome = await writeWallet({
       state: PgWallet.state,
-      accounts: PgWallet.accounts,
+      accounts,
       currentIndex,
       standardName: PgWallet.standardName,
     });
