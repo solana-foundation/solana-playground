@@ -125,8 +125,8 @@ async function checkPathAndProgram(tokens: readonly string[] | undefined) {
 }
 
 const fetchDeployPath = async (tokens: readonly string[] | undefined) => {
-  // Loaded here: the slice's whole entry comes with it, and a run on the
-  // own-SOL path or a pause never needs it
+  // Loaded here, by every fresh start: the slice's whole entry comes with it,
+  // and a page that never deploys should not load it
   const { getFlaggedPath, resolveDeployPath } = await import("./deploy-path");
   const { path } = await resolveDeployPath(getFlaggedPath(tokens));
   return path;
@@ -1024,10 +1024,6 @@ const processDeploy = async (
   }
 };
 
-/**
- * The length of a program's data account on `connection`, or `undefined` when
- * the program or its data account is not there
- */
 /**
  * Load buffer with the ability to pause, resume and cancel on demand, and to
  * stop: a stop ends the write after the chunks in flight, and answers an open

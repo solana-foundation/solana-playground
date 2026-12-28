@@ -65,7 +65,7 @@ export const walletOriginEnv = () => ({
 
 /**
  * Kora deploys: `DEPLOY` turns the path on, only as `"true"`; `URL` names the
- * deployer, unset meaning `deployer.devnet.solana.com`. A getter, read when
+ * deployer, unset meaning `DEFAULT_KORA_URL` (`features/deploy`). A getter, read when
  * called, because tests stub these per case.
  */
 export const koraEnv = () => ({

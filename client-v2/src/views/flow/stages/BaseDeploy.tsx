@@ -11,6 +11,7 @@ import {
   BaseNotEnoughSol,
   BasePayerChange,
   BaseStaleBuildDialog,
+  CLOSES_RULE,
   formatSol,
   networkInSentence,
   networkName,
@@ -396,9 +397,7 @@ const DeployResult = ({
       </dl>
       {latest.path === "kora" && (
         <p className="m-0 text-caption text-muted-foreground">
-          {p.closesOn
-            ? `Closes after 7 days with no transactions · ${p.closesOn}`
-            : "Closes after 7 days with no transactions"}
+          {p.closesOn ? `${CLOSES_RULE} · ${p.closesOn}` : CLOSES_RULE}
         </p>
       )}
       <div className="flex flex-wrap gap-2">

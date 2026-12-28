@@ -4,7 +4,7 @@ import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
-export const CLOSES_TOOLTIP = "Closes after 7 days with no transactions.";
+import { CLOSES_RULE } from "../model/closes";
 
 export interface BaseProgramClosesProps {
   /** The closing date as shown ("11 Dec") */
@@ -36,7 +36,7 @@ const BaseProgramCloses = ({ date, isWarning }: BaseProgramClosesProps) => (
         </button>
       </Badge>
     </TooltipTrigger>
-    <TooltipContent>{CLOSES_TOOLTIP}</TooltipContent>
+    <TooltipContent>{`${CLOSES_RULE}.`}</TooltipContent>
   </Tooltip>
 );
 

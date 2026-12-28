@@ -2,6 +2,8 @@ import type { DeployPath } from "@/entities/deploy-run";
 import type { NoParams } from "@/shared/lib/telemetry";
 import { createTracker } from "@/shared/lib/telemetry";
 
+import type { RefusedTier } from "./tiers.mjs";
+
 /** The network a deploy went to, as `PgConnection.cluster` names it */
 export type DeployCluster = "mainnet" | "devnet" | "testnet" | "localnet";
 
@@ -53,7 +55,7 @@ type DeployEvents = {
    */
   deploy_quota_refused: {
     reason: "signed_out" | "over_allowance";
-    tier: "newcomer" | "established" | "unknown";
+    tier: RefusedTier;
   };
   /**
    * The stage's warning that a Kora program closes soon showed, once per

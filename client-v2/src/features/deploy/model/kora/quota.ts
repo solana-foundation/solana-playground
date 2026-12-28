@@ -12,6 +12,8 @@ import { CLOSED_PROGRAM_SENTENCE, FOREIGN_ACCOUNT_SENTENCE } from "../path";
 import type { ProgramState } from "../program-state";
 import { fetchProgramStateWith } from "../program-state";
 import { deployTelemetry } from "../telemetry";
+import type { Tier } from "../tiers.mjs";
+import { isTier } from "../tiers.mjs";
 import { KoraUnconfirmedError } from "./confirm";
 import type { KoraConnection, KoraDeployDeps, KoraDeployInput } from "./flow";
 import { runKoraDeployWith } from "./flow";
@@ -32,14 +34,11 @@ export interface QuotaGrant {
   grant: string;
   /** The opaque id the deployer counts the usage under */
   userId: string;
-  tier: "newcomer" | "established";
+  tier: Tier;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isTier = (value: unknown): value is QuotaGrant["tier"] =>
-  value === "newcomer" || value === "established";
 
 /** Post `body` to the route, as the signed-in user's own request */
 const postToQuota = async (body: Record<string, unknown>) =>
@@ -55,7 +54,10 @@ const postToQuota = async (body: Record<string, unknown>) =>
 const readBody = async (response: Response): Promise<unknown> => {
   try {
     return await response.json();
-  } catch {
+  } catch (e) {
+    log.warn("the quota route's answer is not JSON", {
+      context: { status: response.status, error: toError(e).message },
+    });
     return undefined;
   }
 };

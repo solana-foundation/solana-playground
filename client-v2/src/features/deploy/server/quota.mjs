@@ -8,13 +8,18 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { createServerLogger } from "../../../shared/lib/logger/server.mjs";
+import { isTier } from "../model/tiers.mjs";
+
+const log = createServerLogger("deploy:quota");
+
 /** How long a grant can be settled after it was issued */
 export const GRANT_TTL_MS = 60 * 60 * 1000;
 
 /** Keeps the user id from matching any other HMAC of the same secret */
 const USER_ID_LABEL = "kora-user-id:";
 
-/** @typedef {"newcomer" | "established"} Tier */
+/** @typedef {import("../model/tiers.mjs").Tier} Tier */
 
 /** A tier allowance variable that is set and not a whole number of lamports */
 export class MalformedAllowance extends Error {
@@ -148,13 +153,16 @@ export const readGrantWith = ({ secret, now }) => {
     let body;
     try {
       body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    } catch {
+    } catch (e) {
       // Signed by us but not JSON: not a grant this code issued
+      log.warn("a signed grant does not read as JSON", {
+        context: { error: e instanceof Error ? e.message : String(e) },
+      });
       return undefined;
     }
     if (
       typeof body?.u !== "string" ||
-      (body.t !== "newcomer" && body.t !== "established") ||
+      !isTier(body.t) ||
       !Number.isSafeInteger(body.l) ||
       !Number.isSafeInteger(body.e) ||
       body.e <= now()

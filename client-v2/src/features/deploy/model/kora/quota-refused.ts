@@ -1,13 +1,12 @@
 import { TerminalLineError } from "@/utils/terminal/line-error";
 
+import type { RefusedTier } from "../tiers.mjs";
+
 export const SIGNED_OUT_SENTENCE =
   "Sign in with GitHub to deploy free with Kora.";
 
 export const OVER_ALLOWANCE_SENTENCE =
   "This deploy is larger than your free allowance. Deploy with your own SOL instead.";
-
-/** The tier the route names, or `unknown` for a refusal that names none */
-type QuotaTier = "newcomer" | "established" | "unknown";
 
 /**
  * The quota route refused a Kora deploy, before any request reached the
@@ -20,7 +19,7 @@ export class KoraQuotaRefusedError extends TerminalLineError {
 
   constructor(
     readonly reason: "signed_out" | "over_allowance",
-    readonly tier: QuotaTier
+    readonly tier: RefusedTier
   ) {
     super(
       reason === "signed_out" ? SIGNED_OUT_SENTENCE : OVER_ALLOWANCE_SENTENCE

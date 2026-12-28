@@ -7,6 +7,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** A Kora program closes after this long with no transaction (the deployer's reaper) */
 const CLOSES_AFTER_MS = 7 * DAY_MS;
 
+/** {@link CLOSES_AFTER_MS} in words, with no full stop: the stage adds the date after it */
+export const CLOSES_RULE = `Closes after ${
+  CLOSES_AFTER_MS / DAY_MS
+} days with no transactions`;
+
 /** The warning starts this long before the closing date */
 const WARN_BEFORE_MS = 2 * DAY_MS;
 

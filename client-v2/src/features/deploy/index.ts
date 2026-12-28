@@ -23,6 +23,7 @@ export type { BaseNotEnoughSolProps } from "./ui/BaseNotEnoughSol";
 export { default as BaseStaleBuildDialog } from "./ui/BaseStaleBuildDialog";
 export { default as BaseBackupLine } from "./ui/BaseBackupLine";
 export {
+  CLOSES_RULE,
   formatClosingDate,
   isClosingSoonWith,
   trackClosingWarnedFor,

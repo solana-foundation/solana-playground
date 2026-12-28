@@ -10,11 +10,11 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { MenuItemDescription, MenuItemText } from "@/shared/ui/menu-extras";
 
+import { CLOSES_RULE } from "../model/closes";
 import type { AuthorityHolder } from "../model/path";
 import type { LockedPath } from "../model/path-view";
 
-const KORA_DESCRIPTION =
-  "Solana's devnet paymaster pays the rent. Closes after 7 days with no transactions.";
+const KORA_DESCRIPTION = `Solana's devnet paymaster pays the rent. ${CLOSES_RULE}.`;
 
 const SIGN_IN_NOTE = "Asks you to sign in with GitHub.";
 
