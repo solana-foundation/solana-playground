@@ -185,29 +185,7 @@ impl WorldState {
     /// File format is `Vec<[path, content]>`.
     #[wasm_bindgen(js_name = loadLocalFiles)]
     pub fn load_local_files(&mut self, files: JsValue) {
-        let files = serde_wasm_bindgen::from_value::<Vec<[String; 2]>>(files).unwrap();
-        let mut change = Change::new();
-        let mut file_set = FileSet::default();
-        // `next_file_id` reads `source_roots`, which this loop does not update until it ends
-        let mut next_file_id = self.next_file_id();
-
-        for [path, content] in files {
-            let path = VfsPath::new_virtual_path(path);
-            let file_id = match path.name_and_extension() {
-                Some((name, _)) if name == "lib" => Self::LOCAL_FILE_ID,
-                _ => self.file_id_from_path(&path).unwrap_or_else(|| {
-                    let file_id = next_file_id;
-                    next_file_id = FileId(file_id.0 + 1);
-                    file_id
-                }),
-            };
-            file_set.insert(file_id, path);
-            change.change_file(file_id, Some(Arc::new(content)));
-        }
-
-        self.source_roots[0] = SourceRoot::new_local(file_set);
-        change.set_roots(self.source_roots.clone());
-        self.host.apply_change(change);
+        self.set_local_files(serde_wasm_bindgen::from_value(files).unwrap());
     }
 
     /// Load the given dependency and its transitive dependencies.
@@ -402,36 +380,7 @@ version = "0.0.0""#
     /// Get inlay hints.
     #[wasm_bindgen(js_name = inlayHints)]
     pub fn inlay_hints(&self) -> JsValue {
-        let line_index = self.line_index();
-        let results = self
-            .analysis()
-            .inlay_hints(
-                &InlayHintsConfig {
-                    type_hints: true,
-                    parameter_hints: true,
-                    chaining_hints: true,
-                    hide_named_constructor_hints: true,
-                    render_colons: true,
-                    max_length: Some(25),
-                },
-                self.file_id,
-                None,
-            )
-            .unwrap()
-            .into_iter()
-            .map(|ih| return_types::InlayHint {
-                label: Some(ih.label.to_string()),
-                hint_type: match ih.kind {
-                    InlayKind::TypeHint | InlayKind::ChainingHint => {
-                        return_types::InlayHintType::Type
-                    }
-                    InlayKind::ParameterHint => return_types::InlayHintType::Parameter,
-                },
-                range: to_proto::text_range(ih.range, &line_index),
-            })
-            .collect::<Vec<_>>();
-
-        serde_wasm_bindgen::to_value(&results).unwrap()
+        serde_wasm_bindgen::to_value(&self.inlay_hint_list()).unwrap()
     }
 
     /// Get completions.
@@ -760,6 +709,39 @@ impl WorldState {
         self.analysis().file_line_index(self.file_id).unwrap()
     }
 
+    /// Replace the files of the local crate; the host-testable part of `load_local_files`.
+    fn set_local_files(&mut self, files: Vec<[String; 2]>) {
+        let mut change = Change::new();
+        let mut file_set = FileSet::default();
+        // `next_file_id` reads `source_roots`, which this loop does not update until it ends
+        let mut next_file_id = self.next_file_id();
+
+        for [path, content] in files {
+            let path = VfsPath::new_virtual_path(path);
+            let file_id = match path.name_and_extension() {
+                Some((name, _)) if name == "lib" => Self::LOCAL_FILE_ID,
+                _ => self.file_id_from_path(&path).unwrap_or_else(|| {
+                    let file_id = next_file_id;
+                    next_file_id = FileId(file_id.0 + 1);
+                    file_id
+                }),
+            };
+            file_set.insert(file_id, path);
+            change.change_file(file_id, Some(Arc::new(content)));
+        }
+
+        // `lib.rs` stays the crate root when the project has none (deleted, renamed). Its last
+        // text must go: a `mod x;` left in it is looked up next to a file the set no longer has,
+        // which panics on the next question about any file.
+        if file_set.path_for_file(&Self::LOCAL_FILE_ID).is_none() {
+            change.change_file(Self::LOCAL_FILE_ID, Some(Arc::default()));
+        }
+
+        self.source_roots[0] = SourceRoot::new_local(file_set);
+        change.set_roots(self.source_roots.clone());
+        self.host.apply_change(change);
+    }
+
     /// Get hover info as a Rust value, which a host test can read, unlike a `JsValue`.
     fn hover_info(&self, line_number: u32, column: u32) -> Option<return_types::Hover> {
         let line_index = self.line_index();
@@ -784,6 +766,37 @@ impl WorldState {
             )],
             range: to_proto::text_range(hover_result.range, &line_index),
         })
+    }
+
+    /// Get inlay hints as Rust values, which a host test can read, unlike a `JsValue`.
+    fn inlay_hint_list(&self) -> Vec<return_types::InlayHint> {
+        let line_index = self.line_index();
+        self.analysis()
+            .inlay_hints(
+                &InlayHintsConfig {
+                    type_hints: true,
+                    parameter_hints: true,
+                    chaining_hints: true,
+                    hide_named_constructor_hints: true,
+                    render_colons: true,
+                    max_length: Some(25),
+                },
+                self.file_id,
+                None,
+            )
+            .unwrap()
+            .into_iter()
+            .map(|ih| return_types::InlayHint {
+                label: Some(ih.label.to_string()),
+                hint_type: match ih.kind {
+                    InlayKind::TypeHint | InlayKind::ChainingHint => {
+                        return_types::InlayHintType::Type
+                    }
+                    InlayKind::ParameterHint => return_types::InlayHintType::Parameter,
+                },
+                range: to_proto::text_range(ih.range, &line_index),
+            })
+            .collect()
     }
 
     /// Get the last file id from source roots.
@@ -920,5 +933,68 @@ mod tests {
 
         let range = state.hover_info(1, column).unwrap().range;
         assert_eq!((range.start_column, range.end_column), (column, column + 1));
+    }
+
+    const LIB: &str = "/src/lib.rs";
+    const A: &str = "/src/a.rs";
+    const HINTED: &str = "mod x; fn f() { let n = 1u8; }";
+
+    fn file(path: &str, text: &str) -> [String; 2] {
+        [path.into(), text.into()]
+    }
+
+    /// A state holding `files`, with `open` as the current file
+    fn state_with(files: Vec<[String; 2]>, open: &str) -> WorldState {
+        let mut state = WorldState::new();
+        state.load_default_crates(String::new(), String::new(), String::new());
+        state.set_local_files(files);
+        let path = VfsPath::new_virtual_path(open.into());
+        state.file_id = state.file_id_from_path(&path).unwrap();
+        state
+    }
+
+    #[test]
+    fn has_hints_for_a_held_file() {
+        let state = state_with(vec![file(LIB, "mod a;"), file(A, HINTED)], A);
+        assert_eq!(state.inlay_hint_list().len(), 1);
+    }
+
+    /// The current file was deleted
+    #[test]
+    fn has_no_hints_once_the_current_file_is_gone() {
+        let mut state = state_with(vec![file(LIB, "mod a;"), file(A, HINTED)], A);
+        state.set_local_files(vec![file(LIB, "mod a;")]);
+        assert_eq!(state.inlay_hint_list().len(), 0);
+    }
+
+    /// `lib.rs` was deleted, and the user asks about another file
+    #[test]
+    fn answers_for_a_held_file_once_lib_is_gone() {
+        let mut state = state_with(vec![file(LIB, "mod a;"), file(A, HINTED)], A);
+        state.set_local_files(vec![file(A, HINTED)]);
+        state.inlay_hint_list();
+        state.hover_info(1, 1);
+        // `update` asks for these on every edit
+        let config = DiagnosticsConfig::default();
+        let resolve = ide::AssistResolveStrategy::All;
+        let analysis = state.analysis();
+        analysis.diagnostics(&config, resolve, state.file_id).unwrap();
+    }
+
+    /// `lib.rs` came back, for example renamed there and back
+    #[test]
+    fn has_hints_once_lib_is_back() {
+        let mut state = state_with(vec![file(LIB, HINTED)], LIB);
+        state.set_local_files(vec![]);
+        state.set_local_files(vec![file(LIB, HINTED)]);
+        assert_eq!(state.inlay_hint_list().len(), 1);
+    }
+
+    /// `lib.rs` was deleted while it was the current file
+    #[test]
+    fn has_no_hints_once_lib_is_gone() {
+        let mut state = state_with(vec![file(LIB, HINTED), file(A, "")], LIB);
+        state.set_local_files(vec![file(A, "")]);
+        assert_eq!(state.inlay_hint_list().len(), 0);
     }
 }
