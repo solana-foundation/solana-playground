@@ -17,10 +17,10 @@ const LAMPORTS_PER_SIGNATURE = 5000;
  */
 const WRITE_CHUNK_BYTES = 900;
 /**
- * Creating the buffer, extending the program data and the deploy itself,
- * counted whether or not the extension is needed: the estimate rounds up
+ * Creating the buffer, and the deploy or the upgrade, which itself extends the
+ * program data for a larger binary
  */
-const FIXED_TRANSACTIONS = 3;
+const FIXED_TRANSACTIONS = 2;
 
 /**
  * Lamports a deploy of the built program is about to cost the paying wallet,

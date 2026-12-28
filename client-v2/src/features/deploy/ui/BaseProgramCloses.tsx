@@ -1,3 +1,5 @@
+import { TriangleAlert } from "lucide-react";
+
 import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
@@ -13,12 +15,14 @@ export interface BaseProgramClosesProps {
 
 /**
  * "Closes {date}" beside the stepper: when the Kora program is closed for
- * lack of transactions. Amber from 2 days before.
+ * lack of transactions. From 2 days before, amber with a warning icon. A button,
+ * so the keyboard reaches the tooltip.
  */
 const BaseProgramCloses = ({ date, isWarning }: BaseProgramClosesProps) => (
   <Tooltip>
     <TooltipTrigger asChild>
       <Badge
+        asChild
         variant="outline"
         id="flow-program-closes"
         data-warning={isWarning || undefined}
@@ -26,7 +30,10 @@ const BaseProgramCloses = ({ date, isWarning }: BaseProgramClosesProps) => (
           isWarning && "border-warning/40 bg-warning/10 text-warning-ink"
         )}
       >
-        {`Closes ${date}`}
+        <button type="button">
+          {isWarning && <TriangleAlert role="img" aria-label="Closes soon" />}
+          {`Closes ${date}`}
+        </button>
       </Badge>
     </TooltipTrigger>
     <TooltipContent>{CLOSES_TOOLTIP}</TooltipContent>

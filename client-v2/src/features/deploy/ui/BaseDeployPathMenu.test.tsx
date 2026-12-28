@@ -3,10 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { BaseDeployPathMenuProps } from "./BaseDeployPathMenu";
-import BaseDeployPathMenu, {
-  KORA_LOCKED_REASON,
-  OWN_LOCKED_REASON,
-} from "./BaseDeployPathMenu";
+import BaseDeployPathMenu from "./BaseDeployPathMenu";
 
 const KORA_HINT =
   "Solana's devnet paymaster pays the rent. Closes after 7 days with no transactions.";
@@ -92,23 +89,60 @@ describe("BaseDeployPathMenu", () => {
 
   describe("client-v2-deploy: Redeploy of a Kora program", () => {
     it("disables own SOL with the paymaster reason and keeps Kora checked", async () => {
-      menu({ redeploy: true, locked: "own_sol" });
+      menu({
+        redeploy: true,
+        locked: { path: "own_sol", holder: "paymaster" },
+      });
       await open();
       const own = item("Upgrade with your own wallet");
       expect(own.getAttribute("aria-disabled")).toBe("true");
-      expect(own.textContent).toContain(KORA_LOCKED_REASON);
+      expect(own.textContent).toContain(
+        "The Kora paymaster holds this program's upgrade authority. To use your own wallet, deploy it as a new program."
+      );
       expect(item("Upgrade free with Kora").getAttribute("aria-checked")).toBe(
         "true"
       );
     });
 
     it("disables Kora with the wallet reason for a program the wallet holds", async () => {
-      menu({ redeploy: true, locked: "kora", path: "own_sol" });
+      menu({
+        redeploy: true,
+        locked: { path: "kora", holder: "wallet" },
+        path: "own_sol",
+      });
       await open();
       const kora = item("Upgrade free with Kora");
       expect(kora.getAttribute("aria-disabled")).toBe("true");
-      expect(kora.textContent).toContain(OWN_LOCKED_REASON);
+      expect(kora.textContent).toContain(
+        "Your wallet holds this program's upgrade authority, so upgrades use your own SOL."
+      );
     });
+  });
+
+  describe("client-v2-deploy: Program someone else holds", () => {
+    it.each([
+      [
+        "other",
+        "Neither the Kora paymaster nor your wallet holds this program's upgrade authority.",
+      ],
+      [
+        "none",
+        "This program has no upgrade authority, so nobody can upgrade it.",
+      ],
+    ] as const)(
+      "disables Kora with the reason for %s",
+      async (holder, reason) => {
+        menu({
+          redeploy: true,
+          locked: { path: "kora", holder },
+          path: "own_sol",
+        });
+        await open();
+        const kora = item("Upgrade free with Kora");
+        expect(kora.getAttribute("aria-disabled")).toBe("true");
+        expect(kora.textContent).toBe(`Upgrade free with Kora${reason}`);
+      }
+    );
   });
 
   it("passes the pick on and closes the menu", async () => {
@@ -120,7 +154,10 @@ describe("BaseDeployPathMenu", () => {
   });
 
   it("passes no pick for a locked item", async () => {
-    const props = menu({ redeploy: true, locked: "own_sol" });
+    const props = menu({
+      redeploy: true,
+      locked: { path: "own_sol", holder: "paymaster" },
+    });
     await open();
     await userEvent.click(item("Upgrade with your own wallet"));
     expect(props.onPick).not.toHaveBeenCalled();

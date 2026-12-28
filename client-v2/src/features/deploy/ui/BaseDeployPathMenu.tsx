@@ -10,11 +10,8 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { MenuItemDescription, MenuItemText } from "@/shared/ui/menu-extras";
 
-export const KORA_LOCKED_REASON =
-  "The Kora paymaster holds this program's upgrade authority. To use your own wallet, deploy it as a new program.";
-
-export const OWN_LOCKED_REASON =
-  "Your wallet holds this program's upgrade authority, so upgrades use your own SOL.";
+import type { AuthorityHolder } from "../model/path";
+import type { LockedPath } from "../model/path-view";
 
 const KORA_DESCRIPTION =
   "Solana's devnet paymaster pays the rent. Closes after 7 days with no transactions.";
@@ -27,7 +24,7 @@ export interface BaseDeployPathMenuProps {
   /** The program is on the cluster: the items say "Upgrade" */
   redeploy: boolean;
   /** The path an existing program's authority rules out: disabled, with its reason */
-  locked: DeployPath | undefined;
+  locked: LockedPath | undefined;
   isSignedIn: boolean;
   /** What own SOL costs, in SOL as shown ("0.9"); `undefined` while unknown */
   ownCost: string | undefined;
@@ -36,9 +33,15 @@ export interface BaseDeployPathMenuProps {
   onOpen: () => void;
 }
 
-const lockedReasons: Record<DeployPath, string> = {
-  kora: OWN_LOCKED_REASON,
-  own_sol: KORA_LOCKED_REASON,
+/** Why a path is locked, by who holds the program's upgrade authority */
+const lockedReasons: Record<AuthorityHolder, string> = {
+  paymaster:
+    "The Kora paymaster holds this program's upgrade authority. To use your own wallet, deploy it as a new program.",
+  wallet:
+    "Your wallet holds this program's upgrade authority, so upgrades use your own SOL.",
+  other:
+    "Neither the Kora paymaster nor your wallet holds this program's upgrade authority.",
+  none: "This program has no upgrade authority, so nobody can upgrade it.",
 };
 
 const koraDescription = (p: BaseDeployPathMenuProps) =>
@@ -50,7 +53,7 @@ const ownDescription = (p: BaseDeployPathMenuProps) => {
 };
 
 const descriptionOf = (p: BaseDeployPathMenuProps, path: DeployPath) => {
-  if (p.locked === path) return lockedReasons[path];
+  if (p.locked?.path === path) return lockedReasons[p.locked.holder];
   return path === "kora" ? koraDescription(p) : ownDescription(p);
 };
 
@@ -92,7 +95,7 @@ const BaseDeployPathMenu = (p: BaseDeployPathMenuProps) => (
           <DropdownMenuRadioItem
             key={path}
             value={path}
-            disabled={p.locked === path}
+            disabled={p.locked?.path === path}
             className="items-start py-2"
           >
             <MenuItemText>

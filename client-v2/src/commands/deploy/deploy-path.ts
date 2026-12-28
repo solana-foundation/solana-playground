@@ -82,12 +82,12 @@ const resolveDeployPathWith =
     // The payer is asked only for a program that exists. A deployer that is
     // down must not stop an upgrade the wallet is the authority of; a
     // read-only call before the checks is allowed (assignee, 2026-12-19).
+    const wallet = PgWallet.current?.publicKey;
     let payer: PublicKey | undefined;
     if (state.kind === "deployed") {
       try {
         payer = await fetchPayer();
       } catch (e) {
-        const wallet = PgWallet.current?.publicKey;
         const isOwnAuthority =
           wallet !== undefined && state.authority?.equals(wallet) === true;
         if (!isOwnAuthority) throw e;
@@ -103,6 +103,7 @@ const resolveDeployPathWith =
       isSignedIn: Boolean(PgSession.get()),
       state,
       payer,
+      wallet,
       pick: command ?? pickOf(),
     });
     if (answer.kind === "refused") throw new TerminalLineError(answer.sentence);

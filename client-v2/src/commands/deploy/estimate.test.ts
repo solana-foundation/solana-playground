@@ -19,7 +19,8 @@ vi.mock("../../utils", () => ({
   },
 }));
 
-const fees = (writes: number) => (writes + 3) * 5000;
+/** One fee per write, one to create the buffer and one for the deploy or the upgrade */
+const fees = (writes: number) => (writes + 2) * 5000;
 
 beforeEach(() => {
   vi.clearAllMocks();

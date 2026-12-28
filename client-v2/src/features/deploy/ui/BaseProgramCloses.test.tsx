@@ -42,6 +42,26 @@ describe("A Kora program shows when it closes", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("says why on keyboard focus", async () => {
+    draw(false);
+    await userEvent.tab();
+    expect(document.activeElement?.id).toBe("flow-program-closes");
+    expect(
+      (await screen.findAllByText("Closes after 7 days with no transactions."))
+        .length
+    ).toBeGreaterThan(0);
+  });
+
+  it("marks the warning with an icon that has a name, not by colour alone", () => {
+    draw(true);
+    expect(screen.getByRole("img", { name: "Closes soon" })).toBeTruthy();
+  });
+
+  it("has no warning icon before that", () => {
+    draw(false);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   it("reads as a warning from 2 days before", () => {
     draw(true);
     expect(

@@ -24,6 +24,8 @@ export interface DeployPathInput {
    * authority of
    */
   payer: PublicKey | undefined;
+  /** The current wallet, which a refusal names when it is the authority; `undefined` for none */
+  wallet: PublicKey | undefined;
   /** The stage's pick for this project, `undefined` when it made none */
   pick: DeployPath | undefined;
 }
@@ -36,8 +38,33 @@ export type DeployPathAnswer =
 export const KORA_AUTHORITY_SENTENCE =
   "This program's upgrade authority is the Kora paymaster, so it upgrades through Kora. To pay with your own SOL, deploy it as a new program.";
 
-export const OWN_AUTHORITY_SENTENCE =
-  "This program's upgrade authority is your wallet, so it upgrades with your own SOL.";
+/**
+ * Who may upgrade an existing program: the Kora paymaster, the user's wallet,
+ * another address, or `none` for an immutable program
+ */
+export type AuthorityHolder = "paymaster" | "wallet" | "other" | "none";
+
+/** Who holds `authority`, given the paymaster's address and the wallet's, each `undefined` while unknown */
+export const getAuthorityHolderFor =
+  (known: { payer: PublicKey | undefined; wallet: PublicKey | undefined }) =>
+  (authority: PublicKey | undefined): AuthorityHolder => {
+    if (!authority) return "none";
+    if (known.payer && authority.equals(known.payer)) return "paymaster";
+    if (known.wallet && authority.equals(known.wallet)) return "wallet";
+    return "other";
+  };
+
+/** Why Kora cannot upgrade a program the paymaster is not the authority of */
+export const NOT_KORA_SENTENCES: Record<
+  Exclude<AuthorityHolder, "paymaster">,
+  string
+> = {
+  wallet:
+    "This program's upgrade authority is your wallet, so it upgrades with your own SOL.",
+  other:
+    "This program's upgrade authority is neither the Kora paymaster nor your wallet, so you cannot upgrade it. Create a new program id to deploy.",
+  none: "This program has no upgrade authority, so nobody can upgrade it. Create a new program id to deploy.",
+};
 
 export const CLOSED_PROGRAM_SENTENCE =
   "This program was closed, and its id cannot be used again. Create a new program id to deploy.";
@@ -69,16 +96,14 @@ export const deployPathFor = (input: DeployPathInput): DeployPathAnswer => {
 
   if (state.kind === "deployed") {
     // An unknown payer comes only with the wallet as the authority (`resolveDeployPath`)
-    const isKora =
-      input.payer !== undefined &&
-      state.authority?.equals(input.payer) === true;
-    if (isKora) {
+    const holder = getAuthorityHolderFor(input)(state.authority);
+    if (holder === "paymaster") {
       return input.pick === "own_sol"
         ? refuses(KORA_AUTHORITY_SENTENCE)
         : takes("kora");
     }
     return input.pick === "kora"
-      ? refuses(OWN_AUTHORITY_SENTENCE)
+      ? refuses(NOT_KORA_SENTENCES[holder])
       : takes("own_sol");
   }
 
@@ -132,6 +157,7 @@ if (import.meta.vitest) {
     isSignedIn: true,
     state,
     payer: PAYER,
+    wallet: WALLET,
     pick: undefined,
   });
 
@@ -141,6 +167,7 @@ if (import.meta.vitest) {
     isSignedIn: input.isSignedIn,
     state: input.state,
     payer: input.payer,
+    wallet: input.wallet,
     pick,
   });
 
@@ -155,6 +182,7 @@ if (import.meta.vitest) {
             isSignedIn: true,
             state: input.state,
             payer: PAYER,
+            wallet: WALLET,
             pick: "kora",
           })
         ).toEqual({ kind: "path", path: "own_sol" });
@@ -168,6 +196,7 @@ if (import.meta.vitest) {
             isSignedIn: true,
             state: authoredBy(PAYER),
             payer: PAYER,
+            wallet: WALLET,
             pick: undefined,
           })
         ).toEqual({ kind: "path", path: "own_sol" });
@@ -181,6 +210,7 @@ if (import.meta.vitest) {
             isSignedIn: true,
             state: closed,
             payer: PAYER,
+            wallet: WALLET,
             pick: undefined,
           })
         ).toEqual({ kind: "path", path: "own_sol" });
@@ -211,6 +241,7 @@ if (import.meta.vitest) {
           isSignedIn: false,
           state: absent,
           payer: PAYER,
+          wallet: WALLET,
           pick,
         });
 
@@ -244,6 +275,7 @@ if (import.meta.vitest) {
                 isSignedIn: true,
                 state: absent,
                 payer: PAYER,
+                wallet: WALLET,
                 pick,
               })
             ).toEqual({ kind: "path", path: "own_sol" });
@@ -274,6 +306,7 @@ if (import.meta.vitest) {
                 isSignedIn: false,
                 state: input.state,
                 payer: PAYER,
+                wallet: WALLET,
                 pick,
               })
             ).toEqual({ kind: "path", path: "kora" });
@@ -289,6 +322,29 @@ if (import.meta.vitest) {
             kind: "refused",
             sentence:
               "This program's upgrade authority is your wallet, so it upgrades with your own SOL.",
+          });
+        });
+
+        it("does not call another holder's program the wallet's", () => {
+          const OTHER = new PublicKey(
+            "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR"
+          );
+          expect(
+            deployPathFor(picked(baseInput(authoredBy(OTHER)), "kora"))
+          ).toEqual({
+            kind: "refused",
+            sentence:
+              "This program's upgrade authority is neither the Kora paymaster nor your wallet, so you cannot upgrade it. Create a new program id to deploy.",
+          });
+        });
+
+        it("says an immutable program cannot be upgraded", () => {
+          expect(
+            deployPathFor(picked(baseInput(authoredBy(undefined)), "kora"))
+          ).toEqual({
+            kind: "refused",
+            sentence:
+              "This program has no upgrade authority, so nobody can upgrade it. Create a new program id to deploy.",
           });
         });
 

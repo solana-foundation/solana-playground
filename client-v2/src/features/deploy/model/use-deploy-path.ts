@@ -2,7 +2,7 @@ import type { PublicKey } from "@solana/web3.js";
 import { useEffect, useReducer, useState } from "react";
 
 import { isDevnet } from "@/entities/cluster";
-import { useProgramInfo } from "@/hooks";
+import { useProgramInfo, useWallet } from "@/hooks";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { PgConnection, PgExplorer } from "@/utils";
 
@@ -32,6 +32,7 @@ export const useDeployPath = (
   isSignedIn: boolean
 ): DeployPathView | undefined => {
   const programInfo = useProgramInfo();
+  const wallet = useWallet();
   const [, render] = useReducer((n: number) => n + 1, 0);
   useEffect(() => deployPathPicks.onDidChange(render).dispose, []);
 
@@ -87,6 +88,7 @@ export const useDeployPath = (
     isSignedIn,
     state,
     payer,
+    wallet: wallet?.publicKey,
     pick: deployPathPicks.get(PgExplorer.currentWorkspaceName ?? ""),
   });
 };

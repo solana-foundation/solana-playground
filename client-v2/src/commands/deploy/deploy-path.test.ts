@@ -309,6 +309,7 @@ describe("A new devnet program defaults to the Kora path", () => {
           isSignedIn: true,
           state: { kind: "absent" },
           payer: PAYER,
+          wallet: wallet.publicKey,
           pick: undefined,
         })
       ).toBeUndefined();
@@ -406,6 +407,23 @@ describe("An upgrade keeps the path of the first deploy", () => {
       env.onChain = { deployed: true, upgradable: true, authority: PAYER };
 
       expect(await runTerminal(["deploy", "--own-sol"])).toBe(KORA_AUTHORITY);
+      expect(env.koraRuns).toBe(0);
+    });
+  });
+
+  describe("client-v2-kora-deploy: Kora flag on someone else's program", () => {
+    it("refuses --kora for another holder's program without naming the wallet", async () => {
+      (env.chain as unknown as ReturnType<typeof fakeChainFor>).seedDeployed({
+        program: programKeypair.publicKey,
+        authority: Keypair.generate().publicKey,
+        owner: undefined,
+        payer: PAYER,
+        programDataLen: 1000,
+      });
+
+      expect(await runTerminal(["deploy", "--kora"])).toBe(
+        "This program's upgrade authority is neither the Kora paymaster nor your wallet, so you cannot upgrade it. Create a new program id to deploy."
+      );
       expect(env.koraRuns).toBe(0);
     });
   });

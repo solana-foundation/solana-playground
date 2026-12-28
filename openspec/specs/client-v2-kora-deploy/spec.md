@@ -42,7 +42,7 @@ With the flag on and the cluster devnet, a deploy of a program with no account o
 
 ### Requirement: An upgrade keeps the path of the first deploy
 
-For a program that exists on devnet, the path SHALL follow its upgrade authority: the deployer's payer address (from `getPayerSigner`) means the Kora path, any other authority means the own-SOL path. A pick or a flag for the other path SHALL be refused before any transaction with a sentence naming the authority.
+For a program that exists on devnet, the path SHALL follow its upgrade authority: the deployer's payer address (from `getPayerSigner`) means the Kora path, any other authority means the own-SOL path. A pick or a flag for the other path SHALL be refused before any transaction with a sentence saying who holds the authority: the paymaster, the user's wallet, neither, or nobody for an immutable program.
 
 #### Scenario: Upgrade of a Kora program
 
@@ -53,6 +53,11 @@ For a program that exists on devnet, the path SHALL follow its upgrade authority
 
 - **WHEN** the program's upgrade authority is the user's wallet and the user runs `deploy --kora`
 - **THEN** the terminal prints "This program's upgrade authority is your wallet, so it upgrades with your own SOL." and nothing is sent
+
+#### Scenario: Kora flag on someone else's program
+
+- **WHEN** the program's upgrade authority is neither the deployer's payer nor the user's wallet, and the user runs `deploy --kora`
+- **THEN** the terminal prints "This program's upgrade authority is neither the Kora paymaster nor your wallet, so you cannot upgrade it. Create a new program id to deploy." and nothing is sent
 
 ### Requirement: The Kora path runs on devnet only
 
@@ -281,7 +286,7 @@ With the flag on and the cluster devnet, a deploy whose program id holds an acco
 
 ### Requirement: A Kora program shows when it closes
 
-For a program on devnet whose upgrade authority is the deployer's payer, the Flow's stage bar SHALL show "Closes {date}" (`id="flow-program-closes"`), with a tooltip "Closes after 7 days with no transactions." The date SHALL be the time of the program's latest transaction plus 7 days, read again after each deploy from the stage and each transaction the Interact stage sends.
+For a program on devnet whose upgrade authority is the deployer's payer, the Flow's stage bar SHALL show "Closes {date}" (`id="flow-program-closes"`), with a tooltip "Closes after 7 days with no transactions." that opens on hover and on keyboard focus. The date SHALL be the time of the program's latest transaction plus 7 days, read again after each deploy from the stage and each transaction the Interact stage sends.
 
 #### Scenario: Header after a deploy (manual)
 
@@ -295,7 +300,7 @@ For a program on devnet whose upgrade authority is the deployer's payer, the Flo
 
 ### Requirement: The stage warns before a Kora program closes
 
-From 2 days before the closing date, the stage bar's label SHALL read as a warning and the Deploy stage SHALL show a callout: "This program closes on {date}. After that, deploying gets a new program id. Send it a transaction to keep it."
+From 2 days before the closing date, the stage bar's label SHALL carry a warning icon named "Closes soon", so colour is not the only mark, and the Deploy stage SHALL show a callout: "This program closes on {date}. After that, deploying gets a new program id. Send it a transaction to keep it."
 
 #### Scenario: Two days left
 

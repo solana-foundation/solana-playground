@@ -123,7 +123,7 @@ describe("The deploy action is plain on the Kora path", () => {
       deployPath: {
         path: "kora",
         redeploy: true,
-        locked: "own_sol",
+        locked: { path: "own_sol", holder: "paymaster" },
         isSignedIn: true,
       },
       onPickPath: vi.fn(),

@@ -21,7 +21,8 @@ import { READ_LIMIT_MS, withinFor, withinOrStopFor } from "../bounded";
 import {
   CLOSED_PROGRAM_SENTENCE,
   FOREIGN_ACCOUNT_SENTENCE,
-  OWN_AUTHORITY_SENTENCE,
+  getAuthorityHolderFor,
+  NOT_KORA_SENTENCES,
 } from "../path";
 import { fetchProgramStateWith } from "../program-state";
 import type { BufferState } from "./buffer";
@@ -182,9 +183,11 @@ const fetchTargetWith =
 
     const isUpgrade = state.kind === "deployed";
     if (state.kind === "deployed") {
-      if (!state.authority?.equals(payer)) {
-        throw new Error(OWN_AUTHORITY_SENTENCE);
-      }
+      const holder = getAuthorityHolderFor({
+        payer,
+        wallet: wallet.publicKey,
+      })(state.authority);
+      if (holder !== "paymaster") throw new Error(NOT_KORA_SENTENCES[holder]);
       const owner = await read(fetchRegistryOwnerWith(connection)(program));
       if (!owner?.equals(wallet.publicKey)) throw new Error(NOT_OWNER_SENTENCE);
     }

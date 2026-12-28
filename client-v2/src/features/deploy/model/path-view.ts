@@ -2,9 +2,14 @@
 import { isDevnet } from "@/entities/cluster";
 import type { DeployPath } from "@/entities/deploy-run";
 
-import type { DeployPathInput } from "./path";
-import { deployPathFor, deployPathPicks } from "./path";
+import type { AuthorityHolder, DeployPathInput } from "./path";
+import { deployPathFor, deployPathPicks, getAuthorityHolderFor } from "./path";
 import { deployTelemetry } from "./telemetry";
+
+export interface LockedPath {
+  path: DeployPath;
+  holder: AuthorityHolder;
+}
 
 /**
  * What the Deploy stage draws of the path while the Kora path is offered
@@ -15,8 +20,8 @@ export interface DeployPathView {
   path: DeployPath;
   /** The program is on the cluster, so the menu says "Upgrade" */
   redeploy: boolean;
-  /** The path an existing program's upgrade authority rules out */
-  locked: DeployPath | undefined;
+  /** The path an existing program's upgrade authority rules out, and who holds the authority */
+  locked: LockedPath | undefined;
   isSignedIn: boolean;
 }
 
@@ -37,12 +42,11 @@ export const getDeployPathView = (
   if (state.kind === "deployed" && input.payer === undefined) return undefined;
 
   const redeploy = state.kind === "deployed";
-  const isKora =
-    state.kind === "deployed" &&
-    input.payer !== undefined &&
-    state.authority?.equals(input.payer) === true;
-  let locked: DeployPath | undefined;
-  if (redeploy) locked = isKora ? "own_sol" : "kora";
+  let locked: LockedPath | undefined;
+  if (state.kind === "deployed") {
+    const holder = getAuthorityHolderFor(input)(state.authority);
+    locked = { path: holder === "paymaster" ? "own_sol" : "kora", holder };
+  }
 
   let answer = deployPathFor(input);
   if (answer.kind === "refused") {
@@ -52,6 +56,7 @@ export const getDeployPathView = (
       isSignedIn: input.isSignedIn,
       state: input.state,
       payer: input.payer,
+      wallet: input.wallet,
       pick: undefined,
     });
   }
@@ -82,11 +87,13 @@ if (import.meta.vitest) {
   describe("features/deploy/model/path-view", () => {
     let PAYER: Key;
     let WALLET: Key;
+    let OTHER: Key;
 
     beforeAll(async () => {
       const { PublicKey } = await import("@solana/web3.js");
       PAYER = new PublicKey("4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi");
       WALLET = new PublicKey("GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq");
+      OTHER = new PublicKey("8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR");
     });
 
     const inputFor = (
@@ -98,10 +105,13 @@ if (import.meta.vitest) {
       isSignedIn: true,
       state,
       payer: PAYER,
+      wallet: WALLET,
       pick,
     });
     const absent = { kind: "absent" } as const;
-    const authoredBy = (authority: Key): DeployPathInput["state"] => ({
+    const authoredBy = (
+      authority: Key | undefined
+    ): DeployPathInput["state"] => ({
       kind: "deployed",
       authority,
       programDataLen: 10,
@@ -116,6 +126,7 @@ if (import.meta.vitest) {
           isSignedIn: true,
           state: off.state,
           payer: PAYER,
+          wallet: WALLET,
           pick: undefined,
         })
       ).toBeUndefined();
@@ -126,6 +137,7 @@ if (import.meta.vitest) {
           isSignedIn: true,
           state: off.state,
           payer: PAYER,
+          wallet: WALLET,
           pick: undefined,
         })
       ).toBeUndefined();
@@ -149,6 +161,7 @@ if (import.meta.vitest) {
           isSignedIn: input.isSignedIn,
           state: input.state,
           payer: undefined,
+          wallet: WALLET,
           pick: input.pick,
         })
       ).toBeUndefined();
@@ -168,10 +181,21 @@ if (import.meta.vitest) {
         {
           path: "kora",
           redeploy: true,
-          locked: "own_sol",
+          locked: { path: "own_sol", holder: "paymaster" },
           isSignedIn: true,
         }
       );
+    });
+
+    it("names who holds a program neither the paymaster nor the wallet does", () => {
+      const holders = [OTHER, undefined].map(
+        (authority) =>
+          getDeployPathView(inputFor(authoredBy(authority), undefined))?.locked
+      );
+      expect(holders).toEqual([
+        { path: "kora", holder: "other" },
+        { path: "kora", holder: "none" },
+      ]);
     });
 
     it("locks Kora for a program the wallet holds", () => {
@@ -180,7 +204,7 @@ if (import.meta.vitest) {
       ).toEqual({
         path: "own_sol",
         redeploy: true,
-        locked: "kora",
+        locked: { path: "kora", holder: "wallet" },
         isSignedIn: true,
       });
     });

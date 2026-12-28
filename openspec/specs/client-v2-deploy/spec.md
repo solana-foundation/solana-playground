@@ -477,12 +477,17 @@ While the Kora path is offered (`client-v2-kora-deploy`), the stage's deploy act
 
 ### Requirement: The menu locks the way an upgrade cannot take
 
-For an existing program, the item for the path its upgrade authority rules out SHALL be disabled (`aria-disabled="true"`) and say why: "The Kora paymaster holds this program's upgrade authority. To use your own wallet, deploy it as a new program." or "Your wallet holds this program's upgrade authority, so upgrades use your own SOL."
+For an existing program, the item for the path its upgrade authority rules out SHALL be disabled (`aria-disabled="true"`) and say why: "The Kora paymaster holds this program's upgrade authority. To use your own wallet, deploy it as a new program.", "Your wallet holds this program's upgrade authority, so upgrades use your own SOL.", "Neither the Kora paymaster nor your wallet holds this program's upgrade authority.", or "This program has no upgrade authority, so nobody can upgrade it."
 
 #### Scenario: Redeploy of a Kora program
 
 - **WHEN** the user presses "Change" for a program whose upgrade authority is the paymaster
 - **THEN** "Upgrade with your own wallet" is disabled with the first reason, and "Upgrade free with Kora" is checked
+
+#### Scenario: Program someone else holds
+
+- **WHEN** the user presses "Change" for a program whose upgrade authority is another address, or that has none
+- **THEN** "Upgrade free with Kora" is disabled with the third reason, or with the fourth
 
 ### Requirement: Path events
 
