@@ -89,8 +89,11 @@ export const confirmWith =
     throw new KoraUnconfirmedError(getUnconfirmedSentence(sent.signature));
   };
 
-/** Newest signatures of an address read to find the final transaction, which is the last of its run */
-const HISTORY_LIMIT = 20;
+/** Newest signatures of the buffer read to find the final transaction, which is the last to name it */
+const BUFFER_HISTORY_LIMIT = 20;
+
+/** Signatures of the program read at once, the most an RPC answers: anyone may call the program meanwhile */
+const PROGRAM_HISTORY_LIMIT = 1000;
 
 /**
  * The final transaction's signature when it landed though its answer was
@@ -119,26 +122,43 @@ export const findLostFinalWith =
     const never = new AbortController().signal;
     const bounded = <T>(read: Promise<T>) =>
       withinFor(Math.max(deadline - Date.now(), 0))(read);
-    const fetchLanded = async (address: PublicKey) => {
-      const history = await bounded(
+    /** The transaction without an error in both histories; the program's is read back to the buffer's oldest slot read */
+    const fetchLanded = async () => {
+      const ofBuffer = await bounded(
         connection.getSignaturesForAddress(
-          address,
-          { limit: HISTORY_LIMIT },
+          buffer,
+          { limit: BUFFER_HISTORY_LIMIT },
           "confirmed"
         )
       );
-      return history.filter(({ err }) => !err).map((entry) => entry.signature);
+      const oldestSlot = ofBuffer.at(-1)?.slot;
+      if (oldestSlot === undefined) return undefined;
+      const landed = new Set(
+        ofBuffer.filter(({ err }) => !err).map((entry) => entry.signature)
+      );
+      let before: string | undefined;
+      for (;;) {
+        const page = await bounded(
+          connection.getSignaturesForAddress(
+            program,
+            { limit: PROGRAM_HISTORY_LIMIT, before },
+            "confirmed"
+          )
+        );
+        const found = page.find((entry) => landed.has(entry.signature));
+        if (found) return found.signature;
+        const last = page.at(-1);
+        if (!last || page.length < PROGRAM_HISTORY_LIMIT) return undefined;
+        if (last.slot < oldestSlot) return undefined;
+        before = last.signature;
+      }
     };
     while (Date.now() < deadline) {
       try {
         // The height first: a buffer still held after it passed the expiry
         // can no longer be taken
         const height = await bounded(connection.getBlockHeight());
-        const [ofProgram, ofBuffer] = await Promise.all([
-          fetchLanded(program),
-          fetchLanded(buffer),
-        ]);
-        const landed = ofProgram.find((entry) => ofBuffer.includes(entry));
+        const landed = await fetchLanded();
         if (landed) return landed;
         if (height > lastValidBlockHeight) {
           const held = await bounded(
@@ -158,7 +178,7 @@ export const findLostFinalWith =
   };
 
 if (import.meta.vitest) {
-  const { describe, it, expect } = import.meta.vitest;
+  const { describe, it, expect, beforeAll } = import.meta.vitest;
 
   describe("features/deploy/model/kora/confirm", () => {
     it("takes a transaction that lands between the status and the height for confirmed", async () => {
@@ -176,6 +196,85 @@ if (import.meta.vitest) {
       expect(await confirm({ signature: "sig", lastValidBlockHeight: 9 })).toBe(
         "confirmed"
       );
+    });
+
+    describe("findLostFinalWith", () => {
+      interface Entry {
+        signature: string;
+        slot: number;
+        err: undefined;
+      }
+      let KoraRefused: typeof KoraRefusedError;
+      let program: PublicKey;
+      let buffer: PublicKey;
+      beforeAll(async () => {
+        ({ KoraRefusedError: KoraRefused } = await import("./transport"));
+        const web3 = await import("@solana/web3.js");
+        program = new web3.PublicKey(new Uint8Array(32).fill(1));
+        buffer = new web3.PublicKey(new Uint8Array(32).fill(2));
+      });
+
+      const entryAt = (slot: number, signature: string): Entry => ({
+        signature,
+        slot,
+        err: undefined,
+      });
+      const callsAt = (slot: number, count: number) =>
+        Array.from({ length: count }, (_, i) => entryAt(slot, `call-${i}`));
+
+      /** The search over these histories, newest first, and how often it read the program's */
+      const searchOver = (histories: { program: Entry[]; buffer: Entry[] }) => {
+        const lost = new KoraRefused("unreachable", {
+          message: "no answer",
+          cause: undefined,
+        });
+        let programReads = 0;
+        const run = findLostFinalWith({
+          connection: {
+            getBlockHeight: async () => 10,
+            getSignaturesForAddress: (async (
+              address: PublicKey,
+              // eslint-disable-next-line layers/curry-order -- the shape of web3's `getSignaturesForAddress`
+              options: { limit: number; before?: string }
+            ) => {
+              const isProgram = address.equals(program);
+              if (isProgram) programReads += 1;
+              const all = isProgram ? histories.program : histories.buffer;
+              const from =
+                all.findIndex((e) => e.signature === options.before) + 1;
+              return all.slice(from, from + options.limit);
+            }) as unknown as Connection["getSignaturesForAddress"],
+          },
+          bufferConnection: {
+            getAccountInfo:
+              (async () => ({})) as unknown as Connection["getAccountInfo"],
+          },
+        })({ program, buffer, lastValidBlockHeight: 9, lost });
+        return { run, lost, getProgramReads: () => programReads };
+      };
+
+      it.each([20, 1000])(
+        "finds the upgrade under %i later calls of the program",
+        async (count) => {
+          const final = entryAt(5, "final");
+          const { run } = searchOver({
+            program: callsAt(6, count).concat(final),
+            buffer: [final, entryAt(4, "write")],
+          });
+
+          expect(await run).toBe("final");
+        }
+      );
+
+      it("reads no page of the program older than the buffer", async () => {
+        const { run, lost, getProgramReads } = searchOver({
+          program: callsAt(3, 3000),
+          buffer: [entryAt(4, "write")],
+        });
+
+        await expect(run).rejects.toBe(lost);
+        expect(getProgramReads()).toBe(1);
+      });
     });
   });
 }

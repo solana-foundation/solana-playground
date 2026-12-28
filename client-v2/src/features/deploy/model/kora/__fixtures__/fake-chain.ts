@@ -249,6 +249,7 @@ export const fakeChainFor = (endpoint: string) => {
         .slice(0, options?.limit)
         .map(({ signature, err }) => ({
           signature,
+          slot: history.findIndex((entry) => entry.signature === signature),
           err,
         }))) as unknown as KoraConnection["getSignaturesForAddress"],
   };

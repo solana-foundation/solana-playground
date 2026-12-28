@@ -38,7 +38,9 @@ const mocks = vi.hoisted(() => ({
 
 // The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
 vi.mock("../../../../utils", () => ({
-  PgBlockExplorer: {},
+  PgBlockExplorer: {
+    current: { getAddressUrl: (id: string) => `https://explorer.test/${id}` },
+  },
   PgCommand: { deploy: { execute: mocks.execute } },
   PgConnection: {
     get cluster() {
@@ -51,7 +53,7 @@ vi.mock("../../../../utils", () => ({
       return mocks.deployState;
     },
   },
-  PgProgramInfo: {},
+  PgProgramInfo: { getPkStr: () => "ProgramId" },
   PgWallet: {
     get current() {
       return mocks.wallet;
@@ -224,9 +226,10 @@ describe("realBridge.deploy", () => {
     mocks.defaultPath = { path: "own_sol" };
     mocks.execute.mockResolvedValue({ signature: "sig" });
 
-    // The program id read after the run is not the case's concern
-    await realBridge.deploy("kora").catch(() => {});
-
+    expect(await realBridge.deploy("kora")).toEqual({
+      programId: "ProgramId",
+      explorerUrl: "https://explorer.test/ProgramId",
+    });
     expect(mocks.execute).toHaveBeenCalledWith("--kora");
   });
 
