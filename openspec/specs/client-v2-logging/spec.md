@@ -321,6 +321,33 @@ reason. A `TimeoutError` anywhere else, such as the session read, any other
   without `report`, and telemetry records `sync_request_dropped` with `op`
   `push` and `cause` `timeout`
 
+### Requirement: A sync route's 401 is warned of, not reported
+
+A 401 answered to a project or conversation sync request (list, fetch, push,
+delete, pull) SHALL be logged at `warn` without `report` by persistence
+diagnostics: most often the session ended, and the account row says so. When a
+route answers 401 three times in a row to a user whom each following session
+read still finds, the auth slice SHALL report it once, naming the route: sync
+has stopped and nothing on screen says why. A session read that failed SHALL
+NOT count, and one route's 401s that share a session read count once. A change
+of user, or an answer that shows the route accepts the user (any but a 401, 403,
+429 or 5xx), SHALL start the count again. Any other refused status SHALL still
+be reported unless another requirement or the caller handles it. The thread reads an account deletion waits on SHALL report
+a 401 too: it keeps a conversation on the device.
+
+#### Scenario: The project list answers 401
+
+- **WHEN** `GET /api/projects` answers 401 to a tab that still holds a user
+- **THEN** the logger records a `warn` entry naming `list projects: HTTP 401`
+  without `report`, and the session is read again
+
+#### Scenario: A route keeps refusing a signed-in user
+
+- **WHEN** `/api/projects` answers 401 to three requests, and the session read
+  after each finds the user signed in
+- **THEN** the logger records one entry with `report` whose context names
+  `/api/projects`, and later refusals in a row add none
+
 ### Requirement: Code in the layers logs through the logger
 
 Code under `src/{features,shared,entities,widgets}/` and `api/` SHALL NOT
