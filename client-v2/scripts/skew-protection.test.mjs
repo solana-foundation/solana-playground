@@ -60,7 +60,6 @@ const configFor = (dir) => ({
     chunkFilename: "static/js/[name].[contenthash:8].chunk.js",
     assetModuleFilename: "static/media/[name].[hash][ext]",
   },
-  cache: { type: "memory" },
   experiments: { asyncWebAssembly: true },
   module: {
     rules: [
@@ -93,8 +92,8 @@ describe("pinLazyFiles", () => {
   let dir;
 
   /** Builds the app pinned with `query`; the emitted files' paths, and their text by kind */
-  const build = async (query) => {
-    const config = configFor(dir);
+  const build = async (cache, query) => {
+    const config = { ...configFor(dir), cache };
     pinLazyFiles(query, config);
     fs.rmSync(config.output.path, { recursive: true, force: true });
     await run(config);
@@ -120,7 +119,7 @@ describe("pinLazyFiles", () => {
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it("requests every lazy file from the deployment that built it", async () => {
-    const { files, js, css } = await build(QUERY);
+    const { files, js, css } = await build(false, QUERY);
     // The JS chunk and the worker share one name template in the runtime
     assert.ok(js.includes(`.chunk.js${QUERY}`), "a JS chunk");
     assert.ok(js.includes(`.chunk.css${QUERY}`), "a CSS chunk");
@@ -140,8 +139,21 @@ describe("pinLazyFiles", () => {
     }
   });
 
+  it("keeps no id of the deployment that filled the cache", async () => {
+    // As CRA's: a version of its own, in a folder Vercel restores
+    const cache = () => ({
+      type: "filesystem",
+      version: "env",
+      cacheDirectory: path.join(dir, "cache"),
+    });
+    await build(cache(), "?dpl=dpl_old");
+    const { js, css } = await build(cache(), QUERY);
+    assert.match(css, /\.ttf\?dpl=dpl_7Gw5/);
+    assert.doesNotMatch(js + css, /dpl_old/);
+  });
+
   it("adds no query to a build without a deployment", async () => {
-    const { js, css } = await build("");
+    const { js, css } = await build(false, "");
     assert.ok(js.includes(".chunk.js"));
     assert.doesNotMatch(js + css, /dpl=/);
   });
