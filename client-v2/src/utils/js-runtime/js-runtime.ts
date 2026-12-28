@@ -14,9 +14,13 @@ import type { SandboxWallet, ToSandbox } from "./protocol";
 import { relayRpcWith, sendEncodedOnPage } from "./rpc-relay";
 import {
   connectWith,
+  HANDSHAKE_GRACE_MS,
+  isSlowNetwork,
   LOAD_TIMEOUT_MS,
   RELOADED_ERROR,
   SANDBOX_URL,
+  SLOW_LOAD_MS,
+  SLOW_LOAD_NOTICE,
   watchReloadsOf,
 } from "./sandbox-frame";
 
@@ -216,9 +220,12 @@ export class PgJsRuntime {
     // Watched before the frame is pointed at the sandbox, so the sandbox's
     // own `load` is the first one counted
     const reloads = watchReloadsOf(frame);
-    const connected = connectWith(window)(LOAD_TIMEOUT_MS)(
-      () => frame.contentWindow
-    );
+    const connected = connectWith(window)(SLOW_LOAD_MS)(LOAD_TIMEOUT_MS)(
+      HANDSHAKE_GRACE_MS
+    )(() => PgTerminal.println(PgTerminal.info(SLOW_LOAD_NOTICE)))({
+      window: () => frame.contentWindow,
+      element: frame,
+    });
     frame.src = SANDBOX_URL;
     // Attached only now, with its `src` set: a frame attached without one
     // loads `about:blank` first, which would count as a reload
@@ -228,7 +235,10 @@ export class PgJsRuntime {
       return { port, reloaded: reloads.reloaded, stopWatching: reloads.stop };
     } catch (error) {
       reloads.stop();
-      log.error(error, { report: true });
+      // A slow network is the user's to retry, and too common to page anyone
+      // as an error; a runtime that arrived and did not start is ours
+      if (isSlowNetwork(error)) log.warn(error, { report: true });
+      else log.error(error, { report: true });
       throw error;
     }
   }

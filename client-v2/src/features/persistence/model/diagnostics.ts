@@ -8,7 +8,7 @@
  *
  * So failures are recorded here and reported through the logger at `error`,
  * which reaches the console and error tracking in production too: this fires
- * when data the user created failed to be stored, retrieved or synced. Two
+ * when data the user created failed to be stored, retrieved or synced. Three
  * kinds of failure are recorded and warned of, never reported:
  *
  * - a request that did not come back (`transportCause`): its connection
@@ -19,6 +19,9 @@
  * - the browser's storage not opening in time (`isOpenTimeout`): a slow
  *   device or a stalled WebKit, not a defect (SOLANA-PLAYGROUND-2T); the store
  *   keeps that open for its next request (`limitOpenWith`).
+ * - a sync route's 401 (`reportRefused`): most often the session ended, which
+ *   the account row says (SOLANA-PLAYGROUND-4G, SOLANA-PLAYGROUND-51). Not the
+ *   thread reads an account deletion waits on: those are reported.
  *
  * An `AbortError` is still reported: here it is as likely an aborted IndexedDB
  * write as a request the browser let go. A sync request whose time limit fired
@@ -79,9 +82,13 @@ export const transportCause = (
   return undefined;
 };
 
-export const report = (what: string, error: unknown) => {
+const record = (what: string, error: unknown) => {
   failures.push({ what, error, at: new Date().toISOString() });
   if (failures.length > MAX) failures.shift();
+};
+
+export const report = (what: string, error: unknown) => {
+  record(what, error);
   const context = { what: `${what} failed` };
   // A slow or dropped connection: the next push, pull or reconcile asks
   // again, and the editor retries its own upload on a timer. Each reached
@@ -114,6 +121,33 @@ export const report = (what: string, error: unknown) => {
   const reported =
     error === null || error === undefined ? new Error(what) : error;
   log.error(reported, { report: true, context });
+};
+
+/**
+ * `report` for a sync route's non-2xx answer; `said` is the server's own words,
+ * when it sent any.
+ *
+ * A 401 is recorded and warned of only. `PgSession.fetchAuthed` has the session
+ * read again outside a sign-out or a deletion: if that finds nobody, the account
+ * row says so and sync stops, and if it keeps finding the user, that is
+ * reported there. The server also answers 401 when its own session lookup
+ * fails, and reports that itself (`readSession` in `auth.mjs`).
+ */
+export const reportRefused = (
+  what: string,
+  { status, said }: { status: number; said?: string }
+) => {
+  const refusal = `${what}: HTTP ${status}${said ? ` (${said})` : ""}`;
+  if (status !== 401) {
+    // eslint-disable-next-line unicorn/no-null -- `report` records `null` for a failure with no exception
+    report(refusal, null);
+    return;
+  }
+  // eslint-disable-next-line unicorn/no-null -- as above
+  record(refusal, null);
+  log.warn(`${refusal}, so the session may have ended`, {
+    context: { what: `${what} failed`, status },
+  });
 };
 
 /** Shared with entities that read the same filesystem (`useTutorialProgress`) */
@@ -291,6 +325,34 @@ if (import.meta.vitest) {
         }),
       ]);
       expect(logged.entries.some((e) => e.report)).toBe(false);
+    });
+
+    // A signed-out request: `PgSession.fetchAuthed` has the session re-read and
+    // the account row says it ended (SOLANA-PLAYGROUND-4G, -51, -55)
+    it("records, but does not report, a 401", () => {
+      reportRefused("list projects", { status: 401 });
+
+      expect(getLastFailure()?.what).toBe("list projects: HTTP 401");
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          ns: "persistence:diagnostics",
+          level: "warn",
+          context: { what: "list projects failed", status: 401 },
+        }),
+      ]);
+      expect(logged.entries.some((e) => e.report)).toBe(false);
+      expect(events.events).toEqual([]);
+    });
+
+    it.each([400, 403, 500])("still reports a %i", (status) => {
+      reportRefused("list projects", { status, said: "no such column" });
+
+      expect(logged.entries).toEqual([
+        expect.objectContaining({ level: "error", report: true }),
+      ]);
+      expect(logged.entries[0].error?.message).toBe(
+        `list projects: HTTP ${status} (no such column)`
+      );
     });
 
     it("counts an operation it does not list as other", () => {
