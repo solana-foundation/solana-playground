@@ -1,6 +1,8 @@
 /**
  * The messages the page and the project-code sandbox (`runtime.html`) send
- * each other. Both halves import this module, so they cannot drift.
+ * each other. The page and the sandbox's bundle import this module, so they
+ * cannot drift; `runtime.html`'s inline reporter cannot import it, and a test
+ * in `sandbox-frame.ts` keeps its literals in step.
  *
  * The page opens the conversation: the sandbox posts `ready` on `window`, the
  * page answers with a `MessagePort`, and from then on both sides talk only on
@@ -103,6 +105,50 @@ export const isHandshake = (data: unknown): boolean =>
   typeof data === "object" &&
   data !== null &&
   (data as { type?: unknown }).type === HANDSHAKE.type;
+
+/**
+ * The type of the window message `runtime.html`'s inline reporter posts when
+ * the sandbox fails before its handshake. The reporter is plain HTML and
+ * cannot import this module; a test in `sandbox-frame.ts` keeps the two in
+ * step.
+ */
+export const STARTUP_FAILED = "startup-failed";
+
+/**
+ * The type of the window message `runtime.html`'s inline reporter posts as
+ * soon as the page parses. A frame that loads without it loaded something
+ * else, such as the browser's offline page, so its silence is the network's,
+ * not the runtime's
+ */
+export const RUNTIME_PAGE = "runtime-page";
+
+/** Whether a window message says the sandbox's page itself arrived */
+export const isRuntimePage = (data: unknown): boolean =>
+  typeof data === "object" &&
+  data !== null &&
+  (data as { type?: unknown }).type === RUNTIME_PAGE;
+
+/**
+ * Why the sandbox failed before its handshake: `load` when one of its
+ * scripts did not download (`message` is its path), `error` when its code
+ * threw (`message` is the error's, with the path, line and column)
+ */
+export interface StartupFailure {
+  type: typeof STARTUP_FAILED;
+  kind: "load" | "error";
+  message: string;
+}
+
+/** Whether a window message is the sandbox's startup failure */
+export const isStartupFailure = (data: unknown): data is StartupFailure => {
+  if (typeof data !== "object" || data === null) return false;
+  const { type, kind, message } = data as Record<string, unknown>;
+  return (
+    type === STARTUP_FAILED &&
+    (kind === "load" || kind === "error") &&
+    typeof message === "string"
+  );
+};
 
 /**
  * Whether a type can carry bytes anywhere in it: a typed array, a buffer, or

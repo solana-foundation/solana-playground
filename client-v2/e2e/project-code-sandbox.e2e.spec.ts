@@ -410,6 +410,63 @@ test.describe("project-code-sandbox", () => {
     await expect(terminalRows(page)).not.toContainText("already running");
   });
 
+  test("project-code-sandbox: A runtime script that does not download fails the run at once", async ({
+    context,
+    page,
+  }) => {
+    await seedSandboxProject(context, page);
+    await context.route("**/static/js/sandbox*.js", (route) => route.abort());
+
+    // Before any slow-load notice: the frame's reporter says which script
+    await runFor(page)(
+      "run",
+      /The runtime could not download \/static\/js\/sandbox/
+    );
+    await expect(terminalRows(page)).not.toContainText(
+      "Still loading the runtime"
+    );
+  });
+
+  test("project-code-sandbox: A runtime slow to load is waited for, with a notice", async ({
+    context,
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await seedSandboxProject(context, page);
+    await context.route("**/static/js/sandbox*.js", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 17_000));
+      await route.continue();
+    });
+
+    await runFor(page)("run", /Still loading the runtime/);
+    await expect(terminalRows(page)).toContainText(
+      /My balance: [\d.]+ SOL/,
+      LONG
+    );
+  });
+
+  test("project-code-sandbox: A runtime that loaded and did not start fails the run", async ({
+    context,
+    page,
+  }) => {
+    await seedSandboxProject(context, page);
+    await context.route("**/static/js/sandbox*.js", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        headers: {
+          "Cross-Origin-Resource-Policy": "cross-origin",
+          "Access-Control-Allow-Origin": "*",
+        },
+        body: 'throw new Error("boom");',
+      })
+    );
+
+    await runFor(page)("run", /The runtime did not start: .*boom/);
+    await expect(terminalRows(page)).not.toContainText(
+      "Still loading the runtime"
+    );
+  });
+
   test("project-code-sandbox: The runtime is served sandboxed, for the app's frames only", async ({
     page,
   }) => {
