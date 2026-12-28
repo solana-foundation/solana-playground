@@ -2006,6 +2006,7 @@ if (import.meta.vitest) {
         ["pull", () => PgChatSync.fetchThread(threadId)],
         ["push", () => PgChatSync.push(threadId)],
         ["threads of", () => PgChatSync.adoptAccountThread("w1")],
+        ["threads of the account", () => PgChatSync.adoptAccountThreads()],
       ];
       it.each(requests)(
         "ends the session on a 401 to %s, and reports nothing",
