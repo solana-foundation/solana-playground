@@ -583,6 +583,10 @@ describe("conversations", { skip: !DB && "DATABASE_URL not set" }, () => {
 
         assert.ok((await push) instanceof ThreadCleared);
       } finally {
+        // A failure before the commit would hand the pool a connection still
+        // holding the row, and block the push and every later test on it.
+        // After the commit this only warns.
+        await held.query("rollback");
         held.release();
       }
       assert.equal(await count(1), 0);
