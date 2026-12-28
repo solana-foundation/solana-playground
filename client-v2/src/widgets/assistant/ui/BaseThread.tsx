@@ -26,11 +26,9 @@ import {
   useMessageScroller,
 } from "@/shared/ui/message-scroller";
 
+import { THREAD_REPLACED } from "../../../views/sidebar/assistant/model/thread-replaced";
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
-import {
-  THREAD_NOT_SAVED,
-  THREAD_REPLACED,
-} from "../../../views/sidebar/assistant/store";
+import { THREAD_NOT_SAVED } from "../../../views/sidebar/assistant/store";
 import type { SignInOffer } from "../model/sign-in-offer";
 import type { ApprovalAnswer } from "./BaseApprovalCard";
 import type { ReplyActions } from "./BaseThreadItem";

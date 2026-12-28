@@ -112,25 +112,26 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
 
   // Asked again after every wait: `forget` waits on the sync lock, and the
   // user may meanwhile have switched project, away or back, or account
-  const sameAccount = () => PgSession.get()?.id === account;
-  const here = () => PgExplorer.currentWorkspaceId === workspaceId;
+  const isSameAccount = () => PgSession.get()?.id === account;
+  const isCurrentWorkspace = () =>
+    PgExplorer.currentWorkspaceId === workspaceId;
   /** Named when this project opens next; never for another account's */
   const leavePending = () => {
-    if (forgotten && sameAccount()) replaced.add(workspaceId);
+    if (forgotten && isSameAccount()) replaced.add(workspaceId);
     return forgotten;
   };
 
   // The explorer sets the workspace before it announces the switch, so the
   // panel may still hold the last project's thread here: left for the open
   // that announcement brings
-  if (!here()) return leavePending();
+  if (!isCurrentWorkspace()) return leavePending();
   // Came back during the waits, and the open read the index before `forget`
   const onDead = PgAssistant.threadId === threadId;
   if (!showing && !onDead) return leavePending();
   if (onDead) {
     PgAssistant.closeThread();
     await PgAssistant.whenPersisted();
-    if (!here()) return leavePending();
+    if (!isCurrentWorkspace()) return leavePending();
   }
 
   // Named before the reopen, so the notice is up while the account's copy
@@ -138,7 +139,7 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
   // no longer this account's conversation to explain. Raised even if the
   // reopen or the adoption fails: the account deleted the conversation
   // either way, and the notice says why it is gone from the panel.
-  if (forgotten && sameAccount()) {
+  if (forgotten && isSameAccount()) {
     // Also pending until the reopen ends with the notice up: a switch during
     // it closes the thread, and with it the notice
     replaced.add(workspaceId);
@@ -154,7 +155,7 @@ const replaceDeleted = async (threadId: string): Promise<boolean> => {
     // down, so it waits for this project's next open instead. Reopened
     // whatever the account: the dead thread is closed, and nothing else
     // reopens one after a session that merely expired.
-    if (!here()) return leavePending();
+    if (!isCurrentWorkspace()) return leavePending();
     await openThread(workspaceId, next);
   } catch (e) {
     report(`reopen ${workspaceId} after its thread was deleted`, e);

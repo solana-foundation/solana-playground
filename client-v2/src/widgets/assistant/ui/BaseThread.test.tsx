@@ -2,11 +2,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { THREAD_REPLACED } from "../../../views/sidebar/assistant/model/thread-replaced";
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
-import {
-  THREAD_NOT_SAVED,
-  THREAD_REPLACED,
-} from "../../../views/sidebar/assistant/store";
+import { THREAD_NOT_SAVED } from "../../../views/sidebar/assistant/store";
 import type { BusyRetryView } from "./BaseThread";
 import { BaseThread } from "./BaseThread";
 

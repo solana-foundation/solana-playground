@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { DOCK_DESK } from "../src/test-utils/fixtures/viewports";
+import { THREAD_REPLACED } from "../src/views/sidebar/assistant/model/thread-replaced";
 import { currentProject, json, LONG } from "./fixtures";
 
 test.use({ viewport: DOCK_DESK });
@@ -24,11 +25,6 @@ const TUTORIAL = {
   kind: "tutorial",
   updatedAt: "2026-03-01T00:00:00.000Z",
 };
-
-/** `THREAD_REPLACED` in the assistant store, which does not load under Node */
-const THREAD_REPLACED =
-  "This conversation was started again on another device, so this one now " +
-  "shows that conversation.";
 
 const RESTARTED_THREAD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const SAID_ON_A = "asked after the restart on the other device";

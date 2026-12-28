@@ -318,15 +318,6 @@ export const KEY_NOT_FORGOTTEN =
   "remove it.";
 
 /**
- * Above a conversation that sync put in place of the one this device held,
- * which the account had deleted (HOO-1921). Not "tutorial": a delete of any
- * live project's conversation reads the same here.
- */
-export const THREAD_REPLACED =
-  "This conversation was started again on another device, so this one now " +
-  "shows that conversation.";
-
-/**
  * Shown on a thread that could not be read. Its file may still be recoverable
  * by hand, so nothing is written over it -- which means nothing typed here is
  * kept either, and the user has to be told.

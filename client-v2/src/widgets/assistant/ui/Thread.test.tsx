@@ -20,11 +20,11 @@ import {
 } from "@/shared/lib/telemetry";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
+import { THREAD_REPLACED } from "../../../views/sidebar/assistant/model/thread-replaced";
 import {
   CONNECTION_LOST,
   PgAssistant,
   THREAD_NOT_SAVED,
-  THREAD_REPLACED,
 } from "../../../views/sidebar/assistant/store";
 import type { DefaultBackend } from "../model/default-backend";
 import type { Turn } from "../model/use-turn";
