@@ -69,21 +69,23 @@ export const senderWith =
     let shared:
       | { blockhash: string; lastValidBlockHeight: number; at: number }
       | undefined;
-    const fetchBlockhash = async (isFresh: boolean) => {
+    const fetchFreshBlockhash = async () => {
       const now = Date.now();
-      if (!isFresh && shared && now - shared.at < BLOCKHASH_REUSE_MS) {
-        return shared;
-      }
       const latest = await withinFor(READ_LIMIT_MS)(
         connection.getLatestBlockhash()
       );
       shared = { ...latest, at: now };
       return shared;
     };
+    const fetchSharedBlockhash = async () =>
+      shared && Date.now() - shared.at < BLOCKHASH_REUSE_MS
+        ? shared
+        : await fetchFreshBlockhash();
 
     /**
-     * Build, sign with the keypairs and, when it owns an instruction, the
-     * wallet, and hand it to the deployer. `onHandOff` runs once it is signed,
+     * Take a blockhash from `fetchBlockhash`, build, sign with the keypairs
+     * and, when it owns an instruction, the wallet, and hand it to the
+     * deployer. `onHandOff` runs once it is signed,
      * just before it leaves, with the last block height its blockhash is good
      * for: a send whose answer is lost may still land.
      *
@@ -91,11 +93,10 @@ export const senderWith =
      * longer than the blockhash lives.
      */
     const sendWith =
+      (fetchBlockhash: typeof fetchFreshBlockhash) =>
       (onHandOff: (lastValidBlockHeight: number) => void) =>
-      async (step: Step, isFresh: boolean): Promise<Sent | undefined> => {
-        const { blockhash, lastValidBlockHeight } = await fetchBlockhash(
-          isFresh
-        );
+      async (step: Step): Promise<Sent | undefined> => {
+        const { blockhash, lastValidBlockHeight } = await fetchBlockhash();
         const transaction = new Transaction({
           feePayer: payer,
           recentBlockhash: blockhash,
@@ -120,6 +121,9 @@ export const senderWith =
         return { signature, lastValidBlockHeight };
       };
 
+    /** Send a step once, on the blockhash the writes share */
+    const sendOnSharedWith = sendWith(fetchSharedBlockhash);
+
     /**
      * Send `step` and wait until it lands, sending it again with a fresh
      * blockhash when the last one expired, up to {@link MAX_SEND_ATTEMPTS}
@@ -130,9 +134,9 @@ export const senderWith =
       (onHandOff: (lastValidBlockHeight: number) => void) =>
       async (step: Step) => {
         const confirmStep = confirmWith(connection)(confirmSignal);
-        const send = sendWith(onHandOff);
+        const send = sendWith(fetchFreshBlockhash)(onHandOff);
         for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt++) {
-          const sent = await send(step, true);
+          const sent = await send(step);
           if (!sent) {
             throwIfStopped(confirmSignal, stopLine);
             continue;
@@ -147,5 +151,5 @@ export const senderWith =
         throw new Error(EXPIRED_SENTENCE);
       };
 
-    return { sendWith, sendConfirmedWith };
+    return { sendOnSharedWith, sendConfirmedWith };
   };

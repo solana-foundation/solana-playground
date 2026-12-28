@@ -237,7 +237,10 @@ export const runKoraDeployWith =
 
     const { payer, isUpgrade } = await fetchTargetWith(deps)(input);
 
-    const { sendWith, sendConfirmedWith } = senderWith(deps)({ payer, userId });
+    const { sendOnSharedWith, sendConfirmedWith } = senderWith(deps)({
+      payer,
+      userId,
+    });
     const buffer = Keypair.generate();
     let bufferState: BufferState = { kind: "none" };
 
@@ -287,21 +290,18 @@ export const runKoraDeployWith =
       const confirmWrite = confirmWith(connection)(signal);
       await writeBufferWith({
         send: async (chunk) => {
-          const sent = await sendWith(checkStop)(
-            {
-              instructions: [
-                getWriteInstruction({
-                  buffer: buffer.publicKey,
-                  payer,
-                  offset: chunk.offset,
-                  bytes: chunk.bytes,
-                }),
-              ],
-              keypairs: [buffer],
-              isOwnerSigned: false,
-            },
-            false
-          );
+          const sent = await sendOnSharedWith(checkStop)({
+            instructions: [
+              getWriteInstruction({
+                buffer: buffer.publicKey,
+                payer,
+                offset: chunk.offset,
+                bytes: chunk.bytes,
+              }),
+            ],
+            keypairs: [buffer],
+            isOwnerSigned: false,
+          });
           // Only a wallet's approval outlives a blockhash, and no wallet signs a write
           if (!sent) throw new Error("A write's blockhash expired unsent");
           writes.set(sent.signature, sent.lastValidBlockHeight);

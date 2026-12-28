@@ -360,13 +360,16 @@ Your address: ${address}`);
   }
 }
 
-/** What the final transaction needs of the current program: its id for an upgrade, its keypair for a first deploy */
-const getDeployTarget = (deployed: boolean) => {
-  const { pk, kp } = PgProgramInfo;
-  if (deployed) {
-    if (!pk) throw new Error("The program ID was not found");
-    return { programExists: true as const, pk };
-  }
+/** What an upgrade's final transaction needs of the current program: its id */
+const getUpgradeTarget = () => {
+  const { pk } = PgProgramInfo;
+  if (!pk) throw new Error("The program ID was not found");
+  return { programExists: true as const, pk };
+};
+
+/** What a first deploy's final transaction needs of the current program: its keypair */
+const getFirstDeployTarget = () => {
+  const { kp } = PgProgramInfo;
   if (!kp) throw new Error("The program keypair was not found");
   return { programExists: false as const, kp };
 };
@@ -394,7 +397,7 @@ const processDeploy = async (
   const connection = PgConnection.current;
   const onChain = PgProgramInfo.onChain;
   if (!onChain) throw new Error("Failed to get on-chain program info");
-  const target = getDeployTarget(onChain.deployed);
+  const target = onChain.deployed ? getUpgradeTarget() : getFirstDeployTarget();
   const imported = PgProgramInfo.importedProgram?.bytes;
   const programBytes = await fetchDeployableBytesFor(
     connection,
