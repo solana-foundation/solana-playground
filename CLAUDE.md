@@ -181,6 +181,11 @@ Asked to build something in the client, look in `openspec/changes/` first.
   (`src/to_proto.rs`), highlights and edits land in the wrong columns. Its
   `wasm-bindgen-rayon` is a `wasm32`-only dependency so that `cargo test` runs
   on the host; `.cargo/config` makes it need `--target <host triple>`.
+- **`wasm/rust-analyzer` clears `lib.rs` when the project has none, which an
+  upstream sync must keep.** `set_local_files` (`src/world_state.rs`) empties
+  the crate root's text once a reload has no `lib.rs`. Without it, a `mod x;`
+  left in that text panics the analyzer on the next question about any file
+  ("no entry found for key").
 - **`wasm/` also carries the built-in wallet's CLI signing, which an upstream
   sync must keep:** the wallet signs the CLIs' transactions at the send step
   under the key origin (OpenSpec `wallet-signing`). Keep

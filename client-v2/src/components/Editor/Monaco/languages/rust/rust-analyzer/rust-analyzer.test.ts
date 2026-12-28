@@ -36,11 +36,24 @@ vi.mock("monaco-editor", () => ({ editor, languages }));
 // The wasm packages are built separately and absent from a plain checkout
 vi.mock("../../../../../../utils/package", () => ({ PgPackage: {} }));
 
-/** The crate files asked for; none is ever answered */
+/** The crate files asked for; none is answered until `answerCrates` */
 const crateRequests: string[] = [];
+let answerCrates = () => {};
 
-/** What the analyzer runs when a file is created */
-const createListeners: (() => unknown)[] = [];
+/** What the analyzer runs on each explorer event */
+const explorerListeners = {
+  onDidInit: [] as (() => unknown)[],
+  onDidCreateItem: [] as (() => unknown)[],
+  onDidDeleteItem: [] as (() => unknown)[],
+  onDidRenameItem: [] as (() => unknown)[],
+  onDidSwitchWorkspace: [] as (() => unknown)[],
+};
+type ExplorerEvent = keyof typeof explorerListeners;
+const explorerEvents = Object.keys(explorerListeners) as ExplorerEvent[];
+
+const fire = (event: ExplorerEvent) => {
+  for (const cb of explorerListeners[event]) cb();
+};
 
 /** Gives the real `utils` the test's files and crate requests; no network or stored workspace */
 const stubUtils = async (files: Record<string, string>) => {
@@ -49,24 +62,33 @@ const stubUtils = async (files: Record<string, string>) => {
   vi.spyOn(PgCommon, "fetchText").mockImplementation((url) =>
     Promise.resolve(url.endsWith(".json") ? "[]" : "")
   );
+  const cratesAnswered = new Promise<string>((resolve) => {
+    answerCrates = () => resolve("");
+  });
   vi.spyOn(PgCommon, "fetchTextWith").mockReturnValue((url) => {
     crateRequests.push(url);
-    return new Promise(() => {});
+    return cratesAnswered;
   });
   vi.spyOn(PgExplorer, "isTemporary", "get").mockReturnValue(true);
-  vi.spyOn(PgExplorer, "files", "get").mockReturnValue(
+  // Read on every call, so a test can change `files` while the analyzer runs
+  vi.spyOn(PgExplorer, "files", "get").mockImplementation(() =>
     Object.fromEntries(
       Object.entries(files).map(([path, content]) => [path, { content }])
     )
   );
-  vi.spyOn(PgExplorer, "onDidCreateItem").mockImplementation((cb) => {
-    createListeners.push(cb);
-    return { dispose: () => {} };
-  });
+  for (const event of explorerEvents) {
+    vi.spyOn(PgExplorer, event).mockImplementation((cb: () => unknown) => {
+      explorerListeners[event].push(cb);
+      return { dispose: () => {} };
+    });
+  }
 };
 
 /** Every method the worker was called with */
 const calledMethods: string[] = [];
+
+/** Runs once, when the worker gets the first `update`: the files are loaded, the start is not done */
+let duringStart: (() => void) | undefined;
 
 /** The texts `references` was answered from */
 const answeredFrom: { path: string; text: string }[] = [];
@@ -99,6 +121,8 @@ class FakeWorker {
         this.files = new Map(args[0] as [string, string][]);
       }
       if (method === "update") {
+        duringStart?.();
+        duringStart = undefined;
         const [path, content] = args as [string, string];
         if (this.files.has(path)) {
           this.openPath = path;
@@ -116,7 +140,9 @@ class FakeWorker {
         answeredFrom.push({ path: this.openPath, text });
         return { id, kind: "result", result: [] };
       }
-      return { id, kind: "result", result: undefined };
+      // `loadDependency` answers with the crates it needs next
+      const result = method === "loadDependency" ? [] : undefined;
+      return { id, kind: "result", result };
     };
 }
 
@@ -148,6 +174,9 @@ const highlightWith = (column: number) => (model: unknown) =>
     .get("registerDocumentHighlightProvider")
     ?.provideDocumentHighlights(model, { lineNumber: 1, column });
 
+/** `batchChanges` reloads the files from a timer of 0 ms */
+const filesReloaded = () => new Promise((resolve) => setTimeout(resolve, 10));
+
 describe("initRustAnalyzer", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -158,7 +187,8 @@ describe("initRustAnalyzer", () => {
     vi.stubGlobal("crossOriginIsolated", true);
     providers.clear();
     crateRequests.length = 0;
-    createListeners.length = 0;
+    for (const event of explorerEvents) explorerListeners[event].length = 0;
+    duringStart = undefined;
     answeredFrom.length = 0;
     calledMethods.length = 0;
   });
@@ -246,14 +276,115 @@ describe("initRustAnalyzer", () => {
     const typed = "mod a; fn unsaved_text() {}";
     model.type(typed);
     calledMethods.length = 0;
-    for (const cb of createListeners) cb();
-    // `batchChanges` reloads the files from a timer of 0 ms
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    fire("onDidCreateItem");
+    await filesReloaded();
     expect(calledMethods).toContain("loadLocalFiles");
 
     await expect(highlightWith(20)(model)).resolves.toEqual([]);
 
     expect(getStatus()).toEqual({ kind: "ready" });
     expect(answeredFrom).toEqual([{ path: "/src/lib.rs", text: `${typed}\n` }]);
+  });
+
+  describe("a change to the files while the analyzer starts", () => {
+    const LIB = "/src/lib.rs";
+    const OLD = "/src/old.rs";
+    const NEW = "/src/new.rs";
+    const TEXT = "fn a_much_longer_file() {}";
+
+    /** The paths the analyzer answers for */
+    const answeredPaths = async () => {
+      for (const path of [LIB, OLD, NEW]) {
+        await highlightWith(1)(modelOf(path, TEXT));
+      }
+      return answeredFrom.map(({ path }) => path);
+    };
+
+    it.each<{
+      event: ExplorerEvent;
+      change: (files: Record<string, string>) => void;
+      held: string[];
+    }>([
+      {
+        event: "onDidCreateItem",
+        change: (files) => (files[NEW] = TEXT),
+        held: [LIB, OLD, NEW],
+      },
+      {
+        event: "onDidDeleteItem",
+        change: (files) => delete files[OLD],
+        held: [LIB],
+      },
+      {
+        event: "onDidRenameItem",
+        change: (files) => {
+          delete files[OLD];
+          files[NEW] = TEXT;
+        },
+        held: [LIB, NEW],
+      },
+      {
+        event: "onDidInit",
+        change: (files) => (files[NEW] = TEXT),
+        held: [LIB, OLD, NEW],
+      },
+      {
+        event: "onDidSwitchWorkspace",
+        change: (files) => {
+          delete files[OLD];
+          files[NEW] = TEXT;
+        },
+        held: [LIB, NEW],
+      },
+    ])("is known once it is ready: $event", async ({ event, change, held }) => {
+      const files = { [LIB]: "mod a;", [OLD]: TEXT };
+      duringStart = () => {
+        change(files);
+        fire(event);
+      };
+
+      const { getStatus } = await startWith(files);
+      await filesReloaded();
+
+      await expect(answeredPaths()).resolves.toEqual(held);
+      expect(getStatus()).toEqual({ kind: "ready" });
+    });
+
+    it("is known when it comes while the open file's crates download", async () => {
+      const files = { [LIB]: "use anchor_lang::prelude::*;", [OLD]: TEXT };
+      const started = startWith(files);
+      await vi.waitFor(() => expect(crateRequests).not.toEqual([]));
+      delete files[OLD];
+      Object.assign(files, { [NEW]: TEXT });
+      fire("onDidSwitchWorkspace");
+      await filesReloaded();
+      answerCrates();
+      await started;
+
+      await expect(answeredPaths()).resolves.toEqual([LIB, NEW]);
+    });
+
+    it("is known when `lib.rs` is gone before the first load", async () => {
+      const files = { [LIB]: "mod a;", [OLD]: TEXT };
+      // The default crates are fetched before the analyzer listens to anything
+      const started = startWith(files);
+      Reflect.deleteProperty(files, LIB);
+      await started;
+
+      await expect(answeredPaths()).resolves.toEqual([OLD]);
+    });
+  });
+
+  it("answers nothing for `lib.rs` once it is deleted", async () => {
+    const files = { "/src/lib.rs": "mod a; fn text() {}" };
+    const { model, getStatus } = await startWith(files);
+    await expect(highlightWith(15)(model)).resolves.toEqual([]);
+    Reflect.deleteProperty(files, "/src/lib.rs");
+    fire("onDidDeleteItem");
+    await filesReloaded();
+
+    await expect(highlightWith(15)(model)).resolves.toBeUndefined();
+
+    expect(getStatus()).toEqual({ kind: "ready" });
   });
 });

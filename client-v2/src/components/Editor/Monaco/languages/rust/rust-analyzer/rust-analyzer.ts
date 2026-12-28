@@ -55,9 +55,9 @@ export const initRustAnalyzer = (): Promise<Disposable> => {
     log.warn("Rust Analyzer disabled: the page is not crossOriginIsolated");
   }
   // TODO(HOO-2483): a start that throws after the worker came up leaves the
-  // listeners made so far running, and the worker too unless a panic stopped
-  // it (`onDown`); the indicator's Reload is the recovery until the start can
-  // be torn down step by step
+  // listeners of its finished steps running, and the worker too unless a panic
+  // stopped it (`onDown`); the indicator's Reload is the recovery until the
+  // start can be torn down step by step
   return trackStartWith(startRustAnalyzer)(window.crossOriginIsolated);
 };
 
@@ -108,12 +108,11 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
 
   // A Rust panic leaves the analyzer unusable (`answerWith`). During the
   // start, an awaited call that panics rejects at once, and the start throws
-  // there (the listeners made so far stay: TODO(HOO-2483) above); a panic no
-  // awaited call saw is kept, and the start throws it at its end. Either way
+  // there (the listeners of finished steps stay: TODO(HOO-2483) above); a panic
+  // no awaited call saw is kept, and the start throws it at its end. Either way
   // `trackStartWith` reports it once. After the start, the analyzer is
   // stopped here and reported once.
-  // TODO(HOO-2483): both branches sit inline in this untested start; moving
-  // the start into steps lets a test pin them
+  // TODO(HOO-2483): no test covers either branch
   let stop: (() => void) | undefined;
   let downDuringStart: Error | undefined;
   worker.onDown((e) => {
@@ -132,46 +131,32 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   // Initialize and load the default crates
   await state.loadDefaultCrates(...defaultCrates);
 
-  const { dispose: disposeUpdateCurrentCrate } = await PgCommon.executeInitial(
-    (cb) => {
-      // Both `onDidInit` and `onDidSwitchWorkspace` is required to catch all
-      // cases in which the current crate needs to be updated
-      return PgCommon.batchChanges(cb, [
+  // The project's files, again after every change to them. `executeInitial`
+  // listens before the first load: the `update` calls that follow it, here and
+  // in `importTypes`, can wait on crate downloads, and files change meanwhile
+  const { dispose: disposeLoadProject } = await PgCommon.executeInitial(
+    (cb) =>
+      PgCommon.batchChanges(cb, [
         PgExplorer.onDidInit,
         PgExplorer.onDidSwitchWorkspace,
-      ]);
-    },
+        PgExplorer.onDidCreateItem,
+        PgExplorer.onDidDeleteItem,
+        PgExplorer.onDidRenameItem,
+      ]),
     async () => {
-      // No project open (the last one was just deleted, and the analyzer
-      // started after it): the explorer has no path to resolve `lib.rs` against
-      if (!PgExplorer.isTemporary && !PgExplorer.currentWorkspaceName) return;
+      // No name when no project is open: the last one was just deleted
+      if (PgExplorer.isTemporary || PgExplorer.currentWorkspaceName) {
+        await state.setLocalCrateName(
+          PgCommon.toSnakeCase(PgExplorer.currentWorkspaceName ?? "solpg")
+        );
+      }
 
-      // Return early if `lib.rs` file doesn't exist
-      const file = PgExplorer.getFile("src/lib.rs");
-      if (!file) return;
-
-      // Load crate
-      await state.setLocalCrateName(
-        PgCommon.toSnakeCase(PgExplorer.currentWorkspaceName ?? "solpg")
-      );
-
-      // Load files
+      // Also without a `lib.rs`: the last project's files must go
       await loadLocalFiles();
 
-      // Update model
       const model = monaco.editor.getEditors()[0]?.getModel();
       if (model) await update(model);
     }
-  );
-
-  // Update local files when necessary
-  const { dispose: disposeLoadLocalFiles } = PgCommon.batchChanges(
-    loadLocalFiles,
-    [
-      PgExplorer.onDidCreateItem,
-      PgExplorer.onDidDeleteItem,
-      PgExplorer.onDidRenameItem,
-    ]
   );
 
   // Import crates when necessary
@@ -186,8 +171,7 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   const { dispose: disposeProviders } = registerProviders();
 
   stop = () => {
-    disposeUpdateCurrentCrate();
-    disposeLoadLocalFiles();
+    disposeLoadProject();
     disposeImportTypes();
     disposeProviders();
   };
