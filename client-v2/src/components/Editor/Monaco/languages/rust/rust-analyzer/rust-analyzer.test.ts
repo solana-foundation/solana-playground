@@ -91,6 +91,9 @@ const calledMethods: string[] = [];
 /** Runs once, when the worker gets the first `update`: the files are loaded, the start is not done */
 let duringStart: (() => void) | undefined;
 
+/** The files the worker holds */
+let heldFiles = new Map<string, string>();
+
 /** The texts `references` was answered from */
 const answeredFrom: { path: string; text: string }[] = [];
 
@@ -120,6 +123,7 @@ class FakeWorker {
     (method: string, args: unknown[]): WorkerReply => {
       if (method === "loadLocalFiles") {
         this.files = new Map(args[0] as [string, string][]);
+        heldFiles = this.files;
       }
       if (method === "update") {
         duringStart?.();
@@ -371,6 +375,21 @@ describe("initRustAnalyzer", () => {
       await started;
 
       await expect(answeredPaths()).resolves.toEqual([LIB, NEW]);
+    });
+
+    // Typing fires no explorer event
+    it("is known when it is text typed into a file", async () => {
+      const files: Record<string, string> = {
+        [LIB]: "mod old;",
+        [OLD]: "fn a() {}",
+      };
+      duringStart = () => {
+        files[OLD] = TEXT;
+      };
+
+      await startWith(files);
+
+      expect(heldFiles.get(OLD)).toBe(TEXT);
     });
 
     it("is known when `lib.rs` is gone before the first load", async () => {

@@ -131,9 +131,9 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
   // Initialize and load the default crates
   await state.loadDefaultCrates(...defaultCrates);
 
-  // The project's files, again when the set of them can change. `executeInitial`
-  // listens before the first load: the `update` calls that follow it, here and
-  // in `importTypes`, can wait on crate downloads, and files change meanwhile
+  // Runs again when the set of files can change. `executeInitial` listens
+  // before the first load: the `update` calls that follow it, here and in
+  // `importTypes`, can wait on crate downloads, and files change meanwhile
   const { dispose: disposeLoadProject } = await PgCommon.executeInitial(
     (cb) =>
       PgCommon.batchChanges(cb, [
@@ -145,20 +145,7 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
         // Another tab's changes
         PgExplorer.onDidReloadFiles,
       ]),
-    async () => {
-      // No name when no project is open: the last one was just deleted
-      if (PgExplorer.isTemporary || PgExplorer.currentWorkspaceName) {
-        await state.setLocalCrateName(
-          PgCommon.toSnakeCase(PgExplorer.currentWorkspaceName ?? "solpg")
-        );
-      }
-
-      // Also without a `lib.rs`: the last project's files must go
-      await loadLocalFiles();
-
-      const model = monaco.editor.getEditors()[0]?.getModel();
-      if (model) await update(model);
-    }
+    loadProject
   );
 
   // Import crates when necessary
@@ -166,6 +153,10 @@ const startRustAnalyzer = async (): Promise<Disposable> => {
     update,
     LANGUAGE_ID
   );
+
+  // Text typed before `importTypes` listened fires no event above: without
+  // this, a file edited during the start and left for another keeps its old text
+  await loadProject();
 
   // Registered last, once the workspace files are loaded. The editor's text
   // still runs ahead of the analyzer's later on, so every provider asks through
@@ -247,6 +238,22 @@ const fetchTransitiveCrates = async (): Promise<string[]> => {
   }
 
   return names;
+};
+
+/** Load the open project's name and files, then the open model's text. */
+const loadProject = async () => {
+  // No name when no project is open: the last one was just deleted
+  if (PgExplorer.isTemporary || PgExplorer.currentWorkspaceName) {
+    await state.setLocalCrateName(
+      PgCommon.toSnakeCase(PgExplorer.currentWorkspaceName ?? "solpg")
+    );
+  }
+
+  // Also without a `lib.rs`: the last project's files must go
+  await loadLocalFiles();
+
+  const model = monaco.editor.getEditors()[0]?.getModel();
+  if (model) await update(model);
 };
 
 /** Load all local Rust files in the workspace. */
