@@ -29,7 +29,7 @@ export {
 } from "./model/closes";
 export { pickDeployPathFor } from "./model/path-view";
 export type { DeployPathView } from "./model/path-view";
-export { default as BaseDeployPathMenu } from "./ui/BaseDeployPathMenu";
+export { default as BasePayerChange } from "./ui/BasePayerChange";
 export { default as ProgramCloses } from "./ui/ProgramCloses";
 export { PgProgramCloses } from "./model/program-closes";
 export { useProgramCloses } from "./model/use-program-closes";
