@@ -88,6 +88,11 @@ when a session reads a file matching the `paths` in the frontmatter.
   (`model/sync-claim.ts`, `/.config/sync-claims/<userId>/`, outside
   `/.config/sync/` for the same reason as the bases); without the claim, a
   tutorial started after another account's copy was released never uploads.
+  Each goes through `PgProjectSync.disown`, which raises `other-account` for a
+  tutorial: the banner says the work is not saved, with no answer to give until
+  each account has workspaces of its own (HOO-3294). `settleOtherAccount` takes
+  it down once a workspace is made under the id, a push or a reconcile finds
+  it this account's, or the signed-in user changes.
   `PgSyncMark.write`/`remove` drop the claim, and `settleLocalDeletes` drops
   a deleted workspace's for every account, signed in or not, so no claim
   outlives its workspace.
@@ -322,7 +327,8 @@ when a session reads a file matching the `paths` in the frontmatter.
   write must not take the panel down. Every failure still goes through
   `model/diagnostics.ts`, which logs each one under `persistence:diagnostics`
   with `report: true`, so the failure reaches Sentry once a DSN is configured.
-  Three exceptions are recorded and warned of, never reported: a sync
+  Four exceptions are recorded and warned of, never reported: another
+  account's leftover left alone (`reportExpected`); a sync
   route's 401 (`reportRefused`), since `PgSession.fetchAuthed` has the session
   read again outside a sign-out or a deletion, and either the account row says it ended or, when a route goes on
   refusing a user the read still finds, that is reported once -- except the thread

@@ -85,7 +85,7 @@ type Action = { label: string } & (
  * the designers' failure-states spec (Spec 08, ACCT-06 to ACCT-09): a question
  * about two copies is a warning, a project that has stopped uploading is an
  * error. The first action is the one the banner expects, after Resolve… where
- * that shows
+ * that shows. A notice nothing can be done about here has none
  */
 type Prompt<K extends ConflictKind> = {
   title: string;
@@ -117,6 +117,15 @@ const PROMPTS: { [K in ConflictKind]: Prompt<K> } = {
       { label: "Keep a copy", kind: "answer", resolution: "keep-as-new" },
       { label: "Delete anyway", kind: "answer", resolution: "delete-local" },
     ],
+  },
+  // Another account's copy of a tutorial holds the id this account needs.
+  // Nothing to press: saving needs workspaces of each account's own (HOO-3294)
+  "other-account": {
+    title: "Not saved to your account",
+    variant: "warning",
+    message: () =>
+      "Another account started this tutorial in this browser, so your changes here are not saved to your account. To save your work, open the tutorial in another browser.",
+    actions: [],
   },
   // The two below are refusals rather than questions, so they name the thing
   // the user has to go and change and then offer a retry. The retry is not a
@@ -245,6 +254,7 @@ const SyncBanner = () => {
     // Line by line needs the lines: a divergence the merge never got as far as
     // naming files keeps the two whole-project answers only
     const resolvable = shown.kind === "divergent" && !!shown.files?.length;
+    const hasActions = resolvable || prompt.actions.length > 0;
     const message = prompt.message(shown);
 
     const named = namedPath(shown);
@@ -289,37 +299,39 @@ const SyncBanner = () => {
               )}
             </p>
           </Alert.Description>
-          <div
-            data-slot="callout-actions"
-            className="mt-xs flex flex-wrap items-center gap-2xs"
-          >
-            {prompt.actions.map((action) => {
-              const { run, failure } = pressOf(action);
-              return (
-                <AsyncButton
-                  key={action.label}
+          {hasActions && (
+            <div
+              data-slot="callout-actions"
+              className="mt-xs flex flex-wrap items-center gap-2xs"
+            >
+              {prompt.actions.map((action) => {
+                const { run, failure } = pressOf(action);
+                return (
+                  <AsyncButton
+                    key={action.label}
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={run}
+                    onError={reportButtonFailure(failure)}
+                  >
+                    {action.label}
+                  </AsyncButton>
+                );
+              })}
+              {resolvable && (
+                <Button
+                  type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={busy}
-                  onClick={run}
-                  onError={reportButtonFailure(failure)}
+                  disabled={busy || !!resolving}
+                  onClick={() => setResolving(shown.projectId)}
                 >
-                  {action.label}
-                </AsyncButton>
-              );
-            })}
-            {resolvable && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy || !!resolving}
-                onClick={() => setResolving(shown.projectId)}
-              >
-                Resolve…
-              </Button>
-            )}
-          </div>
+                  Resolve…
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </Alert.Root>
     );

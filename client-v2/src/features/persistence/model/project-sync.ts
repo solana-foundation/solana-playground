@@ -19,6 +19,7 @@ import { DELETED_REASON } from "./deleted.mjs";
 import {
   isMissing,
   report,
+  reportExpected,
   reportRefused,
   transportCause,
 } from "./diagnostics";
@@ -35,6 +36,7 @@ import {
   MAX_PROJECT_BODY_BYTES,
   NO_FILES_REASON,
   projectKindOf,
+  TUTORIAL_ID_PREFIX,
 } from "./project-write.mjs";
 import type { FileHashes, Snapshot } from "./snapshot";
 import { diffFiles, hashFiles, sameUserFiles, snapshotOf } from "./snapshot";
@@ -94,20 +96,19 @@ type PushOptions = {
  * Why sync left a project alone as another account's.
  *
  * - `not-uploaded`: a push or a reconcile met the previous user's leftover
- *   project and did not upload it. Expected on a shared browser.
+ *   project and did not upload it. Expected on a shared browser, so it is
+ *   warned of and never reaches error tracking.
  * - `hiding-account-copy`: the account signed in holds a project under the
  *   same id, a tutorial's, and the leftover is in its way: the user sees the
- *   other account's files, their edits do not sync, and nothing on screen
- *   says why. A known gap, left unfixed because it needs two GitHub accounts
- *   on one browser; reported under its own message so it is visible in
- *   error tracking if it does happen.
+ *   other account's files and their edits do not sync. A known gap until each
+ *   account has workspaces of its own (HOO-3294); the banner says so, and it is
+ *   warned of under its own message.
  */
 export type Disowned = "not-uploaded" | "hiding-account-copy";
 
 const DISOWNED_REPORTS: Record<Disowned, string> = {
   "not-uploaded": "another account's project on this browser, not uploaded",
-  "hiding-account-copy":
-    "another account's leftover hides this account's copy (known gap, issue #98)",
+  "hiding-account-copy": "another account's leftover hides this account's copy",
 };
 
 /** A project as `/api/projects` lists it */
@@ -140,6 +141,12 @@ const trimmedName = <T extends ServerProject>(project: T): T =>
  * - `deleted-elsewhere`: the project was deleted on another device, but this
  *   one holds work that never got uploaded. Finish the delete, or keep the
  *   work as a project of its own.
+ *
+ * One is not a question, and has no answer yet (HOO-3294):
+ *
+ * - `other-account`: a tutorial another account on this browser started, whose
+ *   copy holds the id this account needs. Raised for tutorials only: any other
+ *   project's id is its own, so it is just not this account's project.
  *
  * The last two are not about versions at all -- the server refused the upload
  * outright, for a reason only the user can clear:
@@ -180,6 +187,7 @@ type Refusal =
       files?: FileConflict[];
     }
   | { kind: "deleted-elsewhere" }
+  | { kind: "other-account" }
   | { kind: "name-taken" }
   | {
       kind: "too-large";
@@ -642,9 +650,12 @@ export class PgProjectSync {
     // uploaded the previous user's leftover project into the account signed
     // in now. Asked only without a mark: one of this account's own settles it.
     if (!mark && (await PgSyncMark.belongsToAnotherAccount(projectId))) {
-      PgProjectSync.reportDisowned(projectId, "not-uploaded");
+      PgProjectSync.disown(projectId, "not-uploaded");
       return "skipped";
     }
+    // The leftover is gone, so the notice about it must not hold this
+    // account's own project
+    PgProjectSync.settleOtherAccount(projectId);
 
     const hashes = await hashFiles(snapshot);
     const localName = name ?? PgProjectSync._names.get(projectId) ?? projectId;
@@ -2051,16 +2062,35 @@ export class PgProjectSync {
   }
 
   /**
-   * Report a project left alone as another account's
-   * (`PgSyncMark.belongsToAnotherAccount`), once per project and case per
-   * account: the editor's push meets it every few seconds while the user
-   * types, and reconcile on every switch and refocus.
+   * Leave a project alone as another account's
+   * (`PgSyncMark.belongsToAnotherAccount`): tell the user, for a tutorial, and
+   * warn of it once per project and case per account. The editor's push meets
+   * it every few seconds while the user types, and reconcile on every switch
+   * and refocus.
    */
-  static reportDisowned(projectId: string, why: Disowned) {
+  static disown(projectId: string, why: Disowned) {
+    if (projectId.startsWith(TUTORIAL_ID_PREFIX)) {
+      PgProjectSync._raise({ projectId, kind: "other-account" });
+    }
+
     const key = `${why}:${projectId}`;
     if (PgProjectSync._disowned.has(key)) return;
     PgProjectSync._disowned.add(key);
-    report(`sync ${projectId}: ${DISOWNED_REPORTS[why]}`, null);
+    reportExpected(`sync ${projectId}: ${DISOWNED_REPORTS[why]}`);
+  }
+
+  /** Take the `other-account` notice down: the workspace is this account's */
+  static settleOtherAccount(projectId: string) {
+    if (PgProjectSync._conflicts.get(projectId)?.kind === "other-account") {
+      PgProjectSync._clear(projectId);
+    }
+  }
+
+  /** The notices were the last account's; another one's pass raises its own */
+  static settleOtherAccounts() {
+    for (const projectId of [...PgProjectSync._conflicts.keys()]) {
+      PgProjectSync.settleOtherAccount(projectId);
+    }
   }
 
   /** Sign-out: the account's state goes, the listeners stay */
@@ -2089,7 +2119,7 @@ export class PgProjectSync {
   private static readonly _tails = new Map<string, Promise<void>>();
   /** Rewrites of each project's local files -- see `generationOf` */
   private static readonly _generations = new Map<string, number>();
-  /** `<case>:<projectId>` already reported -- see `reportDisowned` */
+  /** `<case>:<projectId>` already warned of -- see `disown` */
   private static readonly _disowned = new Set<string>();
   /**
    * Projects whose upload a server failure (a 5xx, a 429) has already

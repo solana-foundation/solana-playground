@@ -310,7 +310,10 @@ export const projectSync = (): Disposable => {
     // without a claim its pushes read as that account's leftover project and
     // never went up. An import needs none: sync writes its mark.
     PgExplorer.onDidCreateWorkspace(({ id, imported }) => {
-      if (id && !imported) void PgSyncClaim.claim(id);
+      if (!id) return;
+      // Made just now, so not the copy another account left under this id
+      PgProjectSync.settleOtherAccount(id);
+      if (!imported) void PgSyncClaim.claim(id);
     }),
   ];
 

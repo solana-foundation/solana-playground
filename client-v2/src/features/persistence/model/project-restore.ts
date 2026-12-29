@@ -332,6 +332,8 @@ const passUnlocked = async (): Promise<SyncResult> => {
         (await rebaseWholeSnapshotMark(project, local));
       // Left for the next pass, which can read the row
       if (mark === "retry") continue;
+      // Another tab may have replaced the leftover this one put a notice over
+      if (mark) PgProjectSync.settleOtherAccount(project.id);
 
       // The cheap path, and the overwhelmingly common one: this device has
       // nothing pending and the row is exactly where it was left. Neither side
@@ -500,9 +502,8 @@ const rebaseWholeSnapshotMark = async (
  *
  * Skipping it leaves a known gap: the account's own copy is never brought
  * down while the leftover holds the id, so the user goes on seeing the other
- * account's files, and their edits to them do not sync. Reaching it takes two
- * GitHub accounts signing in on one browser, so it is reported under its own
- * message (`hiding-account-copy`) rather than handled.
+ * account's files, and their edits to them do not sync. The banner tells
+ * them; saving it needs workspaces of each account's own (HOO-3294).
  *
  * @returns the conflict actually raised, or `null` when it settled itself
  */
@@ -512,7 +513,7 @@ const settleDivergence = async (
   result: SyncResult
 ): Promise<Conflict | null> => {
   if (await PgSyncMark.belongsToAnotherAccount(projectId)) {
-    PgProjectSync.reportDisowned(projectId, "hiding-account-copy");
+    PgProjectSync.disown(projectId, "hiding-account-copy");
     return null;
   }
 
@@ -687,7 +688,11 @@ const pushNeverSynced = async (serverIds: Set<string>, result: SyncResult) => {
     // delete elsewhere -- `settleDeletes`'s -- and a create-only upload of it
     // a refusal against the tombstone
     if (await PgSyncMark.exists(id)) continue;
-    if (await PgSyncMark.belongsToAnotherAccount(id)) continue;
+    if (await PgSyncMark.belongsToAnotherAccount(id)) {
+      // Said on opening it, not only once an edit is refused
+      PgProjectSync.disown(id, "not-uploaded");
+      continue;
+    }
     if (!(await PgWorkspaceRegistry.has(name, id))) continue;
 
     try {

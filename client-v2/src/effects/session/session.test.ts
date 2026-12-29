@@ -420,6 +420,17 @@ describe("the session effect", () => {
     effect.dispose();
   });
 
+  it("takes down the last account's notices once the user changes, however the session ended", async () => {
+    const effect = session();
+    await settle();
+    PgProjectSync.disown("tut:hello", "not-uploaded");
+
+    await PgSession.refreshWith(undefined);
+
+    expect(PgProjectSync.conflictFor("tut:hello")).toBeNull();
+    effect.dispose();
+  });
+
   it("opens the newest project when the user actually signs in", async () => {
     sync.mockResolvedValue(result({ latest: "Newest" }));
 
