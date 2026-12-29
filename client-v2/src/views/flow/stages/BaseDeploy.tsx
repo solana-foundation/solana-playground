@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { UNKNOWN_NETWORK } from "@/constants";
 import type { DeployPath, DeployRunState } from "@/entities/deploy-run";
 import type { GuideFrom } from "@/features/cli-deploy";
-import type { DeployPathView } from "@/features/deploy";
+import type { DeployPathReading } from "@/features/deploy";
 import {
   BaseBackupLine,
   BaseDeployProgress,
@@ -22,6 +22,7 @@ import {
   BaseStaleBuildDialog,
   CLOSES_RULE,
   formatSol,
+  getShownPath,
   networkInSentence,
   networkName,
   shortKey,
@@ -156,9 +157,11 @@ export interface BaseDeployProps {
   onOpenCliGuide: (from: GuideFrom) => void;
   /**
    * The path of the next deploy while the Kora path is offered (flag on,
-   * devnet); `undefined` elsewhere, where the who-pays line has no "Change"
+   * devnet); `undefined` elsewhere, where the who-pays line has no "Change".
+   * While it is read the button is held, so no deploy runs on a payer the
+   * line did not name.
    */
-  deployPath?: DeployPathView;
+  deployPath?: DeployPathReading;
   /** What own SOL costs, as shown ("0.9"); `undefined` while unknown */
   ownCost?: string;
   /** "Change" picked a path; nothing deploys */
@@ -172,8 +175,11 @@ export interface BaseDeployProps {
 }
 
 /** Why the Deploy button is off, for its tooltip; undefined when it is on */
-const deployBlockedReason = (p: BaseDeployProps) =>
-  p.view.kind === "running" ? "A deploy is already running" : p.networkHold;
+const deployBlockedReason = (p: BaseDeployProps) => {
+  if (p.view.kind === "running") return "A deploy is already running";
+  if (p.networkHold) return p.networkHold;
+  return p.deployPath === "reading" ? "Checking who pays" : undefined;
+};
 
 /**
  * A failed deploy of a built program: the stage maps no failure to a named
@@ -205,6 +211,8 @@ const deployNetwork = (p: BaseDeployProps) =>
  * silent there, and so it does while the cluster is unknown.
  */
 const payerLine = (p: BaseDeployProps) => {
+  if (p.deployPath === "reading") return "Checking who pays...";
+  if (p.deployPath === "unknown") return "Who pays is checked when you deploy";
   if (p.deployPath?.path === "kora") return "Free, paid by Kora";
   const payer = p.payer;
   if (!payer) {
@@ -232,7 +240,8 @@ const PayerNote = ({ p }: { p: BaseDeployProps }) =>
   p.payer &&
   !p.payer.playground &&
   p.payer.name &&
-  p.deployPath?.path !== "kora" ? (
+  (p.deployPath === undefined ||
+    getShownPath(p.deployPath)?.path === "own_sol") ? (
     <span className="block text-subtle">
       {p.payer.name} asks twice: to send SOL for the deploy, then to deploy.
     </span>
@@ -577,7 +586,7 @@ const BeforeDeploySummary = ({
       >
         {payerLine(p)}
         <BasePayerChange
-          view={p.deployPath}
+          view={getShownPath(p.deployPath)}
           ownCost={p.ownCost}
           onPick={p.onPickPath}
           onOpen={() => p.onOpenPathMenu?.()}
@@ -697,7 +706,7 @@ const BaseDeploy = (p: BaseDeployProps) => {
           <p aria-label="Who pays" className="type-body-xs text-subtle">
             {payerLine(p)}
             <BasePayerChange
-              view={p.deployPath}
+              view={getShownPath(p.deployPath)}
               ownCost={p.ownCost}
               onPick={p.onPickPath}
               onOpen={() => p.onOpenPathMenu?.()}

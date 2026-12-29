@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DeployRunState } from "@/entities/deploy-run";
-import type { DeployPathView } from "@/features/deploy";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
 import { PROGRAM_ID, WALLET } from "../__fixtures__/addresses";
@@ -31,7 +30,7 @@ const IDLE_RUN: DeployRunState = {
   upgrade: false,
 };
 
-const KORA: DeployPathView = {
+const KORA: BaseDeployProps["deployPath"] = {
   path: "kora",
   redeploy: false,
   locked: undefined,
@@ -166,6 +165,31 @@ describe("The payer line ends in Change on the Kora path", () => {
 
     expect(onPickPath).toHaveBeenCalledExactlyOnceWith("own_sol", false);
     expect(props.onDeploy).not.toHaveBeenCalled();
+  });
+});
+
+describe("client-v2-kora-deploy: Deploy pressed while the path is read", () => {
+  it("names no payer and holds Deploy until the path is read", async () => {
+    const props = draw({ deployPath: "reading", onPickPath: vi.fn() });
+
+    expect(screen.getByLabelText("Who pays").textContent).toBe(
+      "Checking who pays..."
+    );
+    expect(action()).toHaveProperty("disabled", true);
+    await userEvent.click(action());
+    expect(props.onDeploy).not.toHaveBeenCalled();
+  });
+});
+
+describe("client-v2-kora-deploy: Path that could not be read", () => {
+  it("names no payer and leaves Deploy on", async () => {
+    const props = draw({ deployPath: "unknown", onPickPath: vi.fn() });
+
+    expect(screen.getByLabelText("Who pays").textContent).toBe(
+      "Who pays is checked when you deploy"
+    );
+    await userEvent.click(action());
+    expect(props.onDeploy).toHaveBeenCalledOnce();
   });
 });
 

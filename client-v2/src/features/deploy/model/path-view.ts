@@ -26,6 +26,23 @@ export interface DeployPathView {
 }
 
 /**
+ * What the stage knows of the path: the path itself, `reading` while it is
+ * read, `unknown` when it could not be read or the deploy would refuse with
+ * its own sentence, and `undefined` where the Kora path is not offered
+ */
+export type DeployPathReading =
+  | DeployPathView
+  | "reading"
+  | "unknown"
+  | undefined;
+
+/** The path the stage shows, `undefined` while it shows none */
+export const getShownPath = (
+  reading: DeployPathReading
+): DeployPathView | undefined =>
+  typeof reading === "object" ? reading : undefined;
+
+/**
  * The stage's view of the path, from the same inputs as `deployPathFor`, and
  * `undefined` where the Kora path is not offered (flag off, another network),
  * where the deploy refuses with its own sentence (a closed program, an id

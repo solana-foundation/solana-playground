@@ -85,13 +85,33 @@ afterEach(() => {
 describe("features/deploy/model/use-deploy-path", () => {
   it("claims no path for the next program until its own state is read", async () => {
     const { result } = renderHook(() => useDeployPath(true));
-    await waitFor(() => expect(result.current?.path).toBe("kora"));
-    expect(result.current?.redeploy).toBe(true);
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ path: "kora", redeploy: true })
+    );
 
     env.program = NEXT_PROGRAM;
     act(() => {
       for (const cb of env.programInfoChanged) cb();
     });
+
+    expect(result.current).toBe("reading");
+  });
+
+  it("says the path is unknown once the program's state could not be read", async () => {
+    env.connection = {
+      getAccountInfo: async () => {
+        throw new Error("the RPC is down");
+      },
+    };
+    const { result } = renderHook(() => useDeployPath(true));
+
+    expect(result.current).toBe("reading");
+    await waitFor(() => expect(result.current).toBe("unknown"));
+  });
+
+  it("claims no path where the Kora path is not offered", () => {
+    vi.stubEnv("REACT_APP_KORA_DEPLOY", "false");
+    const { result } = renderHook(() => useDeployPath(true));
 
     expect(result.current).toBeUndefined();
   });

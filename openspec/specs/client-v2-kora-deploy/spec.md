@@ -338,12 +338,22 @@ The `deploy` command SHALL accept `--kora` and `--own-sol`. Each SHALL force its
 
 ### Requirement: The stage deploys on the path it shows
 
-A deploy from the Deploy stage SHALL run on the path the stage showed when it was pressed, whatever a later read answers. Where the stage showed no path, the deploy SHALL resolve one before it starts; when it cannot be told, or the deploy would be refused, the terminal SHALL print the reason and nothing SHALL run.
+A deploy from the Deploy stage SHALL run on the path the stage showed when it was pressed, whatever a later read answers. While the path is being read, the stage SHALL name no payer and SHALL hold Deploy. When it could not be read, or the deploy would be refused, the stage SHALL say that who pays is checked at the deploy, and Deploy SHALL stay on. Where the stage showed no path, the deploy SHALL resolve one before it starts; when it cannot be told, or the deploy would be refused, the terminal SHALL print the reason and nothing SHALL run.
 
 #### Scenario: Path changed after the stage was read
 
 - **WHEN** the stage names the user's own wallet as the payer, and a read made after the press would answer Kora
 - **THEN** the deploy runs with the user's own SOL
+
+#### Scenario: Deploy pressed while the path is read
+
+- **WHEN** the Kora path is offered and the program's state or its payer is still being read
+- **THEN** the stage shows "Checking who pays..." and Deploy is held
+
+#### Scenario: Path that could not be read
+
+- **WHEN** the Kora path is offered and the read of the program's state or its payer failed
+- **THEN** the stage shows "Who pays is checked when you deploy" and Deploy is on
 
 ### Requirement: The assistant takes the default path
 

@@ -10,6 +10,7 @@ import { CliDeployGuide } from "@/features/cli-deploy";
 import {
   formatClosingDate,
   formatSol,
+  getShownPath,
   isClosingSoonWith,
   PgProgramCloses,
   PgStageDeploy,
@@ -267,6 +268,11 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
     workspace: PgExplorer.currentWorkspaceName ?? undefined,
     wallet: wallet?.publicKey.toBase58(),
   })({ stage, deployState, flowDeploy: flow.deploy });
+  // The funding card is about the user's own SOL, so its buttons keep to that
+  // path while the stage shows none
+  const shownPath =
+    getShownPath(deployPath)?.path ??
+    (view.kind === "funding" ? "own_sol" : undefined);
 
   return (
     <>
@@ -287,18 +293,18 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
         }
         onDeploy={() =>
           void PgStageDeploy.start({
-            shown: deployPath?.path,
+            shown: shownPath,
             onFailed: markDeployFailure,
           }).catch(reportButtonFailure("deploy"))
         }
         onAirdrop={() =>
           void PgStageDeploy.startWithAirdrop({
-            shown: deployPath?.path,
+            shown: shownPath,
             onFailed: markDeployFailure,
           }).catch(reportButtonFailure("deploy"))
         }
         onSignIn={() =>
-          void signInThenDeployOn(deployPath?.path).catch(
+          void signInThenDeployOn(shownPath).catch(
             reportButtonFailure("deploy")
           )
         }

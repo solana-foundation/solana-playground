@@ -28,8 +28,8 @@ export {
   isClosingSoonWith,
   trackClosingWarnedFor,
 } from "./model/closes";
-export { pickDeployPathFor } from "./model/path-view";
-export type { DeployPathView } from "./model/path-view";
+export { getShownPath, pickDeployPathFor } from "./model/path-view";
+export type { DeployPathReading } from "./model/path-view";
 export { default as BasePayerChange } from "./ui/BasePayerChange";
 export { default as ProgramCloses } from "./ui/ProgramCloses";
 export { PgProgramCloses } from "./model/program-closes";

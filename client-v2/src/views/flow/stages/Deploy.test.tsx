@@ -1369,6 +1369,37 @@ describe("client-v2-kora-deploy: Path changed after the stage was read", () => {
 
     expect(mocks.execute).toHaveBeenCalledExactlyOnceWith("--own-sol");
   });
+
+  it("keeps the funding card's Try again on the user's own SOL when the path could not be read", async () => {
+    vi.stubEnv("REACT_APP_KORA_DEPLOY", "true");
+    mocks.wallet.current = pgWallet();
+    mocks.programInfo = {
+      // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for a failed chain read
+      onChain: null,
+      pk: { toBase58: () => "ProgramUnread" },
+      // eslint-disable-next-line unicorn/no-null -- `useProgramInfo()` answers `null` for no build
+      uuid: null,
+    } as unknown as typeof mocks.programInfo;
+    mocks.execute.mockRejectedValue(
+      new DeployFundingError({
+        reason: "airdrop_failed",
+        balance: 0,
+        needed: 1,
+        address: WALLET,
+        cause: "429",
+      })
+    );
+    render(<Deploy onChangeNetwork={() => {}} />);
+    await screen.findByText("Who pays is checked when you deploy");
+    await pressDeploy();
+    mocks.deployPath = "kora";
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    );
+
+    expect(mocks.execute.mock.calls).toEqual([["--own-sol"], ["--own-sol"]]);
+  });
 });
 
 describe("client-v2-kora-deploy: Two days left", () => {
