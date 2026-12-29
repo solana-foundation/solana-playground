@@ -1,6 +1,6 @@
 // @vitest-environment node -- web3's public keys reject jsdom's Uint8Array
 
-import { PublicKey } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
 
 import type { Cluster } from "@/entities/cluster";
 import { isDevnet } from "@/entities/cluster";
@@ -137,10 +137,11 @@ const createPathPicks = () => {
 export const deployPathPicks = createPathPicks();
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi } = import.meta.vitest;
+  const { describe, it, expect, vi, beforeAll } = import.meta.vitest;
 
-  const PAYER = new PublicKey("4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi");
-  const WALLET = new PublicKey("GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq");
+  let PAYER: PublicKey;
+  let WALLET: PublicKey;
+  let OTHER: PublicKey;
 
   const absent: ProgramState = { kind: "absent" };
   const closed: ProgramState = { kind: "closed" };
@@ -172,6 +173,15 @@ if (import.meta.vitest) {
   });
 
   describe("features/deploy/model/path", () => {
+    beforeAll(async () => {
+      const web3 = await import("@solana/web3.js");
+      PAYER = new web3.PublicKey("4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi");
+      WALLET = new web3.PublicKey(
+        "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq"
+      );
+      OTHER = new web3.PublicKey("8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR");
+    });
+
     describe("A build flag turns Kora deploys on", () => {
       it("takes own SOL for a new program when the flag is off", () => {
         const input = baseInput(absent);
@@ -326,9 +336,6 @@ if (import.meta.vitest) {
         });
 
         it("does not call another holder's program the wallet's", () => {
-          const OTHER = new PublicKey(
-            "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR"
-          );
           expect(
             deployPathFor(picked(baseInput(authoredBy(OTHER)), "kora"))
           ).toEqual({
