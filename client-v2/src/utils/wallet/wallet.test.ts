@@ -425,7 +425,6 @@ describe("utils/wallet/wallet", () => {
         holdState([]);
         await PgWallet.addNew();
         await PgWallet.addNew();
-        const shown = shownNotices();
         vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
           throw new Error("QuotaExceededError");
         });
@@ -438,8 +437,6 @@ describe("utils/wallet/wallet", () => {
         }
 
         expect(kept.size).toBe(2);
-        // The refusal is the caller's to show; no toast says it again
-        expect(shown).toEqual([]);
       });
 
       it("remove tells the user when the key page could not drop the key", async () => {

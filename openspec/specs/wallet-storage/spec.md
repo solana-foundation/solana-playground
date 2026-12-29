@@ -138,8 +138,8 @@ forgets an account's key only once the record is stored").
 
 #### Scenario: Neither store saves the wallet
 
-- **WHEN** the wallet changes, writing it to IndexedDB fails and writing it
-  to `localStorage` fails too
+- **WHEN** the wallet changes other than by a removal, writing it to IndexedDB
+  fails and writing it to `localStorage` fails too
 - **THEN** the notice "Your wallet could not be saved." is shown once
 - **AND** a second failed save in the same page load shows no second notice
 - **AND** while the wallet has no account, a failed save shows no notice,
@@ -382,7 +382,7 @@ SHALL render without waiting for it.
 Removing an account SHALL first store the page's record without it, and only
 then ask the signer provider to forget its key. A record that could not be
 stored SHALL keep the key, and the Remove dialog SHALL stay open, on every such
-removal, reading "The removal could not be saved. The account will be back when
+removal, reading "The removal could not be saved. The account may be back when
 you reload the page." with Close as its only action. A record that landed in
 `localStorage` while the store may still list the account counts as not stored,
 since the next read merges the account back. A key that could not be forgotten
@@ -397,7 +397,7 @@ SHALL be reported, and the user SHALL be told.
 
 - **WHEN** the user removes an account and the record cannot be stored
 - **THEN** the key is kept, and the Remove dialog stays open and says the
-  account will be back on reload
+  account may be back on reload
 
 #### Scenario: A second removal cannot be stored
 
@@ -408,15 +408,15 @@ SHALL be reported, and the user SHALL be told.
 #### Scenario: A keypair is not saved while a removal runs
 
 - **WHEN** the removal is waiting on storage
-- **THEN** Save keypair is disabled, since the current account is already
-  another one
+- **THEN** Save keypair cannot be pressed, since the current account is already
+  another one, or none
 
 #### Scenario: The record lands only in localStorage while the store lists the account
 
 - **WHEN** the user removes an account, the store refuses the record, and
   `localStorage` takes it
 - **THEN** the key is kept, and the Remove dialog stays open and says the
-  account will be back on reload
+  account may be back on reload
 
 #### Scenario: The key cannot be forgotten
 

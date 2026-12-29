@@ -353,8 +353,8 @@ const writeWallet = async (
  * The account lists `PgWallet.remove` made whose save on change has yet to
  * run. When that save is lost, the removal tells it (`RemovalNotSavedError`):
  * `save-failed` advises exporting a keypair, and here nothing is lost, an
- * account comes back. One save each: `add` and `rename` change the same list
- * in place, and theirs is told as any other.
+ * account comes back. The first save of the list takes the mark, so a later
+ * change is told as any other, also `add`'s, which pushes into this list.
  */
 const removalsToSave = new WeakSet<WalletAccount[]>();
 
@@ -916,8 +916,8 @@ class _PgWallet {
   }
 
   /**
-   * Remove the account at the given index, then its key. The last account
-   * left becomes the current one. Does nothing when no account is at `index`.
+   * Remove the account at the given index, then its key. The last of the
+   * accounts that remain becomes the current one. Does nothing when no account is at `index`.
    *
    * The key goes only once every record that could bring the account back
    * is stored without it (`isSavedForGood`): a key dropped under a record
@@ -930,7 +930,7 @@ class _PgWallet {
    *
    * @param index account index
    * @throws {AccountsHeldError} while a deploy holds the accounts
-   * @throws {RemovalNotSavedError} when the account comes back on reload
+   * @throws {RemovalNotSavedError} when the account may come back on reload
    */
   static async remove(index: number = PgWallet.currentIndex) {
     refuseWhileSwitchHeld();
@@ -954,6 +954,7 @@ class _PgWallet {
       standardName: PgWallet.standardName,
     });
     if (outcome === undefined || !isSavedForGood(outcome)) {
+      accountLog.warn("account removal not saved", { context: { outcome } });
       throw new RemovalNotSavedError();
     }
     try {

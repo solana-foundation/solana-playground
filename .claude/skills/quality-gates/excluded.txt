@@ -354,7 +354,6 @@ specs/scenario-has-test: wallet-storage: The key cannot be forgotten
 specs/scenario-has-test: wallet-storage: The key origin setting is dropped after the move
 specs/scenario-has-test: wallet-storage: The key page does not confirm one key
 specs/scenario-has-test: wallet-storage: The page's record names a key the key page lacks
-specs/scenario-has-test: wallet-storage: The record lands only in localStorage while the store lists the account
 specs/scenario-has-test: wallet-storage: The record without the account cannot be stored
 specs/scenario-has-test: wallet-storage: The store refuses a localStorage wallet
 specs/scenario-has-test: wallet-storage: The store refuses the record without keys

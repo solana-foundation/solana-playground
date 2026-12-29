@@ -9,9 +9,12 @@ import type { DefaultTheme } from "styled-components";
 import { ThemeProvider } from "styled-components";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ModalHost } from "@/widgets/overlays";
+
 import { PgConnection, PgView, PgWallet, PgWeb3 } from "../../utils";
 import { RemovalNotSavedError } from "../../utils/wallet/removal-not-saved";
 import type { WalletAccount } from "../../utils/wallet/types";
+import { Remove } from "./Modals/Remove";
 import { WalletName } from "./Wallet";
 
 // `utils/settings.ts` reads this build-time global as the barrel loads
@@ -33,7 +36,7 @@ const accountNamed = (name: string): WalletAccount => {
   };
 };
 
-/** Below the test's own 5 s, above the default 1 s a loaded runner can miss */
+/** Above the default 1 s, which a loaded runner can miss */
 const PATIENT = { timeout: 4000 };
 
 /** The menu's button once it names `account` and no menu is open */
@@ -52,6 +55,15 @@ const openAccounts = async (current: string) => {
   await screen.findByRole("menu", {}, PATIENT);
   return screen.getAllByRole("menuitem");
 };
+
+/** A test of many such waits needs more than the default 5 s in all */
+const LONG_TEST_MS = 20_000;
+
+/** From here on neither store takes the wallet; IndexedDB is absent in jsdom */
+const refuseWrites = () =>
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("QuotaExceededError");
+  });
 
 describe("removing a wallet account", () => {
   let wallet: Awaited<ReturnType<typeof PgWallet.init>>;
@@ -122,7 +134,8 @@ describe("removing a wallet account", () => {
         await triggerNaming(name);
         current = name;
       }
-    }
+    },
+    LONG_TEST_MS
   );
 
   it.each([2, -1])("changes nothing at index %i of two", async (index) => {
@@ -143,6 +156,8 @@ describe("removing a wallet account", () => {
 
   it("advises no key export when a removal is not saved, though the wallet's own save fails too", async () => {
     PgWallet.releaseNotices();
+    // Loaded now, so a toast asked for below shows without a wait of its own
+    await import("../../entities/wallet");
     const setToast = vi.spyOn(PgView, "setToast");
     PgWallet.update({
       accounts: ["first", "second"].map(accountNamed),
@@ -153,11 +168,7 @@ describe("removing a wallet account", () => {
     await waitFor(() =>
       expect(localStorage.getItem("wallet")).toContain("second")
     );
-    const setItem = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("QuotaExceededError");
-      });
+    const setItem = refuseWrites();
 
     await expect(PgWallet.remove()).rejects.toThrow(RemovalNotSavedError);
     // The removal's save, then the wallet's own, which runs in a timer
@@ -170,5 +181,36 @@ describe("removing a wallet account", () => {
     // A later change that is not saved is still told
     PgWallet.add({ keypair: PgWeb3.Keypair.generate() });
     await waitFor(() => expect(setToast).toHaveBeenCalledOnce());
+  });
+
+  describe("wallet-storage: A second removal cannot be stored", () => {
+    it("says so in the dialog each time, and leaves only Close", async () => {
+      PgWallet.update({
+        accounts: ["first", "second", "third"].map(accountNamed),
+        currentIndex: 0,
+        state: "pg",
+      });
+      render(<ModalHost />);
+      refuseWrites();
+
+      for (const left of [["second", "third"], ["second"]]) {
+        act(() => void PgView.setModal(Remove));
+        fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+
+        const alert = await screen.findByRole("alert", {}, PATIENT);
+        expect(alert.textContent).toBe(
+          "The removal could not be saved. The account may be back when you reload the page."
+        );
+        expect(PgWallet.accounts.map(({ name }) => name)).toEqual(left);
+        for (const name of ["Remove", "Cancel", /Save keypair/]) {
+          expect(screen.queryByRole("button", { name })).toBeNull();
+        }
+
+        // The footer's; the header has a Close too
+        const closes = screen.getAllByRole("button", { name: "Close" });
+        fireEvent.click(closes[closes.length - 1]);
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      }
+    });
   });
 });
