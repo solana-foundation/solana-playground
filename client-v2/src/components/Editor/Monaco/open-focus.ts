@@ -13,7 +13,7 @@ export type OpenKind = "mount" | "later";
  * other field the user is typing in (the assistant's composer, a dialog's)
  * keeps focus, because nothing typed there asked for the open: sync
  * re-opening the workspace after an adoption, a merge or another tab's
- * write. So does any control in an open dialog or popover (`isInDialog`),
+ * write. So does any control in an open dialog, popover or menu (`isInOverlay`),
  * which focus leaving would close, and the bare document while the tree
  * shows in one (a rename or delete of the open file from the Files
  * dropdown). The mount's open keeps focus wherever the user put it, a field
@@ -65,7 +65,7 @@ export const leavesFocusElsewhere = ({
   // A pick in the explorer's tree ends in the editor, the phone's Files
   // sheet (a dialog) included
   if (tree && active && tree.contains(active)) return false;
-  if (isInDialog(editor, active)) return true;
+  if (isInOverlay(editor, active)) return true;
   // Nothing holds focus while the tree shows in a dropdown or sheet: an open
   // nobody picked there would close it. A rename's or a delete's of the open
   // file lands with focus on the dialog's disabled submit or on <body>,
@@ -89,14 +89,21 @@ const isOffScreen = (editor: Element) => {
 };
 
 /**
- * Focus sits in an open dialog or popover, such as a tutorial's file tree:
- * an open nobody asked for from there (a step's start files re-opening its
- * file) would close it
+ * Focus sits in an open dialog, popover or menu, such as a tutorial's file
+ * tree or the account menu, or on the button that opened one: focus moves
+ * inside a few frames after the press. An open nobody asked for from there (a
+ * step's start files re-opening its file, sync re-opening the workspace) would
+ * close it, or send the user's next key to the code
  */
-const isInDialog = (editor: Element, active: Element | null) =>
-  !!active &&
-  !editor.contains(active) &&
-  active.closest('[role="dialog"], [role="alertdialog"]') !== null;
+const isInOverlay = (editor: Element, active: Element | null) =>
+  !!active && !editor.contains(active) && active.closest(OVERLAY) !== null;
+
+const OVERLAY = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[aria-haspopup][aria-expanded="true"]',
+].join(", ");
 
 /** Nothing holds focus: the bare document, or a control focus left */
 const isUnfocused = (active: Element | null) =>
@@ -234,6 +241,36 @@ if (import.meta.vitest) {
         expect(
           leavesFocusElsewhere({ open: "later", editor, tree, active: pick })
         ).toBe(true);
+      });
+
+      it("leaves focus in an open menu on a later open", () => {
+        const { editor, tree } = page();
+        const menu = document.createElement("div");
+        menu.setAttribute("role", "menu");
+        menu.tabIndex = -1;
+        const item = document.createElement("div");
+        item.setAttribute("role", "menuitem");
+        menu.append(item);
+        document.body.append(menu);
+        // The menu itself holds focus until an item is reached
+        for (const active of [menu, item]) {
+          expect(
+            leavesFocusElsewhere({ open: "later", editor, tree, active })
+          ).toBe(true);
+        }
+      });
+
+      it("leaves focus on the button of a menu that is opening on a later open", () => {
+        const { editor, tree, button } = page();
+        button.setAttribute("aria-haspopup", "menu");
+        button.setAttribute("aria-expanded", "true");
+        expect(
+          leavesFocusElsewhere({ open: "later", editor, tree, active: button })
+        ).toBe(true);
+        button.setAttribute("aria-expanded", "false");
+        expect(
+          leavesFocusElsewhere({ open: "later", editor, tree, active: button })
+        ).toBe(false);
       });
 
       it("takes focus from the explorer's tree inside a dialog on a later open", () => {

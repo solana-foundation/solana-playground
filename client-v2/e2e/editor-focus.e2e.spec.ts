@@ -99,6 +99,29 @@ test("client-v2-layout: Creating a file with a tab open focuses the editor", asy
   );
 });
 
+test("client-v2-layout: Closing the open file from its tab's menu focuses the editor", async ({
+  seededPage: page,
+}) => {
+  await expect(page.locator(".monaco-editor").first()).toBeVisible(LONG);
+  await page.getByRole("button", { name: "New file" }).click();
+  await expect(page.locator("#root-dir input")).toBeFocused();
+  await page.keyboard.type("x.rs");
+  await page.keyboard.press("Enter");
+  const tabs = page.locator('#tabs [data-slot="editor-tab"][id^="/"]');
+  const opened = tabs.filter({ hasText: "x.rs" });
+  await expect(opened).toBeVisible(LONG);
+  const count = await tabs.count();
+
+  await opened.click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Close Alt/ }).click();
+
+  await expect(tabs).toHaveCount(count - 1);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.locator(".monaco-editor textarea.inputarea")).toBeFocused(
+    LONG
+  );
+});
+
 test("client-v2-layout: Creating a file with no tabs focuses the editor", async ({
   seededPage: page,
 }) => {
@@ -198,6 +221,59 @@ test("client-v2-layout: A workspace re-open leaves the composer focused", async 
   ).not.toBeFocused();
   await expect(composer).toBeFocused();
   await expect(composer).toHaveValue("half a thought");
+});
+
+// An editor that takes focus on such a re-open sends the user's next key to the
+// code, or closes the menu while focus is still on its button
+test("client-v2-layout: A workspace re-open leaves focus in the account menu", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(180_000);
+
+  const mounted = effectsMounted(page);
+  await seedWorkspace(page);
+  await mounted;
+  await expect(page.locator(".monaco-editor textarea.inputarea")).toBeFocused(
+    LONG
+  );
+
+  const other = await context.newPage();
+  const otherMounted = effectsMounted(other);
+  await other.goto("/");
+  await expect(other.locator("#root-dir")).toBeVisible(LONG);
+  await otherMounted;
+  await other.getByRole("button", { name: "New file" }).click();
+  const name = other.locator("#root-dir input");
+  await expect(name).toBeFocused();
+  await name.fill("notes.rs");
+
+  await page.bringToFront();
+  await page
+    .locator('[data-slot="sidebar"] [data-slot="sidebar-footer"]')
+    .getByRole("button", { name: /^Account/ })
+    .click();
+  const menu = page.getByRole("menu", { name: "Account" });
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(() => menu.evaluate((el) => el.contains(document.activeElement)))
+    .toBe(true);
+
+  // The other tab's new file re-opens this tab's workspace, as in the test
+  // above
+  await name.press("Enter");
+
+  await expect(page.locator("#root-dir")).toContainText("notes.rs", LONG);
+  await expect(page.locator(".monaco-editor .view-line").first()).toBeVisible(
+    LONG
+  );
+  await expect(menu).toBeVisible();
+  await expect(
+    page.locator(".monaco-editor textarea.inputarea")
+  ).not.toBeFocused();
+  expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(
+    true
+  );
 });
 
 // Pins what the rename dialog does with focus, which the rule for opens the
