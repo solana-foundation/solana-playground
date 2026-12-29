@@ -1163,6 +1163,11 @@ export class PgCommon {
    * This is useful when an on change method doesn't fire an initial change event
    * but the use case requires to run the callback at start.
    *
+   * It listens before the initial run, so a change during that run is not
+   * missed: `cb` can then run again before its first run has finished. If the
+   * initial run fails, it stops listening and rejects; a run a change already
+   * started goes on.
+   *
    * @param onChange on change method
    * @param cb callback to run initially and on change
    * @param args callback arguments
@@ -1173,8 +1178,14 @@ export class PgCommon {
     cb: (...args: A) => SyncOrAsync<void>,
     ...args: A
   ) {
-    await cb(...args);
-    return onChange(cb);
+    const disposable = onChange(cb);
+    try {
+      await cb(...args);
+    } catch (e) {
+      disposable.dispose();
+      throw e;
+    }
+    return disposable;
   }
 
   /**
@@ -1673,6 +1684,45 @@ if (import.meta.vitest) {
         } finally {
           document.removeEventListener(send, handleSend);
         }
+      });
+    });
+
+    describe("executeInitial", () => {
+      const listenable = () => {
+        const listeners = new Set<() => unknown>();
+        return {
+          listeners,
+          onChange: (cb: () => unknown) => {
+            listeners.add(cb);
+            return { dispose: () => listeners.delete(cb) };
+          },
+        };
+      };
+
+      it("runs the callback for a change during the initial run", async () => {
+        const { listeners, onChange } = listenable();
+        const cb = vi.fn(async () => {
+          if (cb.mock.calls.length > 1) return;
+          await Promise.resolve();
+          for (const listener of listeners) listener();
+        });
+
+        const { dispose } = await PgCommon.executeInitial(onChange, cb);
+
+        expect(cb).toHaveBeenCalledTimes(2);
+        dispose();
+        expect(listeners.size).toBe(0);
+      });
+
+      it("stops listening when the initial run fails", async () => {
+        const { listeners, onChange } = listenable();
+        const failure = new Error("down");
+
+        await expect(
+          PgCommon.executeInitial(onChange, () => Promise.reject(failure))
+        ).rejects.toBe(failure);
+
+        expect(listeners.size).toBe(0);
       });
     });
 
