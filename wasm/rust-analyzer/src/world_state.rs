@@ -716,21 +716,37 @@ impl WorldState {
         // `next_file_id` reads `source_roots`, which this loop does not update until it ends
         let mut next_file_id = self.next_file_id();
 
+        // The highest `src/lib.rs`, not any `lib.rs`: two files under one id would share a text
+        let crate_root = files
+            .iter()
+            .map(|[path, _]| path)
+            .filter(|path| path.ends_with("/src/lib.rs"))
+            .min_by_key(|path| path.matches('/').count())
+            .cloned();
+
         for [path, content] in files {
+            let is_crate_root = Some(&path) == crate_root.as_ref();
             let path = VfsPath::new_virtual_path(path);
-            let file_id = match path.name_and_extension() {
-                Some((name, _)) if name == "lib" => Self::LOCAL_FILE_ID,
-                _ => self.file_id_from_path(&path).unwrap_or_else(|| {
-                    let file_id = next_file_id;
-                    next_file_id = FileId(file_id.0 + 1);
-                    file_id
-                }),
+            let file_id = if is_crate_root {
+                Self::LOCAL_FILE_ID
+            } else {
+                // Only the local files: a dependency can have the same path
+                self.source_roots[0]
+                    .file_for_path(&path)
+                    .copied()
+                    // The last crate root, now below a higher one
+                    .filter(|file_id| *file_id != Self::LOCAL_FILE_ID)
+                    .unwrap_or_else(|| {
+                        let file_id = next_file_id;
+                        next_file_id = FileId(file_id.0 + 1);
+                        file_id
+                    })
             };
             file_set.insert(file_id, path);
             change.change_file(file_id, Some(Arc::new(content)));
         }
 
-        // `lib.rs` stays the crate root when the project has none (deleted, renamed). Its last
+        // `src/lib.rs` stays the crate root when the project has none (deleted, renamed). Its last
         // text must go: a `mod x;` left in it is looked up next to a file the set no longer has,
         // which panics on the next question about any file.
         if file_set.path_for_file(&Self::LOCAL_FILE_ID).is_none() {
@@ -948,8 +964,7 @@ mod tests {
         let mut state = WorldState::new();
         state.load_default_crates(String::new(), String::new(), String::new());
         state.set_local_files(files);
-        let path = VfsPath::new_virtual_path(open.into());
-        state.file_id = state.file_id_from_path(&path).unwrap();
+        state.file_id = id_of(&state, open);
         state
     }
 
@@ -996,5 +1011,59 @@ mod tests {
         let mut state = state_with(vec![file(LIB, HINTED), file(A, "")], LIB);
         state.set_local_files(vec![file(A, "")]);
         assert_eq!(state.inlay_hint_list().len(), 0);
+    }
+
+    const NESTED_LIB: &str = "/src/utils/lib.rs";
+    const PROGRAM_LIB: &str = "/programs/p/src/lib.rs";
+
+    fn id_of(state: &WorldState, path: &str) -> FileId {
+        let path = VfsPath::new_virtual_path(path.into());
+        state.file_id_from_path(&path).unwrap()
+    }
+
+    #[test]
+    fn keeps_the_text_of_lib_next_to_a_nested_lib() {
+        let state = state_with(vec![file(LIB, HINTED), file(NESTED_LIB, "")], LIB);
+        assert_eq!(state.inlay_hint_list().len(), 1);
+    }
+
+    #[test]
+    fn keeps_the_text_of_a_nested_lib() {
+        let files = vec![file(NESTED_LIB, HINTED), file(LIB, "mod utils { mod lib; }")];
+        let state = state_with(files, NESTED_LIB);
+        assert_eq!(state.inlay_hint_list().len(), 1);
+    }
+
+    #[test]
+    fn has_no_crate_root_with_only_a_nested_lib() {
+        let state = state_with(vec![file(NESTED_LIB, "")], NESTED_LIB);
+        assert_ne!(state.file_id, WorldState::LOCAL_FILE_ID);
+    }
+
+    /// An Anchor workspace layout
+    #[test]
+    fn takes_the_lib_of_a_program_as_the_crate_root() {
+        let state = state_with(vec![file(PROGRAM_LIB, "")], PROGRAM_LIB);
+        assert_eq!(state.file_id, WorldState::LOCAL_FILE_ID);
+    }
+
+    /// `src/lib.rs` was created in a project whose crate root was a program's
+    #[test]
+    fn moves_the_crate_root_to_a_new_lib_higher_up() {
+        let mut state = state_with(vec![file(PROGRAM_LIB, "")], PROGRAM_LIB);
+        state.set_local_files(vec![file(LIB, ""), file(PROGRAM_LIB, "")]);
+        assert_eq!(id_of(&state, LIB), WorldState::LOCAL_FILE_ID);
+        assert_ne!(id_of(&state, PROGRAM_LIB), WorldState::LOCAL_FILE_ID);
+    }
+
+    /// A dependency's root is `/<crate>/src/lib.rs`, a path a project can have too
+    #[test]
+    fn keeps_a_dependency_apart_from_a_local_file_at_its_path() {
+        const CORE_LIB: &str = "/core/src/lib.rs";
+        let mut state = WorldState::new();
+        state.load_default_crates(String::new(), String::new(), String::new());
+        let core = id_of(&state, CORE_LIB);
+        state.set_local_files(vec![file(LIB, ""), file(CORE_LIB, "")]);
+        assert_ne!(id_of(&state, CORE_LIB), core);
     }
 }
