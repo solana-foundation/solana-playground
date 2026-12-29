@@ -4,8 +4,9 @@
  * afresh. The files backend refuses that database from then on, so nothing
  * the page writes is saved until a reload (HOO-3087); a database the backend
  * cannot tell from a recreated one still reads, but takes no write either.
- * Every write fails the same way, so the page reports the first refusal
- * once, here, and keeps the user told.
+ * On a full disk or quota the page goes on with files kept in memory, where
+ * writes succeed and none is saved (HOO-3109). Every refusal is the same, so
+ * the page reports the first failure once, here, and keeps the user told.
  */
 import type { StorageLostCause } from "@/shared/lib/indexeddb-retry";
 import { storageLostCauseOf } from "@/shared/lib/indexeddb-retry";
@@ -13,7 +14,7 @@ import { createLogger } from "@/shared/lib/logger";
 
 const log = createLogger("persistence:storage-lost");
 
-/** What the notice says, by why the database was refused */
+/** What the notice says, by why nothing is saved */
 export const STORAGE_LOST_MESSAGE: Readonly<Record<StorageLostCause, string>> =
   {
     deleted:
@@ -23,7 +24,17 @@ export const STORAGE_LOST_MESSAGE: Readonly<Record<StorageLostCause, string>> =
     // The first open had no room for the marker: storage may be intact
     unverified:
       "Playground can't confirm your browser kept this site's storage, so the open files are no longer being saved. Copy your work, then reload.",
+    // The open can fail for it too, and then no saved project shows
+    full: "This browser is out of storage space, so it isn't saving your changes, and saved projects may not show. Copy your work, free up some space, then reload.",
   };
+
+/** What the page's one report says, by cause; error tracking groups by it */
+const REPORT: Readonly<Record<StorageLostCause, string>> = {
+  deleted: "The files database is no longer the one the page loaded",
+  replaced: "The files database is no longer the one the page loaded",
+  unverified: "The files database is no longer the one the page loaded",
+  full: "The browser has no room left for the files database",
+};
 
 /** What the notice adds for someone signed in */
 export const STORAGE_LOST_SYNCED_MESSAGE =
@@ -72,8 +83,18 @@ const detailsOf = (error: unknown) => {
   };
 };
 
+/** What the browser failed with, when `error` wraps it */
+const browserErrorOf = (error: unknown) => {
+  const { name, message } = detailsOf((error as { cause?: unknown }).cause);
+  return {
+    ...(name !== undefined && { browserError: name }),
+    ...(message !== undefined && { browserMessage: message }),
+  };
+};
+
 /**
- * Records a refusal of the files database (`storageLostErrorFor`). The first one
+ * Records a refusal of the files database, or a lack of room in it
+ * (`storageLostErrorFor`). The first one
  * reports it and shows the notice, or owes it until something registers to
  * show it. A later one shows the notice again once `RESHOW_AFTER_MS` has
  * passed since it was last shown, and reports nothing: the logger reports no
@@ -87,9 +108,9 @@ export const noticeStorageLost = (error: unknown) => {
   if (!cause) return;
   if (state.kind === "fine") {
     state = { kind: "notice-due", cause };
-    log.warn("The files database is no longer the one the page loaded", {
+    log.warn(REPORT[cause], {
       report: true,
-      context: { cause, ...detailsOf(error) },
+      context: { cause, ...detailsOf(error), ...browserErrorOf(error) },
     });
   } else if (
     state.kind === "notice-shown" &&
@@ -164,6 +185,30 @@ if (import.meta.vitest) {
             cause: "deleted",
             name: "DatabaseDeletedError",
             message: "x was deleted",
+          },
+        }),
+      ]);
+    });
+
+    it("reports a full disk as its own message, not a lost database", () => {
+      noticeStorageLost(
+        retry.withCause(
+          retry.storageLostErrorFor("full")("no room"),
+          retry.namedError("QuotaExceededError", "quota")
+        )
+      );
+
+      expect(logged.entries).toEqual([
+        expect.objectContaining({
+          level: "warn",
+          report: true,
+          message: "The browser has no room left for the files database",
+          context: {
+            cause: "full",
+            name: "DatabaseFullError",
+            message: "no room",
+            browserError: "QuotaExceededError",
+            browserMessage: "quota",
           },
         }),
       ]);

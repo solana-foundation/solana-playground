@@ -2,9 +2,11 @@ import {
   isConnectionLost,
   limitOpenWith,
   namedError,
+  openDatabaseWith,
   withCause,
 } from "../../shared/lib/indexeddb-retry";
 import { createLogger } from "../../shared/lib/logger";
+import { isSiteDataBlocked } from "../../shared/lib/storage-fallback";
 import type { SerializedWalletState } from "./types";
 
 const log = createLogger("wallet:storage");
@@ -121,7 +123,7 @@ export const indexedDbStoreFor = (name: string): WalletStore => {
         return;
       }
       let isSettled = false;
-      const request = indexedDB.open(name, 1);
+      const request = openDatabaseWith(1)(name);
       request.onupgradeneeded = () => {
         request.result.createObjectStore(STORE_NAME);
       };
@@ -272,6 +274,9 @@ export const indexedDbStoreFor = (name: string): WalletStore => {
       // Without Web Locks (old browsers, some test environments) the task runs
       // unguarded, as every write did before the keystore
       if (typeof navigator === "undefined" || !navigator.locks) return task();
+      // With site data blocked the browser refuses the lock, a setting and
+      // not a defect, and the store is refused too, so nothing is shared
+      if (isSiteDataBlocked()) return task();
       let hasStarted = false;
       try {
         return await navigator.locks.request(lockName, () => {
@@ -343,11 +348,15 @@ if (import.meta.vitest) {
     let FakeFactory: Fake["IDBFactory"];
     let FakeObjectStore: Fake["IDBObjectStore"];
     let FakeDatabase: Fake["IDBDatabase"];
+    let storageFallback: typeof import("../../shared/lib/storage-fallback").storageFallback;
+    let isOpenRefused: typeof import("../../shared/lib/indexeddb-retry").isOpenRefused;
 
     beforeAll(async () => {
       ({ initLogger, memoryProvider, resetLogger } = await import(
         "../../shared/lib/logger"
       ));
+      ({ storageFallback } = await import("../../shared/lib/storage-fallback"));
+      ({ isOpenRefused } = await import("../../shared/lib/indexeddb-retry"));
       ({
         IDBFactory: FakeFactory,
         IDBObjectStore: FakeObjectStore,
@@ -836,6 +845,43 @@ if (import.meta.vitest) {
       expect(logged.entries[0].ns).toBe("wallet:storage");
       expect(logged.entries[0].report).toBe(true);
       expect(String(logged.entries[0].error)).toContain("SecurityError");
+    });
+
+    it("rejects a read as a refused open where site data is blocked, opening nothing", async () => {
+      const open = vi.fn();
+      vi.stubGlobal("indexedDB", { open });
+      storageFallback.denied.push("localStorage");
+      let failure: unknown;
+      try {
+        await indexedDbStoreFor("pg-wallet").read();
+      } catch (error) {
+        failure = error;
+      } finally {
+        storageFallback.denied.length = 0;
+      }
+
+      expect(isOpenRefused(failure)).toBe(true);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("runs the task without asking for the lock where site data is blocked, reporting nothing", async () => {
+      const request = vi.fn(() =>
+        Promise.reject(
+          Object.assign(new Error("denied"), { name: "SecurityError" })
+        )
+      );
+      vi.stubGlobal("navigator", { locks: { request } });
+      storageFallback.denied.push("localStorage");
+      try {
+        expect(
+          await indexedDbStoreFor("pg-wallet").exclusive(async () => 1)
+        ).toBe(1);
+      } finally {
+        storageFallback.denied.length = 0;
+      }
+
+      expect(request).not.toHaveBeenCalled();
+      expect(logged.entries).toHaveLength(0);
     });
 
     it("rethrows the task's own failure, not as a refused lock", async () => {

@@ -47,6 +47,12 @@ interface HandedThread {
   hash: string;
 }
 
+/** One of the account's threads as a list answers it, without its messages */
+interface AccountThread {
+  id: string;
+  projectId?: string;
+}
+
 /**
  * How a push ended.
  *
@@ -255,14 +261,18 @@ export class PgChatSync {
     // `forget` too.
     const userId = PgSession.get()?.id;
     if (!userId) return "failed";
-    if (!(await PgThreadFence.claimUnowned(userId))) {
+    // Refused as well when storage could not say, which the fence has already
+    // reported: blamed on another account, a closed database reached Sentry
+    // as one (SOLANA-PLAYGROUND-1C). The next turn's push asks again, which
+    // a passing fault clears; a corrupt owner file waits for a `settle`.
+    const claim = await PgThreadFence.claimUnowned(userId);
+    if (claim === "another")
       PgChatSync._reportRefusal("the chat folder is another account's");
-      return "failed";
-    }
-    if (await PgThreadFence.isFenced(threadId)) {
+    if (claim !== "owned") return "failed";
+    const fence = await PgThreadFence.fenceOf(threadId);
+    if (fence === "named")
       PgChatSync._reportRefusal("a fence names the thread");
-      return "failed";
-    }
+    if (fence !== "none") return "failed";
 
     const items = await PgChatStorage.read(threadId);
     // "The thread is now on the server" is a claim, and the caller deletes on
@@ -533,28 +543,53 @@ export class PgChatSync {
   static async adoptAccountThread(workspaceId: string): Promise<string | null> {
     if (!(await PgChatSync._ready())) return null;
 
-    const local = await PgThreadIndex.get(workspaceId);
+    const threads = await PgChatSync._fetchThreads(
+      `threads of ${workspaceId}`,
+      `/api/conversations?projectId=${encodeURIComponent(workspaceId)}`
+    );
+    return threads ? PgChatSync._adoptNewest(workspaceId, threads) : null;
+  }
 
-    let threads: unknown;
+  /**
+   * A list of the account's threads, newest first, as the server orders them.
+   *
+   * Given `LOCKED_REQUEST_MS` to answer: a sign-in holds every project's
+   * pushes until its adoption is done.
+   *
+   * @returns `undefined` when the request failed, which is reported
+   */
+  private static async _fetchThreads(
+    what: string,
+    url: string
+  ): Promise<AccountThread[] | undefined> {
+    const deadline = timeoutSignal(LOCKED_REQUEST_MS);
     try {
-      const response = await PgSession.fetchAuthed(
-        `/api/conversations?projectId=${encodeURIComponent(workspaceId)}`,
-        { credentials: "include", cache: "no-store" }
-      );
+      const response = await PgSession.fetchAuthed(url, {
+        credentials: "include",
+        cache: "no-store",
+        signal: deadline,
+      });
       if (!response.ok) {
-        reportRefused(`threads of ${workspaceId}`, { status: response.status });
-        return null;
+        reportRefused(what, { status: response.status });
+        return undefined;
       }
-      threads = (await response.json())?.threads;
+      const threads: unknown = (await response.json())?.threads;
+      return Array.isArray(threads)
+        ? threads.filter((t) => typeof t?.id === "string")
+        : [];
     } catch (e) {
-      report(`threads of ${workspaceId}`, e);
-      return null;
+      report(what, timeoutErrorOf(e, deadline));
+      return undefined;
     }
+  }
 
-    // Newest first, as the server orders them
-    const ids = Array.isArray(threads)
-      ? threads.map((t) => t?.id).filter((id) => typeof id === "string")
-      : [];
+  /** `adoptAccountThread`, given the account's threads on the workspace */
+  private static async _adoptNewest(
+    workspaceId: string,
+    threads: AccountThread[]
+  ): Promise<string | null> {
+    const local = await PgThreadIndex.get(workspaceId);
+    const ids = threads.map((t) => t.id);
     const remote: string | undefined = ids[0];
     if (!remote || (local && ids.includes(local))) return null;
 
@@ -582,12 +617,36 @@ export class PgChatSync {
    * Runs at sign-in ahead of the dump. Afterwards would be too late: the dump
    * uploads a freshly minted thread as a conversation of its own, and from
    * then on the server knows it, so nothing would ever look for the older one.
+   *
+   * One request for the whole account, not one per workspace: this runs on
+   * every load with a session, and a browser full of projects sent a burst of
+   * them each time (HOO-3252). `CHAT_LIMITS.threads` keeps the answer small.
+   *
+   * @returns whether the dump may follow. Not when the account's threads could
+   * not be read: every thread minted here would go up at once as a second
+   * conversation on a project that may already have one.
    */
-  static async adoptAccountThreads(): Promise<void> {
-    if (!(await PgChatSync._ready())) return;
+  static async adoptAccountThreads(): Promise<boolean> {
+    if (!(await PgChatSync._ready())) return false;
 
     const workspaceIds = Object.keys(await PgThreadIndex.all());
-    await Promise.all(workspaceIds.map(PgChatSync.adoptAccountThread));
+    if (!workspaceIds.length) return true;
+
+    const threads = await PgChatSync._fetchThreads(
+      "threads of the account",
+      "/api/conversations"
+    );
+    if (!threads) return false;
+
+    await Promise.all(
+      workspaceIds.map((workspaceId) =>
+        PgChatSync._adoptNewest(
+          workspaceId,
+          threads.filter((t) => t.projectId === workspaceId)
+        )
+      )
+    );
+    return true;
   }
 
   /**
@@ -695,7 +754,7 @@ export class PgChatSync {
 
     // Another account's threads are not this one's to drop
     if (await PgThreadFence.isOwnedByAnother(userId)) {
-      log.info("chats kept: the folder is another account's", {
+      log.info("chats kept: the folder is not known to be this account's", {
         context: { threads: threadIds.length },
       });
       return { handedOver: [], complete: threadIds.length === 0 };
@@ -723,7 +782,9 @@ export class PgChatSync {
       });
       return undefined;
     };
-    if (await PgThreadFence.isFenced(threadId)) return keep("fenced");
+    const fence = await PgThreadFence.fenceOf(threadId);
+    if (fence === "named") return keep("fenced");
+    if (fence === "unknown") return keep("the fences cannot be read");
 
     const local = await PgChatStorage.read(threadId);
     if (local === null) return keep("unreadable here");
@@ -961,8 +1022,16 @@ if (import.meta.vitest) {
     describe("PgChatSync", () => {
       /** A workspace with a thread on it, which is what push needs to name one */
       let threadId: string;
+      let clearFailures: typeof import("./diagnostics").clearFailures;
+      let getFailures: typeof import("./diagnostics").getFailures;
+      beforeAll(async () => {
+        ({ clearFailures, getFailures } = await import("./diagnostics"));
+      });
 
       beforeEach(async () => {
+        // A refusal is reported once per page load, so one an earlier test
+        // met would hide this test's
+        PgChatSync["_refusalsReported"].clear();
         await PgChatStorage.clear();
         await PgThreadFence.clearOwner();
         await PgThreadIndex.clear();
@@ -980,10 +1049,14 @@ if (import.meta.vitest) {
         await PgThreadFence.settle("someone-else");
         await PgChatStorage.write(threadId, [item(1)]);
 
+        clearFailures();
         const outcome = await PgChatSync.push(threadId);
         await PgThreadFence.clearOwner();
 
         expect(outcome).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "push refused: the chat folder is another account's",
+        ]);
         expect(
           fetchMock.mock.calls.some(([, init]) => init?.method === "POST")
         ).toBe(false);
@@ -1016,8 +1089,77 @@ if (import.meta.vitest) {
             return write(path, data, opts);
           }
         );
+        clearFailures();
 
         expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "write chat owner",
+        ]);
+      });
+
+      it("neither uploads nor claims a folder whose owner file is corrupt", async () => {
+        respondingWith(() =>
+          Promise.resolve({ ok: true, json: async () => ({ written: 1 }) })
+        );
+        await signedIn();
+        await PgChatStorage.write(threadId, [item(1)]);
+        await PgFs.writeFile("/.config/chats-owner.json", "{not json");
+        clearFailures();
+
+        expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "read chat owner: not JSON",
+        ]);
+        expect(
+          fetchMock.mock.calls.some(([, init]) => init?.method === "POST")
+        ).toBe(false);
+        expect(await PgFs.readToString("/.config/chats-owner.json")).toBe(
+          "{not json"
+        );
+      });
+
+      // Sentry SOLANA-PLAYGROUND-1C: the browser had closed or deleted the
+      // files database, and one account's own chats were reported as another's
+      it("does not call the folder another account's when its owner cannot be read", async () => {
+        respondingWith(() =>
+          Promise.resolve({ ok: true, json: async () => ({ written: 1 }) })
+        );
+        await signedIn();
+        await PgThreadFence.clearOwner();
+        await PgThreadFence.settle("u1");
+        await PgChatStorage.write(threadId, [item(1)]);
+        const read = PgFs.readToString.bind(PgFs);
+        const reading = vi
+          .spyOn(PgFs, "readToString")
+          .mockImplementation(async (path) => {
+            if (path.endsWith("chats-owner.json")) throw new Error("closing");
+            return read(path);
+          });
+        clearFailures();
+
+        expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "read chat owner",
+        ]);
+
+        // The next turn's push, once the storage answers again
+        reading.mockRestore();
+        expect(await PgChatSync.push(threadId)).toBe("pushed");
+      });
+
+      it("does not say a fence names a thread when the fences cannot be listed", async () => {
+        respondingWith(() =>
+          Promise.resolve({ ok: true, json: async () => ({ written: 1 }) })
+        );
+        await signedIn();
+        await PgChatStorage.write(threadId, [item(1)]);
+        vi.spyOn(PgFs, "readDir").mockRejectedValue(new Error("closing"));
+        clearFailures();
+
+        expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "list fenced chats",
+        ]);
       });
 
       it("refuses a thread a fence names", async () => {
@@ -1026,9 +1168,13 @@ if (import.meta.vitest) {
         );
         await signedIn();
         await PgChatStorage.write(threadId, [item(1)]);
-        vi.spyOn(PgThreadFence, "isFenced").mockResolvedValue(true);
+        vi.spyOn(PgThreadFence, "fenceOf").mockResolvedValue("named");
+        clearFailures();
 
         expect(await PgChatSync.push(threadId)).toBe("failed");
+        expect(getFailures().map(({ what }) => what)).toEqual([
+          "push refused: a fence names the thread",
+        ]);
         expect(
           fetchMock.mock.calls.some(([, init]) => init?.method === "POST")
         ).toBe(false);
@@ -1951,6 +2097,7 @@ if (import.meta.vitest) {
         ["pull", () => PgChatSync.fetchThread(threadId)],
         ["push", () => PgChatSync.push(threadId)],
         ["threads of", () => PgChatSync.adoptAccountThread("w1")],
+        ["threads of the account", () => PgChatSync.adoptAccountThreads()],
       ];
       it.each(requests)(
         "ends the session on a 401 to %s, and reports nothing",
@@ -2173,9 +2320,20 @@ if (import.meta.vitest) {
         await signedIn();
         await PgChatStorage.write(threadId, [item(1)]);
         serverHolds(new Map([[threadId, [item(1)]]]));
-        vi.spyOn(PgThreadFence, "isFenced").mockImplementation(
-          async (id) => id === threadId
+        vi.spyOn(PgThreadFence, "fenceOf").mockImplementation(async (id) =>
+          id === threadId ? "named" : "none"
         );
+
+        const handed = await PgChatSync.syncedThreads();
+
+        expect(handed).toEqual({ handedOver: [], complete: false });
+      });
+
+      it("keeps a thread while the fences cannot be read", async () => {
+        await signedIn();
+        await PgChatStorage.write(threadId, [item(1)]);
+        serverHolds(new Map([[threadId, [item(1)]]]));
+        vi.spyOn(PgThreadFence, "fenceOf").mockResolvedValue("unknown");
 
         const handed = await PgChatSync.syncedThreads();
 
@@ -2406,14 +2564,21 @@ if (import.meta.vitest) {
         expect(fetchMock).not.toHaveBeenCalled();
       });
 
-      it("adopts for every workspace in the index", async () => {
+      it("adopts for every workspace in the index with one request", async () => {
         await PgThreadIndex.ensure("w2");
+        const untouched = await PgThreadIndex.ensure("w3");
         const other = uuid();
-        respondingWith((url) =>
+        respondingWith(() =>
           Promise.resolve({
             ok: true,
+            // Newest first across the account, as the server orders them
             json: async () => ({
-              threads: [{ id: url.endsWith("w1") ? accountThread : other }],
+              threads: [
+                { id: other, projectId: "w2" },
+                { id: accountThread, projectId: "w1" },
+                { id: uuid(), projectId: "w1" },
+                { id: uuid(), projectId: "not-on-this-device" },
+              ],
             }),
           })
         );
@@ -2421,8 +2586,62 @@ if (import.meta.vitest) {
 
         await PgChatSync.adoptAccountThreads();
 
+        const asked = fetchMock.mock.calls
+          .map(([url]) => String(url))
+          .filter((url) => url.startsWith("/api/conversations"));
+        expect(asked).toEqual(["/api/conversations"]);
         expect(await PgThreadIndex.get("w1")).toBe(accountThread);
         expect(await PgThreadIndex.get("w2")).toBe(other);
+        expect(await PgThreadIndex.get("w3")).toBe(untouched);
+        expect(await PgThreadIndex.get("not-on-this-device")).toBeNull();
+      });
+
+      it.each([
+        [
+          "refused",
+          () =>
+            Promise.resolve({ ok: false, status: 500, json: async () => ({}) }),
+        ],
+        ["dropped", () => Promise.reject(new Error("offline"))],
+      ])(
+        "leaves every workspace alone and says so when the list is %s",
+        async (_how, answer) => {
+          const second = await PgThreadIndex.ensure("w2");
+          respondingWith(answer);
+          await signedIn();
+          await PgChatStorage.write(mintedThread, [item(1)]);
+
+          expect(await PgChatSync.adoptAccountThreads()).toBe(false);
+
+          expect(await PgThreadIndex.get("w1")).toBe(mintedThread);
+          expect(await PgThreadIndex.get("w2")).toBe(second);
+          expect(await PgChatStorage.read(mintedThread)).toHaveLength(1);
+        }
+      );
+
+      it("gives the list a deadline, since a sign-in waits on it", async () => {
+        serverHolds([]);
+        await signedIn();
+
+        await PgChatSync.adoptAccountThreads();
+
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/api/conversations",
+          expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+      });
+
+      it("asks nothing when no workspace has a thread", async () => {
+        await PgThreadIndex.clear();
+        respondingWith(() => Promise.reject(new Error("not expected")));
+        await signedIn();
+
+        await PgChatSync.adoptAccountThreads();
+
+        expect(fetchMock).not.toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/conversations/),
+          expect.anything()
+        );
       });
     });
   });

@@ -9,6 +9,10 @@ declare module "@isomorphic-git/lightning-fs/src/DefaultBackend" {
   /** The cross-tab lock: `Mutex2` over Web Locks, or `Mutex` in IndexedDB */
   export interface FilesMutex {
     has(): Promise<boolean>;
+    /** Take the lock if it is free; whether this tab now holds it */
+    acquire(): Promise<boolean>;
+    /** Take the lock once it is free; whether this tab now holds it */
+    wait(): Promise<boolean>;
     release(): Promise<void>;
   }
 

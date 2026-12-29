@@ -45,6 +45,10 @@ const {
   readSupportedPackages,
 } = require("./scripts/lib/supported-packages.cjs");
 const { sourcemapsEnabled } = require("./scripts/sourcemap-gate.mjs");
+const {
+  deploymentQuery,
+  pinLazyFiles,
+} = require("./scripts/skew-protection.mjs");
 
 const { esbuildMinifyOptions } = require("./scripts/esbuild-minify.mjs");
 const {
@@ -355,6 +359,15 @@ module.exports = {
         // Only `yarn test-build` reads the module list, and a deployment runs no build test
         if (!process.env.VERCEL) {
           webpackConfig.plugins.push(new BundleModulesPlugin());
+        }
+        const query = deploymentQuery(process.env);
+        pinLazyFiles(query, webpackConfig);
+        if (query) {
+          console.log(`craco: pinned lazy files to this deployment, ${query}`);
+        } else if (process.env.VERCEL) {
+          console.warn(
+            "warning: lazy files are not pinned to this deployment; Skew Protection is off, or the build has no VERCEL_DEPLOYMENT_ID"
+          );
         }
       }
 
