@@ -339,6 +339,9 @@ jobs:
     timeout-minutes: 15
     env:
       CI: "true"
+      # As Vercel sets them with Skew Protection on, so `skew-protection.build-test.mjs` reads a pinned build
+      VERCEL_SKEW_PROTECTION_ENABLED: "1"
+      VERCEL_DEPLOYMENT_ID: dpl_ci
 
     defaults:
       run:

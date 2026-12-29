@@ -275,6 +275,17 @@ Every build writes `robots.txt` per deployment: `RobotsTxtPlugin` in `craco.conf
 
 `vercel.json` also sends `X-Robots-Tag: noindex, nofollow` on every host but `playground.solana.com`, whatever the variable says, since `vercel.json` cannot read the environment. It covers a staging deployment before its project sets the variable, and every page a crawler fetches without reading `robots.txt`. Where `robots.txt` disallows the whole site, a crawler that obeys it never fetches a page and so never reads the header: `Disallow` stops crawling, not listing, and a URL linked from elsewhere can still appear in search results without a snippet.
 
+## Skew Protection
+
+A deploy removes the hashed files it changed, so a tab opened before it asks for chunks that are gone. With [Skew Protection](https://vercel.com/docs/skew-protection) on, Vercel serves such a request from the deployment the tab came from, when the URL names it as `?dpl=<deployment id>`. No framework preset adds that query here, so `pinLazyFiles` (`scripts/skew-protection.mjs`) adds it at build time to JS, CSS and worker chunks, wasm, and media imported from code or CSS. A build adds it only when Vercel sets `VERCEL_SKEW_PROTECTION_ENABLED=1`, so with the setting off no URL changes.
+
+To turn it on: Settings → Environment Variables, check that **Automatically expose System Environment Variables** is on; Settings → Advanced → **Skew Protection**, enable it and set the maximum age; then redeploy production. The build log then says `craco: pinned lazy files to this deployment`. Only deployments built after the switch carry the id, so the first deploy still breaks the tabs opened before it.
+
+- **Maximum age** counts from when the deployment was created, not from when the tab opened. Set it above how long a release stays current plus how long a tab stays open after the next one. Past it, or once the deployment is deleted, the request goes to the current release; for a missing JS or CSS chunk the reload in `src/shared/lib/stale-release` then takes over.
+- **A security fix in the client** does not reach a pinned tab until it reloads. To cut old releases off, open the fixed deployment's menu and set **Skew Protection Threshold**.
+- **Not pinned:** page loads, `/api/*` calls, SVGs imported from code, files in `public/`, and the Monaco workers (`*.worker.js`), whose fixed names always answer, with the current release's worker. A build made on your machine (`vercel deploy --prebuilt`) has no deployment id and pins nothing.
+- **The project-code sandbox** (`runtime.html`) is a page load, so each run gets the current release's sandbox. A chunk that a running sandbox asks for after a deploy can still be missing: its origin is opaque, and Vercel ignores the id on cross-origin requests by default.
+
 ## Public variables
 
 Every `REACT_APP_*` variable a build sees is public: every visitor can read it in the bundle. CRA defines `process.env` as one object holding all of them, and third-party code that reads `process.env.<anything>` makes webpack inline that object, values and all, whether or not our code reads the variable. Set no other `REACT_APP_*` in any environment. The client reads only these, all in `src/shared/config/client-env.ts`:
