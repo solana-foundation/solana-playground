@@ -256,7 +256,7 @@ describe("oauthProxyPlugins", () => {
 
   // The secret sits in every preview's environment; on the host the endpoint
   // would turn a payload anyone holding it can forge into a session there
-  test("drops the completion endpoints on the host", async () => {
+  test("client-v2-preview-sign-in: The staging app is the host", async () => {
     asHost();
     const { oauthProxyPlugins } = await load();
     const [plugin] = oauthProxyPlugins();
@@ -272,13 +272,12 @@ describe("oauthProxyPlugins", () => {
     assert.deepEqual(plugin.endpoints, {});
   });
 
-  // A preview whose proxy URL is one of its own hostnames is the host: it
-  // would otherwise complete a payload it forged for itself
+  // A preview whose proxy URL is one of its own hostnames would otherwise complete a payload it forged for itself
   for (const [label, url] of [
     ["branch alias", BRANCH],
     ["deployment URL", PREVIEW],
   ]) {
-    test(`is the host when the proxy URL is its ${label}`, async () => {
+    test(`drops the completion endpoints when the proxy URL is its ${label}`, async () => {
       asPreview();
       process.env.AUTH_OAUTH_PROXY_URL = url;
       const { oauthProxyPlugins } = await load();
@@ -297,7 +296,7 @@ describe("oauthProxyPlugins", () => {
   });
 
   // Production holds the secret by mistake: it must not become the host
-  test("is off on production holding only the secret", async () => {
+  test("client-v2-preview-sign-in: Production handed the secret by mistake", async () => {
     asHost();
     delete process.env.AUTH_OAUTH_PROXY_HOST;
     const { oauthProxyPlugins } = await load();
@@ -311,51 +310,55 @@ describe("oauthProxyPlugins", () => {
     assert.deepEqual(oauthProxyPlugins(), []);
   });
 
-  for (const [label, origin] of [
-    ["deployment URL", PREVIEW],
-    ["listed branch alias", BRANCH],
-  ]) {
-    test(`signs in on a preview's ${label} through the host`, async (t) => {
-      withGithub(t);
-      const { preview, cookie, url } = await callbackFrom(origin);
-      url.searchParams.set("code", "c");
-      const back = await (await buildAuth()).handler(new Request(url));
-      assert.equal(back.status, 302);
-      const location = new URL(back.headers.get("location"));
-      assert.equal(location.origin, origin);
-      assert.ok(location.searchParams.get("profile"));
+  describe("client-v2-preview-sign-in: A listed preview signs in", () => {
+    for (const [label, origin] of [
+      ["deployment URL", PREVIEW],
+      ["listed branch alias", BRANCH],
+    ]) {
+      test(`signs in on a ${label}`, async (t) => {
+        withGithub(t);
+        const { preview, cookie, url } = await callbackFrom(origin);
+        url.searchParams.set("code", "c");
+        const back = await (await buildAuth()).handler(new Request(url));
+        assert.equal(back.status, 302);
+        const location = new URL(back.headers.get("location"));
+        assert.equal(location.origin, origin);
+        assert.ok(location.searchParams.get("profile"));
 
-      const done = await preview.handler(
-        new Request(location, { headers: { cookie: cookie ?? "" } })
-      );
-      assert.equal(done.status, 302);
-      assert.match(done.headers.get("set-cookie"), /session_token=/);
-    });
-  }
+        const done = await preview.handler(
+          new Request(location, { headers: { cookie: cookie ?? "" } })
+        );
+        assert.equal(done.status, 302);
+        assert.match(done.headers.get("set-cookie"), /session_token=/);
+      });
+    }
+  });
 
   // The redirect carries the user's GitHub token, sealed with a secret that
   // every preview holds
-  for (const [label, origin] of [
-    ["another site", "https://evil.example"],
-    ["a hostname no entry covers", OTHER],
-    [
-      "a team whose slug ends in ours",
-      "https://solana-playground-pkjmoi7zg-evil-my-team.vercel.app",
-    ],
-  ]) {
-    test(`the host hands no profile to ${label}`, async (t) => {
-      withGithub(t);
-      const { url } = await callbackFrom(origin);
-      url.searchParams.set("code", "c");
-      const res = await (await buildAuth()).handler(new Request(url));
-      assert.equal(res.status, 403);
-      assert.equal(res.headers.has("location"), false);
-      assert.doesNotMatch(await res.text(), /profile=/);
-    });
-  }
+  describe("client-v2-preview-sign-in: A forged callback origin", () => {
+    for (const [label, origin] of [
+      ["another site", "https://evil.example"],
+      ["a hostname no entry covers", OTHER],
+      [
+        "a team whose slug ends in ours",
+        "https://solana-playground-pkjmoi7zg-evil-my-team.vercel.app",
+      ],
+    ]) {
+      test(`hands no profile to ${label}`, async (t) => {
+        withGithub(t);
+        const { url } = await callbackFrom(origin);
+        url.searchParams.set("code", "c");
+        const res = await (await buildAuth()).handler(new Request(url));
+        assert.equal(res.status, 403);
+        assert.equal(res.headers.has("location"), false);
+        assert.doesNotMatch(await res.text(), /profile=/);
+      });
+    }
+  });
 
   // GitHub answers `error` with no code when the user declines
-  test("the host's own error page stays reachable", async () => {
+  test("redirects an error to the host's own page", async () => {
     const { url } = await callbackFrom("https://evil.example");
     url.searchParams.set("error", "access_denied");
     const res = await (await buildAuth()).handler(new Request(url));
@@ -363,7 +366,7 @@ describe("oauthProxyPlugins", () => {
     assert.equal(new URL(res.headers.get("location")).origin, HOST);
   });
 
-  test("the host sends no error to an unlisted hostname", async () => {
+  test("sends no error to an unlisted hostname", async () => {
     const evil = "https://evil.example";
     const { url } = await callbackFrom(evil, `${evil}/error`);
     url.searchParams.set("error", "access_denied");
@@ -373,7 +376,7 @@ describe("oauthProxyPlugins", () => {
   });
 
   // Nothing on the host opens a profile, so one never lands in its URLs
-  test("the host hands no profile to itself", async (t) => {
+  test("hands no profile to the host itself", async (t) => {
     withGithub(t);
     const { url } = await callbackFrom(HOST);
     url.searchParams.set("code", "c");

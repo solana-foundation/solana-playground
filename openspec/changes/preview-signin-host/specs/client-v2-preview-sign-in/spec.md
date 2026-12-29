@@ -9,12 +9,6 @@ of production's sign-in.
 
 ## ADDED Requirements
 
-Its scenarios are checked by Node tests, not in the browser, so they carry the
-`(manual)` mark: `src/features/auth/model/oauth-proxy.test.mjs`,
-`src/features/auth/lib/preview-hosts.test.mjs`,
-`scripts/check-auth-env.test.mjs` and `scripts/env-overlap.test.mjs`
-(`yarn test-api`, under `client-v2/`).
-
 ### Requirement: Only a flagged deployment hosts preview sign-in
 
 A deployment SHALL act as the OAuth proxy's host only when
@@ -24,12 +18,12 @@ completion endpoints. A deployment outside a preview without the host flag
 SHALL install no proxy. A preview whose proxy URL names one of its own
 hostnames SHALL keep the proxy without its completion endpoints.
 
-#### Scenario: The staging app is the host (manual)
+#### Scenario: The staging app is the host
 
 - **WHEN** a production deployment has `AUTH_OAUTH_PROXY_HOST=true` and the proxy secret
 - **THEN** it installs the proxy without its completion endpoints
 
-#### Scenario: Production handed the secret by mistake (manual)
+#### Scenario: Production handed the secret by mistake
 
 - **WHEN** a production deployment has the proxy secret and no host flag
 - **THEN** it installs no proxy
@@ -43,12 +37,12 @@ or as `*.<domain>` for one label under a domain other than `vercel.app`. It
 SHALL answer any other with `403` and no `Location`. A host with no entry, or
 with an entry of another form, SHALL report sign-in as not configured.
 
-#### Scenario: A listed preview signs in (manual)
+#### Scenario: A listed preview signs in
 
 - **WHEN** GitHub answers a sign-in that started on a listed preview hostname
 - **THEN** the host redirects there with the sealed profile and the preview sets a session
 
-#### Scenario: A forged callback origin (manual)
+#### Scenario: A forged callback origin
 
 - **WHEN** a `state` sealed with the proxy secret names a hostname no entry covers
 - **THEN** the host answers `403` and sends the profile nowhere
@@ -62,21 +56,22 @@ but no host flag, a production build with `AUTH_OAUTH_PROXY_URL`, a host flag
 that is not exactly `true`, the host flag without the proxy secret, without
 `AUTH_BASE_URL`, without `DISALLOW_ROBOTS=true` or without a valid
 `AUTH_OAUTH_PROXY_PREVIEW_HOSTS`, a preview build with the host flag, a preview build with the
-proxy secret but no `AUTH_OAUTH_PROXY_URL`, or a build whose `AUTH_SECRET`
+proxy secret but no `AUTH_OAUTH_PROXY_URL` or the reverse, or a build whose `AUTH_SECRET`
 equals its `AUTH_OAUTH_PROXY_SECRET`. The failure SHALL name the variables and
-never print a value.
+never print a value. A deployment whose role is half set up all the same SHALL
+report sign-in as not configured.
 
-#### Scenario: Production with a proxy variable (manual)
+#### Scenario: Production with a proxy variable
 
 - **WHEN** a production build has `AUTH_OAUTH_PROXY_SECRET` and no `AUTH_OAUTH_PROXY_HOST`
 - **THEN** the build fails naming `AUTH_OAUTH_PROXY_SECRET`
 
-#### Scenario: Production given the host's variables (manual)
+#### Scenario: Production given the host's variables
 
 - **WHEN** a production build has every variable of the host and no `DISALLOW_ROBOTS`
 - **THEN** the build fails naming `DISALLOW_ROBOTS`
 
-#### Scenario: Production without proxy variables (manual)
+#### Scenario: Production without proxy variables
 
 - **WHEN** a production build has none of the `AUTH_OAUTH_PROXY_*` variables
 - **THEN** the check passes
@@ -85,10 +80,11 @@ never print a value.
 
 The repository SHALL provide a script that, given two environment files,
 names every variable whose non-empty value appears in both, ignoring public
-`REACT_APP_*` and `VERCEL_*` names and boolean flags, exits non-zero when it
+`REACT_APP_*` names, `VERCEL_*` names that hold no `TOKEN`, `SECRET` or `KEY`,
+boolean flags and the names passed to `--allow`, exits non-zero when it
 names any, and never prints a value.
 
-#### Scenario: A shared secret (manual)
+#### Scenario: A shared secret
 
 - **WHEN** the preview file and the production file hold the same `GITHUB_CLIENT_SECRET`
 - **THEN** the script names `GITHUB_CLIENT_SECRET` and exits 1

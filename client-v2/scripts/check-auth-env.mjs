@@ -51,6 +51,13 @@ if (isPreview) {
   }
   // Without the URL a preview sends GitHub its own callback, which the
   // host's OAuth app rejects, and sign-in fails with nothing said here
+  if (hasProxyURL && !hasProxySecret) {
+    problems.push(
+      "AUTH_OAUTH_PROXY_URL is set on a preview without " +
+        "AUTH_OAUTH_PROXY_SECRET, which leaves its sign-in off; set the " +
+        "staging sign-in host's secret, or unset both."
+    );
+  }
   if (hasProxySecret && !hasProxyURL) {
     problems.push(
       "AUTH_OAUTH_PROXY_SECRET is set on a preview without " +
@@ -109,7 +116,8 @@ if (isPreview) {
   const held = [
     hasProxyURL && "AUTH_OAUTH_PROXY_URL",
     hasProxySecret && "AUTH_OAUTH_PROXY_SECRET",
-    previewHosts && "AUTH_OAUTH_PROXY_PREVIEW_HOSTS",
+    isHeld("AUTH_OAUTH_PROXY_PREVIEW_HOSTS") &&
+      "AUTH_OAUTH_PROXY_PREVIEW_HOSTS",
   ].filter(Boolean);
   if (held.length) {
     problems.push(

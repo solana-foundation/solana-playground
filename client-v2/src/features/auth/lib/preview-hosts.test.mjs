@@ -4,12 +4,12 @@ import { describe, test } from "node:test";
 import {
   invalidPreviewHosts,
   isPreviewHostsValid,
-  isPreviewURL,
+  matchPreviewURLWith,
 } from "./preview-hosts.mjs";
 
 const TEAM = "solana-playground-*-my-team.vercel.app";
 
-describe("isPreviewURL", () => {
+describe("matchPreviewURLWith", () => {
   for (const [label, hosts, url] of [
     [
       "a deployment URL of the project",
@@ -28,7 +28,7 @@ describe("isPreviewURL", () => {
     ],
   ]) {
     test(`accepts ${label}`, () => {
-      assert.equal(isPreviewURL(hosts)(url), true);
+      assert.equal(matchPreviewURLWith(hosts)(url), true);
     });
   }
 
@@ -85,7 +85,7 @@ describe("isPreviewURL", () => {
     ["what is not a URL", TEAM, "/relative"],
   ]) {
     test(`refuses ${label}`, () => {
-      assert.equal(isPreviewURL(hosts)(url), false);
+      assert.equal(matchPreviewURLWith(hosts)(url), false);
     });
   }
 });
@@ -112,7 +112,7 @@ describe("invalidPreviewHosts", () => {
   ]) {
     test(`reports ${entry}, which then matches nothing`, () => {
       assert.deepEqual(invalidPreviewHosts(entry), [entry]);
-      assert.equal(isPreviewURL(entry)("https://a.vercel.app"), false);
+      assert.equal(matchPreviewURLWith(entry)("https://a.vercel.app"), false);
     });
   }
 });

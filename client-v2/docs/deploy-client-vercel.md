@@ -910,7 +910,8 @@ Set once:
   and the staging app's `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 - **Production:** no `AUTH_OAUTH_PROXY_*` variable at all.
 
-Every secret here belongs to one place and is used nowhere else: each
+Production shares no secret with the staging host and its previews, which hold
+the proxy secret and the staging OAuth app's pair in common: each
 `AUTH_SECRET` and the proxy secret are generated with
 `openssl rand -base64 32`, and the staging OAuth app has a client secret of
 its own. The proxy secret never equals any `AUTH_SECRET`, since one key would
@@ -923,7 +924,8 @@ without the host flag, any deployment but a preview holding
 `DISALLOW_ROBOTS=true` or a valid `AUTH_OAUTH_PROXY_PREVIEW_HOSTS`, and an
 `AUTH_SECRET` equal to the proxy secret. It also fails a role half set up:
 a host flag that is not exactly `true`, a host without the secret or
-`AUTH_BASE_URL`, and a preview with the secret but no URL. It names the
+`AUTH_BASE_URL`, and a preview with only one of the secret
+and the URL. It names the
 variables, never their values.
 
 `DISALLOW_ROBOTS` is what keeps production from becoming the host. The public
@@ -942,11 +944,12 @@ code before any preview can sign in.
 To check that a preview holds nothing production uses, compare the two
 environments with `scripts/env-overlap.mjs`. It names every value the two
 files share, under the same name or another, and never prints one; public
-`REACT_APP_*` and `VERCEL_*` names, flags and empty values are skipped, and
+`REACT_APP_*` names, `VERCEL_*` names without `TOKEN`, `SECRET` or `KEY`, flags and empty values are skipped, and
 `--allow` skips public settings both sides share on purpose:
 
 ```sh
 cd client-v2
+umask 077   # the files hold production's secrets
 npx vercel@62.7.0 env pull /tmp/preview.env --environment=preview   # linked to the preview project
 doppler secrets download --no-file --format env \
   --project <DOPPLER_PROJECT> --config <DOPPLER_CONFIG> > /tmp/production.env

@@ -37,7 +37,7 @@ const wildcardOf = (before, after) => {
 };
 
 /** @returns {((hostname: string) => boolean) | undefined} `undefined` for an invalid entry */
-const matcherOf = (entry) => {
+const matchHostnameWith = (entry) => {
   if (isHostname(entry)) return (hostname) => hostname === entry;
 
   const [before, after, ...rest] = entry.split("*");
@@ -63,7 +63,7 @@ const entriesOf = (hosts) =>
  * @returns {string[]}
  */
 export const invalidPreviewHosts = (hosts) =>
-  entriesOf(hosts).filter((entry) => !matcherOf(entry));
+  entriesOf(hosts).filter((entry) => !matchHostnameWith(entry));
 
 /**
  * Whether the list holds an entry, and only entries of the three forms
@@ -76,14 +76,14 @@ export const isPreviewHostsValid = (hosts) =>
   invalidPreviewHosts(hosts).length === 0;
 
 /**
- * Whether a URL is on one of the listed hostnames, over https on its default
- * port
+ * A test of whether a URL is on one of the listed hostnames, over https on its
+ * default port
  *
  * @param {string} hosts
  * @returns {(url: string) => boolean}
  */
-export const isPreviewURL = (hosts) => {
-  const matchers = entriesOf(hosts).map(matcherOf).filter(Boolean);
+export const matchPreviewURLWith = (hosts) => {
+  const matchers = entriesOf(hosts).map(matchHostnameWith).filter(Boolean);
   return (url) => {
     if (!URL.canParse(url)) return false;
     const { protocol, port, hostname } = new URL(url);

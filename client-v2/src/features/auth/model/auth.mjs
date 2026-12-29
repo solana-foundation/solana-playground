@@ -20,7 +20,10 @@ import { createServerLogger } from "../../../shared/lib/logger/server.mjs";
 // TODO(ui-migration 1.4): a feature importing a feature; the auth database adapter needs persistence's pool
 import { getPool, missingDatabaseEnv } from "../../persistence/server.mjs";
 import { SIGN_IN_ENV } from "../config.mjs";
-import { isPreviewHostsValid, isPreviewURL } from "../lib/preview-hosts.mjs";
+import {
+  isPreviewHostsValid,
+  matchPreviewURLWith,
+} from "../lib/preview-hosts.mjs";
 
 const log = createServerLogger("auth:session");
 
@@ -98,7 +101,7 @@ export const deploymentOrigins = () => {
  */
 const holdRedirects = (hooks) => {
   const { AUTH_OAUTH_PROXY_PREVIEW_HOSTS = "" } = authEnv();
-  const isPreview = isPreviewURL(AUTH_OAUTH_PROXY_PREVIEW_HOSTS);
+  const isListedPreview = matchPreviewURLWith(AUTH_OAUTH_PROXY_PREVIEW_HOSTS);
   /** The host's own error page; never a profile, which only a preview opens */
   const isOwnPage = (location) => {
     if (!URL.canParse(location)) return false;
@@ -113,7 +116,11 @@ const holdRedirects = (hooks) => {
         return await hook.handler(ctx);
       } catch (e) {
         const location = new Headers(e?.headers).get("location");
-        if (location === null || isPreview(location) || isOwnPage(location)) {
+        if (
+          location === null ||
+          isListedPreview(location) ||
+          isOwnPage(location)
+        ) {
           throw e;
         }
         // Reported: a mistyped entry in the list refuses every preview
@@ -134,6 +141,10 @@ const holdRedirects = (hooks) => {
     },
   }));
 };
+
+/** Whether this deployment is the staging sign-in host */
+const isSignInHost = ({ AUTH_OAUTH_PROXY_HOST, VERCEL_ENV }) =>
+  AUTH_OAUTH_PROXY_HOST === "true" && VERCEL_ENV !== "preview";
 
 /**
  * Better Auth's OAuth proxy, so every preview signs in through one GitHub app:
@@ -156,25 +167,20 @@ const holdRedirects = (hooks) => {
  * Any other deployment outside a preview installs no proxy at all, so
  * production handed the secret or a preview's settings by mistake neither
  * completes nor hosts a proxied sign-in; `scripts/check-auth-env.mjs` fails
- * its build too. A
- * preview whose proxy URL is one of its own hostnames keeps the plugin
- * without its endpoints, as it would otherwise complete a payload it forged
- * for itself.
+ * its build too. A preview whose proxy URL is one of its own hostnames keeps
+ * the plugin without its endpoints, as it would otherwise complete a payload
+ * it forged for itself.
  *
  * Exported for tests.
  *
  * @returns {object[]} the plugins to install, empty when the proxy is off
  */
 export const oauthProxyPlugins = () => {
-  const {
-    AUTH_OAUTH_PROXY_URL,
-    AUTH_OAUTH_PROXY_SECRET,
-    AUTH_OAUTH_PROXY_HOST,
-    VERCEL_ENV,
-  } = authEnv();
+  const env = authEnv();
+  const { AUTH_OAUTH_PROXY_URL, AUTH_OAUTH_PROXY_SECRET } = env;
   if (!AUTH_OAUTH_PROXY_SECRET) return [];
-  const isPreviewDeployment = VERCEL_ENV === "preview";
-  if (!isPreviewDeployment && AUTH_OAUTH_PROXY_HOST !== "true") return [];
+  const isPreviewDeployment = env.VERCEL_ENV === "preview";
+  if (!isPreviewDeployment && !isSignInHost(env)) return [];
 
   const base = resolveBaseURL();
   const fixed = typeof base === "string" ? base : undefined;
@@ -288,13 +294,13 @@ export const missingConfig = () => {
   // The OAuth proxy's settings are optional, so not in `SIGN_IN_ENV`; only a
   // half-set or malformed proxy is reported
   const proxyURL = env.AUTH_OAUTH_PROXY_URL;
-  const isHost =
-    env.AUTH_OAUTH_PROXY_HOST === "true" && env.VERCEL_ENV !== "preview";
-  const previewHosts = env.AUTH_OAUTH_PROXY_PREVIEW_HOSTS;
   return [
     ...database,
     ...SIGN_IN_ENV.filter((name) => !present[name]),
-    // A host flag that is not exactly "true" makes no host: say so
+    // A host flag that is not exactly "true" makes no host: say so where the
+    // secret shows one was meant. Without it the proxy is off either way, and
+    // production's own sign-in must not go down for a stray flag
+    env.AUTH_OAUTH_PROXY_SECRET &&
     env.AUTH_OAUTH_PROXY_HOST !== undefined &&
     env.AUTH_OAUTH_PROXY_HOST !== "true"
       ? "AUTH_OAUTH_PROXY_HOST"
@@ -308,7 +314,8 @@ export const missingConfig = () => {
       : undefined,
     // A host with none refuses every preview; an entry of no known form
     // matches nothing
-    isHost && !isPreviewHostsValid(previewHosts)
+    isSignInHost(env) &&
+    !isPreviewHostsValid(env.AUTH_OAUTH_PROXY_PREVIEW_HOSTS)
       ? "AUTH_OAUTH_PROXY_PREVIEW_HOSTS"
       : undefined,
     // Unparseable, it would throw from `getAuth` on every request. Absent on

@@ -16,12 +16,12 @@ const PREVIEW_HOSTS = "solana-playground-*-my-team.vercel.app";
 // Each case's environment is written out in full: client-v2/AGENTS.md, "Tests:
 // no spread for creating new shapes"
 
-test("passes production with no proxy variable", () => {
+test("client-v2-preview-sign-in: Production without proxy variables", () => {
   const res = run({ VERCEL_ENV: "production", AUTH_SECRET: "prod-secret" });
   assert.equal(res.status, 0);
 });
 
-test("fails production holding the proxy secret without the host flag", () => {
+test("client-v2-preview-sign-in: Production with a proxy variable", () => {
   const res = run({
     VERCEL_ENV: "production",
     AUTH_SECRET: "prod-secret",
@@ -57,7 +57,7 @@ test("passes the staging host: flag and secret, no URL", () => {
 
 // The public site must stay crawlable, so it can never carry the setting the
 // host needs: production given the host's variables still fails
-test("fails the host that allows crawlers, as production does", () => {
+test("client-v2-preview-sign-in: Production given the host's variables", () => {
   const res = run({
     VERCEL_ENV: "production",
     AUTH_SECRET: "prod-secret",
@@ -188,6 +188,16 @@ test("fails a preview holding the secret without the URL", () => {
   });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /AUTH_OAUTH_PROXY_URL/);
+});
+
+test("fails a preview holding the URL without the secret", () => {
+  const res = run({
+    VERCEL_ENV: "preview",
+    AUTH_SECRET: "preview-secret",
+    AUTH_OAUTH_PROXY_URL: STAGING,
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /without AUTH_OAUTH_PROXY_SECRET/);
 });
 
 test("fails a preview whose AUTH_SECRET is the proxy secret", () => {

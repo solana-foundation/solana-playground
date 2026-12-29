@@ -103,14 +103,23 @@ const files = (a, b) => {
   return [pa, pb];
 };
 
-test("exits 1 naming the overlap, never the value", () => {
+test("client-v2-preview-sign-in: A shared secret", () => {
   const res = spawnSync(
     process.execPath,
-    [script, ...files("X_KEY=s3cr3t-value\n", "Y_KEY=s3cr3t-value\n")],
+    [
+      script,
+      ...files(
+        "GITHUB_CLIENT_SECRET=s3cr3t-value\n",
+        "GITHUB_CLIENT_SECRET=s3cr3t-value\n"
+      ),
+    ],
     { encoding: "utf8" }
   );
   assert.equal(res.status, 1);
-  assert.match(res.stdout + res.stderr, /X_KEY.*Y_KEY/);
+  assert.match(
+    res.stdout + res.stderr,
+    /GITHUB_CLIENT_SECRET.*GITHUB_CLIENT_SECRET/
+  );
   assert.doesNotMatch(res.stdout + res.stderr, /s3cr3t/);
 });
 
