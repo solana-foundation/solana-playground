@@ -282,10 +282,10 @@ interface Sent {
 
 /**
  * Whether the refusal of the last send, one `PgTx.send` retries, is what the
- * run ended on: `PgTx.send` gave up, or a script sent it, which nothing
- * retries. Not when the cluster had taken the same transaction before, and
- * not when something else was thrown, such as a declined signature for the
- * resend.
+ * run ended on: `PgTx.send` gave up, or a script sent it, and the sandbox's
+ * RPC relay gave up sending it again. Not when the cluster had taken the same
+ * transaction before, and not when something else was thrown, such as a
+ * declined signature for the resend.
  */
 const isAnswerWith =
   (captured: Captured[]) =>

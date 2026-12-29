@@ -9,7 +9,10 @@ const log = createLogger("cluster:refusal-cause");
 /** The `data.err` of a send refused for a blockhash the RPC does not know */
 const CAUSE = "BlockhashNotFound";
 
-/** What a validator puts in `message` for {@link CAUSE}: `PgTx.send` and the tutorials' `isRetriedSend` look for it */
+/**
+ * What a validator puts in `message` for {@link CAUSE}: `PgTx.send`, the sandbox's RPC relay and the tutorials'
+ * `isRetriedSend` look for it
+ */
 export const BLOCKHASH_NOT_FOUND = "Blockhash not found";
 
 const isSend = (body: unknown) =>

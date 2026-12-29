@@ -1,10 +1,19 @@
-import { fetchNamingCauseWith } from "@/entities/cluster";
+import { BLOCKHASH_NOT_FOUND, fetchNamingCauseWith } from "@/entities/cluster";
 import { createLogger } from "@/shared/lib/logger";
 
+import { PgCommon } from "../common";
 import { PgWeb3 } from "../web3";
 import type { FromSandbox, RpcReply } from "./protocol";
 
 const log = createLogger("js-runtime:rpc-relay");
+
+/**
+ * How many times, at most, a refused transaction goes out again while the
+ * RPC does not know its blockhash, a slot apart: a node behind the one that
+ * gave the blockhash catches up within a few, and a blockhash that expired
+ * is refused every time
+ */
+const MAX_RESENDS = 5;
 
 /** An RPC request from the project-code sandbox */
 type RpcRequest = Pick<
@@ -61,19 +70,54 @@ const sentTransactionOf = (body: string | undefined): string | undefined => {
   return encoded;
 };
 
-/** Whether `body` is a JSON-RPC error, the answer a refused send throws on */
-const isRpcError = (body: string) => {
+/** The JSON-RPC error `body` holds, the answer a refused send throws on */
+const rpcErrorOf = (body: string): { message?: unknown } | undefined => {
   try {
-    return (
-      (JSON.parse(body) as { error?: unknown } | null)?.error !== undefined
-    );
+    return (JSON.parse(body) as { error?: { message?: unknown } } | null)
+      ?.error;
   } catch {
     // Not JSON-RPC at all: whatever threw on it is not a refusal. The
     // parser's message quotes the body, so it stays out of the log
     log.debug("reply body is not JSON; not a refusal");
-    return false;
+    return undefined;
   }
 };
+
+/** Whether a send's answer says that the RPC does not know its blockhash */
+const isBlockhashUnknown = (body: string) => {
+  const message = rpcErrorOf(body)?.message;
+  return typeof message === "string" && message.includes(BLOCKHASH_NOT_FOUND);
+};
+
+type Answer = { status: number; body: string };
+
+/**
+ * `send`'s answer, after sending again while the RPC does not know the
+ * blockhash. The bytes stay the same, so the transaction keeps its signature
+ * and lands once at most; signing anew is the project code's to do.
+ *
+ * @param host the RPC's host, for the log: the rest of its URL may carry a key
+ */
+const sendUntilBlockhashKnownWith =
+  (host: string) =>
+  async (send: () => Promise<Answer>): Promise<Answer> => {
+    const attempt = async (resent: number): Promise<Answer> => {
+      const answer = await send();
+      if (!isBlockhashUnknown(answer.body)) return answer;
+      if (resent >= MAX_RESENDS) {
+        log.warn("The RPC still does not know the blockhash after resends", {
+          context: { resent, host },
+        });
+        return answer;
+      }
+      log.debug("Sending again: the RPC does not know the blockhash yet", {
+        context: { resent: resent + 1, host },
+      });
+      await PgCommon.sleep(PgWeb3.DEFAULT_MS_PER_SLOT);
+      return attempt(resent + 1);
+    };
+    return attempt(0);
+  };
 
 const reasonOf = (error: unknown) =>
   error instanceof Error ? error.message : "RPC request failed";
@@ -84,12 +128,15 @@ const reasonOf = (error: unknown) =>
  * included, except that a send refused for its blockhash says so in its
  * message (`fetchNamingCauseWith`).
  *
- * A base64 `sendTransaction` the RPC answered (2xx) is then handed to
- * `sendEncodedWith` with that answer, so whatever watches the page's sends
- * sees the sandbox's transaction too: the tutorial's run reads them off
- * `Connection.prototype` (`captureSends`). The send never reaches the
- * network a second time, and a reply the RPC did not give, a 429 or a 5xx,
- * is no send at all: the sandbox's own client retries it.
+ * A base64 `sendTransaction` refused so goes out again a few times
+ * (`sendUntilBlockhashKnownWith`), and only the last answer counts.
+ *
+ * One the RPC answered (2xx) is then handed to `sendEncodedWith` with that
+ * answer, so whatever watches the page's sends sees the sandbox's transaction
+ * too: the tutorial's run reads them off `Connection.prototype`
+ * (`captureSends`). Handing it over sends nothing to the network, and a reply
+ * the RPC did not give, a 429 or a 5xx, is no send at all: the sandbox's own
+ * client retries it.
  *
  * A request to the playground's own origin is refused: there it would carry
  * the page's cookies to its API, which the sandbox exists to keep out of
@@ -116,20 +163,26 @@ export const relayRpcWith =
       return { error: "RPC requests to the playground itself are refused" };
     }
 
-    let reply: { status: number; body: string };
-    try {
+    const encoded = sentTransactionOf(request.body);
+    const carryOut = async (): Promise<Answer> => {
       const response = await fetchNamingCauseWith(fetchNow())(request.url, {
         method: request.method,
         headers: request.headers,
         body: request.body,
         credentials: "omit",
       });
-      reply = { status: response.status, body: await response.text() };
+      return { status: response.status, body: await response.text() };
+    };
+    let reply: Answer;
+    try {
+      reply =
+        encoded === undefined
+          ? await carryOut()
+          : await sendUntilBlockhashKnownWith(url.host)(carryOut);
     } catch (error) {
       return { error: reasonOf(error) };
     }
 
-    const encoded = sentTransactionOf(request.body);
     if (encoded === undefined || reply.status < 200 || reply.status >= 300) {
       return reply;
     }
@@ -140,7 +193,7 @@ export const relayRpcWith =
     } catch (error) {
       // A refused send throws by design; anything else means the page did
       // not see a send the RPC took, which the tutorial's run then misses
-      if (!isRpcError(reply.body)) {
+      if (rpcErrorOf(reply.body) === undefined) {
         log.error(error, { report: true, context: { url: request.url } });
       }
     }
@@ -148,7 +201,8 @@ export const relayRpcWith =
   };
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi, beforeAll, afterEach } = import.meta.vitest;
+  const { describe, it, expect, vi, beforeAll, beforeEach, afterEach } =
+    import.meta.vitest;
 
   describe("utils/js-runtime/rpc-relay", () => {
     let initLogger: typeof import("@/shared/lib/logger").initLogger;
@@ -335,23 +389,119 @@ if (import.meta.vitest) {
       expect(fetchSpy).toHaveBeenCalledOnce();
     });
 
-    it("names a cause the RPC gave only in data.err, to the sandbox and to the page's send", async () => {
+    describe("on a send refused for a blockhash the RPC does not know yet", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
       // As production answered on 2026-12-25
       const refusalSaying = (message: string) =>
         `{"jsonrpc":"2.0","id":"2","error":{"code":-32002,"message":"${message}","data":{"err":"BlockhashNotFound","logs":[]}}}`;
-      const named = "Transaction simulation failed: Blockhash not found";
-      const read: string[] = [];
-      const relay = relayRpcWith(() =>
-        answering(refusalSaying("Transaction simulation failed"))
-      )((fetch) => () => async () => {
-        read.push(await (await fetch()).text());
-      })(ORIGIN);
+      const UNKNOWN = refusalSaying("Transaction simulation failed");
+      const NAMED = refusalSaying(
+        "Transaction simulation failed: Blockhash not found"
+      );
+      /** A `fetch` that gives `answers` in turn, then the last one again */
+      const answeringInTurn = (answers: { status: number; body: string }[]) => {
+        let given = 0;
+        return vi.fn(async () => {
+          const { status, body } = answers[Math.min(given, answers.length - 1)];
+          given += 1;
+          return new Response(body, { status });
+        });
+      };
+      /** What the sandbox and the page's send got once every wait has passed */
+      const relayed = async (fetchSpy: ReturnType<typeof answeringInTurn>) => {
+        const read: string[] = [];
+        const replying = relayRpcWith(() => fetchSpy)(
+          (fetch) => () => async () => {
+            read.push(await (await fetch()).text());
+          }
+        )(ORIGIN)(sendRequest());
+        await vi.runAllTimersAsync();
+        return { reply: await replying, read };
+      };
 
-      expect(await relay(sendRequest())).toEqual({
-        status: 200,
-        body: refusalSaying(named),
+      it("sends the same signed transaction again until the RPC takes it, and shows only that answer", async () => {
+        const fetchSpy = answeringInTurn([
+          { status: 200, body: UNKNOWN },
+          { status: 200, body: UNKNOWN },
+          { status: 200, body: ANSWER },
+        ]);
+
+        expect(await relayed(fetchSpy)).toEqual({
+          reply: { status: 200, body: ANSWER },
+          read: [ANSWER],
+        });
+        expect(fetchSpy).toHaveBeenCalledTimes(3);
+        fetchSpy.mock.calls.forEach((call) =>
+          expect(call).toEqual([
+            DEVNET,
+            expect.objectContaining({ body: sendBody, credentials: "omit" }),
+          ])
+        );
       });
-      expect(read).toEqual([refusalSaying(named)]);
+
+      it("waits a slot before it sends again", async () => {
+        const fetchSpy = answeringInTurn([
+          { status: 200, body: UNKNOWN },
+          { status: 200, body: ANSWER },
+        ]);
+        const replying = relayRpcWith(() => fetchSpy)(sendLikeWeb3([]))(ORIGIN)(
+          sendRequest()
+        );
+
+        await vi.advanceTimersByTimeAsync(PgWeb3.DEFAULT_MS_PER_SLOT - 1);
+        expect(fetchSpy).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(await replying).toEqual({ status: 200, body: ANSWER });
+      });
+
+      it("does not send again a transaction the page's send cannot read", async () => {
+        const fetchSpy = answeringInTurn([{ status: 200, body: UNKNOWN }]);
+        const relay = relayRpcWith(() => fetchSpy)(unusedSend)(ORIGIN);
+
+        const reply = await relay(
+          sendRequestOf(sendBodyOf(',{"encoding":"base58"}'))
+        );
+
+        expect(reply).toEqual({ status: 200, body: NAMED });
+        expect(fetchSpy).toHaveBeenCalledOnce();
+      });
+
+      it("gives up after a few sends, naming the cause to the sandbox and to the page's send, and warns", async () => {
+        const logged = memoryProvider();
+        initLogger({ providers: [logged] });
+        const fetchSpy = answeringInTurn([{ status: 200, body: UNKNOWN }]);
+
+        expect(await relayed(fetchSpy)).toEqual({
+          reply: { status: 200, body: NAMED },
+          read: [NAMED],
+        });
+        expect(fetchSpy).toHaveBeenCalledTimes(1 + MAX_RESENDS);
+        expect(logged.entries.filter((e) => e.level === "warn")).toEqual([
+          expect.objectContaining({
+            context: { resent: MAX_RESENDS, host: new URL(DEVNET).host },
+          }),
+        ]);
+      });
+
+      it.each([
+        { label: "another refusal", status: 200, body: REFUSAL },
+        { label: "a 429", status: 429, body: "rate" },
+      ])("stops at $label", async ({ status, body }) => {
+        const fetchSpy = answeringInTurn([
+          { status: 200, body: UNKNOWN },
+          { status, body },
+        ]);
+
+        expect((await relayed(fetchSpy)).reply).toEqual({ status, body });
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+      });
     });
   });
 }
