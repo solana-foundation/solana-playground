@@ -37,6 +37,9 @@ vi.mock("../KeyPanel", () => ({
   ),
 }));
 
+/** Told what a submit threw, which the real frame shows */
+const onSubmitError = vi.hoisted(() => vi.fn());
+
 vi.mock("@/widgets/overlays", () => ({
   useBlockDismiss: () => () => () => {},
   DsModalFrame: ({
@@ -57,9 +60,7 @@ vi.mock("@/widgets/overlays", () => ({
         type="button"
         disabled={buttonProps.disabled || buttonProps.isHeld}
         onClick={() =>
-          void Promise.resolve(buttonProps.onSubmit?.()).catch(() => {
-            // The real frame shows it: `remove-account.test.tsx` reads it there
-          })
+          void Promise.resolve(buttonProps.onSubmit?.()).catch(onSubmitError)
         }
       >
         {buttonProps.text}
@@ -151,6 +152,9 @@ describe("wallet Remove", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
 
     const close = await screen.findByRole("button", { name: "Close" });
+    expect(onSubmitError).toHaveBeenCalledWith(
+      expect.any(RemovalNotSavedError)
+    );
     expect(screen.getAllByRole("button")).toEqual([close]);
     expect(screen.queryByText(/Are you sure/)).toBeNull();
     fireEvent.click(close);
@@ -188,6 +192,7 @@ describe("wallet-storage: A keypair is not saved while a removal runs", () => {
     // Refused before anything was removed: the dialog asks as before
     refuse(new AccountsHeldError());
     await waitFor(() => expect(save.disabled).toBe(false));
+    expect(onSubmitError).toHaveBeenCalledWith(expect.any(AccountsHeldError));
     expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
   });
 
@@ -207,5 +212,6 @@ describe("wallet-storage: A keypair is not saved while a removal runs", () => {
 
     refuse(new AccountsHeldError());
     await waitFor(() => expect(panel.closest("[inert]")).toBeNull());
+    expect(onSubmitError).toHaveBeenCalledWith(expect.any(AccountsHeldError));
   });
 });

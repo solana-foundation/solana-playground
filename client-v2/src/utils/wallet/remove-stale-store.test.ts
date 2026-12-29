@@ -24,20 +24,20 @@ const ACCOUNTS = ["first", "second"];
 const store = vi.hoisted(() => ({
   held: undefined as SerializedWalletState | undefined,
 }));
-vi.mock("./keystore", async (importOriginal) => ({
-  isIndexedDbMissing: (await importOriginal<typeof import("./keystore")>())
-    .isIndexedDbMissing,
-  indexedDbStoreFor: (): WalletStore => ({
-    read: async () => store.held && structuredClone(store.held),
-    write: async () => {
-      throw new Error("quota");
-    },
-    exclusive: (task) => task(),
-    setAside: async () => {},
-    readAside: async () => [],
-    updateAside: async () => {},
-  }),
-}));
+vi.mock("./keystore", async (importOriginal) =>
+  Object.assign({}, await importOriginal<typeof import("./keystore")>(), {
+    indexedDbStoreFor: (): WalletStore => ({
+      read: async () => store.held && structuredClone(store.held),
+      write: async () => {
+        throw new Error("quota");
+      },
+      exclusive: (task) => task(),
+      setAside: async () => {},
+      readAside: async () => [],
+      updateAside: async () => {},
+    }),
+  })
+);
 
 afterEach(() => {
   localStorage.clear();
