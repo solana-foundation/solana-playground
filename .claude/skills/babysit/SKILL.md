@@ -6,9 +6,10 @@ description: >
   the body's `## Checklist` ticked with evidence or struck as not applicable. Fixes CI failures and Greptile
   findings with the user's approval for each commit and push; reports a conflict and stops. Covers PRs on
   solana-foundation/solana-playground and feature PRs on hoodieshq/solana-playground. One pass per run;
-  `/loop /babysit` repeats passes until all four hold. Use for /babysit, "babysit the PR", "watch the PR until it
-  is green", "keep the checklist true", "tick the PR checklist", "CI is red on my PR, fix it", and after every
-  push, greploop run, or CI result on an open PR. Not for a merge-readiness code review, which is /sx:review-pr.
+  `/loop /babysit` repeats passes until all four hold or the user is needed. Use for /babysit, "babysit the PR",
+  "watch the PR until it is green", "keep the checklist true", "tick the PR checklist", "CI is red on my PR, fix it", and after every
+  push, greploop run, or CI result on an open PR. Runs /sx:review-pr for the checklist's review item once the rest
+  holds; a review with no PR to watch is /sx:review-pr itself.
 argument-hint: "[pr-number | owner/repo#pr-number]"
 ---
 
@@ -18,9 +19,8 @@ A PR is done when all four hold:
 
 - GitHub reports no merge conflict and nothing but a missing review blocks the merge: `mergeable` is
   `MERGEABLE`, `isDraft` is false, `reviewDecision` is not `CHANGES_REQUESTED`, and `mergeStateStatus` is
-  `CLEAN`, `UNSTABLE`, or `HAS_HOOKS`, or `BLOCKED` with `reviewDecision` of `REVIEW_REQUIRED`. Check results
-  are the second condition's. No `pull_request` workflow runs while a conflict exists, so green checks on a
-  conflicted head say nothing about the merge.
+  `CLEAN`, `UNSTABLE`, or `HAS_HOOKS`, or `BLOCKED` where step 7 finds only the review missing. Check results are the second condition's. No `pull_request` workflow runs while a
+  conflict exists, so green checks on a conflicted head say nothing about the merge.
 - CI is green on the head commit, as the green rule in `client-v2/CLAUDE.md` "Before a PR" defines it. An empty
   check list is pending, not green.
 - Greptile's score for the head commit is 5/5 and no review thread is unresolved. Greptile reviews only PRs into
@@ -28,10 +28,9 @@ A PR is done when all four hold:
   this condition holds by default.
 - No `- [ ]` item is left under `## Checklist` in the PR body on GitHub, not the local file.
 
-A failing or skipped `Vercel` check does not count against the second condition: "Before a PR" says a red or
-skipped Vercel preview does not hold the merge. The report lists the check as expected, never as a failure to fix.
-A job whose `if:` runs it only on a push (`smoke` in `client-v2.yml`) skips on every PR by design and does not
-count against the second condition either.
+What "Before a PR" exempts from green, the Vercel preview included, does not count against the second condition. The
+report lists it as expected, never as a failure to fix. A skip "Before a PR" does not exempt is never expected,
+whatever the job's `if:` says.
 
 ## The PR template
 
@@ -66,9 +65,65 @@ Every commit this skill makes, for a CI fix or a Greptile fix, follows one rule:
 
 - Stage only the paths the fix changed, by name: `git add -- <path>...`. Never `git add -A` or `git add .`: the
   checkout holds untracked files that must not reach the PR.
-- Show `git diff --cached`, then ask before the commit and again before the push.
+- Show `git diff --cached`, then ask before the commit and again before the push. A "no" to a commit, a push, or a
+  rebase is a stop, and the report names the staged paths or the unpushed commits it leaves.
+- After the yes to a push and before the push, reopen the ticks: run step 2 if this pass has not, write every
+  `- [x]` item as `- [ ]`, and apply the body as step 6 says. When the body cannot be applied, stop without pushing.
+  No evidence names the new head yet, and a pass that ends after the push must not leave ticks nobody checked.
+- A commit counts as pushed only when `git push` exits 0 and `git rev-parse HEAD` differs from the `headRefOid`
+  step 1 read: after a failed commit, a push of the old head also exits 0. Write its `push` line at once ("Stops and
+  waits").
+- When a push does not count, read `headRefOid` again, because the branch may have moved all the same:
+  - It equals the local head: the push landed although the command failed. Treat the commit as pushed.
+  - It equals the one step 1 read: the old ticks still hold. Put the previous body back in `<body-file>`, apply it as
+    step 6 says, then stop. When that fails too, the `Stopped:` line names each item whose tick was lost.
+  - Anything else: someone else moved the branch. Leave the ticks open, report the head, and stop.
 - The message is one conventional-commit line with no trailer.
 - Never force-push without `--force-with-lease`.
+
+## Stops and waits
+
+These terms hold for the whole skill:
+
+- "Stop" means: skip the remaining steps, go to step 7, and report the reason on its `Stopped:` line. A stop is
+  blocked on the user.
+- "End the pass as pending" means: skip the remaining steps and go to step 7.
+- A `gh` or `git` command that exits non-zero, or a failed read or write of the waits file, is an error: report its
+  message and stop. The only exceptions are the exits a step gives another meaning.
+
+A condition is pending only while it waits for something in this table. Any other unmet condition is blocked on
+the user. `gh run view <run-id> --repo <repo> --json status,jobs` tells the first two rows apart by each job's
+`status`.
+
+| Waits for | Limit | `<wait>` |
+| --- | --- | --- |
+| A workflow run with a job `in_progress` | None here: the job's `timeout-minutes` ends it. | no line |
+| A workflow run that is not `completed` and has no job `in_progress` | One hour | `queued <workflow file>` |
+| A workflow run that does not exist yet for the head | One hour | `missing <workflow file>` |
+| `mergeable` or `mergeStateStatus` of `UNKNOWN` | One hour | `unknown` |
+| GitHub to show the commit this skill pushed last as `headRefOid` | One hour | `push <pushed SHA>` |
+| Greptile's review of the head | One hour | `greptile` |
+
+Two conditions take their state from others:
+
+- A `BLOCKED` merge is pending while the workflow run or the Greptile review that holds it is.
+- An open checklist item is pending while what it lacks waits for something in the table, or when the pass ended
+  before step 5. Any other open item is blocked on the user.
+
+The waits file, `.github/reviews/<slug>.babysit-waits.txt`, keeps the start of each wait that has a limit, because a
+report in the conversation is lost when the context is compacted. `<slug>` is step 2's. Run
+`mkdir -p .github/reviews` before the first write: the folder is ignored by git and may not exist. A missing file means
+no wait has started. Each line is one wait, with `<wait>` spelled as the table says, so a later pass finds it:
+
+```text
+<headRefOid> <UTC time first found> <wait>
+```
+
+- `<headRefOid>` is the one step 1 read. For a `push` line that is the head before the push, not the pushed SHA.
+- The hour starts at the time in the line, and later passes never change it. A wait past its limit is blocked on the
+  user.
+- Each pass deletes the lines of another head and of waits that ended, after step 1 looked for a `push` line.
+- A pass that ends done or blocked on the user deletes the file, so the next `/babysit` starts every limit again.
 
 ## 1. Find the PR
 
@@ -87,24 +142,43 @@ both: report them and stop. No match on either: stop and say so. Any other `gh` 
 reported as an error, never as "no open PR".
 
 ```sh
-gh pr view <n> --repo <repo> --json number,url,headRefName,headRefOid,baseRefName,mergeable,isDraft,mergeStateStatus,reviewDecision,changedFiles,body
+gh pr view <n> --repo <repo> --json number,url,createdAt,headRefName,headRefOid,baseRefName,mergeable,isDraft,mergeStateStatus,reviewDecision,changedFiles,body
 ```
 
 The local head must equal `headRefOid`. A different head means unpushed commits or a stale checkout: report
-it and stop, since the checks would describe other code. When the local head is the commit this skill pushed
-last, the mismatch is pending: GitHub has not read the push yet.
+it and stop, since the checks would describe other code. When the waits file holds a `push` line with the local head's
+SHA, GitHub has not read the push yet: end the pass as pending.
 
 - `mergeable` of `CONFLICTING`: report it and stop.
 - `isDraft` true: report that the draft blocks the merge, and walk the other conditions.
 - `mergeStateStatus` of `BEHIND`: the branch needs a rebase onto its base, never a merge ("Before a PR"; a branch
-  stacked on a squash-merged PR uses the `--onto` form described there). With a clean tracked tree
+  stacked on a squash-merged PR uses the `--onto` form described there). Run step 2 first. With a clean tracked tree
   (`git status --porcelain --untracked-files=no` prints nothing), fetch `<baseRefName>` from the remote of
-  `<repo>`, not `origin` for a foundation PR, and ask before the rebase. On a conflict, run
-  `git rebase --abort` and stop. After the rebase, the push follows "Commits".
-- `mergeable` or `mergeStateStatus` of `UNKNOWN`: GitHub is still computing it; treat it as pending.
-- `mergeStateStatus` of `BLOCKED`: with `reviewDecision` of `REVIEW_REQUIRED`, the report says a review is
-  missing. With `APPROVED` or an empty value, a required check holds the merge, and step 3 handles it. With
-  `CHANGES_REQUESTED`, it is blocked on the user.
+  `<repo>`, not `origin` for a foundation PR, and ask before the rebase. With a dirty one, report the files and
+  stop. On a conflict, run `git rebase --abort` and stop. After the rebase, the push follows "Commits".
+- `mergeable` or `mergeStateStatus` of `UNKNOWN`: GitHub is still computing it. The condition is pending, and the
+  pass continues.
+- `mergeStateStatus` of `BLOCKED` with `CHANGES_REQUESTED`: blocked on the user, and the pass continues.
+- `mergeStateStatus` of `BLOCKED` otherwise: look for unsigned commits when
+  `gh api repos/<repo>/rules/branches/<baseRefName> --jq '.[].type'` prints `required_signatures`. The REST list of a
+  PR's commits is capped, so the query is GraphQL:
+
+  ```sh
+  gh api graphql --paginate -F owner=<owner> -F repo=<name> -F number=<n> -f query='
+  query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $number) {
+        commits(first: 100, after: $endCursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { commit { oid signature { isValid } } }
+        }
+      }
+    }
+  }' --jq '.data.repository.pullRequest.commits.nodes[].commit | select(.signature.isValid | not) | .oid'
+  ```
+
+  Each printed commit needs a signature from the user: report them as blocked on the user, and continue the pass.
+  Step 7 judges any other `BLOCKED` merge, after steps 3 and 4 had the chance to clear it.
 
 ## 2. Sync the body file
 
@@ -123,38 +197,69 @@ The file chosen here is `<body-file>` for the rest of the pass.
 
 ## 3. Checks
 
+This step judges the workflows the green rule in "Before a PR" names. For each of their files, read the latest run
+on the head, then its checks, those whose `link` holds the run's `databaseId`:
+
 ```sh
-gh pr checks <n> --repo <repo> --json name,workflow,bucket,state,link,description,startedAt
+gh run list --repo <repo> --workflow <file> --commit <headRefOid> --event pull_request --limit 1 --json databaseId,status,conclusion
+gh pr checks <n> --repo <repo> --json name,workflow,bucket,state,link,description
 ```
 
+A check of an older run on the same head does not count: a run made while the PR was a draft leaves skipped checks
+beside those of the run that replaced it. Any other check (Vercel, CodeQL, `Preview`) is listed as information, and
+Greptile's belongs to step 4.
+
 With `--json`, the state comes from `bucket` only: the command exits 0 even with a red check. Exit 1 with
-"no checks reported" means no check has started on the head: treat it as pending. Any other non-zero exit is a
-`gh` error: report it and stop the pass.
+"no checks reported" means no check has started on the head, which is not an error.
 
-The skipping, fail, and flake bullets apply to checks of the `Upstream: checks` (`ci.yml`) and `Client v2`
-(`client-v2.yml`) workflows; the report lists other checks (`Preview`, CodeQL) as information.
+Judge each run by its `status` and `conclusion` as well as by its checks: a run between two jobs lists only passed
+checks, and a run with a broken workflow file fails without creating any.
 
-- A check still without `startedAt` an hour after its run's `createdAt` is stuck in the queue: report it as
-  blocked on the user. The run's `createdAt` comes from `gh run view <run-id> --repo <repo> --json createdAt`.
-- No check yet from one of the two workflows: read
-  `gh run list --repo <repo> --commit <headRefOid> --json workflowName,status,conclusion,createdAt`. A run in
-  `action_required` or `startup_failure` is blocked on the user. A workflow with no run an hour after the first
-  run on the head was created is blocked on the user. Otherwise it is pending.
-- `pending`: in loop mode, end the pass and let the wakeup in step 7 return. Outside loop mode, run
-  `gh pr checks <n> --repo <repo> --watch` with `run_in_background`. When it exits, run the `--json` command
-  again and continue from its result. With no check to watch, end the pass as pending.
-- `skipping`: the report names every skipped check other than `Vercel`, push-only jobs, and the `checks` jobs of
-  `server/` or `wasm/`, skipped when the `changes` job of `ci.yml` finds that area unchanged.
-- `fail` or `cancel`: read the log (`gh run view <run-id> --repo <repo> --log-failed`; the run id is in `link`). A
-  check outside GitHub Actions (Vercel, CodeQL, Greptile) has no run: read its `description` or open its `link`
-  instead. A cancelled run has no failed-step log: read `gh run view <run-id> --repo <repo> --json jobs` for the
-  job that stopped. Find the cause before touching code.
-- A flake (network, runner, timeout with no code path involved) gets
-  `gh run rerun <run-id> --repo <repo> --failed` only when `gh run view <run-id> --repo <repo> --json attempt`
-  reports attempt 1. A failure on a later attempt is not a flake. A failed rerun is reported; after a successful
-  one, end the pass as pending.
+Work through the bullets in this order. A failure comes before a pending run, so it is not left unread while other
+jobs run:
+
+- A `completed` run whose `conclusion` is not `success` and that has no `fail` or `cancel` check: blocked on the user.
+  Its workflow file may be broken, or the run may need an approval.
+- `skipping`: a skip "Before a PR" exempts goes under `expected`. A job skipped because a job it needs failed or was
+  cancelled has that job's state. Any other skip goes under `skipped` and is blocked on the user.
+- `fail` or `cancel`: read the log of every such check before acting on one, and find each cause before touching code.
+  - In a `completed` run, use `gh run view <run-id> --repo <repo> --log-failed`; the run id is in `link`.
+  - In an unfinished run, that command refuses. The job id is the end of `link`, and the log is too long to print, so
+    write it to a file and read its end:
+
+    ```sh
+    mkdir -p .github/reviews
+    gh api --allow-escape-sequences repos/<repo>/actions/jobs/<job-id>/logs > .github/reviews/<slug>.<job-id>.log
+    ```
+
+  - A cancelled run has no failed-step log: read `gh run view <run-id> --repo <repo> --json jobs` for the job that
+    stopped.
 - A real failure: fix it locally, run the failing step's command from its workflow file, then commit and push as
-  "Commits" says.
+  "Commits" says. The push starts every run again, so a flake beside it needs no rerun.
+- A flake (network, runner, timeout with no code path involved), when no real failure is left: run
+  `gh run rerun <run-id> --repo <repo> --failed`, only once the run is `completed` and only when
+  `gh run view <run-id> --repo <repo> --json attempt` reports attempt 1. Until the run completes, the flake is
+  pending with it. After the rerun, end the pass as pending. A failure on a later attempt is not a flake: with a cause
+  in the code it is a real failure, and without one it is blocked on the user.
+- A missing run in a repository whose workflows do not run on PRs never arrives. When the PR is more than an hour old
+  and `gh run list --repo <repo> --event pull_request --limit 1 --json createdAt` prints no run or one older than the
+  PR's `createdAt`, report that at once as blocked on the user.
+- Any other run that is missing or not `completed`: in loop mode, end the pass as pending. Outside loop mode, run this
+  with `run_in_background`, where `<files>` are the workflow files this step judges, then read both commands of this
+  step again. If a run is still missing or unfinished, end the pass as pending:
+
+  ```sh
+  for i in {1..60}; do
+    unfinished=0
+    for file in <files>; do
+      state=$(gh run list --repo <repo> --workflow "$file" --commit <headRefOid> --event pull_request --limit 1 \
+        --json status --jq '.[0].status // "missing"') || exit 1
+      [ "$state" = completed ] || unfinished=1
+    done
+    [ "$unfinished" = 0 ] && break
+    sleep 60
+  done
+  ```
 
 A push in this pass, from a CI fix, a rebase, or `/greploop`, makes every result read so far describe the old
 head. After it, go back to step 1 and read everything again: the head, `mergeable`, and the checks of the new head.
@@ -166,20 +271,25 @@ Skip this step unless the PR's base is `master` on the foundation repository.
 Read the score and the unresolved threads as `/greploop` steps B and F do, trusting only its bot logins. A score
 counts only when the commit link in its "Last reviewed commit" footer ends in `headRefOid`; the link text is the
 commit title. No review of the head is pending, not a low score: Greptile reviews every push on its own, so wait
-for that review instead of running `/greploop`, whose step A would post a second trigger.
+for that review instead of running `/greploop`. The unresolved threads still count: one started by a person is blocked
+on the user, and one started by a Greptile bot login waits with the review. Then continue with step 5.
 
-When the score of the head is below 5/5 or a thread is unresolved, run `/greploop` on the PR, before the
-checklist walk, because its fixes move the head and invalidate evidence. Under `/babysit`, `/greploop` runs one
-iteration, steps A to F, with these overrides:
+When Greptile has reviewed the head, and its score is below 5/5 or a thread is unresolved, run `/greploop` on the PR,
+before the checklist walk, because its fixes move the head and invalidate evidence. Under `/babysit`, `/greploop` runs one
+iteration, steps B to F, and never step A: Greptile has already reviewed this head, and it reviews the push of step
+E on its own. These overrides apply:
 
 - Step E follows "Commits" instead of its own commands.
-- Step A's push and step F's replies run only after the user approved the push.
+- Step F's replies that link a commit run only after that commit is pushed.
 - Replies and resolutions run without asking only on threads whose first comment is by a Greptile bot login.
   An unresolved thread started by a person is blocked on the user.
-- A timeout, the iteration cap, or a score below 5/5 with nothing actionable left is blocked on the user; the
-  report lists the remaining items.
+- Resolve each thread in a call of its own, only after the reply on it succeeded.
+- A thread resolved without a commit (informational, or a false positive) goes on a `Resolved:` line of the report
+  with its URL and the reason, so the user can reopen it.
+- A score below 5/5 with nothing actionable left is blocked on the user; the report lists the remaining items.
 
-When it pushed, restart from step 1 as step 3 says.
+When it pushed, restart from step 1 as step 3 says. When it did not, read the unresolved threads again: this step's
+result is what that read returns, not what the resolutions were meant to do.
 
 ## 5. Walk the checklist
 
@@ -204,53 +314,109 @@ Each item under `## Checklist` ends in exactly one of three states. Never reword
 
 An item's quoted section name, such as "Before a PR", points at that section of `client-v2/CLAUDE.md`, which
 defines what counts as done. Evidence is a local command run on this head, a passing CI job that runs the same
-command, or a report file. A CI step that stands in for a local one counts: the "Bundle change report" in the
+command, or a report file. For an item no command proves, it is the PR's diff at this head, or the author's statement
+in a filled section, such as who answered whether to close the change. A CI step that stands in for a local one counts: the "Bundle change report" in the
 `client-v2 / build` log is evidence for the bundle item when no bundle comment is posted.
 
 A local command counts only from a clean tracked tree: `git status --porcelain --untracked-files=no` prints
-nothing. For each item the skill ticks, it adds one line under `## Evidence` naming the evidence and the head SHA
-it ran at. Every pass re-verifies those ticks against `headRefOid`; one whose line names an older SHA is open
-again. A tick the author set stands unless its own evidence line names an older SHA. The `check` script item
-needs a local run, recorded the same way.
+nothing. For each item the skill ticks, it writes one line under `## Evidence` naming the evidence and the head SHA
+it ran at, in place of the line it wrote for that item before. Every pass re-verifies those ticks against `headRefOid`; one whose line names an older SHA is open
+again. A tick the author set stands unless its own evidence line names an older SHA. A push by this skill reopens
+every tick ("Commits"), and each item is then walked like any other. The `check` script item needs a local run,
+recorded the same way.
+
+Run every local command an open item needs to its end in this pass, before step 6. When it fails, the item stays open
+and the report names the failure.
+
+The `/sx:review-pr` item is this skill's to run when the `sx:review-pr` skill is available, and it runs last: a push
+after the review leaves its evidence on an older head.
+
+- Run it on `headRefOid` only when the conditions of steps 3 and 4 hold, every other item is ticked or struck, and the
+  tracked tree is clean. Until then the item is open and waits for what is missing.
+- "Before a PR" says which findings are fixed in the PR. A fix follows "Commits". Which important findings the PR needs
+  is the user's call: list them and stop.
+- With no critical finding open and no important one left to decide, tick the item. The line
+  `sx:review-pr @ <sha>: <n> critical open` that "Before a PR" defines stays the author's to write, because it lets some
+  PRs merge without a human approval.
+- Without the `sx:review-pr` skill, strike the item.
 
 The Greptile item takes step 4's result as its evidence: tick it when the score for `headRefOid` is 5/5 and no
 review thread is unresolved. On a PR that step 4 skips, strike it.
 
 ## 6. Apply the body
 
-When the local file changed in this pass, read the remote body again. When it differs from the body step 1 read,
-someone edited the PR during the pass: report it and stop without writing. Otherwise apply the file:
+When the local file changed in this pass, read `headRefOid` and `body` again with `gh pr view`. When the head differs
+from the one step 1 read, or the body from the one this pass read or applied last, someone changed the PR during the
+pass: report it and stop without writing. Otherwise apply the file:
 
 ```sh
 gh pr edit <n> --repo <repo> --body-file <body-file>
 ```
 
-A non-zero exit is reported as "Body: edit failed", never as applied.
+A non-zero exit is reported as "Body: edit failed", never as applied, and stops the pass.
 
-Invoking `/babysit` authorises this command, `gh run rerun --failed` on a first attempt (step 3), and the
-`/greploop` comment, replies, and resolutions step 4 allows. Every rebase, commit, and push still needs a yes.
+When the file was not applied, for either reason, write the body GitHub holds back into `<body-file>`. Otherwise the
+next pass stops in step 2 on a difference this skill made.
+
+Invoking `/babysit` authorises this command, `gh run rerun --failed` on a first attempt (step 3), the
+`/greploop` replies and resolutions step 4 allows, and the `/sx:review-pr` run step 5 allows. It also authorises
+writing the waits file and the job logs under `.github/reviews/`, and deleting the waits file. Every rebase, commit,
+and push still needs a yes.
 
 ## 7. Report and continue
+
+A pass that neither stopped nor ended as pending reads the merge again, because steps 3 and 4 may have cleared what
+held it:
+
+```sh
+gh pr view <n> --repo <repo> --json headRefOid,mergeable,isDraft,mergeStateStatus,reviewDecision,latestReviews
+```
+
+Judge the merge by this result. A `headRefOid` other than step 1's means someone pushed during the pass: that is a
+stop. When the merge is `BLOCKED`, take the first entry that matches:
+
+1. `reviewDecision` is `CHANGES_REQUESTED`, or a commit is unsigned: blocked on the user. When step 1 did not look for
+   unsigned commits, because it read another state, look now as step 1 says.
+2. The condition of step 3 or 4 does not hold: the merge has that condition's state.
+3. The review is missing: `reviewDecision` is `REVIEW_REQUIRED`, or it is empty and fewer `latestReviews` are `APPROVED`
+   than this command prints. GitHub leaves the decision empty on some PRs that still need an approval:
+
+   ```sh
+   gh api repos/<repo>/rules/branches/<baseRefName> --jq '[.[] | select(.type == "pull_request") | .parameters.required_approving_review_count] | max // 0'
+   ```
+
+4. Otherwise a rule this skill does not judge holds the merge: blocked on the user. The report names the parameters that
+   are on in the branch's `pull_request` rule, such as `require_last_push_approval`.
 
 Report in a few lines:
 
 ```text
 PR #<n> on <repo> at <short-sha>
-  Merge:     mergeable | conflicting | draft | behind | review required | changes requested | blocked | unknown
-  Checks:    <pass>/<total> pass, <pending> pending, <failed> failed (<names>), skipped (<names>); expected: Vercel <state>
-  Greptile:  <score>/5, <unresolved> unresolved | pending (no review of <short-sha>) | not reviewed (base is not foundation master)
+  Stopped:   <step or section>: <reason>
+  Merge:     mergeable | conflicting | draft | behind | review required | changes requested | unsigned (<shas>) | blocked | unknown
+  Checks:    <pass>/<total> pass, <pending> pending, <failed> failed (<names>), skipped (<names>); expected: <name> <state>
+  Greptile:  <score>/5, <unresolved> unresolved | pending (no review of <short-sha>), <unresolved> unresolved | not reviewed (base is not foundation master)
+  Resolved:  <thread url>: <why no commit was needed>
   Checklist: <ticked> ticked, <struck> struck, <open> open
   Open:      <item>: <what is left>
   Body:      applied | unchanged | created | edit failed
+  Waiting:   <what> since <UTC time from the waits file; left out for a wait with no limit>
 ```
 
-Then, in loop mode (`/loop /babysit`):
+`Stopped:`, `Resolved:`, `Open:`, and `Waiting:` repeat once per entry and are left out when there is none. When
+the pass ended early, on a stop or as pending, leave out the lines it did not read. A restart from step 1 keeps the
+`Resolved:` entries gathered before it.
 
-- Done (all four conditions in "Babysit" hold): stop the loop with `ScheduleWakeup` `stop: true`.
-- Blocked on the user (a merge conflict, a draft, requested changes, a rebase or push to approve, a body
-  conflict, a failed body edit, a stuck check or workflow, a failed check the pass did not fix, a `gh` error, a
-  person's Greptile thread, an item only the user can do): stop the loop and say what is needed.
-- Checks pending: schedule the next pass with `noop: true` when nothing changed. Pick the delay from the
-  longest pending job, not a fixed short interval.
-- Any other unmet condition (`mergeable` still `UNKNOWN`, Greptile still reviewing): schedule the next pass and
-  name the condition it waits for.
+Then, in loop mode, the first entry that matches ends the pass:
+
+1. Done (all four conditions in "Babysit" hold): end the loop.
+2. Blocked on the user, as "Stops and waits" defines it, even while another condition is pending: end the loop and say
+   what is needed.
+3. Pending, within its limit: schedule the next pass, with `noop: true` when nothing changed. Pick the delay from the
+   longest running job, not a fixed short interval, and no longer than what is left of the shortest limit.
+
+How the loop ends and continues depends on how it was started:
+
+- `/loop /babysit`: `ScheduleWakeup` schedules the next pass, and `ScheduleWakeup` with `stop: true` ends the loop.
+- `/loop <interval> /babysit`: a cron job starts each pass, so entry 3 schedules nothing. End the loop by deleting that
+  job: `CronList` shows its id and `CronDelete` cancels it.
