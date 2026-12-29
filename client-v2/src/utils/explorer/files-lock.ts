@@ -66,7 +66,7 @@ export const filesBackend = () => {
   const saveTree = backend._saveSuperblock.bind(backend);
   backend._saveSuperblock = async () => {
     if (givenUpFor) {
-      // A database gone under the page stays the reason, which the global
+      // A database gone under the page, or a full one, stays the reason, which the global
       // handler drops (`isStorageLost`): a refusal of its own reached it as a
       // panic on every debounced save. lightning-fs fails every other call
       // with the kept deactivation, never reaching the backend, so this save

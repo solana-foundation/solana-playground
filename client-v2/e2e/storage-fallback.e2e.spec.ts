@@ -72,6 +72,97 @@ test("storage-fallback: A project can be made where IndexedDB refuses the open a
   expect(errors).toEqual([]);
 });
 
+/**
+ * Makes every IndexedDB open fail as Chrome's does on a full disk (HOO-3109,
+ * Sentry SOLANA-PLAYGROUND-46 to -4A): late, through `onerror`. A stub, as no
+ * browser here can be given a full disk.
+ */
+const fillDisk = (page: Page) =>
+  page.addInitScript(() => {
+    IDBFactory.prototype.open = () => {
+      const request = new EventTarget() as IDBOpenDBRequest;
+      Object.assign(request, {
+        error: new DOMException(
+          "Encountered full disk while opening backing store for indexedDB.open.",
+          "QuotaExceededError"
+        ),
+      });
+      queueMicrotask(() => {
+        const event = new Event("error");
+        request.onerror?.(event);
+        request.dispatchEvent(event);
+      });
+      return request;
+    };
+  });
+
+test("storage-fallback: A project can be made on a full disk, and the user is told it is not saved", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) =>
+    errors.push(`${error.name}: ${error.message}`)
+  );
+  await fillDisk(page);
+
+  await page.goto("/");
+
+  await expect(
+    page.getByText("This browser is out of storage space", {
+      exact: false,
+    })
+  ).toBeVisible(LONG);
+  await startProject(page, "full", LONG);
+  await expect(currentProject(page)).toContainText("full", LONG);
+  await expect(
+    page.locator(".monaco-editor .view-lines").first()
+  ).toContainText("declare_id!", LONG);
+  expect(errors).toEqual([]);
+});
+
+test("storage-fallback: Files stay usable when the disk fills under an open page", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) =>
+    errors.push(`${error.name}: ${error.message}`)
+  );
+  await page.goto("/");
+  await startProject(page, "before", LONG);
+  await expect(currentProject(page)).toContainText("before", LONG);
+
+  // From here every write is refused, as a full disk refuses it
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("", "QuotaExceededError");
+    };
+  });
+  const goHome = () =>
+    page
+      .locator('[data-sidebar="menu-button"]')
+      .filter({ hasText: /^Home$/ })
+      .click();
+  await goHome();
+  await startProject(page, "after", LONG);
+  await expect(currentProject(page)).toContainText("after", LONG);
+  await expect(
+    page.getByText("This browser is out of storage space")
+  ).toBeVisible(LONG);
+
+  // lightning-fs saves its tree half a second after the last call, and a save
+  // that failed there would fail every later read
+  await page.waitForTimeout(1500);
+  await page
+    .locator('[data-sidebar="menu-button"]')
+    .filter({ hasText: /^before$/ })
+    .click();
+  await expect(currentProject(page)).toContainText("before", LONG);
+  await expect(
+    page.locator(".monaco-editor .view-lines").first()
+  ).toContainText("declare_id!", LONG);
+  expect(errors).toEqual([]);
+});
+
 test("storage-fallback: The app starts where the browser blocks localStorage", async ({
   page,
 }) => {
