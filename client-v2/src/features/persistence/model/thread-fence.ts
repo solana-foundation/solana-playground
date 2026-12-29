@@ -113,6 +113,13 @@ const previousOwnerOf = (owner: Owner): string | undefined => {
   return undefined;
 };
 
+/**
+ * Whose `/.config/chats` is, as a claim of it left it. `unknown` is a storage
+ * fault, or an owner file that means nothing: already reported where it
+ * happened, and no evidence of another account.
+ */
+type Claim = "owned" | "another" | "unknown";
+
 export class PgThreadFence {
   /**
    * Whether `userId` signing in finds threads that may be another account's,
@@ -139,26 +146,42 @@ export class PgThreadFence {
    * next account's sign-in takes them; accepted, since every push and the
    * sign-out retry it first.
    *
-   * @returns whether the folder is `userId`'s now
+   * @returns whose the folder is now; anything but `owned` refuses a push
    */
-  static async claimUnowned(userId: string): Promise<boolean> {
+  static async claimUnowned(userId: string): Promise<Claim> {
     return withSyncLock(async () => {
       const owner = await PgThreadFence._readOwner();
-      if (owner.kind === "none") return PgThreadFence._writeOwner(userId);
-      return owner.kind === "user" && owner.userId === userId;
+      switch (owner.kind) {
+        case "none":
+          return (await PgThreadFence._writeOwner(userId))
+            ? "owned"
+            : "unknown";
+        case "user":
+          return owner.userId === userId ? "owned" : "another";
+        case "unreadable":
+        case "corrupt":
+          return "unknown";
+      }
     });
   }
 
-  /**
-   * Whether a fenced account's record names this thread, or the records
-   * cannot be read. A push of one is refused: a tab that still had it open
-   * can write it back into `/.config/chats` before it learns of the new
-   * account.
-   */
+  /** Whether `fenceOf` answers anything but `none` */
   static async isFenced(threadId: string): Promise<boolean> {
-    const records = await readRecords();
-    if (!records) return true;
-    return records.some(({ record }) => threadId in record);
+    return (await PgThreadFence.fenceOf(threadId)) !== "none";
+  }
+
+  /**
+   * Whether a fenced account's record names this thread (`named`), or the
+   * records cannot be read (`unknown`, already reported). A push is refused
+   * on either: a tab that still had a fenced thread open can write it back
+   * into `/.config/chats` before it learns of the new account.
+   */
+  static async fenceOf(
+    threadId: string
+  ): Promise<"none" | "named" | "unknown"> {
+    const fenced = await readFencedIds();
+    if (!fenced) return "unknown";
+    return fenced.has(threadId) ? "named" : "none";
   }
 
   /**
@@ -597,6 +620,7 @@ if (import.meta.vitest) {
       expect(await PgChatStorage.threadIds()).toEqual([]);
       expect(await PgThreadIndex.get("w1")).toBeNull();
       expect(await PgThreadFence.isFenced(threadId)).toBe(true);
+      expect(await PgThreadFence.fenceOf(threadId)).toBe("named");
       expect(await PgThreadFence.isOwnedByAnother("bob")).toBe(false);
     });
 
@@ -737,6 +761,7 @@ if (import.meta.vitest) {
       vi.spyOn(PgFs, "readDir").mockRejectedValue(new Error("EIO"));
 
       expect(await PgThreadFence.isFenced(uuidOf(9))).toBe(true);
+      expect(await PgThreadFence.fenceOf(uuidOf(9))).toBe("unknown");
     });
 
     describe("an index that cannot be read", () => {

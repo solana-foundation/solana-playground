@@ -848,7 +848,7 @@ describe("deleting the account", () => {
     });
     vi.spyOn(PgThreadFence, "claimUnowned").mockImplementation(async (id) => {
       order.push(`claimChats ${id}`);
-      return true;
+      return "owned";
     });
     vi.spyOn(restore, "readProjectMarks").mockImplementation(async () => {
       order.push("readMarks");
