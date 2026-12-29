@@ -103,17 +103,19 @@ const files = (a, b) => {
   return [pa, pb];
 };
 
+/** The script at `target` run on two files holding `a` and `b` */
+const compareWith = (target) => (a, b) => {
+  const [previewPath, productionPath] = files(a, b);
+  return spawnSync(process.execPath, [target, previewPath, productionPath], {
+    encoding: "utf8",
+  });
+};
+const compare = compareWith(script);
+
 test("client-v2-preview-sign-in: A shared secret", () => {
-  const res = spawnSync(
-    process.execPath,
-    [
-      script,
-      ...files(
-        "GITHUB_CLIENT_SECRET=s3cr3t-value\n",
-        "GITHUB_CLIENT_SECRET=s3cr3t-value\n"
-      ),
-    ],
-    { encoding: "utf8" }
+  const res = compare(
+    "GITHUB_CLIENT_SECRET=s3cr3t-value\n",
+    "GITHUB_CLIENT_SECRET=s3cr3t-value\n"
   );
   assert.equal(res.status, 1);
   assert.match(
@@ -126,20 +128,12 @@ test("client-v2-preview-sign-in: A shared secret", () => {
 test("compares when run through a symlink", () => {
   const link = path.join(root, "linked-overlap.mjs");
   symlinkSync(script, link);
-  const res = spawnSync(
-    process.execPath,
-    [link, ...files("A=one-value\n", "A=one-value\n")],
-    { encoding: "utf8" }
-  );
+  const res = compareWith(link)("A=one-value\n", "A=one-value\n");
   assert.equal(res.status, 1);
 });
 
 test("exits 0 when nothing overlaps", () => {
-  const res = spawnSync(
-    process.execPath,
-    [script, ...files("A=one-value\n", "A=other-value\n")],
-    { encoding: "utf8" }
-  );
+  const res = compare("A=one-value\n", "A=other-value\n");
   assert.equal(res.status, 0);
   assert.match(res.stdout, /0 shared value\(s\)/);
 });
@@ -150,13 +144,7 @@ for (const [label, a] of [
   ["holds no entry", "# only a comment\n"],
 ]) {
   test(`exits 2 when a file is ${label}`, () => {
-    const res = spawnSync(
-      process.execPath,
-      [script, ...files(a, "A=x-value\n")],
-      {
-        encoding: "utf8",
-      }
-    );
+    const res = compare(a, "A=x-value\n");
     assert.equal(res.status, 2);
     assert.match(res.stderr, /nothing to compare/);
   });
@@ -190,11 +178,7 @@ test("--allow takes a comma-separated list", () => {
 });
 
 test("exits 3 naming the empty values it could not compare", () => {
-  const res = spawnSync(
-    process.execPath,
-    [script, ...files("A=one-value\nSECRET_X=\n", "A=other-value\n")],
-    { encoding: "utf8" }
-  );
+  const res = compare("A=one-value\nSECRET_X=\n", "A=other-value\n");
   assert.equal(res.status, 3);
   assert.match(res.stdout, /not compared, empty in .*a\.env: SECRET_X/);
 });

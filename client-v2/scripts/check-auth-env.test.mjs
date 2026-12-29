@@ -83,6 +83,20 @@ test("fails the host without its previews' hostnames", () => {
   assert.match(res.stderr, /without AUTH_OAUTH_PROXY_PREVIEW_HOSTS/);
 });
 
+test("fails the host whose list of preview hostnames has no entry", () => {
+  const res = run({
+    VERCEL_ENV: "production",
+    AUTH_SECRET: "staging-secret",
+    AUTH_BASE_URL: STAGING,
+    AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: " , ",
+    AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
+    DISALLOW_ROBOTS: "true",
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /without AUTH_OAUTH_PROXY_PREVIEW_HOSTS/);
+});
+
 test("fails the host whose preview hostnames another team can satisfy", () => {
   const res = run({
     VERCEL_ENV: "production",
