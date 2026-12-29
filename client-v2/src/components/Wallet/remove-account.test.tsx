@@ -9,7 +9,8 @@ import type { DefaultTheme } from "styled-components";
 import { ThemeProvider } from "styled-components";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PgConnection, PgWallet, PgWeb3 } from "../../utils";
+import { PgConnection, PgView, PgWallet, PgWeb3 } from "../../utils";
+import { RemovalNotSavedError } from "../../utils/wallet/removal-not-saved";
 import type { WalletAccount } from "../../utils/wallet/types";
 import { WalletName } from "./Wallet";
 
@@ -68,6 +69,7 @@ describe("removing a wallet account", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     wallet.dispose();
     localStorage.clear();
   });
@@ -137,5 +139,36 @@ describe("removing a wallet account", () => {
       "second",
     ]);
     expect(PgWallet.currentIndex).toBe(0);
+  });
+
+  it("advises no key export when a removal is not saved, though the wallet's own save fails too", async () => {
+    PgWallet.releaseNotices();
+    const setToast = vi.spyOn(PgView, "setToast");
+    PgWallet.update({
+      accounts: ["first", "second"].map(accountNamed),
+      currentIndex: 0,
+      state: "pg",
+    });
+    // Let the save of these two land before storage starts to refuse
+    await waitFor(() =>
+      expect(localStorage.getItem("wallet")).toContain("second")
+    );
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+
+    await expect(PgWallet.remove()).rejects.toThrow(RemovalNotSavedError);
+    // The removal's save, then the wallet's own, which runs in a timer
+    const walletSaves = () =>
+      setItem.mock.calls.filter(([key]) => key === "wallet");
+    await waitFor(() => expect(walletSaves()).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(setToast).not.toHaveBeenCalled();
+    // A later change that is not saved is still told
+    PgWallet.add({ keypair: PgWeb3.Keypair.generate() });
+    await waitFor(() => expect(setToast).toHaveBeenCalledOnce());
   });
 });

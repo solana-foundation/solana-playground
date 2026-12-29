@@ -4,6 +4,8 @@ import { ThemeProvider } from "styled-components";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PgWallet } from "../../../utils";
+import { AccountsHeldError } from "../../../utils/wallet/accounts-held";
+import { RemovalNotSavedError } from "../../../utils/wallet/removal-not-saved";
 import { Remove } from "./Remove";
 
 // The utils barrel needs build-time globals the unit runner does not define.
@@ -44,7 +46,7 @@ vi.mock("@/widgets/overlays", () => ({
     children: React.ReactNode;
     buttonProps: {
       text: string;
-      onSubmit: () => unknown;
+      onSubmit?: () => unknown;
       disabled?: boolean;
       isHeld?: boolean;
     };
@@ -54,7 +56,10 @@ vi.mock("@/widgets/overlays", () => ({
       <button
         type="button"
         disabled={buttonProps.disabled || buttonProps.isHeld}
-        onClick={() => void buttonProps.onSubmit()}
+        // The real frame shows what a submit throws
+        onClick={() =>
+          void Promise.resolve(buttonProps.onSubmit?.()).catch(() => {})
+        }
       >
         {buttonProps.text}
       </button>
@@ -136,5 +141,51 @@ describe("wallet Remove", () => {
 
     expect(screen.queryByRole("button", { name: /Save keypair/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it.each([
+    { provider: "local", inPage: true },
+    { provider: "key-origin", inPage: false },
+  ])(
+    "saves no keypair while the removal runs under the $provider provider: the current account is another one by then",
+    async ({ inPage }) => {
+      vi.mocked(PgWallet.hasKeysInPage).mockReturnValue(inPage);
+      let refuse: (error: Error) => void = () => {};
+      vi.mocked(PgWallet.remove).mockReturnValue(
+        new Promise((_, reject) => {
+          refuse = reject;
+        })
+      );
+      renderRemove();
+      const save = () =>
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: /^Save keypair/,
+        });
+      expect(save().disabled).toBe(false);
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+      expect(save().disabled).toBe(true);
+      fireEvent.click(save());
+      expect(PgWallet.export).not.toHaveBeenCalled();
+
+      // Refused before anything was removed: the dialog asks as before
+      refuse(new AccountsHeldError());
+      await waitFor(() => expect(save().disabled).toBe(false));
+      expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+    }
+  );
+
+  it("offers only Close once the removal was not saved, so a second press removes no other account", async () => {
+    vi.mocked(PgWallet.remove).mockRejectedValue(new RemovalNotSavedError());
+    renderRemove();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    const close = await screen.findByRole("button", { name: "Close" });
+    expect(screen.getAllByRole("button")).toEqual([close]);
+    expect(screen.queryByText(/Are you sure/)).toBeNull();
+    fireEvent.click(close);
+    expect(PgWallet.remove).toHaveBeenCalledOnce();
   });
 });
