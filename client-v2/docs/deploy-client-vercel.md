@@ -26,9 +26,8 @@ as soon as the Root Directory points at `client-v2`.
      `GCP_*` variables replace it ([Cloud SQL for client-v2](cloud-sql.md),
      steps 6 and 7).
    - No `AUTH_OAUTH_PROXY_*` variable: previews sign in through the staging
-     sign-in host, never production. The build fails on
-     `AUTH_OAUTH_PROXY_URL`, or on the secret without the host flag, which
-     belongs only on the staging project
+     sign-in host, never production. The build fails on any
+     of them; the host flag belongs only on that host's own project
      ([Sign-in on previews](#sign-in-on-previews)).
    - `SYNC_ENABLED=true`.
    - `AUTH_SECRET` — generated for production, never reused from a preview.
@@ -201,7 +200,7 @@ Add the Vercel deployment origin to the server's [`PG_CLIENT_URLS`](https://gith
 
 ## Deploy
 
-- **Automatic:** push. The Git integration builds `client-v2`, the dashboard's Root Directory. A push to the Production Branch deploys to production; a push to `master-production` or to a `scope/*`, `integration/*` or `new-face-polish-<n>` branch deploys a preview (any other branch is skipped), reachable at its per-commit URL, which signs in, and at the branch's alias, which signs in when the staging host lists it ([Sign-in on previews](#sign-in-on-previews)).
+- **Automatic:** push. The Git integration builds `client-v2`, the dashboard's Root Directory. A push to the Production Branch deploys to production; a push to `master-production` or to a `scope/*`, `integration/*` or `new-face-polish-<n>` branch deploys a preview (any other branch is skipped), reachable at its per-commit URL, and at the branch's alias; each signs in when the staging host lists it ([Sign-in on previews](#sign-in-on-previews)).
 - **Local preview:** `make -f client-v2/Makefile.vercel deploy-client-to-vercel-preview`. Promote later with `vercel promote <url> --prod`.
 - **Local production:** `make -f client-v2/Makefile.vercel deploy-client-to-vercel-production`. The target prints the branch and commit, asks for a typed `yes`, and then runs `vercel build --prod` and `vercel deploy --prebuilt --prod`. Run `migrate-production-db` first when migrations are pending. Like the fast deploy below, it deploys to the project `VERCEL_DEPLOY_PROJECT_ID` names; [Migrations](#migrations) shows how to name the Git-integration production project for one run.
 - **Local production, fast:** `make -f client-v2/Makefile.vercel deploy-client-to-vercel-prod-fast`. Rebuilds from the working tree in ~5 minutes by skipping `installCommand` (rustup + `wasm/build.sh`, about an hour). It refuses to run unless a previous full build left `client-v2/node_modules` and the real — not stubbed — `wasm/*/pkg` packages on disk. It deploys whatever is in the working tree, committed or not.
@@ -903,7 +902,9 @@ Set once:
   public site, so it also sets `DISALLOW_ROBOTS=true` ([Crawlers](#crawlers);
   the build fails without it)
   and `SITE_URL=<staging origin>`, or its share card names
-  playground.solana.com.
+  playground.solana.com. The install step needs a `CACHE_SEAL_KEY` of the
+  host's own ([Sealed production cache](#sealed-production-cache)). Apply the
+  migrations to its database before the first sign-in.
 - **The Preview environment of the project previews build on:**
   `AUTH_OAUTH_PROXY_URL=<staging origin>`, the same `AUTH_OAUTH_PROXY_SECRET`,
   and the staging app's `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
@@ -920,17 +921,22 @@ breaks these rules: production holding an `AUTH_OAUTH_PROXY_*` variable
 without the host flag, any deployment but a preview holding
 `AUTH_OAUTH_PROXY_URL`, a preview holding the host flag, a host without
 `DISALLOW_ROBOTS=true` or a valid `AUTH_OAUTH_PROXY_PREVIEW_HOSTS`, and an
-`AUTH_SECRET` equal to the proxy secret. It names the variables, never their
-values. `DISALLOW_ROBOTS` is what keeps production from becoming the host: the
-public site must never set it, so production given every variable of the host
-still fails its build.
+`AUTH_SECRET` equal to the proxy secret. It also fails a role half set up:
+a host flag that is not exactly `true`, a host without the secret or
+`AUTH_BASE_URL`, and a preview with the secret but no URL. It names the
+variables, never their values.
+
+`DISALLOW_ROBOTS` is what keeps production from becoming the host. The public
+site must never set it, so the host flag on production, with or without the
+rest of the `AUTH_OAUTH_PROXY_*` variables, fails the build. A production that
+sets `DISALLOW_ROBOTS=true` as well passes, and drops out of search too.
 
 The roles in the code match. Only a deployment with `VERCEL_ENV=preview` and a
 proxy URL naming another origin completes a proxied sign-in. Only a
 deployment outside a preview with `AUTH_OAUTH_PROXY_HOST=true` is the host,
 and it drops the proxy's completion endpoints: on the host they would turn a
-forged payload into a session. Every other deployment, production among them,
-installs no proxy even if it is handed the secret. The host must run this
+forged payload into a session. Every other deployment outside a preview,
+production among them, installs no proxy even if it is handed the secret. The host must run this
 code before any preview can sign in.
 
 To check that a preview holds nothing production uses, compare the two
@@ -954,7 +960,7 @@ each shared value's two variables, `2` when a file cannot be read or holds no
 entry, and `3` when nothing is shared but some values were empty and so not
 compared. `vercel env
 pull` delivers a Sensitive variable as an empty value, which cannot be
-compared; the last line counts those, and a Sensitive preview variable is
+compared; a line per file names those, and a Sensitive preview variable is
 checked by its source instead.
 
 The proxy secret reaches only previews and the staging host. Three rules keep
@@ -968,15 +974,18 @@ it away from real accounts:
   the people who signed in to the staging app. A session forged with the
   proxy secret opens on previews only: the host drops the completion
   endpoints, and production installs no proxy.
-- **The host redirects only to previews it lists.** What it sends back holds
+- **The host redirects a sign-in only to previews it lists.** What it sends back holds
   the user's GitHub token, sealed with the proxy secret, and the address comes
   from a `state` sealed with the same secret. Better Auth does not check that
   address, so `holdRedirects` in `auth.mjs` does.
 
-What is left: whoever holds the proxy secret and runs code on a listed preview
-can read the GitHub token (`read:user user:email`) of anyone who signs in
-there. A token is a person's own, so it is not confined to previews. Grant
-preview builds only to people trusted with that.
+What is left: whoever holds the proxy secret and controls a hostname the list
+matches can read the GitHub token (`read:user user:email`) of anyone they get
+to sign in. That is anyone who can get a preview built, and, where the list
+holds a `vercel.app` pattern, somebody who registers a name to fit it
+([Which previews the host trusts](#which-previews-the-host-trusts)). So grant
+preview builds only to people trusted with that, and rotate the proxy secret
+when one of them leaves.
 
 A user signed in on a preview has no `login`: the proxy forwards only Better
 Auth's own user fields, so `mapProfileToUser` does not reach it. The header
@@ -996,21 +1005,23 @@ may send a sign-in back to, separated by commas. Every other one gets
 | `<project>-git-<branch>-<team>.vercel.app` | That one hostname. List a long-lived branch's alias this way |
 | `*.<preview domain>` | Any hostname directly under a domain you own, set up as the project's [custom domain suffix](https://vercel.com/docs/deployments/custom-domain-suffix) |
 
-`*.vercel.app` and `*-<team>.vercel.app` are refused, and `*` never stands for
-a branch: a team named `x-<team>` gets
+`*.vercel.app`, `*-<team>.vercel.app` and `<project>-git-*-<team>.vercel.app`
+are refused, since `*` never stands for a branch: a team named `x-<team>` gets
 `<project>-git-<branch>-x-<team>.vercel.app` for a branch of its own.
 
 `vercel.app` names are given out first come, first served, and Vercel does not
 say that it holds back names shaped like another team's deployment URLs. The
 first form therefore rules out generated URLs of other teams, not a name
-somebody registers on purpose. A preview domain of your own closes that.
+somebody registers on purpose. A preview domain of your own, or full hostnames
+only, closes that. Nobody has run this with a custom suffix yet: check first
+that `VERCEL_URL` carries it, since a preview starts sign-in only on the
+hostnames Vercel puts in `VERCEL_URL` and `VERCEL_BRANCH_URL`.
 
 #### Which preview URLs sign in
 
 A preview answers on two hostnames Vercel generates. Both start a sign-in, and
-it completes on those the host lists: every per-deployment URL, and a branch
-alias only when it is listed in full. On an alias that is not, GitHub's answer
-ends in `403 UNTRUSTED_PREVIEW`; open the per-deployment URL instead.
+it completes on those the host lists: per-deployment URLs by the project's
+pattern, a branch alias only in full. On any other, GitHub's answer ends in `403 UNTRUSTED_PREVIEW`; on an alias, open the per-deployment URL instead.
 
 | Hostname | Variable | Example |
 | --- | --- | --- |

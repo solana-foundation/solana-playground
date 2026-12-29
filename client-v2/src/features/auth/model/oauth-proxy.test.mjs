@@ -74,22 +74,27 @@ const complete = (auth, origin) =>
  * has `_vercel_jwt`: Better Auth checks the `Origin` only on a request that
  * carries one.
  */
-const signIn = (auth, origin, from = origin) =>
-  auth.handler(
-    new Request(`${origin}/api/auth/sign-in/social`, {
-      method: "POST",
-      headers: {
-        origin: from,
-        cookie: "_vercel_jwt=x",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        provider: "github",
-        callbackURL: "/api/auth-complete?nonce=n",
-        disableRedirect: true,
-      }),
-    })
-  );
+const signInWith =
+  (errorCallbackURL) =>
+  (auth, origin, from = origin) =>
+    auth.handler(
+      new Request(`${origin}/api/auth/sign-in/social`, {
+        method: "POST",
+        headers: {
+          origin: from,
+          cookie: "_vercel_jwt=x",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          provider: "github",
+          callbackURL: "/api/auth-complete?nonce=n",
+          errorCallbackURL,
+          disableRedirect: true,
+        }),
+      })
+    );
+
+const signIn = signInWith(undefined);
 
 /**
  * Better Auth over this environment's proxy plugins, with users in memory: a
@@ -138,13 +143,16 @@ const withGithub = (t) =>
  * the `state` is sealed with the secret every preview holds, so whoever holds
  * it picks the origin
  */
-const callbackFrom = async (origin) => {
+const callbackFrom = async (origin, errorCallbackURL) => {
   asPreview();
   const hostname = new URL(origin).host;
   process.env.VERCEL_URL = hostname;
   process.env.VERCEL_BRANCH_URL = hostname;
+  // Not read by the host. Named elsewhere, or a sign-in that starts on the
+  // host's own origin would skip the proxy
+  process.env.AUTH_OAUTH_PROXY_URL = "https://signin.example";
   const preview = await buildAuth();
-  const res = await signIn(preview, origin);
+  const res = await signInWith(errorCallbackURL)(preview, origin);
   assert.equal(res.status, 200);
   const state = new URL((await res.json()).url).searchParams.get("state");
 
@@ -353,6 +361,24 @@ describe("oauthProxyPlugins", () => {
     const res = await (await buildAuth()).handler(new Request(url));
     assert.equal(res.status, 302);
     assert.equal(new URL(res.headers.get("location")).origin, HOST);
+  });
+
+  test("the host sends no error to an unlisted hostname", async () => {
+    const evil = "https://evil.example";
+    const { url } = await callbackFrom(evil, `${evil}/error`);
+    url.searchParams.set("error", "access_denied");
+    const res = await (await buildAuth()).handler(new Request(url));
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.has("location"), false);
+  });
+
+  // Nothing on the host opens a profile, so one never lands in its URLs
+  test("the host hands no profile to itself", async (t) => {
+    withGithub(t);
+    const { url } = await callbackFrom(HOST);
+    url.searchParams.set("code", "c");
+    const res = await (await buildAuth()).handler(new Request(url));
+    assert.equal(res.status, 403);
   });
 
   for (const [label, hosts] of [

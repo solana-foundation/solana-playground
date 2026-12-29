@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { invalidPreviewHosts, isPreviewURL } from "./preview-hosts.mjs";
+import {
+  invalidPreviewHosts,
+  isPreviewHostsValid,
+  isPreviewURL,
+} from "./preview-hosts.mjs";
 
 const TEAM = "solana-playground-*-my-team.vercel.app";
 
@@ -98,6 +102,7 @@ describe("invalidPreviewHosts", () => {
     "*.vercel.app",
     "*-my-team.vercel.app",
     "solana-playground-*.vercel.app",
+    "solana-playground-git-*-my-team.vercel.app",
     "*",
     "*.com",
     "https://a.vercel.app",
@@ -108,6 +113,19 @@ describe("invalidPreviewHosts", () => {
     test(`reports ${entry}, which then matches nothing`, () => {
       assert.deepEqual(invalidPreviewHosts(entry), [entry]);
       assert.equal(isPreviewURL(entry)("https://a.vercel.app"), false);
+    });
+  }
+});
+
+describe("isPreviewHostsValid", () => {
+  for (const [hosts, expected] of [
+    [TEAM, true],
+    [`${TEAM},*.vercel.app`, false],
+    [undefined, false],
+    [" , ", false],
+  ]) {
+    test(`is ${expected} for ${JSON.stringify(hosts)}`, () => {
+      assert.equal(isPreviewHostsValid(hosts), expected);
     });
   }
 });

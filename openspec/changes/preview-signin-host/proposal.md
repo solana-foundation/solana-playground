@@ -48,11 +48,13 @@ None.
 ## Impact
 
 - Code: `client-v2/src/features/auth/model/auth.mjs`,
+  `client-v2/src/features/auth/lib/preview-hosts.mjs`,
   `client-v2/src/shared/config/server-env.mjs`, two new scripts under
   `client-v2/scripts/` with `node --test` cases, `scripts/vercel-build.sh`.
 - Deployments: the build check fails a deployment set up by the old
   runbook, so the order matters. Before this merges, every production that
-  builds it must hold no `AUTH_OAUTH_PROXY_*` variable, and the current host
+  builds it, except the current host, must hold no `AUTH_OAUTH_PROXY_*`
+  variable, and that host
   (the Hoodies project's production, `solana-playground-teal.vercel.app`) must
   hold `AUTH_OAUTH_PROXY_HOST=true`, `AUTH_OAUTH_PROXY_PREVIEW_HOSTS` and
   `DISALLOW_ROBOTS=true`, or its next build fails.

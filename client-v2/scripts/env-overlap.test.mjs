@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -112,6 +112,17 @@ test("exits 1 naming the overlap, never the value", () => {
   assert.equal(res.status, 1);
   assert.match(res.stdout + res.stderr, /X_KEY.*Y_KEY/);
   assert.doesNotMatch(res.stdout + res.stderr, /s3cr3t/);
+});
+
+test("compares when run through a symlink", () => {
+  const link = path.join(root, "linked-overlap.mjs");
+  symlinkSync(script, link);
+  const res = spawnSync(
+    process.execPath,
+    [link, ...files("A=one-value\n", "A=one-value\n")],
+    { encoding: "utf8" }
+  );
+  assert.equal(res.status, 1);
 });
 
 test("exits 0 when nothing overlaps", () => {

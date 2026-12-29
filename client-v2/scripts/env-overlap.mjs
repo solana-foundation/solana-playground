@@ -13,7 +13,7 @@
 // when anything overlaps, 2 when a file cannot be read or holds no entry, 3
 // when nothing overlaps but some values were empty and went uncompared.
 // How it is run: docs/deploy-client-vercel.md, "Sign-in on previews".
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -134,6 +134,11 @@ const main = (argv) => {
   return empty.some((names) => names.length) ? 3 : 0;
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// The real path: through a symlinked checkout `argv[1]` differs, and the script
+// would exit 0 having compared nothing
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   process.exitCode = main(process.argv.slice(2));
 }

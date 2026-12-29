@@ -4,11 +4,14 @@
 // - a hostname in full, such as a long-lived branch's alias;
 // - `<project>-*-<team>.vercel.app`, where `*` is the nine characters of a
 //   deployment hash and nothing else. Not a branch alias: the team
-//   `x-<team>` gets `<project>-git-<branch>-x-<team>.vercel.app`;
-// - `*.<domain>`, one label under a domain the previews' owner holds.
+//   `x-<team>` gets `<project>-git-<branch>-x-<team>.vercel.app`. It rules
+//   out the URLs Vercel generates for other teams, not a project somebody
+//   names to fit it;
+// - `*.<domain>`, one label under a domain, which must be the previews'
+//   owner's: nothing here can check that.
 //
-// Any other entry is invalid and matches nothing: `*.vercel.app` and
-// `*-<team>.vercel.app` are names another Vercel team can take.
+// Any other entry is invalid and matches nothing: Vercel generates names for
+// other teams that `*.vercel.app` and `*-<team>.vercel.app` would match.
 //
 // No imports: `scripts/check-auth-env.mjs` loads it before the build.
 
@@ -24,7 +27,10 @@ const isHostname = (text) => {
 
 /** What `*` stands for between `before` and `after`; `undefined` where it may not be */
 const wildcardOf = (before, after) => {
-  if (PROJECT.test(before) && TEAM.test(after)) return DEPLOYMENT_HASH;
+  if (PROJECT.test(before) && TEAM.test(after)) {
+    // `<project>-git-*-<team>` would make `*` a nine-letter branch
+    return before.endsWith("-git-") ? undefined : DEPLOYMENT_HASH;
+  }
   const isOwnedDomain =
     before === "" && after.startsWith(".") && isHostname(after.slice(1));
   return isOwnedDomain && after !== ".vercel.app" ? LABEL : undefined;
@@ -58,6 +64,16 @@ const entriesOf = (hosts) =>
  */
 export const invalidPreviewHosts = (hosts) =>
   entriesOf(hosts).filter((entry) => !matcherOf(entry));
+
+/**
+ * Whether the list holds an entry, and only entries of the three forms
+ *
+ * @param {string | undefined} hosts
+ */
+export const isPreviewHostsValid = (hosts) =>
+  hosts !== undefined &&
+  entriesOf(hosts).length > 0 &&
+  invalidPreviewHosts(hosts).length === 0;
 
 /**
  * Whether a URL is on one of the listed hostnames, over https on its default
