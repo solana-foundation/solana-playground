@@ -11,6 +11,7 @@
  * probe in `/api/sync` and the dev server both need that.
  */
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { getSessionCookie } from "better-auth/cookies";
 import { oAuthProxy } from "better-auth/plugins";
 
@@ -19,6 +20,7 @@ import { createServerLogger } from "../../../shared/lib/logger/server.mjs";
 // TODO(ui-migration 1.4): a feature importing a feature; the auth database adapter needs persistence's pool
 import { getPool, missingDatabaseEnv } from "../../persistence/server.mjs";
 import { SIGN_IN_ENV } from "../config.mjs";
+import { invalidPreviewHosts, isPreviewURL } from "../lib/preview-hosts.mjs";
 
 const log = createServerLogger("auth:session");
 
@@ -85,6 +87,49 @@ export const deploymentOrigins = () => {
 };
 
 /**
+ * The plugin's before hooks, each held to redirects this host trusts: to
+ * itself, or to a hostname in `AUTH_OAUTH_PROXY_PREVIEW_HOSTS`.
+ *
+ * The hook on `/callback/:id` redirects the profile, the user's GitHub token
+ * in it, to a URL it reads from `state` and never checks (better-auth 1.7.15
+ * to 1.7.31). Every preview holds the secret that seals `state` and opens the
+ * profile, so without this whoever holds it picks where the token goes. The
+ * check is on the redirect the hook throws, whichever field it came from.
+ */
+const holdRedirects = (hooks) => {
+  const { AUTH_OAUTH_PROXY_PREVIEW_HOSTS = "" } = authEnv();
+  const isPreview = isPreviewURL(AUTH_OAUTH_PROXY_PREVIEW_HOSTS);
+  const isTrusted = (location) =>
+    isPreview(location) ||
+    (URL.canParse(location) &&
+      deploymentOrigins().includes(new URL(location).origin));
+
+  return hooks.map((hook) => ({
+    ...hook,
+    handler: async (ctx) => {
+      try {
+        return await hook.handler(ctx);
+      } catch (e) {
+        const location = new Headers(e?.headers).get("location");
+        if (location === null || isTrusted(location)) throw e;
+        log.warn("OAuth proxy: refused a redirect to an unlisted hostname", {
+          context: {
+            hostname: URL.canParse(location) ? new URL(location).hostname : "",
+          },
+        });
+        // A new error: the old one carries the location and the profile in it
+        throw new APIError("FORBIDDEN", {
+          code: "UNTRUSTED_PREVIEW",
+          message:
+            "This preview's hostname may not sign in. Open the deployment's " +
+            "own URL, not its branch alias.",
+        });
+      }
+    },
+  }));
+};
+
+/**
  * Better Auth's OAuth proxy, so every preview signs in through one GitHub app:
  * a preview sends GitHub to the host's callback (`AUTH_OAUTH_PROXY_URL`), and
  * the host hands the profile back encrypted with `AUTH_OAUTH_PROXY_SECRET`.
@@ -99,7 +144,8 @@ export const deploymentOrigins = () => {
  * - A deployment outside a preview with `AUTH_OAUTH_PROXY_HOST=true` is the
  *   host, and drops the plugin's endpoints, which turn an encrypted payload
  *   into a session: the secret sits in every preview's environment, so on the
- *   host they would let whoever holds one sign in as anyone.
+ *   host they would let whoever holds one sign in as anyone. It redirects
+ *   only to the previews it lists ({@link holdRedirects}).
  *
  * Any other deployment installs no proxy at all, so production handed the
  * secret or a preview's settings by mistake neither completes nor hosts a
@@ -147,7 +193,14 @@ export const oauthProxyPlugins = () => {
     isPreviewDeployment &&
     AUTH_OAUTH_PROXY_URL !== undefined &&
     proxiesElsewhere();
-  return [isPreview ? plugin : { ...plugin, endpoints: {} }];
+  if (isPreview) return [plugin];
+  return [
+    {
+      ...plugin,
+      endpoints: {},
+      hooks: { ...plugin.hooks, before: holdRedirects(plugin.hooks.before) },
+    },
+  ];
 };
 
 /**
@@ -228,6 +281,9 @@ export const missingConfig = () => {
   // The OAuth proxy's settings are optional, so not in `SIGN_IN_ENV`; only a
   // half-set or malformed proxy is reported
   const proxyURL = env.AUTH_OAUTH_PROXY_URL;
+  const isHost =
+    env.AUTH_OAUTH_PROXY_HOST === "true" && env.VERCEL_ENV !== "preview";
+  const previewHosts = env.AUTH_OAUTH_PROXY_PREVIEW_HOSTS;
   return [
     ...database,
     ...SIGN_IN_ENV.filter((name) => !present[name]),
@@ -242,6 +298,11 @@ export const missingConfig = () => {
     (proxyURL || env.AUTH_OAUTH_PROXY_HOST === "true") &&
     !env.AUTH_OAUTH_PROXY_SECRET
       ? "AUTH_OAUTH_PROXY_SECRET"
+      : undefined,
+    // A host with none refuses every preview; an entry of no known form
+    // matches nothing
+    isHost && (!previewHosts || invalidPreviewHosts(previewHosts).length)
+      ? "AUTH_OAUTH_PROXY_PREVIEW_HOSTS"
       : undefined,
     // Unparseable, it would throw from `getAuth` on every request. Absent on
     // a preview holding the secret, the preview sends GitHub its own

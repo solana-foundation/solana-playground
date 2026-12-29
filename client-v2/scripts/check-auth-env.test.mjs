@@ -11,6 +11,7 @@ const run = (env) =>
 
 const PROXY_SECRET = "proxy-secret-value-1";
 const STAGING = "https://playground-signin.vercel.app";
+const PREVIEW_HOSTS = "solana-playground-*-my-team.vercel.app";
 
 // Each case's environment is written out in full: client-v2/AGENTS.md, "Tests:
 // no spread for creating new shapes"
@@ -47,9 +48,63 @@ test("passes the staging host: flag and secret, no URL", () => {
     AUTH_SECRET: "staging-secret",
     AUTH_BASE_URL: STAGING,
     AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    DISALLOW_ROBOTS: "true",
     AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
   });
   assert.equal(res.status, 0);
+});
+
+// The public site must stay crawlable, so it can never carry the setting the
+// host needs: production given the host's variables still fails
+test("fails the host that allows crawlers, as production does", () => {
+  const res = run({
+    VERCEL_ENV: "production",
+    AUTH_SECRET: "prod-secret",
+    AUTH_BASE_URL: "https://playground.solana.com",
+    AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /DISALLOW_ROBOTS/);
+});
+
+test("fails the host without its previews' hostnames", () => {
+  const res = run({
+    VERCEL_ENV: "production",
+    AUTH_SECRET: "staging-secret",
+    AUTH_BASE_URL: STAGING,
+    AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
+    DISALLOW_ROBOTS: "true",
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /without AUTH_OAUTH_PROXY_PREVIEW_HOSTS/);
+});
+
+test("fails the host whose preview hostnames another team can satisfy", () => {
+  const res = run({
+    VERCEL_ENV: "production",
+    AUTH_SECRET: "staging-secret",
+    AUTH_BASE_URL: STAGING,
+    AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: `${PREVIEW_HOSTS},*-my-team.vercel.app`,
+    AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
+    DISALLOW_ROBOTS: "true",
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /entry 2 of AUTH_OAUTH_PROXY_PREVIEW_HOSTS/);
+});
+
+test("fails production holding the preview hostnames", () => {
+  const res = run({
+    VERCEL_ENV: "production",
+    AUTH_SECRET: "prod-secret",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /AUTH_OAUTH_PROXY_PREVIEW_HOSTS/);
 });
 
 test("fails the host without AUTH_BASE_URL", () => {
@@ -57,6 +112,8 @@ test("fails the host without AUTH_BASE_URL", () => {
     VERCEL_ENV: "production",
     AUTH_SECRET: "staging-secret",
     AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    DISALLOW_ROBOTS: "true",
     AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
   });
   assert.equal(res.status, 1);
@@ -68,6 +125,8 @@ test("fails the host holding a proxy URL", () => {
     VERCEL_ENV: "production",
     AUTH_SECRET: "staging-secret",
     AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    DISALLOW_ROBOTS: "true",
     AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
     AUTH_OAUTH_PROXY_URL: STAGING,
   });
@@ -80,6 +139,8 @@ test("fails the host flag without the secret", () => {
     VERCEL_ENV: "production",
     AUTH_SECRET: "staging-secret",
     AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    DISALLOW_ROBOTS: "true",
   });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /AUTH_OAUTH_PROXY_SECRET/);
@@ -146,6 +207,8 @@ test("fails the host whose AUTH_SECRET is the proxy secret", () => {
     VERCEL_ENV: "production",
     AUTH_SECRET: PROXY_SECRET,
     AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    DISALLOW_ROBOTS: "true",
     AUTH_OAUTH_PROXY_SECRET: PROXY_SECRET,
   });
   assert.equal(res.status, 1);
@@ -162,6 +225,8 @@ test("passes a local host build whose Sensitive secret was pulled as empty", () 
     AUTH_SECRET: "",
     AUTH_BASE_URL: STAGING,
     AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    DISALLOW_ROBOTS: "true",
     AUTH_OAUTH_PROXY_SECRET: "",
   });
   assert.equal(res.status, 0);
@@ -174,6 +239,8 @@ test("fails a hosted host build whose proxy secret is empty", () => {
     AUTH_SECRET: "staging-secret",
     AUTH_BASE_URL: STAGING,
     AUTH_OAUTH_PROXY_HOST: "true",
+    AUTH_OAUTH_PROXY_PREVIEW_HOSTS: PREVIEW_HOSTS,
+    DISALLOW_ROBOTS: "true",
     AUTH_OAUTH_PROXY_SECRET: "",
   });
   assert.equal(res.status, 1);

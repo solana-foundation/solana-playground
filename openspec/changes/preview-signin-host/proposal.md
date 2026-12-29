@@ -17,10 +17,15 @@ whoever gets a branch built as a preview holds secrets of production's sign-in
   `AUTH_OAUTH_PROXY_HOST=true`. A non-preview deployment without it installs
   no proxy at all, so a production that is handed the proxy secret by mistake
   neither completes nor starts a proxied sign-in.
+- The host redirects a sign-in only to the preview hostnames
+  `AUTH_OAUTH_PROXY_PREVIEW_HOSTS` lists. Better Auth's proxy redirects the
+  sealed GitHub token wherever `state` says, and every preview holds the
+  secret that seals `state`.
 - A build check (`scripts/check-auth-env.mjs`, run by `vercel-build.sh`) fails
   a production build that holds any `AUTH_OAUTH_PROXY_*` variable without the
   host flag, a production build with `AUTH_OAUTH_PROXY_URL`, a preview build
-  with the host flag, and any build whose `AUTH_SECRET` equals its proxy
+  with the host flag, a host without `DISALLOW_ROBOTS=true` or its previews'
+  hostnames, and any build whose `AUTH_SECRET` equals its proxy
   secret.
 - `scripts/env-overlap.mjs` compares two environment files and names every
   variable whose value is the same in both, without printing values. The
@@ -49,6 +54,8 @@ None.
   runbook, so the order matters. Before this merges, every production that
   builds it must hold no `AUTH_OAUTH_PROXY_*` variable, and the current host
   (the Hoodies project's production, `solana-playground-teal.vercel.app`) must
-  add `AUTH_OAUTH_PROXY_HOST=true`, or its next build fails.
-- User-visible: none. A preview's user still has no `login`.
+  hold `AUTH_OAUTH_PROXY_HOST=true`, `AUTH_OAUTH_PROXY_PREVIEW_HOSTS` and
+  `DISALLOW_ROBOTS=true`, or its next build fails.
+- User-visible: on a preview, sign-in completes on the per-deployment URL; a
+  branch alias must be listed on the host. A preview's user still has no `login`.
 - Out of scope: a low-limit model key for previews (same report, item 13).

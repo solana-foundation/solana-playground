@@ -358,6 +358,8 @@ export const authEnv = () => ({
   AUTH_OAUTH_PROXY_URL: read("AUTH_OAUTH_PROXY_URL"),
   AUTH_OAUTH_PROXY_SECRET: read("AUTH_OAUTH_PROXY_SECRET"),
   AUTH_OAUTH_PROXY_HOST: read("AUTH_OAUTH_PROXY_HOST"),
+  // The host only: the hostnames it hands a profile to
+  AUTH_OAUTH_PROXY_PREVIEW_HOSTS: read("AUTH_OAUTH_PROXY_PREVIEW_HOSTS"),
   VERCEL_ENV: read("VERCEL_ENV"),
 });
 

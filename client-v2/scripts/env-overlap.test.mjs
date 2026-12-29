@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { overlap, overlapWith, parseEnv } from "./env-overlap.mjs";
@@ -92,8 +92,11 @@ test("compares a Vercel name that holds a token", () => {
   );
 });
 
+const root = mkdtempSync(path.join(tmpdir(), "env-overlap-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
 const files = (a, b) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "env-overlap-"));
+  const dir = mkdtempSync(path.join(root, "case-"));
   const [pa, pb] = [path.join(dir, "a.env"), path.join(dir, "b.env")];
   writeFileSync(pa, a);
   writeFileSync(pb, b);

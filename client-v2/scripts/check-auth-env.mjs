@@ -9,6 +9,9 @@
 // previews". Only vercel.json's buildCommand (scripts/vercel-build.sh) runs
 // it. Names only, never values: the build log is readable by the team.
 
+import { invalidPreviewHosts } from "../src/features/auth/lib/preview-hosts.mjs";
+import { DISALLOW_ROBOTS } from "./robots.mjs";
+
 /** Set and non-empty, for a variable whose value is read */
 const value = (name) => process.env[name] || undefined;
 
@@ -22,6 +25,7 @@ const isHeld = (name) =>
 
 const isPreview = process.env.VERCEL_ENV === "preview";
 const hostFlag = value("AUTH_OAUTH_PROXY_HOST");
+const previewHosts = value("AUTH_OAUTH_PROXY_PREVIEW_HOSTS");
 const hasProxyURL = isHeld("AUTH_OAUTH_PROXY_URL");
 const hasProxySecret = isHeld("AUTH_OAUTH_PROXY_SECRET");
 
@@ -72,10 +76,36 @@ if (isPreview) {
         "the host; unset it here."
     );
   }
+  // The public site must never set it, so production given the host's
+  // variables by mistake fails here. Not a comparison with production's
+  // origin: production answers on more than one
+  if (value(DISALLOW_ROBOTS) !== "true") {
+    problems.push(
+      "AUTH_OAUTH_PROXY_HOST=true without DISALLOW_ROBOTS=true: the sign-in " +
+        "host is never the public site. On production, unset " +
+        "AUTH_OAUTH_PROXY_HOST; on the staging sign-in host, set both."
+    );
+  }
+  if (!previewHosts) {
+    problems.push(
+      "AUTH_OAUTH_PROXY_HOST=true without AUTH_OAUTH_PROXY_PREVIEW_HOSTS: " +
+        "list the previews' hostnames, or the host refuses every preview."
+    );
+  } else {
+    const entries = previewHosts.split(",").map((entry) => entry.trim());
+    for (const invalid of invalidPreviewHosts(previewHosts)) {
+      problems.push(
+        `entry ${entries.indexOf(invalid) + 1} of ` +
+          "AUTH_OAUTH_PROXY_PREVIEW_HOSTS is not a full hostname, " +
+          "<project>-*-<team>.vercel.app, or *.<a domain you own>."
+      );
+    }
+  }
 } else {
   const held = [
     hasProxyURL && "AUTH_OAUTH_PROXY_URL",
     hasProxySecret && "AUTH_OAUTH_PROXY_SECRET",
+    previewHosts && "AUTH_OAUTH_PROXY_PREVIEW_HOSTS",
   ].filter(Boolean);
   if (held.length) {
     problems.push(

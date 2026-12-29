@@ -28,12 +28,13 @@ const load = async () => {
 const needsDatabase = process.env.DATABASE_URL ? false : "needs DATABASE_URL";
 
 const HOST = "https://solana-playground-teal.vercel.app";
-const PREVIEW_HOST = "solana-playground-abc123-my-team.vercel.app";
+const PREVIEW_HOST = "solana-playground-pkjmoi7zg-my-team.vercel.app";
 const PREVIEW = `https://${PREVIEW_HOST}`;
 const BRANCH_HOST = "solana-playground-git-new-face-my-team.vercel.app";
 const BRANCH = `https://${BRANCH_HOST}`;
 const OTHER = "https://solana-playground-evil-my-team.vercel.app";
 const PROXY_SECRET = "proxy-secret-proxy-secret-proxy-secret";
+const PREVIEW_HOSTS = `solana-playground-*-my-team.vercel.app,${BRANCH_HOST}`;
 
 /**
  * The environment a preview deploys with: the host's URL, no base URL, and
@@ -55,6 +56,7 @@ const asHost = () => {
   process.env.VERCEL_ENV = "production";
   process.env.AUTH_BASE_URL = HOST;
   process.env.AUTH_OAUTH_PROXY_HOST = "true";
+  process.env.AUTH_OAUTH_PROXY_PREVIEW_HOSTS = PREVIEW_HOSTS;
   process.env.AUTH_OAUTH_PROXY_SECRET = PROXY_SECRET;
 };
 
@@ -88,6 +90,70 @@ const signIn = (auth, origin, from = origin) =>
       }),
     })
   );
+
+/**
+ * Better Auth over this environment's proxy plugins, with users in memory: a
+ * whole proxied sign-in runs without a database
+ */
+const buildAuth = async () => {
+  const { betterAuth } = await import("better-auth");
+  const { oauthProxyPlugins, resolveBaseURL } = await load();
+  return betterAuth({
+    baseURL: resolveBaseURL(),
+    secret: process.env.AUTH_SECRET,
+    plugins: oauthProxyPlugins(),
+    socialProviders: { github: { clientId: "id", clientSecret: "secret" } },
+    logger: { disabled: true },
+  });
+};
+
+/** GitHub's three endpoints a sign-in calls, answered in memory */
+const GITHUB_ANSWERS = {
+  "https://github.com/login/oauth/access_token": {
+    access_token: "gho_test",
+    token_type: "bearer",
+    scope: "read:user,user:email",
+  },
+  "https://api.github.com/user": {
+    id: 1,
+    login: "ada",
+    name: "Ada",
+    email: "ada@example.com",
+    avatar_url: "https://avatars.example/ada",
+  },
+  "https://api.github.com/user/emails": [
+    { email: "ada@example.com", primary: true, verified: true },
+  ],
+};
+
+const withGithub = (t) =>
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = String(input instanceof Request ? input.url : input);
+    assert.ok(GITHUB_ANSWERS[url], `unexpected request to ${url}`);
+    return Response.json(GITHUB_ANSWERS[url]);
+  });
+
+/**
+ * GitHub's answer to a sign-in started on `origin`, as the host receives it:
+ * the `state` is sealed with the secret every preview holds, so whoever holds
+ * it picks the origin
+ */
+const callbackFrom = async (origin) => {
+  asPreview();
+  const hostname = new URL(origin).host;
+  process.env.VERCEL_URL = hostname;
+  process.env.VERCEL_BRANCH_URL = hostname;
+  const preview = await buildAuth();
+  const res = await signIn(preview, origin);
+  assert.equal(res.status, 200);
+  const state = new URL((await res.json()).url).searchParams.get("state");
+
+  delete process.env.AUTH_OAUTH_PROXY_URL;
+  asHost();
+  const url = new URL(`${HOST}/api/auth/callback/github`);
+  url.searchParams.set("state", state);
+  return { preview, cookie: res.headers.get("set-cookie"), url };
+};
 
 /**
  * Where the host sends the user back to after GitHub: the `callbackURL` the
@@ -128,6 +194,7 @@ describe("oauthProxyPlugins", () => {
       AUTH_OAUTH_PROXY_URL: undefined,
       AUTH_OAUTH_PROXY_SECRET: undefined,
       AUTH_OAUTH_PROXY_HOST: undefined,
+      AUTH_OAUTH_PROXY_PREVIEW_HOSTS: undefined,
       AUTH_SECRET: "a-test-secret-of-at-least-32-bytes!",
       GITHUB_CLIENT_ID: "id",
       GITHUB_CLIENT_SECRET: "secret",
@@ -235,6 +302,71 @@ describe("oauthProxyPlugins", () => {
     const { oauthProxyPlugins } = await load();
     assert.deepEqual(oauthProxyPlugins(), []);
   });
+
+  for (const [label, origin] of [
+    ["deployment URL", PREVIEW],
+    ["listed branch alias", BRANCH],
+  ]) {
+    test(`signs in on a preview's ${label} through the host`, async (t) => {
+      withGithub(t);
+      const { preview, cookie, url } = await callbackFrom(origin);
+      url.searchParams.set("code", "c");
+      const back = await (await buildAuth()).handler(new Request(url));
+      assert.equal(back.status, 302);
+      const location = new URL(back.headers.get("location"));
+      assert.equal(location.origin, origin);
+      assert.ok(location.searchParams.get("profile"));
+
+      const done = await preview.handler(
+        new Request(location, { headers: { cookie: cookie ?? "" } })
+      );
+      assert.equal(done.status, 302);
+      assert.match(done.headers.get("set-cookie"), /session_token=/);
+    });
+  }
+
+  // The redirect carries the user's GitHub token, sealed with a secret that
+  // every preview holds
+  for (const [label, origin] of [
+    ["another site", "https://evil.example"],
+    ["a hostname no entry covers", OTHER],
+    [
+      "a team whose slug ends in ours",
+      "https://solana-playground-pkjmoi7zg-evil-my-team.vercel.app",
+    ],
+  ]) {
+    test(`the host hands no profile to ${label}`, async (t) => {
+      withGithub(t);
+      const { url } = await callbackFrom(origin);
+      url.searchParams.set("code", "c");
+      const res = await (await buildAuth()).handler(new Request(url));
+      assert.equal(res.status, 403);
+      assert.equal(res.headers.has("location"), false);
+      assert.doesNotMatch(await res.text(), /profile=/);
+    });
+  }
+
+  // GitHub answers `error` with no code when the user declines
+  test("the host's own error page stays reachable", async () => {
+    const { url } = await callbackFrom("https://evil.example");
+    url.searchParams.set("error", "access_denied");
+    const res = await (await buildAuth()).handler(new Request(url));
+    assert.equal(res.status, 302);
+    assert.equal(new URL(res.headers.get("location")).origin, HOST);
+  });
+
+  for (const [label, hosts] of [
+    ["missing", undefined],
+    ["with an entry another team can satisfy", "*-my-team.vercel.app"],
+  ]) {
+    test(`reports a host's preview hostnames ${label}`, async () => {
+      asHost();
+      if (hosts) process.env.AUTH_OAUTH_PROXY_PREVIEW_HOSTS = hosts;
+      else delete process.env.AUTH_OAUTH_PROXY_PREVIEW_HOSTS;
+      const { missingConfig } = await load();
+      assert.ok(missingConfig().includes("AUTH_OAUTH_PROXY_PREVIEW_HOSTS"));
+    });
+  }
 
   // The flag decides the role, not the URL: a host handed a proxy URL by
   // mistake still never completes a payload (the build check refuses it too)

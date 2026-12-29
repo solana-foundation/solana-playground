@@ -6,6 +6,7 @@
       check and the env-overlap script, and rewrite the sign-in docs for the
       staging host. Verify with `yarn test-api`
       (`src/features/auth/model/oauth-proxy.test.mjs`,
+      `src/features/auth/lib/preview-hosts.test.mjs`,
       `scripts/check-auth-env.test.mjs`, `scripts/env-overlap.test.mjs`)
       (HOO-2816; no dependencies; plan: [plans/1.1-staging-signin-host.md](plans/1.1-staging-signin-host.md))
 - [ ] 1.2 Foundation runbook: create the staging Vercel project, its GitHub
