@@ -4,6 +4,8 @@
 #          adds the secret's keys to <app.yaml>, as PG_API_KEYS
 #        api-keys.sh report <app.yaml> <version>
 #          says whether the deployed version has keys; fails if <app.yaml> does and it may not
+#        api-keys.sh require <app.yaml> <version>
+#          fails if <app.yaml> passed no keys, for a version about to be released
 # Needs a signed-in gcloud, and jq.
 set -euo pipefail
 
@@ -60,6 +62,17 @@ add() {
   mv "$app_yaml.keyed" "$app_yaml"
 }
 
+# The line `add` writes
+passed_keys() { grep -q '^  PG_API_KEYS: ' "$1"; }
+
+require() {
+  local app_yaml=$1 version=$2
+  if ! passed_keys "$app_yaml"; then
+    echo "::error::$version has no API keys, so it stays parked and traffic does not move. See \"The server's API keys\" in docs/server-release.md."
+    exit 1
+  fi
+}
+
 report() {
   local app_yaml=$1 version=$2 state message
   state=$(keys_of "$version") || state=unknown
@@ -74,13 +87,13 @@ report() {
   esac
   echo "::error::$message"
   echo "**$message**" >>"$GITHUB_STEP_SUMMARY"
-  # The line `add` writes: keys were passed, so a version without them is a failed deploy
-  if grep -q '^  PG_API_KEYS: ' "$app_yaml"; then
+  # Keys were passed, so a version without them is a failed deploy
+  if passed_keys "$app_yaml"; then
     exit 1
   fi
 }
 
 case "${1:-}:$#" in
-  add:4 | report:3) "$@" ;;
-  *) echo "usage: api-keys.sh add <app.yaml> <version> <secret> | report <app.yaml> <version>" >&2; exit 2 ;;
+  add:4 | report:3 | require:3) "$@" ;;
+  *) echo "usage: api-keys.sh add <app.yaml> <version> <secret> | report <app.yaml> <version> | require <app.yaml> <version>" >&2; exit 2 ;;
 esac

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   assertLive,
   describeTraffic,
+  selectStale,
   selectTarget,
 } from "./resolve-target.mjs";
 
@@ -318,4 +319,86 @@ test("checks in verify when reached through a symlink", () => {
     env: { TARGET_VERSION: "a" },
   });
   assert.equal(status, 1);
+});
+
+/** The label of a merge's version, told apart by one hex digit */
+const merged = (digit) => `m-${digit.repeat(12)}-1`;
+
+test("server-release: Older merged versions are running", () => {
+  const versions = [
+    parked(merged("a"), 1),
+    parked(merged("b"), 2),
+    parked(merged("c"), 3),
+    live(merged("d"), 4),
+  ];
+  assert.deepEqual(selectStale(merged("c"), versions), [
+    merged("a"),
+    merged("b"),
+  ]);
+  // One that was overtaken and never live, between the two, goes too
+  assert.deepEqual(selectStale(merged("b"), versions), [
+    merged("a"),
+    merged("c"),
+  ]);
+  assert.equal(selectTarget("", versions).target, merged("c"));
+});
+
+test("server-release: Versions the cleanup leaves alone", () => {
+  assert.deepEqual(
+    selectStale("v1-1-5", [
+      parked("loadtest", 1),
+      parked("manual-f64aaff4", 1),
+      stopped(merged("a"), 1),
+      parked("v1-1-5", 2),
+      live(merged("b"), 3),
+      parked(merged("c"), 4),
+    ]),
+    []
+  );
+});
+
+test("server-release: No older version was live before", () => {
+  const versions = [
+    parked(merged("a"), 1),
+    live(merged("b"), 2),
+    parked(merged("c"), 3),
+  ];
+  for (const previous of ["split", "", merged("b"), merged("c")]) {
+    assert.deepEqual(selectStale(previous, versions), []);
+  }
+});
+
+test("prints the stale versions one a line, and nothing when there are none", () => {
+  const stale = (previous) =>
+    spawnSync(process.execPath, [SCRIPT, "stale"], {
+      encoding: "utf8",
+      env: { PREVIOUS_VERSION: previous },
+      input: JSON.stringify([
+        parked(merged("a"), 1),
+        parked(merged("b"), 2),
+        parked(merged("c"), 3),
+        live(merged("d"), 4),
+      ]),
+    });
+  assert.equal(stale(merged("c")).stdout, `${merged("a")}\n${merged("b")}\n`);
+  assert.equal(stale("split").stdout, "");
+  assert.equal(stale("split").status, 0);
+});
+
+test("knows the label resolve-deploy.sh gives a merge's version", () => {
+  const script = readFileSync(
+    new URL("./resolve-deploy.sh", import.meta.url),
+    "utf8"
+  );
+  const [, template] = script.match(/"version_tag=(m-[^"]+)"/);
+  const { stdout } = spawnSync("bash", ["-c", `echo "${template}"`], {
+    encoding: "utf8",
+    env: { GITHUB_SHA: "0123456789abcdef".repeat(3), GITHUB_RUN_ATTEMPT: "2" },
+  });
+  const label = stdout.trim();
+  assert.equal(label, "m-0123456789ab-2");
+  assert.deepEqual(
+    selectStale("b", [parked(label, 1), parked("b", 2), live("c", 3)]),
+    [label]
+  );
 });

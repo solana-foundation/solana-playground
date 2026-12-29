@@ -1,6 +1,6 @@
 name: "Server: release"
 
-# Makes a deployed version of the server live, or rolls back. cicd.yml only parks versions. See docs/server-release.md.
+# Makes a deployed version of the server live, or rolls back. Run by hand, and by cicd.yml after a merge that changes the server. See docs/server-release.md.
 on:
   workflow_dispatch:
     inputs:
@@ -8,6 +8,28 @@ on:
         description: Version or tag to send all traffic to. Empty rolls back to the newest serving version created before the live one, which may never have been live.
         required: false
         type: string
+  workflow_call:
+    inputs:
+      version:
+        description: Version to send all traffic to.
+        required: true
+        type: string
+      skip_if_superseded:
+        description: Move nothing when master already holds a newer change to the server, whose own run releases it.
+        required: true
+        type: boolean
+    secrets:
+      SERVICE_ACCOUNT:
+        required: true
+      PROJECT_ID:
+        required: true
+      # Read only while GCP_WORKLOAD_IDENTITY_PROVIDER is unset
+      GCP_KEY:
+        required: false
+    outputs:
+      released:
+        description: "`true` once the version was read back as holding all traffic."
+        value: ${{ jobs.release.outputs.released }}
 
 permissions:
   contents: read
@@ -35,20 +57,39 @@ jobs:
     needs: check_branch
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # A running move is never cancelled, so it cannot stop between moving traffic and checking it. GitHub keeps one waiting run: a newer dispatch replaces it.
+    # A running move is never cancelled, so it cannot stop between moving traffic and checking it. Waiting runs queue, so a merge's release cannot replace a waiting rollback.
     concurrency:
       group: server-release
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write
+    outputs:
+      released: ${{ steps.verify.outputs.released }}
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
+      # Inside the concurrency group, so no other release moves traffic between this check and the move. Runs do not always finish in the order of their commits, and an old one can be run again
+      - name: Check for a newer server change
+        id: newer
+        if: inputs.skip_if_superseded
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+        run: |
+          git fetch --depth=1 origin master
+          superseded=$(client-v2/scripts/lib/release/server-changed.sh HEAD FETCH_HEAD)
+          echo "superseded=$superseded" >> "$GITHUB_OUTPUT"
+          if [ "$superseded" = "true" ]; then
+            echo "::notice::master holds a newer change to the server; its run releases it, and $TARGET_VERSION stays parked."
+            echo "\`$TARGET_VERSION\` stays parked: master holds a newer change to the server, whose own run releases it." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Sign in to GCP
+        if: steps.newer.outputs.superseded != 'true'
         uses: ./.github/actions/gcp-auth # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -58,6 +99,7 @@ jobs:
 
       - name: Choose the target
         id: select
+        if: steps.newer.outputs.superseded != 'true'
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
@@ -66,6 +108,7 @@ jobs:
 
       # Before the move, so a run that fails after it still names the version to go back to
       - name: Record the plan
+        if: steps.newer.outputs.superseded != 'true'
         env:
           CURRENT_VERSION: ${{ steps.select.outputs.current }}
           TARGET_VERSION: ${{ steps.select.outputs.target }}
@@ -88,12 +131,32 @@ jobs:
         run: gcloud app services set-traffic playground-server --splits="$TARGET_VERSION=1" --quiet
 
       - name: Check the target is live
+        id: verify
+        if: steps.newer.outputs.superseded != 'true'
         env:
           TARGET_VERSION: ${{ steps.select.outputs.target }}
         run: |
           gcloud app versions list --service=playground-server --format=json > "$RUNNER_TEMP/after.json"
           node client-v2/scripts/lib/release/resolve-target.mjs verify < "$RUNNER_TEMP/after.json"
           echo "Checked: \`$TARGET_VERSION\` holds all traffic." >> "$GITHUB_STEP_SUMMARY"
+          echo "released=true" >> "$GITHUB_OUTPUT"
+
+      # Each running version costs an instance. Only after a merge's release: a release by hand may be a rollback, and more may follow. A failure here leaves the release good, so it does not fail the run
+      - name: Stop the versions of earlier merges
+        if: inputs.skip_if_superseded && steps.select.outputs.changed == 'true'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          PREVIOUS_VERSION: ${{ steps.select.outputs.current }}
+        run: |
+          stale=$(node client-v2/scripts/lib/release/resolve-target.mjs stale < "$RUNNER_TEMP/after.json")
+          if [ -z "$stale" ]; then
+            echo "No version to stop."
+            exit 0
+          fi
+          mapfile -t versions <<< "$stale"
+          gcloud app versions stop "${versions[@]}" --service=playground-server --quiet
+          echo "Stopped, and \`$PREVIOUS_VERSION\` kept to roll back to: ${versions[*]}" >> "$GITHUB_STEP_SUMMARY"
 
       # gcloud can fail after App Engine accepted the split, so a red move alone does not say where traffic is
       - name: Report the traffic after a failure

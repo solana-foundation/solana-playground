@@ -209,3 +209,35 @@ test("server-release: The deployed version cannot be read", () => {
     assert.match(summary, /does not say whether 1-2-3 has API keys/);
   }
 });
+
+test("server-release: A merged change deployed without API keys", () => {
+  const required = (yaml) =>
+    run((appYaml) => ["require", appYaml, "1-2-3"], undefined, ABSENT, yaml);
+  const refused = required(APP_YAML);
+  assert.equal(refused.status, 1);
+  assert.match(
+    refused.stdout,
+    /^::error::1-2-3 has no API keys, so it stays parked/
+  );
+  assert.equal(required(`${APP_YAML}  PG_API_KEYS: "made-up"\n`).status, 0);
+});
+
+test("releases in cicd.yml only after the keys and the health were checked", () => {
+  const workflow = readFileSync(CICD, "utf8");
+  const [deployJob, releaseJob] = workflow
+    .slice(workflow.indexOf("\n  deploy_server:"))
+    .split("\n  release:");
+  const steps = deployJob.split(/^ {6}- /m);
+  const indexOf = (text) => steps.findIndex((step) => step.includes(text));
+  const required = indexOf("api-keys.sh require server/app.yaml ");
+  const health = indexOf("check-health.mjs server/app.yaml");
+  assert.ok(
+    indexOf("gcloud app deploy") < required && required < health,
+    `required ${required}, health ${health}`
+  );
+  // Either would let the release follow a failed check
+  assert.doesNotMatch(deployJob, /continue-on-error/);
+  assert.match(releaseJob, /^ {6}- deploy_server$/m);
+  assert.doesNotMatch(releaseJob, /always\(\)|failure\(\)|cancelled\(\)/);
+  assert.match(releaseJob, /^ {6}skip_if_superseded: true$/m);
+});
