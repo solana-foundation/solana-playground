@@ -478,7 +478,8 @@ also apply every warning's autofix across the tree.
   `server/` or `wasm/`, skipped when the `changes` job of `ci.yml` finds that
   area unchanged, and the `smoke` job of `client-v2.yml`, which runs only on
   a push to `master`; any other skipped check, and any pending, cancelled or
-  missing one, is not green. A
+  missing one, is not green. Nor is a head that another open PR shares:
+  GitHub does not say which PR a run of a fork's branch belongs to. A
   red or skipped Vercel preview does not hold the merge. The fleet's Dispatcher (the
   agent session that merges ready PRs) merges these PRs, never their author.
   Without the line, with a stale one or with any critical open, and for any

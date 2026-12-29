@@ -205,6 +205,13 @@ gh run list --repo <repo> --workflow <file> --commit <headRefOid> --event pull_r
 gh pr checks <n> --repo <repo> --json name,workflow,bucket,state,link,description
 ```
 
+GitHub does not say which PR a run of a fork's branch belongs to, so another open PR with the same head could supply
+these results. When this command prints any number but `<n>`, report those PRs and stop:
+
+```sh
+gh pr list --repo <repo> --state open --limit 1000 --json number,headRefOid --jq '.[] | select(.headRefOid == "<headRefOid>") | .number'
+```
+
 A check of an older run on the same head does not count: a run made while the PR was a draft leaves skipped checks
 beside those of the run that replaced it. Any other check (Vercel, CodeQL, `Preview`) is listed as information, and
 Greptile's belongs to step 4.
@@ -245,11 +252,14 @@ jobs run:
   and `gh run list --repo <repo> --event pull_request --limit 1 --json createdAt` prints no run or one older than the
   PR's `createdAt`, report that at once as blocked on the user.
 - Any other run that is missing or not `completed`: in loop mode, end the pass as pending. Outside loop mode, run this
-  with `run_in_background`, where `<files>` are the workflow files this step judges, then read both commands of this
-  step again. If a run is still missing or unfinished, end the pass as pending:
+  with `run_in_background`, then read the runs and their checks again. `<files>` are the workflow files this step
+  judges. `<minutes>` is 60, or the minutes left until the first limit in the waits file when that is less, with this
+  step's own waits written there first. If a run is still missing or unfinished after it, its wait decides: blocked on
+  the user past the limit, otherwise end the pass as pending:
 
   ```sh
-  for i in {1..60}; do
+  end=$(($(date +%s) + <minutes> * 60))
+  while [ "$(date +%s)" -lt "$end" ]; do
     unfinished=0
     for file in <files>; do
       state=$(gh run list --repo <repo> --workflow "$file" --commit <headRefOid> --event pull_request --limit 1 \
