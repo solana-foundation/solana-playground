@@ -261,7 +261,7 @@ describe("tutorial-runs: A tutorial upgrade to a larger binary", () => {
   });
 
   /** Runs the card's deploy over a program on chain of `programDataLen` bytes */
-  const runUpgradeOver = (programDataLen: number) => (balance: number) => {
+  const runUpgradeFor = (programDataLen: number) => (balance: number) => {
     fetchProgramInfo.mockResolvedValue({
       deployed: true,
       upgradable: true,
@@ -285,7 +285,7 @@ describe("tutorial-runs: A tutorial upgrade to a larger binary", () => {
   };
 
   it("writes a buffer and sends the upgrade from it, with no extend before", async () => {
-    const result = await runUpgradeOver(SMALLER)(1_000_000_000);
+    const result = await runUpgradeFor(SMALLER)(1_000_000_000);
 
     expect(loader.extendProgram).not.toHaveBeenCalled();
     const [written, bytes] = loader.loadBuffer.mock.calls[0];
@@ -304,14 +304,14 @@ describe("tutorial-runs: A tutorial upgrade to a larger binary", () => {
   });
 
   it("needs the buffer's rent and the fees only", async () => {
-    const fits = await runUpgradeOver(LARGER)(0);
-    const grew = await runUpgradeOver(SMALLER)(0);
+    const fits = await runUpgradeFor(LARGER)(0);
+    const grew = await runUpgradeFor(SMALLER)(0);
     // A build that fits needs no more than those, so neither may one that grew
     expect(grew).toMatchObject({ reason: "no_funds" });
     const { cost } = grew as { cost: number };
     expect(fits).toMatchObject({ reason: "no_funds", cost });
 
-    await expect(runUpgradeOver(SMALLER)(cost)).resolves.toMatchObject({
+    await expect(runUpgradeFor(SMALLER)(cost)).resolves.toMatchObject({
       ok: true,
     });
   });

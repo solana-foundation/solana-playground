@@ -210,17 +210,13 @@ test.describe("tutorial: Hello Anchor on a phone, on a stubbed build server and 
     await wonOnThePhone(page, "call-client");
     await next(page).click();
 
-    // Step 4: the new argument, an upgrade at the same address, the call
+    // Step 4: the new argument, an upgrade at the same address, the call. What
+    // step 2's airdrop left covers it, so the airdrop card passes by itself
     const q4 = beat("s4.q4", "ask");
     await askedOnThePhone(page, q4);
     await answer(page, q4);
-    await act(page, "s4.airdrop").click(LONG);
-    await expect(
-      feed(page)
-        .getByText(/Added [\d.]+ SOL/)
-        .last()
-    ).toBeVisible(LONG);
     await act(page, "s4.ship").click(LONG);
+    await expect(feed(page).getByText(/Added [\d.]+ SOL/)).toHaveCount(0);
     await expect(feed(page).getByText("Upgraded").last()).toBeVisible(LONG);
     expect(await devnet.programs()).toHaveLength(1);
     await feed(page).getByRole("textbox", { name: "name" }).fill("Alex");
