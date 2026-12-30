@@ -4,12 +4,19 @@ import { Connection } from "@solana/web3.js";
 import type { Cluster } from "../model/clusters";
 import { CLUSTERS } from "../model/clusters";
 import { GENESIS_HASHES } from "../model/genesis-hashes";
+import { fetchNamingCauseWith } from "./refusal-cause";
 
 /** Bounds the cache, so custom endpoints cannot grow it without limit */
 export const MAX_CACHED_CONNECTIONS = 25;
 
+/** Read once, when this module loads, as web3.js reads its own default */
+const pageFetch = globalThis.fetch;
+
 const connectionWith = (config: ConnectionConfig) => (endpoint: string) => {
-  const connection = new Connection(endpoint, config);
+  const connection = new Connection(endpoint, {
+    ...config,
+    fetch: fetchNamingCauseWith(config.fetch ?? pageFetch),
+  });
   // A failed websocket otherwise reconnects forever, and removing its listeners does not stop it
   // @ts-expect-error -- web3.js keeps the websocket private
   connection._rpcWebSocket.reconnect = false;

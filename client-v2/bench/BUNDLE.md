@@ -8,7 +8,7 @@ Sizes are rounded: to 10 B under 1 kB, up to the next 10 kB under 1000 kB, and t
 
 | Files | Count | Raw | Gzipped |
 | --- | --- | --- | --- |
-| `*.js` | 203 | 32.67 MB | 8.80 MB |
+| `*.js` | 203 | 32.69 MB | 8.80 MB |
 | `*.css` | 3 | 1.01 MB | 140 kB |
 
 | Chunk | Count | Gzipped |
