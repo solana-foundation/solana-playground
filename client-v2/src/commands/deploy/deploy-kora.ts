@@ -1,3 +1,4 @@
+import { DEVNET } from "@/entities/cluster";
 import type { DeployResult } from "@/entities/deploy-run";
 import { PgDeployRun } from "@/entities/deploy-run";
 import {
@@ -7,6 +8,7 @@ import {
 
 import { PgConnection, PgProgramInfo, PgTerminal, PgWallet } from "../../utils";
 import { fetchDeployableBytesFor } from "./deployable-bytes";
+import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
 
 /** Where the binary comes from: an imported file, else the build server's build */
 const getDeploySource = () => {
@@ -24,11 +26,11 @@ const getDeploySource = () => {
  * deploy only.
  *
  * @param lockStop called as the final transaction leaves, after which a stop
- * cannot undo it
+ * cannot undo it; its release is called if that transaction expires
  * @param signal a stop closes the buffer and ends the run
  */
 export const processKoraDeploy = async (
-  lockStop: () => void,
+  lockStop: () => () => void,
   signal: AbortSignal
 ): Promise<DeployResult> => {
   // The run keeps the connection, the program and the wallet it starts with:
@@ -53,6 +55,17 @@ export const processKoraDeploy = async (
       PgTerminal.println(line);
     },
     onProgress: (progress) => PgDeployRun.update(progress),
+    openBuffers: {
+      record: ({ address, authority }) =>
+        recordOpenBuffer({
+          address: address.toBase58(),
+          authority: authority.toBase58(),
+          endpoint: connection.rpcEndpoint,
+          cluster: DEVNET,
+          at: new Date().toISOString(),
+        }),
+      forget: (address) => forgetOpenBuffer(address.toBase58()),
+    },
   })({
     programId,
     programKeypair,

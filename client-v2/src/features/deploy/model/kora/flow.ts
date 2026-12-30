@@ -99,6 +99,19 @@ export interface KoraDeployDeps {
   onProgress(
     progress: Partial<Pick<DeployRunState, "step" | "percent" | "upgrade">>
   ): void;
+  openBuffers: OpenBufferRecords;
+}
+
+/**
+ * The browser's record of buffers that may hold rent, so one a closed tab
+ * left behind can be found. Neither call may reject: a lost record is no
+ * reason to fail a deploy.
+ */
+export interface OpenBufferRecords {
+  /** Awaited before the create leaves; `authority` is who can close the buffer */
+  record(buffer: { address: PublicKey; authority: PublicKey }): Promise<void>;
+  /** No buffer is left at `address`: closed, taken by the deploy or never created */
+  forget(address: PublicKey): Promise<void>;
 }
 
 /** One deploy */
@@ -112,8 +125,12 @@ export interface KoraDeployInput {
   bytes: Uint8Array;
   /** Aborts the run: it closes its buffer and ends with a `StoppedError` */
   signal: AbortSignal;
-  /** Called as the final transaction is handed to the deployer: a stop from then on cannot undo it */
-  lockStop(): void;
+  /**
+   * Called as the final transaction is handed to the deployer: a stop from
+   * then on cannot undo it. Its release is called once that transaction
+   * expired, which a stop can still end the run after.
+   */
+  lockStop(): () => void;
 }
 
 /**
@@ -230,6 +247,7 @@ export const runKoraDeployWith =
   (deps: KoraDeployDeps) =>
   async (input: KoraDeployInput): Promise<DeployResult> => {
     const { connection, bufferConnection, wallet, onLine, onProgress } = deps;
+    const { openBuffers } = deps;
     const { userId, programId: program, programKeypair, bytes } = input;
     const { signal, lockStop } = input;
     const stopLine = deployStoppedLine({ state: "none" });
@@ -240,6 +258,13 @@ export const runKoraDeployWith =
     const { sendOnSharedWith, sendConfirmedWith } = senderWith(deps)({
       payer,
       userId,
+      signal,
+    });
+    // The close of the buffer goes on after a stop, so no signal ends its sends
+    const closeSender = senderWith(deps)({
+      payer,
+      userId,
+      signal: new AbortController().signal,
     });
     const buffer = Keypair.generate();
     let bufferState: BufferState = { kind: "none" };
@@ -249,7 +274,7 @@ export const runKoraDeployWith =
       bufferConnection,
       payer,
       onLine,
-      sendConfirmedWith,
+      sendConfirmedWith: closeSender.sendConfirmedWith,
     });
     const fetchRent = (size: number) =>
       withinOrStopFor(signal)(READ_LIMIT_MS)(
@@ -263,13 +288,17 @@ export const runKoraDeployWith =
         BUFFER_METADATA_LEN + bytes.length
       );
       // Before the create: a tab closed mid-run leaves this as the only trace
-      log.info("creating the deploy's buffer", {
-        context: { buffer: buffer.publicKey.toBase58() },
+      await openBuffers.record({
+        address: buffer.publicKey,
+        authority: payer,
       });
-      await sendConfirmedWith(signal)((lastValidBlockHeight) => {
-        // Stopped while the blockhash was read: no buffer to pay for and close
-        checkStop();
-        bufferState = { kind: "mayExist", lastValidBlockHeight };
+      await sendConfirmedWith(signal)({
+        onHandOff: (lastValidBlockHeight) => {
+          // Stopped while the blockhash was read: no buffer to pay for and close
+          checkStop();
+          bufferState = { kind: "mayExist", lastValidBlockHeight };
+        },
+        onExpired: () => undefined,
       })({
         instructions: getCreateBufferInstructions({
           payer,
@@ -366,16 +395,22 @@ export const runKoraDeployWith =
             isOwnerSigned: true,
           };
       let signature: string;
+      let releaseStop: (() => void) | undefined;
       try {
         // A stop now cannot undo what the deployer sent: wait for what it did
-        signature = await sendConfirmedWith(new AbortController().signal)(
-          (lastValidBlockHeight) => {
+        signature = await sendConfirmedWith(new AbortController().signal)({
+          onHandOff: (lastValidBlockHeight) => {
             // A stop during the wallet's approval still ends the run here
             checkStop();
-            lockStop();
+            releaseStop = lockStop();
             bufferState = { kind: "handedOff", lastValidBlockHeight };
-          }
-        )(finalStep);
+          },
+          // It can take the buffer no more, so a stop ends the run again
+          onExpired: () => {
+            bufferState = { kind: "exists" };
+            releaseStop?.();
+          },
+        })(finalStep);
       } catch (e) {
         const isAnswerLost =
           e instanceof KoraRefusedError && e.kind === "unreachable";
@@ -389,6 +424,7 @@ export const runKoraDeployWith =
         });
       }
       bufferState = { kind: "consumed" };
+      await openBuffers.forget(buffer.publicKey);
 
       return {
         signature,
@@ -402,7 +438,10 @@ export const runKoraDeployWith =
       const left = bufferState as BufferState;
       // An unconfirmed final transaction may still take the buffer: keep it
       const mayBeConsumed = mayBeConsumedBy(e)(left);
-      if (shouldCloseAfter(e)(left)) await closeBuffer(buffer, left);
+      const isSettled = shouldCloseAfter(e)(left)
+        ? await closeBuffer(buffer, left)
+        : !mayBeConsumed;
+      if (isSettled) await openBuffers.forget(buffer.publicKey);
       // An unconfirmed create deployed nothing: the grant is released
       if (e instanceof KoraUnconfirmedError && !mayBeConsumed) {
         throw new Error(UNCONFIRMED_STEP_SENTENCE, { cause: e });

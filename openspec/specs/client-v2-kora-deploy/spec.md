@@ -157,13 +157,15 @@ Every `signAndSendTransaction` request of a Kora deploy SHALL carry, as `user_id
 
 ### Requirement: A failed Kora deploy returns the buffer's rent
 
-When a Kora deploy fails or is stopped after its buffer may exist (from the send of the buffer's create on) and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success. The buffer SHALL be read through the RPC its writes are read back through. When the deploy ends before devnet confirmed the create, it SHALL keep reading until the buffer shows, and then close it, or until the create's blockhash expired without it, and then close nothing; when devnet tells neither in time, the buffer's address SHALL be reported to the team. A close the deployer rate-limited, or whose answer was lost, SHALL be sent again, up to four times. A close that fails SHALL be reported to the team, with the buffer's address. The buffer's address SHALL be logged before the create is sent.
+When a Kora deploy fails or is stopped after its buffer may exist (from the send of the buffer's create on) and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success. The buffer SHALL be read through the RPC its writes are read back through. When the deploy ends before devnet confirmed the create, it SHALL keep reading until the buffer shows, and then close it, or until the create's blockhash expired without it, and then close nothing; when devnet tells neither in time, the buffer's address SHALL be reported to the team. A close the deployer rate-limited, whose answer was lost, or whose blockhash could not be read SHALL be sent again, up to four sends in all. An absent buffer SHALL count as closed only after a close whose outcome was lost, and only when the same RPC showed the buffer before in this run; a read that fails SHALL count as a buffer still held. A close that fails SHALL be reported to the team, with the buffer's address.
+
+The buffer SHALL be recorded in the browser, where own-SOL deploys record theirs, with the paymaster as its authority, before the create is sent. The record SHALL be removed once the buffer is closed, taken by the deploy, or known never to have been created, and SHALL stay otherwise.
 
 A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A wallet's approval that outlives the blockhash it was asked with SHALL send nothing and SHALL count as one of the three, the wallet being asked again. A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed. A write that does not land SHALL be sent again, as reading the buffer back shows it missing. A create of which devnet tells nothing in time SHALL end the deploy with "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL.", close the buffer and settle the grant as failed.
 
 When the deployer's answer to the final deploy or upgrade is lost, the deploy SHALL find out from devnet whether it landed, from the signatures devnet holds, at `confirmed`, for the program and for the buffer: one that names both and did not fail is the deploy, and the deploy SHALL succeed with it; a buffer still held after the blockhash expired means it cannot land, and the deploy SHALL end with the no-answer sentence and close the buffer; with neither known in time, the deploy SHALL end with "The Kora paymaster may have sent the deploy, but its answer was lost and devnet did not tell in time whether it landed. Look the program up in the explorer before deploying again.", keep the buffer and settle the grant as if it landed.
 
-A stop SHALL end the deploy until the final transaction is handed to the deployer, including while the wallet's approval of it is open; from the hand-off on, a stop SHALL be refused as a step that cannot stop. Every read of the RPC SHALL be bounded in time and end on a stop, the reads of one wait for the buffer together, so an RPC that stops answering holds neither the deploy nor the wallet past the wait.
+A stop SHALL end the deploy until the final transaction is handed to the deployer, including while the wallet's approval of it is open, whether or not the wallet answers; a stopped deploy SHALL NOT ask the wallet again. From the hand-off on, a stop SHALL be refused as a step that cannot stop, until that transaction's blockhash expired before it landed: it can take the buffer no more, so a stop SHALL end the deploy again, up to the next hand-off. Every read of the RPC SHALL be bounded in time and end on a stop, the reads of one wait for the buffer together, so an RPC that stops answering holds neither the deploy nor the wallet past the wait.
 
 #### Scenario: Stopped while writing
 
@@ -190,6 +192,33 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 
 - **WHEN** the deployer rate-limits the close, or its answer to a close that landed is lost
 - **THEN** the buffer ends closed and the terminal prints "Closed the unfinished buffer."
+
+#### Scenario: Close rate-limited on an RPC that hides the buffer
+
+- **WHEN** the deployer rate-limits the close and the RPC answers no account for the buffer
+- **THEN** the close is sent again, and "Closed the unfinished buffer." is printed only once a close landed
+- **AND** a close whose answer was lost is sent again when that RPC never showed the buffer
+
+#### Scenario: Lost close found later
+
+- **WHEN** the answer to a close that landed is lost, the next read fails, and the deployer refuses the next close
+- **THEN** the buffer, now absent, counts as closed and the terminal prints "Closed the unfinished buffer."
+
+#### Scenario: RPC outage during the close
+
+- **WHEN** reads of the blockhash or of the buffer fail while the buffer is being closed, and then a close can be sent
+- **THEN** the close is sent and the terminal prints "Closed the unfinished buffer."
+
+#### Scenario: Tab closed during a deploy
+
+- **WHEN** the tab closes after the buffer's create was sent
+- **THEN** the browser holds a record of the buffer's address, with the paymaster as its authority
+
+#### Scenario: Record of a settled buffer
+
+- **WHEN** the deploy took the buffer, the buffer was closed, or the deployer refused its create
+- **THEN** the browser holds no record of it
+- **AND** the record stays when the close is refused, or while the final deploy may still take the buffer
 
 #### Scenario: Create answer lost
 
@@ -241,6 +270,12 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 
 - **WHEN** the user stops a Kora deploy while the wallet's approval of the final deploy is open, and the wallet then approves
 - **THEN** the final deploy is not handed to the deployer, the buffer is closed through the paymaster, and the deploy ends as stopped
+- **AND** a wallet that never answers does not hold the deploy, and an approval that outlived its blockhash is not asked for again
+
+#### Scenario: Stopped while the wallet is asked again
+
+- **WHEN** the final deploy expires before it lands, the wallet is asked again and does not answer, and the user stops the deploy
+- **THEN** the deploy ends as stopped and the buffer is closed through the paymaster
 
 #### Scenario: Stalled confirmation
 
@@ -249,7 +284,7 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 
 #### Scenario: Reads that never answer
 
-- **WHEN** the RPC never answers a read of rent or of the program's state
+- **WHEN** the RPC never answers a read of rent, of a blockhash or of the program's state
 - **THEN** a stop ends the deploy at once, closing a buffer that exists, and without a stop the deploy ends once the read's time is up
 
 ### Requirement: The deployer's refusals read as sentences

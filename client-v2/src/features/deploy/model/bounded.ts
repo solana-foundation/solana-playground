@@ -18,22 +18,25 @@ export const withinFor =
     return Promise.race([read, timedOut]).finally(() => clearTimeout(timer));
   };
 
+/** `answer`, or a rejection once `signal` aborts; it has no time limit */
+export const orStopFor =
+  (signal: AbortSignal) =>
+  <T>(answer: Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const handleAbort = () => reject(new Error("stopped while waiting"));
+      if (signal.aborted) handleAbort();
+      else signal.addEventListener("abort", handleAbort, { once: true });
+      answer
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener("abort", handleAbort));
+    });
+
 /** `read`, or a rejection once `ms` pass or `signal` aborts */
 export const withinOrStopFor =
   (signal: AbortSignal) =>
   (ms: number) =>
   <T>(read: Promise<T>) =>
-    new Promise<T>((resolve, reject) => {
-      const handleAbort = () => reject(new Error("stopped while reading"));
-      if (signal.aborted) {
-        handleAbort();
-        return;
-      }
-      signal.addEventListener("abort", handleAbort, { once: true });
-      withinFor(ms)(read)
-        .then(resolve, reject)
-        .finally(() => signal.removeEventListener("abort", handleAbort));
-    });
+    orStopFor(signal)(withinFor(ms)(read));
 
 /** Sleeps `ms`, ending early once `signal` aborts */
 export const waitFor = (signal: AbortSignal) => (ms: number) =>

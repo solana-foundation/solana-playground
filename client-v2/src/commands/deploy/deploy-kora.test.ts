@@ -1,3 +1,4 @@
+import { PublicKey } from "@solana/web3.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as deploySlice from "@/features/deploy";
@@ -6,6 +7,7 @@ import { PgProgramInfo, PgServer } from "../../utils";
 import { PgServerError } from "../../utils/server-error";
 import { TerminalLineError } from "../../utils/terminal/line-error";
 import { processKoraDeploy } from "./deploy-kora";
+import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
 import { RebuildNeededError } from "./rebuild-needed";
 
 /** A program of this sBPF version: a 64-bit little-endian ELF whose `e_flags` is the version */
@@ -19,6 +21,11 @@ const sbpf = (version: number) => {
 /** What reached the Kora run: the grant's reserve and every request come after this */
 const kora = vi.hoisted(() => ({
   run: vi.fn(),
+}));
+
+vi.mock("./open-buffers", () => ({
+  recordOpenBuffer: vi.fn(async () => undefined),
+  forgetOpenBuffer: vi.fn(async () => undefined),
 }));
 
 // The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
@@ -46,6 +53,9 @@ vi.mock("../../utils", () => {
   };
 });
 
+const BUFFER = new PublicKey(new Uint8Array(32).fill(1));
+const PAYER = new PublicKey(new Uint8Array(32).fill(2));
+
 const signal = new AbortController().signal;
 const lockStop = vi.fn();
 
@@ -72,7 +82,9 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
     });
     vi.spyOn(deploySlice, "runKoraDeployWithQuotaWith").mockImplementation(
       (deps) => async (input) => {
+        await deps.openBuffers.record({ address: BUFFER, authority: PAYER });
         await deps.transport.signAndSend("dHg=", "user-1");
+        await deps.openBuffers.forget(BUFFER);
         return await kora.run(input);
       }
     );
@@ -137,6 +149,23 @@ describe("A Kora deploy checks the binary before it spends the paymaster's SOL",
     expect(result.signature).toBe("sig");
     // What the refused deploys above must not reach
     expect(requests).toHaveLength(1);
+  });
+
+  it("records the run's buffer where own-SOL deploys record theirs", async () => {
+    vi.mocked(PgServer.deploy).mockResolvedValue(sbpf(3));
+    vi.mocked(recordOpenBuffer).mockClear();
+    vi.mocked(forgetOpenBuffer).mockClear();
+
+    await processKoraDeploy(lockStop, signal);
+
+    expect(recordOpenBuffer).toHaveBeenCalledExactlyOnceWith({
+      address: BUFFER.toBase58(),
+      authority: PAYER.toBase58(),
+      endpoint: "https://devnet.test",
+      cluster: "devnet",
+      at: expect.any(String),
+    });
+    expect(forgetOpenBuffer).toHaveBeenCalledExactlyOnceWith(BUFFER.toBase58());
   });
 
   it("client-v2-kora-deploy: Project switched during the download", async () => {

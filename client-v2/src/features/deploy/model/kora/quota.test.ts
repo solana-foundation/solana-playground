@@ -82,13 +82,14 @@ const setup = () => {
     wallet,
     onLine: () => {},
     onProgress: () => {},
+    openBuffers: { record: async () => {}, forget: async () => {} },
   });
   const input = (bytes: Uint8Array, program: Keypair) => ({
     programId: program.publicKey,
     programKeypair: program,
     bytes,
     signal: new AbortController().signal,
-    lockStop: () => undefined,
+    lockStop: () => () => undefined,
   });
   return { chain, kora, run, input, owner };
 };
@@ -283,7 +284,7 @@ describe("features/deploy/model/kora/quota", () => {
       programKeypair: program,
       bytes: new Uint8Array(500),
       signal: abort.signal,
-      lockStop: () => undefined,
+      lockStop: () => () => undefined,
     }).catch((e: unknown) => (ended = e));
     await new Promise((resolve) => setTimeout(resolve, 20));
     abort.abort();

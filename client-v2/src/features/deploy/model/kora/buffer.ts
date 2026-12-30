@@ -10,6 +10,7 @@ import {
 } from "./confirm";
 import { getCloseBufferInstruction } from "./instructions";
 import type { senderWith } from "./send";
+import { BlockhashUnreadError } from "./send";
 import { KoraRefusedError } from "./transport";
 
 const log = createLogger("deploy:kora-buffer");
@@ -109,17 +110,49 @@ const hasLandedWith =
     throw new Error("devnet did not tell whether the buffer was created");
   };
 
-/** Whether another close may do what `error` ended: a rate limit, a lost answer or an unread outcome */
-const isWorthRetrying = (error: unknown) =>
+/** Whether a close that ended with `error` may have landed: it left, and what became of it is not known */
+const mayHaveLanded = (error: unknown) =>
   error instanceof KoraUnconfirmedError ||
-  (error instanceof KoraRefusedError &&
-    (error.kind === "rate-limit" || error.kind === "unreachable"));
+  (error instanceof KoraRefusedError && error.kind === "unreachable");
 
-/** Send the close until it lands; one whose answer was lost is done once the buffer is gone */
+/** Whether another close may do what `error` ended: a lost outcome, a rate limit or a blockhash not read */
+const isWorthRetrying = (error: unknown) =>
+  mayHaveLanded(error) ||
+  error instanceof BlockhashUnreadError ||
+  (error instanceof KoraRefusedError && error.kind === "rate-limit");
+
+/**
+ * Whether the buffer is gone. An RPC that never showed it says nothing by
+ * answering no account, and neither does a read that fails.
+ */
+const goneCheckerWith =
+  (connection: CloseDeps["bufferConnection"]) => (buffer: PublicKey) => {
+    let wasSeen = false;
+    return async () => {
+      try {
+        if (!(await isHeldWith(connection)(buffer))) return wasSeen;
+        wasSeen = true;
+      } catch (e) {
+        log.debug("could not read the buffer; it counts as still held", {
+          context: { error: toError(e).message },
+        });
+      }
+      return false;
+    };
+  };
+
+/** Send the close until it lands; after one that may have landed, a buffer that is gone is closed */
 const sendCloseWith = (deps: CloseDeps) => async (buffer: Keypair) => {
+  const isGone = goneCheckerWith(deps.bufferConnection)(buffer.publicKey);
+  // Whether this RPC shows the buffer at all, before a close can take it
+  await isGone();
+  let hasLostOne = false;
   for (let attempt = 1; ; attempt++) {
     try {
-      await deps.sendConfirmedWith(never)(() => undefined)({
+      await deps.sendConfirmedWith(never)({
+        onHandOff: () => undefined,
+        onExpired: () => undefined,
+      })({
         instructions: [
           getCloseBufferInstruction({
             buffer: buffer.publicKey,
@@ -131,19 +164,24 @@ const sendCloseWith = (deps: CloseDeps) => async (buffer: Keypair) => {
       });
       return;
     } catch (e) {
-      if (attempt >= MAX_CLOSE_ATTEMPTS || !isWorthRetrying(e)) throw e;
-      log.info("the buffer's close failed; it is sent again", {
-        context: { attempt, error: toError(e).message },
-      });
-      await waitFor(never)(CLOSE_BACKOFF_MS * 2 ** (attempt - 1));
-      if (!(await isHeldWith(deps.bufferConnection)(buffer.publicKey))) return;
+      hasLostOne ||= mayHaveLanded(e);
+      const isLast = attempt >= MAX_CLOSE_ATTEMPTS || !isWorthRetrying(e);
+      if (!isLast) {
+        log.info("the buffer's close failed; it is sent again", {
+          context: { attempt, error: toError(e).message },
+        });
+        await waitFor(never)(CLOSE_BACKOFF_MS * 2 ** (attempt - 1));
+      }
+      if (hasLostOne && (await isGone())) return;
+      if (isLast) throw e;
     }
   }
 };
 
 /**
  * Close `buffer` through the paymaster, whose SOL it holds. A buffer whose
- * create never landed needs none; a failure is reported, not thrown.
+ * create never landed needs none; a failure is reported, not thrown. Answers
+ * whether no buffer is left.
  */
 export const closeBufferWith =
   (deps: CloseDeps) => async (buffer: Keypair, state: BufferState) => {
@@ -155,10 +193,11 @@ export const closeBufferWith =
           state.lastValidBlockHeight
         ))
       ) {
-        return;
+        return true;
       }
       await sendCloseWith(deps)(buffer);
       deps.onLine(CLOSED_BUFFER_LINE);
+      return true;
     } catch (e) {
       // The paymaster's SOL stays in the buffer: the team must hear of it
       log.error("could not close the unfinished buffer", {
@@ -168,5 +207,6 @@ export const closeBufferWith =
           error: toError(e).message,
         },
       });
+      return false;
     }
   };
