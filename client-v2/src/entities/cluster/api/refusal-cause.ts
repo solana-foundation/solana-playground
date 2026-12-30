@@ -1,3 +1,9 @@
+import {
+  getSolanaErrorFromJsonRpcError,
+  isSolanaError,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  SOLANA_ERROR__TRANSACTION_ERROR__BLOCKHASH_NOT_FOUND,
+} from "@solana/kit";
 import type { ConnectionConfig } from "@solana/web3.js";
 
 import { createLogger } from "@/shared/lib/logger";
@@ -6,32 +12,62 @@ type RpcFetch = NonNullable<ConnectionConfig["fetch"]>;
 
 const log = createLogger("cluster:refusal-cause");
 
-/** The `data.err` of a send refused for a blockhash the RPC does not know */
-const CAUSE = "BlockhashNotFound";
-
 /**
- * What a validator puts in `message` for {@link CAUSE}: `PgTx.send`, the sandbox's RPC relay and the tutorials'
- * `isRetriedSend` look for it
+ * What a validator puts in `message` for a send refused for a blockhash it does not know: `PgTx.send` and the
+ * tutorials' `isRetriedSend` look for it
  */
 export const BLOCKHASH_NOT_FOUND = "Blockhash not found";
 
+/** `body` parsed, or `undefined` when it is not JSON. The parser's message quotes the body, so it stays out of the log */
+const parseJson = (body: string): unknown => {
+  try {
+    return JSON.parse(body);
+  } catch {
+    log.debug("A body of an RPC call is not JSON; passed on as is");
+    return undefined;
+  }
+};
+
 const isSend = (body: unknown) =>
-  typeof body === "string" && /"method"\s*:\s*"sendTransaction"/.test(body);
+  typeof body === "string" &&
+  (parseJson(body) as { method?: unknown } | null | undefined)?.method ===
+    "sendTransaction";
+
+/** Whether `error`, a JSON-RPC error, refuses a send for a blockhash the RPC does not know */
+const isBlockhashRefusal = (error: unknown): boolean => {
+  try {
+    const refusal = getSolanaErrorFromJsonRpcError(error);
+    return (
+      isSolanaError(
+        refusal,
+        SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE
+      ) &&
+      isSolanaError(
+        refusal.cause,
+        SOLANA_ERROR__TRANSACTION_ERROR__BLOCKHASH_NOT_FOUND
+      )
+    );
+  } catch {
+    // Kit throws on an error it cannot read, such as a preflight failure without `data`: web3.js reports that one itself
+    log.debug("The error a send was answered with is not one Kit reads");
+    return false;
+  }
+};
+
+/** Whether `body`, the answer to a send, refuses it for a blockhash the RPC does not know */
+export const isBlockhashUnknown = (body: string): boolean =>
+  isBlockhashRefusal(
+    (parseJson(body) as { error?: unknown } | null | undefined)?.error
+  );
 
 /** `body` with the cause added to its error's message, or `undefined` when there is none to add */
 const withCause = (body: string): string | undefined => {
-  let answer: {
-    error?: { message?: unknown; data?: { err?: unknown } | null };
-  } | null;
-  try {
-    answer = JSON.parse(body);
-  } catch {
-    // Not JSON: web3.js reports the answer itself. The parser's message quotes the body, so it stays out of the log
-    log.debug("The answer to a send is not JSON; passed on as is");
-    return undefined;
-  }
+  const answer = parseJson(body) as
+    | { error?: { message?: unknown } }
+    | null
+    | undefined;
   const error = answer?.error;
-  if (error?.data?.err !== CAUSE || typeof error.message !== "string") {
+  if (!isBlockhashRefusal(error) || typeof error?.message !== "string") {
     return undefined;
   }
   if (error.message.includes(BLOCKHASH_NOT_FOUND)) return undefined;
@@ -99,6 +135,16 @@ if (import.meta.vitest) {
         label: "another cause",
         method: "sendTransaction",
         body: refusal("Failed", { InstructionError: [0, { Custom: 1 }] }),
+      },
+      {
+        label: "a preflight failure without data",
+        method: "sendTransaction",
+        body: '{"error":{"code":-32002,"message":"Failed"}}',
+      },
+      {
+        label: "an error that is not the cluster's, such as a rate limit",
+        method: "sendTransaction",
+        body: '{"error":{"code":429,"message":"Too many requests"}}',
       },
       {
         label: "a sent signature",

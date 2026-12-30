@@ -6,7 +6,11 @@ export {
   getUnretriedConnectionFor,
   UnknownClusterError,
 } from "./api/connection";
-export { BLOCKHASH_NOT_FOUND, fetchNamingCauseWith } from "./api/refusal-cause";
+export {
+  BLOCKHASH_NOT_FOUND,
+  fetchNamingCauseWith,
+  isBlockhashUnknown,
+} from "./api/refusal-cause";
 export type {
   Cluster,
   ClusterInfo,

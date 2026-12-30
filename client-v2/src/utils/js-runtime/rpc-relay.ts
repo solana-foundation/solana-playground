@@ -1,4 +1,4 @@
-import { BLOCKHASH_NOT_FOUND, fetchNamingCauseWith } from "@/entities/cluster";
+import { fetchNamingCauseWith, isBlockhashUnknown } from "@/entities/cluster";
 import { createLogger } from "@/shared/lib/logger";
 
 import { PgCommon } from "../common";
@@ -70,23 +70,18 @@ const sentTransactionOf = (body: string | undefined): string | undefined => {
   return encoded;
 };
 
-/** The JSON-RPC error `body` holds, the answer a refused send throws on */
-const rpcErrorOf = (body: string): { message?: unknown } | undefined => {
+/** Whether `body` is a JSON-RPC error, the answer a refused send throws on */
+const isRpcError = (body: string) => {
   try {
-    return (JSON.parse(body) as { error?: { message?: unknown } } | null)
-      ?.error;
+    return (
+      (JSON.parse(body) as { error?: unknown } | null)?.error !== undefined
+    );
   } catch {
     // Not JSON-RPC at all: whatever threw on it is not a refusal. The
     // parser's message quotes the body, so it stays out of the log
     log.debug("reply body is not JSON; not a refusal");
-    return undefined;
+    return false;
   }
-};
-
-/** Whether a send's answer says that the RPC does not know its blockhash */
-const isBlockhashUnknown = (body: string) => {
-  const message = rpcErrorOf(body)?.message;
-  return typeof message === "string" && message.includes(BLOCKHASH_NOT_FOUND);
 };
 
 type Answer = { status: number; body: string };
@@ -193,7 +188,7 @@ export const relayRpcWith =
     } catch (error) {
       // A refused send throws by design; anything else means the page did
       // not see a send the RPC took, which the tutorial's run then misses
-      if (rpcErrorOf(reply.body) === undefined) {
+      if (!isRpcError(reply.body)) {
         log.error(error, { report: true, context: { url: request.url } });
       }
     }
