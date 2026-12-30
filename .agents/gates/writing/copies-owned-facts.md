@@ -1,5 +1,5 @@
 ---
-weight: 0.8
+weight: 0.4
 test: judgement
 ---
 

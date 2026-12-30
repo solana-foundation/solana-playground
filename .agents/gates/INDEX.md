@@ -113,7 +113,7 @@ Passes: the test imports the real `lib`, stubs only the build-time global that `
 
 ## writing/copies-owned-facts
 
-weight: 0.8 · test: judgement · left to gates-review
+weight: 0.4 · test: judgement · left to gates-review
 
 A text names the place that owns a fact, such as a constant, a config key, or a spec, and never copies the fact: no count of a set, no list of its members, no default, limit, or version the code holds.
 
