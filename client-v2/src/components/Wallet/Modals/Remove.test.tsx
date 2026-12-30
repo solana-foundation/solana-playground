@@ -4,6 +4,8 @@ import { ThemeProvider } from "styled-components";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PgWallet } from "../../../utils";
+import { AccountsHeldError } from "../../../utils/wallet/accounts-held";
+import { RemovalNotSavedError } from "../../../utils/wallet/removal-not-saved";
 import { Remove } from "./Remove";
 
 // The utils barrel needs build-time globals the unit runner does not define.
@@ -35,6 +37,9 @@ vi.mock("../KeyPanel", () => ({
   ),
 }));
 
+/** Told what a submit threw, which the real frame shows */
+const onSubmitError = vi.hoisted(() => vi.fn());
+
 vi.mock("@/widgets/overlays", () => ({
   useBlockDismiss: () => () => () => {},
   DsModalFrame: ({
@@ -44,7 +49,7 @@ vi.mock("@/widgets/overlays", () => ({
     children: React.ReactNode;
     buttonProps: {
       text: string;
-      onSubmit: () => unknown;
+      onSubmit?: () => unknown;
       disabled?: boolean;
       isHeld?: boolean;
     };
@@ -54,7 +59,9 @@ vi.mock("@/widgets/overlays", () => ({
       <button
         type="button"
         disabled={buttonProps.disabled || buttonProps.isHeld}
-        onClick={() => void buttonProps.onSubmit()}
+        onClick={() =>
+          void Promise.resolve(buttonProps.onSubmit?.()).catch(onSubmitError)
+        }
       >
         {buttonProps.text}
       </button>
@@ -136,5 +143,75 @@ describe("wallet Remove", () => {
 
     expect(screen.queryByRole("button", { name: /Save keypair/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("offers only Close once the removal was not saved, so a second press removes no other account", async () => {
+    vi.mocked(PgWallet.remove).mockRejectedValue(new RemovalNotSavedError());
+    renderRemove();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    const close = await screen.findByRole("button", { name: "Close" });
+    expect(onSubmitError).toHaveBeenCalledWith(
+      expect.any(RemovalNotSavedError)
+    );
+    expect(screen.getAllByRole("button")).toEqual([close]);
+    expect(screen.queryByText(/Are you sure/)).toBeNull();
+    fireEvent.click(close);
+    expect(PgWallet.remove).toHaveBeenCalledOnce();
+  });
+});
+
+describe("wallet-storage: A keypair is not saved while a removal runs", () => {
+  /** Presses Remove, whose answer is the test's to give */
+  const startRemoval = () => {
+    let refuse: (error: Error) => void = () => {};
+    vi.mocked(PgWallet.remove).mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    return { refuse };
+  };
+
+  it("disables the button that saves from the page under the local provider", async () => {
+    vi.mocked(PgWallet.hasKeysInPage).mockReturnValue(true);
+    renderRemove();
+    const save = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Save keypair",
+    });
+    expect(save.disabled).toBe(false);
+
+    const { refuse } = startRemoval();
+
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(PgWallet.export).not.toHaveBeenCalled();
+
+    // Refused before anything was removed: the dialog asks as before
+    refuse(new AccountsHeldError());
+    await waitFor(() => expect(save.disabled).toBe(false));
+    expect(onSubmitError).toHaveBeenCalledWith(expect.any(AccountsHeldError));
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("keeps the key page's panel, inert and on the removed account, under the key-origin provider", async () => {
+    renderRemove();
+    const panel = screen.getByRole("button", { name: "Save keypair (panel)" });
+    expect(panel.closest("[inert]")).toBeNull();
+
+    const { refuse } = startRemoval();
+    // The wallet moves on at once; here the only account went
+    setAccounts([]);
+
+    await waitFor(() => expect(panel.closest("[inert]")).not.toBeNull());
+    // The same element: a frame taken away cancels a download just started
+    expect(panel.isConnected).toBe(true);
+    expect(panel.dataset.publicKey).toBe(CURRENT.publicKey);
+
+    refuse(new AccountsHeldError());
+    await waitFor(() => expect(panel.closest("[inert]")).toBeNull());
+    expect(onSubmitError).toHaveBeenCalledWith(expect.any(AccountsHeldError));
   });
 });

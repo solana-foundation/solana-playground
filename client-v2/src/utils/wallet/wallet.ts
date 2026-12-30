@@ -25,6 +25,7 @@ import { keyOriginFor } from "./key-origin/origin";
 import { keyOriginSignerProvider } from "./key-origin/provider";
 import { parseKeypairFile } from "./keypair-file";
 import { indexedDbStoreFor } from "./keystore";
+import { RemovalNotSavedError } from "./removal-not-saved";
 import {
   localSignerProviderWith,
   type WalletSignerProvider,
@@ -344,11 +345,18 @@ const writeWallet = async (
   };
 
   const outcome = await walletStorage().write(serializedState);
-  // Before there is an account, a lost save costs nothing to be told about
-  if (outcome === "lost" && wallet.accounts.length) tell("save-failed");
   if (outcome === "store") await requestPersistence();
   return outcome;
 };
+
+/**
+ * The account lists `PgWallet.remove` made whose save on change has yet to
+ * run. When that save is lost, the removal tells it (`RemovalNotSavedError`):
+ * `save-failed` advises exporting a keypair, and here nothing is lost, an
+ * account comes back. The first save of the list takes the mark, so a later
+ * change is told as any other, also `add`'s, which pushes into this list.
+ */
+const removalsToSave = new WeakSet<WalletAccount[]>();
 
 const storage = {
   /**
@@ -408,7 +416,12 @@ const storage = {
 
   /** Serialize the data and write to storage. */
   async write(wallet: WalletState) {
-    await writeWallet(wallet);
+    const isRemoval = removalsToSave.delete(wallet.accounts);
+    const outcome = await writeWallet(wallet);
+    // Before there is an account, a lost save costs nothing to be told about
+    if (outcome === "lost" && wallet.accounts.length && !isRemoval) {
+      tell("save-failed");
+    }
   },
 };
 
@@ -903,38 +916,46 @@ class _PgWallet {
   }
 
   /**
-   * Remove the account at the given index, then its key.
+   * Remove the account at the given index, then its key. The last of the
+   * accounts that remain becomes the current one. Does nothing when no account is at `index`.
    *
    * The key goes only once every record that could bring the account back
    * is stored without it (`isSavedForGood`): a key dropped under a record
    * that still lists its account leaves an account with no key on reload.
-   * Otherwise the key stays and the user is told the save failed: a save
-   * that landed nowhere, or one that landed in `localStorage` while the
-   * store may still list the account (`local-store-stale`), which the next
-   * read merges back. A key that could not be dropped is reported and the
-   * user is told.
+   * Otherwise the key stays and this throws, each time, for the caller to
+   * show: a save that landed nowhere, or one that landed in `localStorage`
+   * while the store may still list the account (`local-store-stale`), which
+   * the next read merges back. The account has left `accounts` by then. A
+   * key that could not be dropped is reported and the user is told.
    *
    * @param index account index
    * @throws {AccountsHeldError} while a deploy holds the accounts
+   * @throws {RemovalNotSavedError} when the account may come back on reload
    */
   static async remove(index: number = PgWallet.currentIndex) {
     refuseWhileSwitchHeld();
-    const [removed] = PgWallet.accounts.splice(index, 1);
-    const currentIndex = PgWallet.accounts.length - 1;
-
-    // Update the accounts
-    PgWallet.update({ accounts: PgWallet.accounts, currentIndex });
-
+    const removed: WalletAccount | undefined = PgWallet.accounts[index];
     if (!removed) return;
+
+    // A new list, never the old one cut in place: a change is told only when
+    // the value differs, by reference, from the one last told, and
+    // `currentIndex` may stay the same number. With neither told, `current`
+    // stays the removed account, and the account menu keeps listing it with
+    // indexes that no longer match
+    const accounts = PgWallet.accounts.filter((acc) => acc !== removed);
+    const currentIndex = accounts.length - 1;
+    removalsToSave.add(accounts);
+    PgWallet.update({ accounts, currentIndex });
+
     const outcome = await writeWallet({
       state: PgWallet.state,
-      accounts: PgWallet.accounts,
+      accounts,
       currentIndex,
       standardName: PgWallet.standardName,
     });
     if (outcome === undefined || !isSavedForGood(outcome)) {
-      tell("save-failed");
-      return;
+      accountLog.warn("account removal not saved", { context: { outcome } });
+      throw new RemovalNotSavedError();
     }
     try {
       await signerProvider.forgetKey(removed.publicKey);

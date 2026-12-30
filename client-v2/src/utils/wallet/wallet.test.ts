@@ -14,6 +14,7 @@ import { type KeyFrame, KeyFrameUnavailable } from "./key-origin/client";
 import { handlerWith } from "./key-origin/frame/handler";
 import { CLI_KEY_ERROR, keyOriginSignerProvider } from "./key-origin/provider";
 import { KeypairFileError } from "./keypair-file";
+import { RemovalNotSavedError } from "./removal-not-saved";
 import { localSignerProviderWith, publicKeyOf } from "./signer-provider";
 import type {
   StandardWallet,
@@ -418,20 +419,24 @@ describe("utils/wallet/wallet", () => {
         expect(storedAccounts()).not.toContain(publicKey);
       });
 
-      it("remove keeps the key when the record could not be stored", async () => {
+      it("remove refuses and keeps the key each time the record could not be stored", async () => {
         const { kept, provider } = fakeKeyPage();
         PgWallet.setSignerProvider(provider);
         holdState([]);
         await PgWallet.addNew();
-        const shown = shownNotices();
+        await PgWallet.addNew();
         vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
           throw new Error("QuotaExceededError");
         });
 
-        await PgWallet.remove(0);
+        // The second is told as the first was, not once a page load
+        for (const index of [0, 1]) {
+          await expect(PgWallet.remove(index)).rejects.toThrow(
+            RemovalNotSavedError
+          );
+        }
 
-        expect(kept.size).toBe(1);
-        await vi.waitFor(() => expect(shown).toContain("save-failed"));
+        expect(kept.size).toBe(2);
       });
 
       it("remove tells the user when the key page could not drop the key", async () => {

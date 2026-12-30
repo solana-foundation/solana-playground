@@ -1,4 +1,4 @@
-/** The wallet storage failures the user is told about, once a page load */
+/** The wallet storage failures told in a toast, once a page load */
 export type WalletNoticeKind =
   | "save-failed"
   | "set-aside"
