@@ -7,11 +7,11 @@ import {
 import { ContextMenu } from "@solana/ui/context-menu";
 import { icon } from "@solana/ui/icon";
 import type { ComponentPropsWithoutRef } from "react";
-import { forwardRef, useCallback, useMemo, useState } from "react";
+import { forwardRef, useCallback, useMemo, useRef, useState } from "react";
 
 import { Kbd } from "@/shared/ds/kbd";
 
-import { PgExplorer } from "../../utils";
+import { PgEditor, PgExplorer } from "../../utils";
 import type { SortableItemCommonProps } from "../Dnd/Sortable";
 import type { EditorTabDrag } from "./BaseEditorTab";
 import { BaseEditorTab } from "./BaseEditorTab";
@@ -65,6 +65,8 @@ const Tab = forwardRef<HTMLDivElement, TabProps>(
     ref
   ) => {
     const [isSelected, setIsSelected] = useState(false);
+    /** The file open when the menu opened */
+    const openBefore = useRef<string | undefined>(undefined);
 
     const fileName = useMemo(
       () => PgExplorer.getItemNameFromPath(path),
@@ -95,7 +97,13 @@ const Tab = forwardRef<HTMLDivElement, TabProps>(
     }, []);
 
     return (
-      <ContextMenu.Root onOpenChange={setIsSelected}>
+      <ContextMenu.Root
+        onOpenChange={(open) => {
+          setIsSelected(open);
+          if (open)
+            openBefore.current = PgExplorer.currentFilePath ?? undefined;
+        }}
+      >
         <ContextMenu.Trigger
           render={
             <BaseEditorTab
@@ -120,7 +128,16 @@ const Tab = forwardRef<HTMLDivElement, TabProps>(
         />
         <ContextMenu.Portal>
           <ContextMenu.Positioner>
-            <ContextMenu.Popup>
+            <ContextMenu.Popup
+              finalFocus={() => {
+                // An item that closed the open file opened the next one, and
+                // the editor takes no focus from an open menu
+                const openNow = PgExplorer.currentFilePath;
+                if (!openNow || openNow === openBefore.current) return true;
+                PgEditor.focus();
+                return false;
+              }}
+            >
               <ContextMenu.Item onClick={closeFile}>
                 Close
                 <Kbd className="ms-auto">Alt+W</Kbd>

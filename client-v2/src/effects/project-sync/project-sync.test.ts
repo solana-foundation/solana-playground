@@ -105,6 +105,20 @@ describe("the project-sync effect", () => {
     expect(claim.mock.calls).toEqual([["tut:hello"]]);
   });
 
+  it("takes the notice about another account's copy down once its id is made anew", () => {
+    // The user deleted that copy, and starts the tutorial or gets their own
+    vi.spyOn(PgSyncClaim, "claim").mockResolvedValue(undefined);
+    PgProjectSync.disown("tut:hello", "not-uploaded");
+    effect = projectSync();
+
+    PgCommon.createAndDispatchCustomEvent<CreatedWorkspace>(
+      PgExplorer.events.ON_DID_CREATE_WORKSPACE,
+      { id: "tut:hello", imported: true }
+    );
+
+    expect(PgProjectSync.conflictFor("tut:hello")).toBeNull();
+  });
+
   it("collapses a burst of edits into one upload", () => {
     effect = projectSync();
 

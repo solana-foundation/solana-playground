@@ -8,7 +8,7 @@
  *
  * So failures are recorded here and reported through the logger at `error`,
  * which reaches the console and error tracking in production too: this fires
- * when data the user created failed to be stored, retrieved or synced. Three
+ * when data the user created failed to be stored, retrieved or synced. Four
  * kinds of failure are recorded and warned of, never reported:
  *
  * - a request that did not come back (`transportCause`): its connection
@@ -22,6 +22,8 @@
  * - a sync route's 401 (`reportRefused`): most often the session ended, which
  *   the account row says (SOLANA-PLAYGROUND-4G, SOLANA-PLAYGROUND-51). Not the
  *   thread reads an account deletion waits on: those are reported.
+ * - another account's project left alone (`reportExpected`): the right answer
+ *   on a shared browser (SOLANA-PLAYGROUND-4J, SOLANA-PLAYGROUND-3Z).
  *
  * An `AbortError` is still reported: here it is as likely an aborted IndexedDB
  * write as a request the browser let go. A sync request whose time limit fired
@@ -85,6 +87,16 @@ export const transportCause = (
 const record = (what: string, error: unknown) => {
   failures.push({ what, error, at: new Date().toISOString() });
   if (failures.length > MAX) failures.shift();
+};
+
+/**
+ * Record an outcome sync chose on purpose, and warn of it. It is listed with
+ * the failures, since the user's work is not being saved, but nothing broke,
+ * so error tracking does not hear of it.
+ */
+export const reportExpected = (what: string) => {
+  record(what, undefined);
+  log.warn(what, { context: { what } });
 };
 
 export const report = (what: string, error: unknown) => {

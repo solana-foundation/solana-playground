@@ -160,6 +160,20 @@ the row's actions while the row is hovered or focused, as the pin does.
 - **WHEN** a project has an unanswered sync conflict and the person opens another project
 - **THEN** the first project's row shows "Not synced"
 
+### Requirement: A tutorial another account started here is said not to be saved
+
+A tutorial has the same id in every account. Where the browser holds another account's copy of one, the client SHALL NOT upload it to the account signed in, and SHALL say over the workspace, for as long as it holds that copy, that the work is not saved to this account. It SHALL NOT move, change or delete that copy, and SHALL NOT report the refusal to error tracking as an error.
+
+#### Scenario: The second account opens the tutorial
+
+- **WHEN** account B opens a tutorial account A started in this browser
+- **THEN** a banner says "Not saved to your account", and nothing of the workspace uploads to B
+
+#### Scenario: The first account comes back
+
+- **WHEN** account A signs in again on the browser
+- **THEN** the banner is gone and A's work uploads to A
+
 ### Requirement: An upload that did not get through is tried again
 
 The editor SHALL try again an upload of the open project that did not get through (`unsent`): one whose request timed out or lost its connection, one the server answered with a 5xx or 429, or the upload of a merge a 409 started. It SHALL wait 5, 15 and 45 seconds, then every 120 seconds, and SHALL try at once when the connection comes back (`online`) or the tab returns to the front. It SHALL stop when the upload lands, is declined for another reason or fails before any request is sent, when the person opens another project (whose dirty mark reconcile then reads), when the tab goes to the background, and when the effect is disposed. Until the upload lands the project SHALL read "Not synced". A 5xx or 429 SHALL be reported once per project until an upload of it is accepted, not on every try.

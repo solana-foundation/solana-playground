@@ -16,7 +16,8 @@ const snapshot = () => import("./snapshot");
  * a marker only when it is not in the account"). `this-browser`: the account
  * has no record of it from here. `not-synced`: the account holds the project
  * but not this browser's latest work, or a conflict waits on the person. No
- * marker is the account holding what this browser holds.
+ * marker is the account holding what this browser holds. Another account's
+ * copy of a tutorial reads `this-browser` too, though the banner is up over it.
  */
 export type SyncMarker = "this-browser" | "not-synced";
 
@@ -24,7 +25,7 @@ export type SyncMarker = "this-browser" | "not-synced";
 interface MarkerFacts {
   /** Signed in, not signing out, against a deployment with a database */
   available: boolean;
-  /** A conflict waits on the person (`PgProjectSync.conflicts`) */
+  /** A conflict waits on the person, over a copy of this account's own */
   conflict: boolean;
   /** This account has a mark for it, readable or not (`PgSyncMark.existsOrThrow`) */
   hasMark: boolean;
@@ -74,6 +75,7 @@ export const syncMarkerOf = async (
     (await PgProjectSync.isAvailable()) ||
     (await PgProjectSync.hasExpiredMarks());
   const hasMark = available && (await PgSyncMark.existsOrThrow(projectId));
+  const conflict = PgProjectSync.conflictFor(projectId);
   const isClean = async (mark: SyncMark | undefined) => {
     const { snapshotOf } = await snapshot();
     return isCleanAgainst(
@@ -85,7 +87,7 @@ export const syncMarkerOf = async (
   };
   return await decideWith(isClean)({
     available,
-    conflict: !!PgProjectSync.conflictFor(projectId),
+    conflict: !!conflict && conflict.kind !== "other-account",
     hasMark,
     mark: hasMark ? (await PgSyncMark.read(projectId)) ?? undefined : undefined,
   });
@@ -239,6 +241,16 @@ if (import.meta.vitest) {
           kind: "deleted-elsewhere",
         });
         expect(await syncMarkerOf("p1", "counter")).toBe("not-synced");
+      });
+
+      it("reads This browser for another account's copy", async () => {
+        vi.spyOn(PgProjectSync, "isAvailable").mockResolvedValue(true);
+        vi.spyOn(PgSyncMark, "existsOrThrow").mockResolvedValue(false);
+        vi.spyOn(PgProjectSync, "conflictFor").mockReturnValue({
+          projectId: "tut:hello",
+          kind: "other-account",
+        });
+        expect(await syncMarkerOf("tut:hello", "Hello")).toBe("this-browser");
       });
 
       it("reads This browser for a project with no mark", async () => {

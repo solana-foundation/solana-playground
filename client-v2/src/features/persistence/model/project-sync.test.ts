@@ -1606,6 +1606,48 @@ describe("a project another account left in this browser", () => {
     expect(skipsFor("p1")).toHaveLength(1);
   });
 
+  it("is warned of, not reported to error tracking", async () => {
+    // Expected on a shared browser, and it reached Sentry as an error
+    // (SOLANA-PLAYGROUND-4J, SOLANA-PLAYGROUND-3Z)
+    const logged = loggerMemoryProvider();
+    initLogger({ providers: [logged] });
+    try {
+      await syncedBy("u2", "tut:hello");
+      await signedIn();
+      await PgProjectSync.push("tut:hello", { files }, "Alpha");
+
+      const about = logged.entries.filter((e) =>
+        (e.message ?? String(e.error)).includes("tut:hello")
+      );
+      expect(about).toEqual([expect.objectContaining({ level: "warn" })]);
+      expect(about.some((e) => e.report)).toBe(false);
+    } finally {
+      resetLogger();
+    }
+  });
+
+  it("says so over a tutorial, and not over an ordinary project", async () => {
+    await syncedBy("u2", "tut:hello");
+    await syncedBy("u2", "p1");
+    await signedIn();
+    await PgProjectSync.push("tut:hello", { files }, "Alpha");
+    await PgProjectSync.push("p1", { files }, "Beta");
+
+    expect(PgProjectSync.conflicts).toEqual([
+      { projectId: "tut:hello", kind: "other-account" },
+    ]);
+  });
+
+  it("stops holding the id's uploads once the leftover is gone", async () => {
+    await signedIn();
+    PgProjectSync.disown("tut:hello", "not-uploaded");
+
+    expect(await PgProjectSync.push("tut:hello", { files }, "Alpha")).toBe(
+      "ok"
+    );
+    expect(PgProjectSync.conflictFor("tut:hello")).toBeNull();
+  });
+
   it("still uploads a project both accounts have synced", async () => {
     // A tutorial's id is derived from its name, so two accounts share it
     await syncedBy("u2", "tut:hello");

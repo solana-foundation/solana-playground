@@ -418,7 +418,10 @@ export const session = (): Disposable => {
     // Another account, or none: what the last one's list held says nothing
     // of this one's, however the session ended
     const nowUserId = PgSession.get()?.id ?? null;
-    if (nowUserId !== userId) PgAccountList.forget();
+    if (nowUserId !== userId) {
+      PgAccountList.forget();
+      PgProjectSync.settleOtherAccounts();
+    }
     userId = nowUserId;
     const restoring =
       !restored &&

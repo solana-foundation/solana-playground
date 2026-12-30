@@ -373,6 +373,16 @@ describe("SyncBanner titles and actions", () => {
     expect(setModal).not.toHaveBeenCalled();
   });
 
+  it("says a tutorial another account started is not saved, with nothing to press", async () => {
+    await mount("other-account");
+    expect(container.textContent).toContain("Not saved to your account");
+    expect(container.textContent).toContain(
+      "Another account started this tutorial in this browser"
+    );
+    expect(buttonLabels()).toEqual([]);
+    expect(container.querySelector('[data-slot="callout-actions"]')).toBeNull();
+  });
+
   it("offers only Try again when the project is too large", async () => {
     await mount("too-large");
     expect(buttonLabels()).toEqual(["Try again"]);

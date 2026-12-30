@@ -12,6 +12,7 @@ const explorer = vi.hoisted(() => ({
   closeFile: vi.fn(),
 }));
 vi.mock("../../utils", () => ({
+  PgEditor: { focus: vi.fn() },
   PgExplorer: {
     get tabs() {
       return explorer.tabs;

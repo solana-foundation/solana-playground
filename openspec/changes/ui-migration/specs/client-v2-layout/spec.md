@@ -154,7 +154,8 @@ after it when none was current), and a re-open or reload of the workspace
 that sync makes (taking the account's copy, merging with another device,
 following another tab's write). If the user is typing in a text field outside
 the editor at that moment, the file SHALL still open, and the field SHALL
-keep its focus and what was typed. After the mount, a field in the
+keep its focus and what was typed. Focus in an open menu, or on the button
+that opened it, SHALL stay there too. After the mount, a field in the
 explorer's tree does not count: an open made while the user is typing there
 is one they started, such as creating a file. Every open the user starts,
 creating a file with or without a tab open included, SHALL focus the editor.
@@ -173,6 +174,19 @@ creating a file with or without a tab open included, SHALL focus the editor.
   file in the same project)
 - **THEN** once the editor shows the file again, the composer still has
   focus and holds what was typed, and the editor does not have focus
+
+#### Scenario: A workspace re-open leaves focus in the account menu
+
+- **WHEN** the account menu is open and the workspace is re-opened without the
+  user asking
+- **THEN** once the editor shows the file again, the menu is still open and
+  holds focus, and the editor does not
+
+#### Scenario: Closing the open file from its tab's menu focuses the editor
+
+- **WHEN** the user closes the open file from its tab's context menu and
+  another file opens in its place
+- **THEN** the menu closes and the editor has focus
 
 #### Scenario: Opening a file with no tabs focuses the editor
 

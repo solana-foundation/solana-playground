@@ -528,10 +528,11 @@ const Monaco = () => {
 
       // An open the user did not start -- a late mount's, sync re-opening
       // the workspace -- leaves focus in a field they are typing in; the
-      // file opens, focus stays, as it does in an open dialog or popover. So
-      // does any open while the editor is off the screen, since focus would
-      // scroll it back. One started from the explorer's tree (creating a file)
-      // still ends in the editor; see `leavesFocusElsewhere`.
+      // file opens, focus stays, as it does in an open dialog, popover or
+      // menu. So does any open while the editor is off the screen, since
+      // focus would scroll it back. One started from the explorer's tree
+      // (creating a file) still ends in the editor; see
+      // `leavesFocusElsewhere`.
       const open = isMountOpen ? "mount" : "later";
       if (
         leavesFocusElsewhere({
