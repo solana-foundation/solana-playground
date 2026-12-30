@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 /** gcloud's own test for all traffic: `_ALL_TRAFFIC_EPSILON = 1e-4` in api_lib/app/version_util.py. Its smallest real split is 0.001, so a live 0.999 is a split */
 const ALL_TRAFFIC = 1 - 1e-4;
 const VERSION_FORMAT = /^[a-z0-9][a-z0-9.-]*$/;
+/** The label resolve-deploy.sh gives the version of a merge: `m-<commit>-<attempt>` */
+const MERGE_VERSION_FORMAT = /^m-[0-9a-f]{12}-\d+$/;
 
 /** Refuses a list it cannot fully read: a wrong guess here moves production traffic */
 function getVersions(versions) {
@@ -105,6 +107,31 @@ export function describeTraffic(versions) {
     .join("\n");
 }
 
+/**
+ * The versions of earlier merges that nothing needs running after a release. Leaves alone a version a person made, and one newer than
+ * the live one, which may be waiting for its own release.
+ * @param {string} previous the version that was live before, kept to roll back to; `split` when none held all traffic
+ * @param {unknown[]} versions `gcloud app versions list --format=json`
+ * @returns {string[]} the versions to stop; none unless `previous` is older than the live version, so a rollback always finds it
+ * @throws {Error} on an unreadable list
+ */
+export function selectStale(previous, versions) {
+  const list = getVersions(versions);
+  const live = list.find(({ split }) => split >= ALL_TRAFFIC);
+  const kept = list.find(({ id }) => id === previous);
+  if (!live || !kept || kept.createdAt >= live.createdAt) return [];
+  return list
+    .filter(
+      ({ id, split, status, createdAt }) =>
+        MERGE_VERSION_FORMAT.test(id) &&
+        id !== previous &&
+        split === 0 &&
+        status === "SERVING" &&
+        createdAt < live.createdAt
+    )
+    .map(({ id }) => id);
+}
+
 function main(mode) {
   let versions;
   try {
@@ -120,6 +147,11 @@ function main(mode) {
   }
   if (mode === "traffic") {
     console.log(describeTraffic(versions));
+    return;
+  }
+  if (mode === "stale") {
+    const stale = selectStale(process.env.PREVIOUS_VERSION ?? "", versions);
+    if (stale.length > 0) console.log(stale.join("\n"));
     return;
   }
   if (mode !== "select") throw new Error(`Unknown mode ${mode}`);

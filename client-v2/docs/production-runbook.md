@@ -762,11 +762,12 @@ Vercel stops giving the production domain to new production deployments until yo
 
 ### Releasing the build server
 
-A tagged commit on `master` deploys a new `playground-server` version with no traffic (`cicd.yml`); the App Engine
-version is the tag with dots as dashes (`1.2.3` → `1-2-3`). Nothing moves traffic but
-**Actions → Server: release → Run workflow**, on `master`:
+A merge that changes `server/` deploys, checks and releases a new `playground-server` version on its own (`cicd.yml`);
+[Server release](../../docs/server-release.md#going-live-and-rolling-back) says what it checks. A **Server: deploy** run
+by hand parks a version named after the latest tag, with no traffic, and fails if `server/` has changed since that tag; its App Engine version is the tag with dots as dashes (`1.2.3` → `1-2-3`).
+To release a parked version, or to roll back, use **Actions → Server: release → Run workflow**, on `master`:
 
-- **Before a release:** the **Server: deploy** run's summary says the new version has API keys. If it says the
+- **Before a release by hand:** the **Server: deploy** run's summary says the new version has API keys. If it says the
   version is deployed without them, do not release it
   ([The server's API keys](../../docs/server-release.md#the-servers-api-keys)).
 - **Release:** `version` set to the new version (`1.2.3` or `1-2-3`). The run sends it all traffic, reads the
@@ -774,10 +775,10 @@ version is the tag with dots as dashes (`1.2.3` → `1-2-3`). Nothing moves traf
 - **Roll back:** `version` empty. The run sends all traffic to the newest serving version created before the live
   one. App Engine does not record which versions were ever live, so a version parked and never released counts,
   and a second empty run goes further back instead of undoing the first. When a bad version sits in between, name
-  the version you want instead.
+  the version you want instead. The next merge that changes `server/` goes live again, so revert the bad change too.
 
 Each run's summary names the version before and the target, written before traffic moves, so a run that fails
-afterwards still says which version to go back to. Run one at a time: a newer dispatch replaces a waiting one. A
+afterwards still says which version to go back to. Release runs wait for each other, and a waiting one still runs. A
 rollback returns the server's code, not its data, and brings back the API keys that version was deployed with, or none
 ([The server's API keys](../../docs/server-release.md#the-servers-api-keys)). The client rolls back separately, in Vercel
 ([Deploying production](#deploying-production)).

@@ -11,14 +11,16 @@ permissions:
   contents: read
 
 jobs:
-  # Resolve the App Engine version from the tag at HEAD. Push to master deploys
-  # only when that commit is tagged; manual dispatch falls back to the latest
-  # reachable tag so it always has a version to deploy.
+  # Decides what a run deploys, and whether it also releases it. A push to master
+  # that changes the server deploys and releases it. Any other push deploys only a
+  # tagged commit, and a manual dispatch deploys the latest reachable tag; both
+  # leave the version parked.
   resolve_version:
     name: Resolve deploy version
     runs-on: ubuntu-latest
     outputs:
       version_tag: ${{ steps.tag.outputs.version_tag }}
+      releases: ${{ steps.tag.outputs.releases }}
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -28,31 +30,10 @@ jobs:
 
       - id: tag
         name: Compute App Engine version tag
-        run: |
-          # Only solana-foundation/solana-playground (id 1003072868) deploys: forks such as hoodieshq hold no GCP access.
-          # A push there stays green with nothing to deploy; a dispatch there fails, so it does not read as a deploy.
-          if [ "$GITHUB_REPOSITORY_ID" != "1003072868" ]; then
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-              echo "::error::Deploy from solana-foundation/solana-playground; $GITHUB_REPOSITORY deploys nothing." >&2
-              exit 1
-            fi
-            echo "::notice::$GITHUB_REPOSITORY deploys nothing; only solana-foundation/solana-playground does."
-            echo "version_tag=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Tags are already present from checkout (fetch-depth: 0); no network fetch needed.
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            # Manual deploy: use the latest reachable tag; fail loudly rather than deploy a sentinel version.
-            TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
-            if [ -z "$TAG" ]; then
-              echo "::error::No git tag found to derive a deploy version; create a tag before dispatching." >&2
-              exit 1
-            fi
-          else
-            TAG=$(git describe --tags --exact-match 2>/dev/null || true)
-          fi
-          # Replace periods with dashes for App Engine compatibility (empty stays empty)
-          echo "version_tag=${TAG//./-}" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: client-v2/scripts/lib/release/resolve-deploy.sh
 
   checks:
     needs: resolve_version
@@ -66,6 +47,10 @@ jobs:
       - resolve_version
       - checks
     if: needs.resolve_version.outputs.version_tag != ''
+    # One deploy at a time, in the order they came: none is cancelled, and none replaces a waiting one
+    concurrency:
+      group: server-deploy
+      queue: max
     permissions:
       contents: read
       id-token: write
@@ -108,3 +93,75 @@ jobs:
         env:
           VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
         run: client-v2/scripts/lib/release/api-keys.sh report server/app.yaml "$VERSION_TAG"
+
+      # The step above passes a version without keys, because it is only parked. Released, its routes would be open
+      - name: Require API keys before a release
+        if: needs.resolve_version.outputs.releases == 'true'
+        env:
+          VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
+        run: client-v2/scripts/lib/release/api-keys.sh require server/app.yaml "$VERSION_TAG"
+
+      - name: Check the version's health
+        id: health
+        if: needs.resolve_version.outputs.releases == 'true'
+        timeout-minutes: 20
+        env:
+          VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
+        run: |
+          SERVER_URL=$(gcloud app versions describe "$VERSION_TAG" --service=playground-server --format='value(versionUrl)')
+          export SERVER_URL
+          node client-v2/scripts/lib/release/check-health.mjs server/app.yaml
+          echo "\`$VERSION_TAG\` is healthy: it refuses a build without a key, and builds a program." >> "$GITHUB_STEP_SUMMARY"
+
+      # Left serving, it would be the version an empty-input rollback chooses after the next release
+      - name: Stop an unhealthy version
+        if: failure() && steps.health.outcome == 'failure'
+        env:
+          VERSION_TAG: ${{ needs.resolve_version.outputs.version_tag }}
+        run: |
+          echo "**\`$VERSION_TAG\` failed its health check; traffic was not moved.**" >> "$GITHUB_STEP_SUMMARY"
+          gcloud app versions stop "$VERSION_TAG" --service=playground-server --quiet
+
+  # The traffic move and its checks are server-release.yml's, the same as for a release by hand
+  release:
+    name: Release
+    needs:
+      - resolve_version
+      - deploy_server
+    if: needs.resolve_version.outputs.releases == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/server-release.yml # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
+    with:
+      version: ${{ needs.resolve_version.outputs.version_tag }}
+      skip_if_superseded: true
+    secrets:
+      SERVICE_ACCOUNT: ${{ secrets.SERVICE_ACCOUNT }}
+      GCP_KEY: ${{ secrets.GCP_KEY }}
+      PROJECT_ID: ${{ secrets.PROJECT_ID }}
+
+  # Git then lists what went live. A tag pushed with this token starts no workflow, and no rollback needs the tag, so a failure only warns
+  tag:
+    name: Tag the released commit
+    needs:
+      - resolve_version
+      - release
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: server-${{ needs.resolve_version.outputs.version_tag }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "$TAG exists already."
+          elif gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"; then
+            echo "Tagged the commit \`$TAG\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::The release is live, but its commit could not be tagged $TAG."
+          fi

@@ -51,7 +51,9 @@ the repository the `PREVIEW_REPOSITORY` variable names, once
 `NEON_PROJECT_ID` is set) there.
 GitHub runs scheduled workflows only from the default branch.
 
-`cicd.yml` deploys App Engine from a tagged commit on `master`. A push to
+A push to `master` that changes `server/` deploys the build server and, once
+its checks pass, sends it all traffic (`cicd.yml`, `docs/server-release.md`), so
+merging a server PR is a production release. A push to
 `master` also deploys `client-v2` to Vercel production, so run
 `migrate-production-db` first when migrations are pending: "migrate first,
 then merge to `master`"
