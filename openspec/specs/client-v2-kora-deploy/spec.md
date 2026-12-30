@@ -159,7 +159,7 @@ Every `signAndSendTransaction` request of a Kora deploy SHALL carry, as `user_id
 
 When a Kora deploy fails or is stopped after its buffer may exist (from the send of the buffer's create on) and before the deploy or upgrade lands, it SHALL close the buffer through the paymaster, returning the rent to the paymaster, and SHALL print "Closed the unfinished buffer." on success. The buffer SHALL be read through the RPC its writes are read back through. When the deploy ends before devnet confirmed the create, it SHALL keep reading until the buffer shows, and then close it, or until the create's blockhash expired without it, and then close nothing; when devnet tells neither in time, the buffer's address SHALL be reported to the team. A close the deployer rate-limited, whose answer was lost, or whose blockhash could not be read SHALL be sent again, up to four sends in all. An absent buffer SHALL count as closed only after a close whose outcome was lost, and only when the same RPC showed the buffer before in this run; a read that fails SHALL count as a buffer still held. A close that fails SHALL be reported to the team, with the buffer's address.
 
-The buffer SHALL be recorded in the browser, where own-SOL deploys record theirs, with the paymaster as its authority, before the create is sent. The record SHALL be removed once the buffer is closed, taken by the deploy, or known never to have been created, and SHALL stay otherwise.
+The buffer SHALL be recorded in the browser, where own-SOL deploys record theirs, with the paymaster as its authority, before the create is sent. The record SHALL be removed once the buffer is closed, taken by the deploy, or known never to have been created, and SHALL stay otherwise. The deploy SHALL wait at most 5 seconds for the browser to write or remove the record, then go on without it and report it to the team; a stop SHALL end the wait before the create, and no create SHALL be sent after it.
 
 A transaction whose blockhash expires before it lands SHALL be sent again with a fresh blockhash, up to three sends; past them the deploy SHALL end with "Devnet did not take the transaction before its blockhash expired, several times in a row. Try again, or deploy with your own SOL." A wallet's approval that outlives the blockhash it was asked with SHALL send nothing and SHALL count as one of the three, the wallet being asked again. A final deploy or upgrade that was sent and of which devnet tells nothing in time SHALL end with "The Kora paymaster sent the deploy, but devnet has not confirmed it yet: {signature}. Look it up in the explorer before deploying again.", keep the buffer, since the transaction may still take it, and settle the grant as if it landed. A write that does not land SHALL be sent again, as reading the buffer back shows it missing. A create of which devnet tells nothing in time SHALL end the deploy with "Devnet did not confirm a transaction of the deploy in time, so nothing was deployed. Try again, or deploy with your own SOL.", close the buffer and settle the grant as failed.
 
@@ -219,6 +219,12 @@ A stop SHALL end the deploy until the final transaction is handed to the deploye
 - **WHEN** the deploy took the buffer, the buffer was closed, or the deployer refused its create
 - **THEN** the browser holds no record of it
 - **AND** the record stays when the close is refused, or while the final deploy may still take the buffer
+
+#### Scenario: Browser storage that never answers
+
+- **WHEN** the browser's storage does not answer while the buffer is recorded or its record removed
+- **THEN** the deploy goes on and ends with its own result
+- **AND** a stop while the buffer is being recorded ends the deploy with nothing sent, and a record that lands late is removed once the buffer is settled
 
 #### Scenario: Create answer lost
 

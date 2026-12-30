@@ -72,6 +72,23 @@ export const getKeypairNeededSentence = (programId: string) =>
 /** How long a custom RPC's genesis read may take before the deploy is refused */
 const CLUSTER_READ_MS = 15_000;
 
+/** How long the run waits for the browser to record or forget its buffer: a stalled storage must not hold the deploy */
+const RECORD_LIMIT_MS = 5000;
+
+/** Wait for a change of the buffer's record; one that fails, takes too long or outlasts `signal` holds nothing up */
+const waitForRecordWith =
+  (signal: AbortSignal) => async (change: Promise<void>) => {
+    try {
+      await withinOrStopFor(signal)(RECORD_LIMIT_MS)(change);
+    } catch (e) {
+      if (signal.aborted) return;
+      log.error("the browser did not update the open buffer's record", {
+        report: true,
+        context: { error: toError(e).message },
+      });
+    }
+  };
+
 /** What the flow reads and sends through: a connection with these calls */
 export type KoraConnection = Pick<
   Connection,
@@ -104,11 +121,11 @@ export interface KoraDeployDeps {
 
 /**
  * The browser's record of buffers that may hold rent, so one a closed tab
- * left behind can be found. Neither call may reject: a lost record is no
- * reason to fail a deploy.
+ * left behind can be found. The run waits {@link RECORD_LIMIT_MS} for either
+ * call, and goes on without it: a lost record is no reason to fail a deploy.
  */
 export interface OpenBufferRecords {
-  /** Awaited before the create leaves; `authority` is who can close the buffer */
+  /** Called before the create leaves; `authority` is who can close the buffer */
   record(buffer: { address: PublicKey; authority: PublicKey }): Promise<void>;
   /** No buffer is left at `address`: closed, taken by the deploy or never created */
   forget(address: PublicKey): Promise<void>;
@@ -281,6 +298,15 @@ export const runKoraDeployWith =
         connection.getMinimumBalanceForRentExemption(size)
       );
 
+    let recorded: Promise<void> | undefined;
+    /** Forget the buffer after its record landed, however late, so none outlives it */
+    const forgetBuffer = async () => {
+      if (!recorded) return;
+      await waitForRecordWith(new AbortController().signal)(
+        recorded.then(() => openBuffers.forget(buffer.publicKey))
+      );
+    };
+
     try {
       onProgress({ step: "buffer", percent: 0, upgrade: isUpgrade });
 
@@ -288,10 +314,12 @@ export const runKoraDeployWith =
         BUFFER_METADATA_LEN + bytes.length
       );
       // Before the create: a tab closed mid-run leaves this as the only trace
-      await openBuffers.record({
+      recorded = openBuffers.record({
         address: buffer.publicKey,
         authority: payer,
       });
+      await waitForRecordWith(signal)(recorded);
+      checkStop();
       await sendConfirmedWith(signal)({
         onHandOff: (lastValidBlockHeight) => {
           // Stopped while the blockhash was read: no buffer to pay for and close
@@ -424,7 +452,7 @@ export const runKoraDeployWith =
         });
       }
       bufferState = { kind: "consumed" };
-      await openBuffers.forget(buffer.publicKey);
+      await forgetBuffer();
 
       return {
         signature,
@@ -441,7 +469,7 @@ export const runKoraDeployWith =
       const isSettled = shouldCloseAfter(e)(left)
         ? await closeBuffer(buffer, left)
         : !mayBeConsumed;
-      if (isSettled) await openBuffers.forget(buffer.publicKey);
+      if (isSettled) await forgetBuffer();
       // An unconfirmed create deployed nothing: the grant is released
       if (e instanceof KoraUnconfirmedError && !mayBeConsumed) {
         throw new Error(UNCONFIRMED_STEP_SENTENCE, { cause: e });

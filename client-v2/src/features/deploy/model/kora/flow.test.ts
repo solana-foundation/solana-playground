@@ -19,6 +19,7 @@ import { fakeChainFor } from "./__fixtures__/fake-chain";
 import { fakeKoraFor } from "./__fixtures__/fake-transport";
 import { CLOSED_BUFFER_LINE } from "./buffer";
 import { getUnconfirmedSentence, KoraUnconfirmedError } from "./confirm";
+import type { OpenBufferRecords } from "./flow";
 import {
   DEVNET_ONLY_SENTENCE,
   getKeypairNeededSentence,
@@ -74,6 +75,14 @@ const setup = (endpoint: string) => {
   const abort = new AbortController();
   /** The buffers on record, each with its authority */
   const records = new Map<string, string>();
+  const openBuffers: OpenBufferRecords = {
+    record: async ({ address, authority }) => {
+      records.set(address.toBase58(), authority.toBase58());
+    },
+    forget: async (address) => {
+      records.delete(address.toBase58());
+    },
+  };
   kora.answerSendsWith(({ txBase64, number }) => {
     chain.apply(txBase64, PAYER);
     return `sig-${number}`;
@@ -88,16 +97,19 @@ const setup = (endpoint: string) => {
       wallet,
       onLine: (line) => lines.push(line),
       onProgress: (moved) => progress.push(moved),
-      openBuffers: {
-        record: async ({ address, authority }) => {
-          records.set(address.toBase58(), authority.toBase58());
-        },
-        forget: async (address) => {
-          records.delete(address.toBase58());
-        },
-      },
+      openBuffers,
     });
-  return { chain, kora, lines, progress, records, abort, buffers, runWith };
+  return {
+    chain,
+    kora,
+    lines,
+    progress,
+    records,
+    openBuffers,
+    abort,
+    buffers,
+    runWith,
+  };
 };
 
 /** A deployer that did not answer, as the transport throws it */
@@ -1828,6 +1840,78 @@ describe("client-v2-kora-deploy: Record of a settled buffer", () => {
     expect(Array.from(records.keys())).toEqual([
       getCreatedBuffer(chain.applied),
     ]);
+  });
+});
+
+describe("client-v2-kora-deploy: Browser storage that never answers", () => {
+  const never = () => new Promise<void>(() => undefined);
+
+  it.each(["record", "forget"] as const)(
+    "deploys and ends when the %s of the buffer hangs",
+    async (call) => {
+      const { chain, openBuffers, runWith, abort } = setup(Endpoint.DEVNET);
+      vi.spyOn(openBuffers, call).mockImplementation(never);
+      const program = Keypair.generate();
+      playClock();
+
+      const ended = await endOf(
+        runWith(playgroundWallet(Keypair.generate()))(
+          inputFor(abort.signal)(program, binary(100))
+        )
+      );
+
+      expect(ended).toEqual({
+        value: expect.objectContaining({ path: "kora" }),
+      });
+      expect(chain.getProgramBinary(program.publicKey)).toEqual(binary(100));
+    }
+  );
+
+  it("sends no create when stopped while the record hangs", async () => {
+    const { kora, openBuffers, runWith, abort } = setup(Endpoint.DEVNET);
+    let stoppedAt = 0;
+    vi.spyOn(openBuffers, "record").mockImplementation(() => {
+      setTimeout(() => {
+        stoppedAt = Date.now();
+        abort.abort();
+      }, 1000);
+      return never();
+    });
+    vi.spyOn(openBuffers, "forget").mockImplementation(never);
+    playClock();
+
+    const ended = await endOf(
+      runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(100))
+      )
+    );
+
+    expect(ended).toEqual({ error: expect.any(StoppedError) });
+    expect(Date.now() - stoppedAt).toBeLessThan(10_000);
+    expect(kora.getSentUserIds()).toEqual([]);
+  });
+
+  it("removes a record that lands after the deploy ended", async () => {
+    const { openBuffers, records, runWith, abort } = setup(Endpoint.DEVNET);
+    const { record } = openBuffers;
+    const wasRecorded = vi.fn();
+    vi.spyOn(openBuffers, "record").mockImplementation(async (buffer) => {
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+      await record(buffer);
+      wasRecorded(records.size);
+    });
+    playClock();
+
+    await endOf(
+      runWith(playgroundWallet(Keypair.generate()))(
+        inputFor(abort.signal)(Keypair.generate(), binary(100))
+      )
+    );
+    expect(wasRecorded).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(wasRecorded).toHaveBeenCalledExactlyOnceWith(1);
+    expect(records.size).toBe(0);
   });
 });
 
