@@ -2,6 +2,7 @@
 // never touches, so its tests stay out of the modules (AGENTS.md)
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PgDeployRun } from "@/entities/deploy-run";
 import { initLogger, memoryProvider, resetLogger } from "@/shared/lib/logger";
 import { TEST_ENDPOINT } from "@/test-utils/endpoints.mjs";
 
@@ -9,7 +10,6 @@ import { PgTerminal } from "../../utils";
 import { isStopped } from "../../utils/stopped";
 import { MainnetDeployRefusedError } from "./mainnet-block";
 import { NetworkRefusedError } from "./network-refused";
-import { PgDeployRun } from "./run";
 
 /** An sBPF v3 program: a 64-bit little-endian ELF whose `e_flags` is 3 */
 const sbpfV3 = vi.hoisted(() => {
@@ -158,6 +158,7 @@ vi.mock("../../utils", () => ({
       return env.onChain;
     },
     pk: {},
+    kp: {},
   },
   PgExplorer: { currentWorkspaceId: "id-a" },
   PgServer: { deploy: vi.fn() },

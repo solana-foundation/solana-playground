@@ -12,6 +12,14 @@ import { type AssistantMode, PgAssistant } from "../store";
 import { READING_TOOLS } from "./reading-tools";
 import { createTools, notInContext } from "./tools";
 
+// `utils/settings.ts` reads this boot-time global as the `utils` barrel loads,
+// which `@/features/deploy` reaches through its connected stage modules
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
+
 vi.mock("./skill-tools", () => ({ createSkillTools: () => [] }));
 vi.mock("./mcp-tools", () => ({ createMcpTools: () => [] }));
 // Only the default value is needed here; reaching the real one drags in the
@@ -336,6 +344,7 @@ describe("build and deploy", () => {
         network: "devnet",
         cost: null,
         playground: false,
+        path: "own_sol",
       })),
       getProjectContext: () => ({ buildError, cluster: "devnet" }),
     } as unknown as PlaygroundBridge);
@@ -421,28 +430,33 @@ describe("build and deploy approvals", () => {
     network: "devnet",
     cost: 1_420_000_000,
     playground: true,
+    path: "own_sol",
   };
   const CONNECTED_WALLET: Quote = {
     network: "devnet",
     cost: 1_420_000_000,
     playground: false,
+    path: "own_sol",
   };
   const NO_NETWORK: Quote = {
     network: undefined,
     cost: 1_420_000_000,
     playground: true,
+    path: "own_sol",
   };
   const NO_COST: Quote = {
     network: "devnet",
     // eslint-disable-next-line unicorn/no-null -- `quoteDeploy().cost` is `number | null`, null meaning no estimate
     cost: null,
     playground: true,
+    path: "own_sol",
   };
   const NO_NETWORK_NO_COST: Quote = {
     network: undefined,
     // eslint-disable-next-line unicorn/no-null -- `quoteDeploy().cost` is `number | null`, null meaning no estimate
     cost: null,
     playground: true,
+    path: "own_sol",
   };
 
   /** A bridge whose deploy quote is the one given */
@@ -478,6 +492,18 @@ describe("build and deploy approvals", () => {
   it("asks whether to deploy the program to the network, naming the cost", async () => {
     expect(await askedWith("deploy", commandBridge(PRICED))).toBe(
       "Deploy hello_anchor to devnet? It costs about 1.42 devnet SOL from your Playground wallet."
+    );
+  });
+
+  it("says it is free, paid by Kora, when the deploy takes the Kora path", async () => {
+    const KORA: Quote = {
+      network: "devnet",
+      cost: 1_420_000_000,
+      playground: true,
+      path: "kora",
+    };
+    expect(await askedWith("deploy", commandBridge(KORA))).toBe(
+      "Deploy hello_anchor to devnet? It's free, paid by Kora."
     );
   });
 
@@ -532,6 +558,33 @@ describe("build and deploy approvals", () => {
       status: "failed",
       outcome: "not deployed: network changed",
     });
+  });
+
+  it("deploys on the path the card named", async () => {
+    const b = commandBridge(PRICED);
+    const found = createTools(b).find((t) => t.name === "deploy");
+    if (!found) throw new Error("createTools has no tool named deploy");
+    const run = found.run({});
+    await vi.waitFor(() => expect(PgAssistant.items).toHaveLength(1));
+    PgAssistant.resolveApproval(PgAssistant.items[0].id, true);
+    await run;
+
+    expect(b.deploy).toHaveBeenCalledExactlyOnceWith("own_sol");
+  });
+
+  it("asks nothing and deploys nothing when who pays cannot be told", async () => {
+    const b = commandBridge(PRICED);
+    b.quoteDeploy = async () => {
+      throw new Error("This program was closed.");
+    };
+    const found = createTools(b).find((t) => t.name === "deploy");
+    if (!found) throw new Error("createTools has no tool named deploy");
+
+    expect(await found.run({})).toBe(
+      "The deploy did not start, and nothing was sent: This program was closed."
+    );
+    expect(PgAssistant.items).toHaveLength(0);
+    expect(b.deploy).not.toHaveBeenCalled();
   });
 
   it("asks whether to build the program", async () => {
@@ -655,6 +708,7 @@ describe("deploy", () => {
           network: "devnet",
           cost: 1_420_000_000,
           playground: true,
+          path: "own_sol",
         }),
         deploy: async () => {
           throw new NetworkRefusedError(

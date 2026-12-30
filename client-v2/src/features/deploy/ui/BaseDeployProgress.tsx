@@ -1,4 +1,4 @@
-import type { DeployRunState, DeployStep } from "@/commands/deploy/run";
+import type { DeployRunState, DeployStep } from "@/entities/deploy-run";
 import { StatusDot } from "@/shared/ds/status-dot";
 import { cn } from "@/shared/lib/utils";
 

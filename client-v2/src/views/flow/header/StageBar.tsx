@@ -3,6 +3,7 @@ import { mergeClass } from "@solana/ui/class-name";
 import type { FC } from "react";
 import { useEffect, useState } from "react";
 
+import { ProgramCloses } from "@/features/deploy";
 import { PgClientRun, RunButton } from "@/features/docs-link";
 import { useViewport } from "@/shared/lib/hooks/use-viewport";
 import { ClientProjectBar } from "@/widgets/client-project-bar";
@@ -73,6 +74,7 @@ const StageBar: FC = () => {
         fill={row}
         phone={!row}
       />
+      <ProgramCloses />
       {!state.hasProgram && (
         <>
           <Badge tone="neutral" id="flow-client-project">

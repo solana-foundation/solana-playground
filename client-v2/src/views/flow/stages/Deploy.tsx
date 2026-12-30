@@ -2,11 +2,25 @@ import { Button } from "@solana/ui/button";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { NETWORKS } from "@/constants";
+import type { DeployPath } from "@/entities/deploy-run";
 import { payingAccountName } from "@/entities/wallet";
-import { isSignInFailure, PgSession } from "@/features/auth";
+import { isSignInFailure, PgSession, useSignedIn } from "@/features/auth";
 import type { GuideFrom } from "@/features/cli-deploy";
 import { CliDeployGuide } from "@/features/cli-deploy";
-import { PgStageDeploy, useDeployRun, useStageDeploy } from "@/features/deploy";
+import {
+  formatClosingDate,
+  formatSol,
+  getShownPath,
+  isClosingSoonWith,
+  PgProgramCloses,
+  PgStageDeploy,
+  pickDeployPathFor,
+  trackClosingWarnedFor,
+  useDeployPath,
+  useDeployRun,
+  useProgramCloses,
+  useStageDeploy,
+} from "@/features/deploy";
 import { fundFor } from "@/features/fund-wallet";
 import { IdlBuildGuide } from "@/features/idl-build-guide";
 import { ProgramKeypair } from "@/features/program-keypair";
@@ -57,13 +71,17 @@ const KeyPanel = lazy(
 const readHistory = () =>
   PgDeployHistory.list(PgExplorer.currentWorkspaceName ?? "");
 
+const markDeployFailure = (error: unknown) =>
+  markIfToldByStage("deploy", error);
+
 /**
  * Sign in for the faucet, then run the deploy the funding card stopped. A
  * failed sign-in shows on the account row, which `PgSession` updates. The
  * popup can stay open long enough to move elsewhere: a deploy the user no
- * longer looks at would pay for another project or network, so it stops.
+ * longer looks at would pay for another project or network, so it stops. The
+ * run keeps `shown`, the path the card stood on: signing in moves the default.
  */
-const signInThenDeploy = async () => {
+const signInThenDeployOn = async (shown: DeployPath | undefined) => {
   const cluster = PgConnection.cluster;
   const workspace = PgExplorer.currentWorkspaceName;
   try {
@@ -86,9 +104,7 @@ const signInThenDeploy = async () => {
     return;
   }
   // Signing in from the card is the user's request for SOL
-  await PgStageDeploy.startWithAirdrop((error) =>
-    markIfToldByStage("deploy", error)
-  );
+  await PgStageDeploy.startWithAirdrop({ shown, onFailed: markDeployFailure });
 };
 
 /**
@@ -117,6 +133,8 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
   const deployState = useRenderOnChange(PgGlobal.onDidChangeDeployState);
   const networkHold = useNetworkHold();
   useRenderOnChange(PgConnection.onDidChangeCluster);
+  const deployPath = useDeployPath(useSignedIn() === true);
+  const [ownCost, setOwnCost] = useState<string>();
 
   useEffect(() => {
     const refresh = () => setHistory(readHistory());
@@ -211,6 +229,35 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
     flow.build === "done" ||
     (flow.build === "failed" && Boolean(programInfo.uuid));
   const programId = programInfo.pk?.toBase58();
+  const closesAt = useProgramCloses(programId);
+
+  // The date is read when the stage opens on the program, and again after a
+  // deploy or a call (`PgProgramCloses.init`)
+  useEffect(() => {
+    void PgProgramCloses.refresh();
+  }, [programId]);
+  const closesOn =
+    closesAt === undefined ? undefined : formatClosingDate(closesAt);
+  const closingWarning =
+    closesAt !== undefined && isClosingSoonWith(Date.now())(closesAt)
+      ? closesOn
+      : undefined;
+  useEffect(() => {
+    if (closingWarning && programId) trackClosingWarnedFor(programId);
+  }, [closingWarning, programId]);
+
+  // The cost the "Change" menu quotes: read when it opens, since it asks the
+  // build server for the binary
+  const handleOpenPathMenu = () => {
+    void import("@/commands/deploy/estimate")
+      .then(({ estimateDeployCostWithin }) => estimateDeployCostWithin())
+      .then((cost) => setOwnCost(cost === null ? undefined : formatSol(cost)))
+      .catch((error: unknown) =>
+        log.warn("could not read the own-SOL cost", {
+          context: { error: String(error) },
+        })
+      );
+  };
 
   // A deploy typed in the terminal sets `deployState` to "loading" while the
   // stage's phase stays where its last run left it; the view reads both, so
@@ -221,6 +268,11 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
     workspace: PgExplorer.currentWorkspaceName ?? undefined,
     wallet: wallet?.publicKey.toBase58(),
   })({ stage, deployState, flowDeploy: flow.deploy });
+  // The funding card is about the user's own SOL, so its buttons keep to that
+  // path while the stage shows none
+  const shownPath =
+    getShownPath(deployPath)?.path ??
+    (view.kind === "funding" ? "own_sol" : undefined);
 
   return (
     <>
@@ -240,17 +292,21 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
           linkWith((c) => explorer.getTxUrl(signature, c))(cluster)
         }
         onDeploy={() =>
-          void PgStageDeploy.start((error) =>
-            markIfToldByStage("deploy", error)
-          ).catch(reportButtonFailure("deploy"))
+          void PgStageDeploy.start({
+            shown: shownPath,
+            onFailed: markDeployFailure,
+          }).catch(reportButtonFailure("deploy"))
         }
         onAirdrop={() =>
-          void PgStageDeploy.startWithAirdrop((error) =>
-            markIfToldByStage("deploy", error)
-          ).catch(reportButtonFailure("deploy"))
+          void PgStageDeploy.startWithAirdrop({
+            shown: shownPath,
+            onFailed: markDeployFailure,
+          }).catch(reportButtonFailure("deploy"))
         }
         onSignIn={() =>
-          void signInThenDeploy().catch(reportButtonFailure("deploy"))
+          void signInThenDeployOn(shownPath).catch(
+            reportButtonFailure("deploy")
+          )
         }
         fundFor={fundFor("deploy-card")}
         backupSave={backupSave}
@@ -279,6 +335,17 @@ const Deploy = ({ onChangeNetwork }: { onChangeNetwork: () => void }) => {
           <ProgramKeypair key={PgExplorer.currentWorkspaceName ?? ""} />
         }
         onOpenCliGuide={setGuide}
+        deployPath={deployPath}
+        ownCost={ownCost}
+        onPickPath={(path, redeploy) =>
+          pickDeployPathFor(PgExplorer.currentWorkspaceName ?? "")(
+            path,
+            redeploy
+          )
+        }
+        onOpenPathMenu={handleOpenPathMenu}
+        closesOn={closesOn}
+        closingWarning={closingWarning}
       />
       <CliDeployGuide
         from={guide}

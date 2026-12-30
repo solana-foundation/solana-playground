@@ -28,8 +28,9 @@ export interface OpenBuffer {
   /** The buffer account's address */
   address: string;
   /**
-   * Who can close it: the Playground wallet, or the standard wallet after
-   * `setBufferAuthority`. A hint: a hand-over still in flight can land after
+   * Who can close it: the Playground wallet, the standard wallet after
+   * `setBufferAuthority`, or the Kora paymaster, whose close the deployer
+   * signs and whose SOL the rent is. A hint: a hand-over still in flight can land after
    * the record, so a reclaim reads the authority from the buffer itself.
    */
   authority: string;

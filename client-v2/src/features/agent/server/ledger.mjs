@@ -13,6 +13,8 @@
  * test counts the round trips on the function it hands over.
  */
 
+import { tierSqlFor } from "./tier.mjs";
+
 /** @typedef {"newcomer" | "established"} Tier */
 
 /**
@@ -163,9 +165,7 @@ const isPriceable = (usage) =>
  * Decide the caller's tier, reserve `amount` against their cap and record an
  * admitted turn as `started` in `agent_turn`, in one statement.
  *
- * The tier comes from `"user"."githubCreatedAt"`: `established` when it is set
- * and older than `newcomerAgeDays`, `newcomer` otherwise, including when it is
- * not known yet. The day's row is inserted only when `amount` fits the cap on
+ * The tier follows `tierSqlFor`. The day's row is inserted only when `amount` fits the cap on
  * its own, and updated only when spent, reserved and `amount` together fit.
  * The row lock `on conflict` takes is what keeps two parallel turns from
  * passing the cap together: the second re-reads the row the first wrote.
@@ -194,12 +194,7 @@ const isPriceable = (usage) =>
 export const reserve = async (query, turn) => {
   const { rows } = await query(
     `with caller as (
-       select case
-                when "githubCreatedAt" is not null
-                 and "githubCreatedAt" < now() - $3::float8 * interval '1 day'
-                then 'established'
-                else 'newcomer'
-              end as tier,
+       select ${tierSqlFor("$3")} as tier,
               "githubCreatedAt" is not null as dated
          from "user"
         where id = $1

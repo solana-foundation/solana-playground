@@ -2,8 +2,8 @@ import { RiErrorWarningFill, RiExternalLinkLine } from "@remixicon/react";
 import { Alert } from "@solana/ui/alert";
 import { Button } from "@solana/ui/button";
 
-import type { FundingFailure } from "@/commands/deploy/run";
 import { networkInSentence, solOn } from "@/constants";
+import type { FundingFailure } from "@/entities/deploy-run";
 import { CopyButton } from "@/shared/ds/copy-button";
 import {
   DEVNET_FAUCET_SOL,

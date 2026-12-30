@@ -33,7 +33,10 @@ const install = ({
   needsConnection,
 }: {
   preChecks?: () => void;
-  handle: (input: { signal: AbortSignal; lockStop: () => void }) => unknown;
+  handle: (input: {
+    signal: AbortSignal;
+    lockStop: () => () => void;
+  }) => unknown;
   stoppable?: true;
   needsConnection?: true;
 }) => {
@@ -245,6 +248,28 @@ describe("PgCommandManager.stop", () => {
 
     finish();
     await expect(run).resolves.toBeUndefined();
+  });
+
+  it("stops a run again once its step released the lock", async () => {
+    vi.spyOn(PgTerminal, "println").mockResolvedValue();
+    let release = () => {};
+    let finish = () => {};
+    install({
+      handle: ({ lockStop }) => {
+        release = lockStop();
+        return new Promise<void>((res) => (finish = res));
+      },
+      stoppable: true,
+    });
+
+    const run = PgCommandManager.execute(["probe"]);
+    await Promise.resolve();
+    expect(PgCommandManager.stop()).toBe(false);
+    release();
+    expect(PgCommandManager.stop()).toBe(true);
+
+    finish();
+    await run;
   });
 
   it("says a run that cannot stop goes on", async () => {

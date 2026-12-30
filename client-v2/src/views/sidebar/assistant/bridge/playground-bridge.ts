@@ -4,6 +4,7 @@ import {
   PgAssistantContext,
 } from "@/entities/assistant-context";
 import { type Cluster, getKnownCluster } from "@/entities/cluster";
+import type { DeployPath } from "@/entities/deploy-run";
 import { networkInSentence } from "@/features/deploy";
 import { merge3 } from "@/features/persistence/model/merge";
 import { createLogger } from "@/shared/lib/logger";
@@ -122,17 +123,27 @@ export interface PlaygroundBridge {
    * change
    */
   watchConnection(): () => boolean;
-  /** @returns where the deployed program can be seen, when that is known */
-  deploy(): Promise<{ programId: string; explorerUrl: string } | null>;
+  /**
+   * Deploy on `path`, the one the user approved, whatever a new quote would say
+   *
+   * @returns where the deployed program can be seen, when that is known
+   */
+  deploy(
+    path: DeployPath
+  ): Promise<{ programId: string; explorerUrl: string } | null>;
   /**
    * @returns the network a deploy would go to, named as a sentence writes it
    * ("devnet", `undefined` while unknown), its estimated cost in lamports (`null`
-   * when it cannot be estimated), and whether the Playground wallet pays
+   * when it cannot be estimated), whether the Playground wallet pays, and
+   * the path the deploy takes, the stage's with no pick: on `kora` the
+   * paymaster pays
+   * @throws when the path cannot be told or the deploy would be refused
    */
   quoteDeploy(): Promise<{
     network: string | undefined;
     cost: number | null;
     playground: boolean;
+    path: DeployPath;
   }>;
 }
 
@@ -354,19 +365,29 @@ export const realBridge: PlaygroundBridge = {
 
   async quoteDeploy() {
     const cluster = PgConnection.cluster;
+    // Loaded here: the deploy slice's entry comes with it
+    const { resolveDefaultDeployPath } = await import(
+      "../../../../commands/deploy/deploy-path"
+    );
+    // First: a refused path asks the user nothing, so its cost is not needed
+    const { path } = await resolveDefaultDeployPath(undefined);
     return {
       network: networkInSentence(cluster),
       cost: await estimateDeployCostWithin(),
+      path,
       // No wallet yet: the Playground wallet is made on the deploy and pays
       playground: !PgWallet.current || PgWallet.current.isPg === true,
     };
   },
 
-  async deploy() {
+  async deploy(path) {
     // The command pauses or resumes a deploy that is already running and
     // returns nothing; that press deployed nothing, so it is not a success
     if (PgGlobal.deployState !== "ready") throw new Error(DEPLOY_BUSY);
-    const result = await PgCommand.deploy.execute();
+    const { getPathFlag } = await import(
+      "../../../../commands/deploy/deploy-path"
+    );
+    const result = await PgCommand.deploy.execute(getPathFlag(path));
     if (!result) throw new Error(DEPLOY_BUSY);
 
     // The program address is the stable thing to link to: an upgrade keeps

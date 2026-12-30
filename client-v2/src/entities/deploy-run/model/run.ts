@@ -1,4 +1,6 @@
-import type { Cluster, Disposable } from "../../utils";
+import type { Cluster, Disposable } from "@/utils";
+
+import type { DeployPath } from "./path";
 
 /** A step of a deploy run, in the order the run takes them */
 export type DeployStep = "funding" | "buffer" | "write" | "deploy";
@@ -38,6 +40,8 @@ export interface DeployResult {
    */
   cost: number | undefined;
   upgraded: boolean;
+  /** Who paid */
+  path: DeployPath;
   /**
    * The network the run deployed to, read from the endpoint of the
    * connection it used: the user may select another one while it runs.

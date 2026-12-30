@@ -4,7 +4,7 @@ import { bindToolFor } from "@/entities/agent-tools";
 import { maskUrlsIn } from "@/entities/cluster";
 import { formatSol } from "@/features/deploy";
 import type { ToolDefinition, ToolInput } from "@/shared/lib/ai";
-import { createLogger } from "@/shared/lib/logger";
+import { createLogger, toError } from "@/shared/lib/logger";
 // The tracker's own module, not the widget's barrel: the
 // barrel loads the widget's UI and the utils barrel into this model module,
 // and every suite that imports these tools (tools, tools-registry, the
@@ -219,21 +219,34 @@ const projectTools = (bridge: PlaygroundBridge): ToolDefinition[] => [
 
   bindToolFor("deploy")(async () => {
     const hasConnectionChanged = bridge.watchConnection();
-    const quote = await bridge.quoteDeploy();
-    const cost =
-      quote.cost === null
-        ? ""
-        : ` It costs about ${formatSol(quote.cost)} ${solOn(
-            quote.network
-          )} from ${
-            quote.playground ? "your Playground wallet" : "your wallet"
-          }.`;
+    let quote: Awaited<ReturnType<PlaygroundBridge["quoteDeploy"]>>;
+    try {
+      quote = await bridge.quoteDeploy();
+    } catch (e) {
+      const message = maskUrlsIn(toError(e).message);
+      log.info("no deploy was offered", { context: { error: message } });
+      return `The deploy did not start, and nothing was sent: ${message}`;
+    }
+    const isKora = quote.path === "kora";
+    let cost = "";
+    if (isKora) {
+      cost = " It's free, paid by Kora.";
+    } else if (quote.cost !== null) {
+      const payer = quote.playground ? "your Playground wallet" : "your wallet";
+      cost = ` It costs about ${formatSol(quote.cost)} ${solOn(
+        quote.network
+      )} from ${payer}.`;
+    }
     const { id: approvalId, allowed } = await PgAssistant.requestApproval({
       type: "command",
       name: "deploy",
-      effect: `Sends a transaction to ${
-        quote.network ?? UNKNOWN_NETWORK
-      } and spends SOL from the connected wallet.`,
+      effect: isKora
+        ? `Sends transactions to ${
+            quote.network ?? UNKNOWN_NETWORK
+          }; the Kora paymaster pays.`
+        : `Sends a transaction to ${
+            quote.network ?? UNKNOWN_NETWORK
+          } and spends SOL from the connected wallet.`,
       question: `Deploy ${programName(bridge)} to ${
         quote.network ?? UNKNOWN_NETWORK
       }?${cost}`,
@@ -253,7 +266,7 @@ const projectTools = (bridge: PlaygroundBridge): ToolDefinition[] => [
     }
 
     try {
-      const deployed = await bridge.deploy();
+      const deployed = await bridge.deploy(quote.path);
       PgAssistant.setApprovalOutcome(approvalId, "deployed");
       if (!deployed) {
         return "Deployed. The program id and transaction are in the terminal.";

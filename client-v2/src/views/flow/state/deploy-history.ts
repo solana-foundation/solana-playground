@@ -1,4 +1,6 @@
 import { currentMonikerOf } from "@/entities/cluster";
+import type { DeployPath } from "@/entities/deploy-run";
+import { isDeployPath } from "@/entities/deploy-run";
 import { createLogger } from "@/shared/lib/logger";
 import { isRefusedWrite } from "@/shared/lib/storage-fallback";
 
@@ -24,6 +26,8 @@ export interface DeployRecord {
   cost?: number;
   /** The deploy upgraded a program already on the cluster */
   upgraded?: boolean;
+  /** Who paid: absent for a record from before the Kora path */
+  path?: DeployPath;
 }
 
 const KEY = "flow.deploys";
@@ -44,7 +48,8 @@ const isDeployRecord = (r: unknown): r is DeployRecord => {
     (rec.signature === null || typeof rec.signature === "string") &&
     typeof rec.at === "number" &&
     (rec.cost === undefined || typeof rec.cost === "number") &&
-    (rec.upgraded === undefined || typeof rec.upgraded === "boolean")
+    (rec.upgraded === undefined || typeof rec.upgraded === "boolean") &&
+    (rec.path === undefined || isDeployPath(rec.path))
   );
 };
 
@@ -116,6 +121,7 @@ export class PgDeployHistory {
         // eslint-disable-next-line unicorn/no-null -- `DeployRecord` persists an absent signature as null
         signature: ran?.signature ?? null,
         ...(ran && { upgraded: ran.upgraded }),
+        ...(ran && { path: ran.path }),
         ...(typeof ran?.cost === "number" && { cost: ran.cost }),
       });
     });

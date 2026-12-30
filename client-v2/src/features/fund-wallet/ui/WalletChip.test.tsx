@@ -79,7 +79,7 @@ vi.mock("@/utils", () => ({
   },
 }));
 
-import { PgDeployRun } from "@/commands/deploy/run";
+import { PgDeployRun } from "@/entities/deploy-run";
 import { PgWallet } from "@/utils";
 
 import { onDidRequestFundDialog } from "../model/open";

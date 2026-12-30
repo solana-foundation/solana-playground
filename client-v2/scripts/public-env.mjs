@@ -204,6 +204,11 @@ const VALUE_SHAPES = [
     (name) => name === "REACT_APP_SERVER_UNSTABLE",
     checkWith(/^(true|false|0|1)$/, "a boolean"),
   ],
+  // Only `true` turns Kora deploys on (`getKoraConfig` in features/deploy)
+  [
+    (name) => name === "REACT_APP_KORA_DEPLOY",
+    checkWith(/^(true|false)$/, "true or false"),
+  ],
   [
     (name) => name === "REACT_APP_VERCEL_ENV",
     checkWith(/^(production|preview|development)$/, "a Vercel environment"),

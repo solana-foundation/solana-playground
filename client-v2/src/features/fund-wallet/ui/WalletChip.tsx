@@ -11,9 +11,9 @@ import {
   disconnectStandard,
   setStandardCurrentWith,
 } from "@/commands/connect/connect";
-import { PgDeployRun } from "@/commands/deploy/run";
 import { showWalletAbove } from "@/components/Wallet/anchor";
 import { useAirdrop } from "@/components/Wallet/hooks";
+import { PgDeployRun } from "@/entities/deploy-run";
 import { payingAccountName } from "@/entities/wallet";
 import { useBalance, useRenderOnChange, useWallet } from "@/hooks";
 import {

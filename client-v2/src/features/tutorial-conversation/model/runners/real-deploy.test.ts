@@ -70,6 +70,8 @@ vi.mock("@/utils", () => ({
 // packages; `fetchDeployableBytesFor` is the binary read the port tests steer
 vi.mock("@/commands/deploy/deploy", () => ({
   sendAndConfirmTxWithRetriesFor: vi.fn(),
+}));
+vi.mock("@/commands/deploy/deployable-bytes", () => ({
   fetchDeployableBytesFor: h.fetchDeployableBytes,
 }));
 vi.mock("@/utils/program-interaction/instruction", () => ({

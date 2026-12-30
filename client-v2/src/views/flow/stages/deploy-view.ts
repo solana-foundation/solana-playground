@@ -1,4 +1,4 @@
-import type { DeployFundingError } from "@/commands/deploy/run";
+import type { DeployFundingError } from "@/entities/deploy-run";
 import type { StageDeployState } from "@/features/deploy";
 
 import type { PgGlobal } from "../../../utils";

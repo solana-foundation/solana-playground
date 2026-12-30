@@ -106,10 +106,11 @@ type ParsedInput<A, O> = {
   /** Aborted when the person stops the run (see `stoppable`) */
   signal: AbortSignal;
   /**
-   * The rest of this run is one step that cannot stop: a stop from here on
-   * says "This step can't be stopped" and the run goes on
+   * The run enters a step that cannot stop: a stop from here on says "This
+   * step can't be stopped" and the run goes on. Answers a release, for a step
+   * that turned out to have changed nothing: the run can be stopped again.
    */
-  lockStop: () => void;
+  lockStop: () => () => void;
 };
 
 /** Recursively map argument types */
@@ -684,6 +685,9 @@ Available subcommands: ${cmd.subcommands
             signal: run.controller.signal,
             lockStop: () => {
               if (run.stoppability === "stoppable") run.stoppability = "step";
+              return () => {
+                if (run.stoppability === "step") run.stoppability = "stoppable";
+              };
             },
           });
           result = { ok: ret };

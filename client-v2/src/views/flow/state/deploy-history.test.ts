@@ -265,6 +265,38 @@ describe("PgDeployHistory deploy result", () => {
     sub.dispose();
   });
 
+  it.each(["kora", "own_sol"] as const)(
+    "keeps the path %s the deploy reported",
+    async (path) => {
+      const { PgCommand, PgConnection, PgExplorer, PgGlobal, PgProgramInfo } =
+        await mockedUtils();
+      let deployCallback = undefined as ((result: unknown) => void) | undefined;
+      PgCommand.deploy.onDidFinish.mockImplementation((cb) => {
+        deployCallback = cb;
+        return { dispose: vi.fn() };
+      });
+      PgGlobal.deployState = "ready";
+      PgConnection.cluster = "devnet";
+      PgExplorer.currentWorkspaceName = "w";
+      PgProgramInfo.getPkStr.mockReturnValue("Prog111");
+
+      const sub = PgDeployHistory.init();
+      requireFor("the deploy listener")(deployCallback)({
+        ok: {
+          signature: "sig1",
+          cost: 0,
+          upgraded: false,
+          path,
+          cluster: "devnet",
+        },
+      });
+
+      const [record] = PgDeployHistory.list("w");
+      expect(record.path).toBe(path);
+      sub.dispose();
+    }
+  );
+
   it("still reads a record written before cost and upgrade were kept", () => {
     const old = {
       id: "A-1",
@@ -280,6 +312,7 @@ describe("PgDeployHistory deploy result", () => {
     expect(record.programId).toBe("A");
     expect(record.cost).toBeUndefined();
     expect(record.upgraded).toBeUndefined();
+    expect(record.path).toBeUndefined();
   });
 
   it("reads a record stored on mainnet-beta as mainnet", () => {

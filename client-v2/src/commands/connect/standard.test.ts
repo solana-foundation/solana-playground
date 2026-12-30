@@ -31,8 +31,9 @@ vi.mock("../../utils", () => ({
   },
 }));
 
+import { PgDeployRun } from "@/entities/deploy-run";
+
 import { AccountsHeldError } from "../../utils/wallet/accounts-held";
-import { PgDeployRun } from "../deploy/run";
 import {
   connectTo,
   disconnectStandard,

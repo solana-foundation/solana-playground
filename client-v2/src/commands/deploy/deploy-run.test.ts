@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { DeployRunState } from "@/entities/deploy-run";
+import {
+  DeployCancelledError,
+  DeployFundingError,
+  PgDeployRun,
+} from "@/entities/deploy-run";
 import { initLogger, memoryProvider, resetLogger } from "@/shared/lib/logger";
 import { TEST_ENDPOINT } from "@/test-utils/endpoints.mjs";
 
@@ -15,8 +21,6 @@ import { getAirdropVia } from "../airdrop/via";
 import { deploy } from "./deploy";
 import { DEPLOY_NETWORK_UNREAD } from "./mainnet-block";
 import { RebuildNeededError } from "./rebuild-needed";
-import type { DeployRunState } from "./run";
-import { DeployCancelledError, DeployFundingError, PgDeployRun } from "./run";
 
 const WALLET = "Wa11et1111111111111111111111111111111111111";
 /** The RPC airdrops go to; hoisted, as the `../../utils` mock reads it */
@@ -234,10 +238,44 @@ describe("deploy run", () => {
       signature: "sig-deploy",
       cost: 1_000_000_000,
       upgraded: false,
+      path: "own_sol",
       cluster: "devnet",
     });
     expect(PgDeployRun.state.step).toBeNull();
   });
+
+  it.each([
+    { verb: "deploys", deployed: false, last: "deployProgram" },
+    { verb: "upgrades", deployed: true, last: "upgradeProgram" },
+  ] as const)(
+    "$verb the program it started with when another project opens during the write",
+    async ({ deployed, last }) => {
+      const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
+      const { pk, kp } = PgProgramInfo;
+      const otherPk = { toBase58: () => "0ther", equals: () => true };
+      Object.assign(PgProgramInfo, {
+        onChain: { deployed, upgradable: true, programDataLen: 1000 },
+      });
+      vi.mocked(BpfLoaderUpgradeable.loadBuffer).mockImplementationOnce(
+        async () => {
+          Object.assign(PgProgramInfo, {
+            pk: otherPk,
+            kp: { publicKey: otherPk },
+          });
+        }
+      );
+
+      try {
+        await handleDeploy();
+      } finally {
+        Object.assign(PgProgramInfo, { pk, kp });
+      }
+
+      const [target] =
+        vi.mocked(BpfLoaderUpgradeable[last]).mock.calls[0] ?? [];
+      expect(target).toBe(deployed ? pk : kp);
+    }
+  );
 
   it("reports a confirmed deploy with no cost when the balance after it cannot be read", async () => {
     balance
@@ -251,6 +289,7 @@ describe("deploy run", () => {
       signature: "sig-deploy",
       cost: undefined,
       upgraded: false,
+      path: "own_sol",
       cluster: "devnet",
     });
   });
@@ -328,38 +367,6 @@ describe("deploy run", () => {
       }
     }
   );
-
-  it("takes an extend as confirmed from the program data on its own network, not the one picked", async () => {
-    const { PgTx } = await import("../../utils");
-    const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
-    // The picked network's program info still says the program needs room
-    Object.assign(PgProgramInfo, {
-      onChain: { deployed: true, upgradable: true, programDataLen: 10 },
-    });
-    const { start, restore } = await switchNetworkOnFirstRead(10_000_000_000);
-    // On the run's own network the extend landed: the program data has room
-    const programDataPk = new Uint8Array(32).fill(7);
-    const program = { data: Buffer.concat([Buffer.alloc(4), programDataPk]) };
-    const extended = { data: Buffer.alloc(1000) };
-    const read = start.getAccountInfo;
-    Object.assign(start, {
-      getAccountInfo: async (key: { bytes?: Uint8Array }) =>
-        key?.bytes ? extended : program,
-    });
-    // The extend's confirmation reports an error, so the probe decides
-    vi.mocked(PgTx.confirm).mockResolvedValueOnce({ err: "timeout" } as never);
-
-    let result;
-    try {
-      result = await handleDeploy();
-    } finally {
-      restore();
-      Object.assign(start, { getAccountInfo: read });
-    }
-
-    expect(BpfLoaderUpgradeable.extendProgram).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({ signature: "sig-upgrade", upgraded: true });
-  });
 
   it("asks no faucet when the network changed since the run started", async () => {
     const { restore } = await switchNetworkOnFirstRead(0);
@@ -601,6 +608,41 @@ describe("deploy run", () => {
 
     expect(result).toMatchObject({ signature: "sig-upgrade", upgraded: true });
     expect(upgrades).toContain(true);
+  });
+
+  describe("a balance at the buffer's rent", () => {
+    // The stubbed rent is one lamport per byte, and `sbpf` makes 100 bytes
+    const RENT = 100;
+
+    it("is enough", async () => {
+      balance.mockResolvedValueOnce(RENT);
+
+      await expect(
+        PgDeployRun.runWith(answersWithoutAirdrop(true))(handleDeploy)
+      ).resolves.toMatchObject({ signature: "sig-deploy" });
+    });
+
+    it("is too little by one lamport", async () => {
+      balance.mockResolvedValueOnce(RENT - 1);
+
+      await expect(
+        PgDeployRun.runWith(answersWithoutAirdrop(true))(handleDeploy)
+      ).rejects.toMatchObject({
+        detail: { balance: RENT - 1, needed: RENT },
+      });
+    });
+  });
+
+  it("sends no extend on an upgrade to a binary that outgrew the program data", async () => {
+    const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
+    Object.assign(PgProgramInfo, {
+      onChain: { deployed: true, upgradable: true, programDataLen: 10 },
+    });
+
+    const result = await handleDeploy();
+
+    expect(result).toMatchObject({ signature: "sig-upgrade", upgraded: true });
+    expect(BpfLoaderUpgradeable.extendProgram).not.toHaveBeenCalled();
   });
 
   it.each([

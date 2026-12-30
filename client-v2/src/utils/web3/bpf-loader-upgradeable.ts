@@ -3,6 +3,13 @@
 import * as BufferLayout from "@solana/buffer-layout";
 
 import {
+  BPF_LOADER_UPGRADEABLE_ID,
+  BUFFER_METADATA_LEN,
+  PROGRAM_ACCOUNT_LEN,
+  PROGRAM_DATA_METADATA_LEN,
+} from "@/entities/bpf-loader";
+
+import {
   PublicKey,
   SystemProgram,
   SYSVAR_CLOCK_PUBKEY,
@@ -112,18 +119,16 @@ type ExtendProgramParams = {
 /** Factory class for txs to interact with the BpfLoaderUpgradeable program */
 export class BpfLoaderUpgradeableProgram {
   /** Public key that identifies the BpfLoaderUpgradeable program */
-  static programId = new PublicKey(
-    "BPFLoaderUpgradeab1e11111111111111111111111"
-  );
+  static programId = BPF_LOADER_UPGRADEABLE_ID;
 
   /** Buffer account size without data */
-  static BUFFER_METADATA_SIZE = 37; // `Option<Pubkey>`
+  static BUFFER_METADATA_SIZE = BUFFER_METADATA_LEN; // `Option<Pubkey>`
 
   /** Program account size */
-  static PROGRAM_ACCOUNT_SIZE = 36; // `Pubkey`
+  static PROGRAM_ACCOUNT_SIZE = PROGRAM_ACCOUNT_LEN; // `Pubkey`
 
   /** Program data account size */
-  static PROGRAM_DATA_METADATA_SIZE = 45; // `u64 + Option<Pubkey>`
+  static PROGRAM_DATA_METADATA_SIZE = PROGRAM_DATA_METADATA_LEN; // `u64 + Option<Pubkey>`
 
   /**
    * Minimum number of bytes for an `extendProgram` instruction.

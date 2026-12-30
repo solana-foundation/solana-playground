@@ -32,10 +32,15 @@ const mocks = vi.hoisted(() => ({
   deployState: "ready",
   execute: vi.fn(),
   wallet: undefined as undefined | { isPg?: boolean },
+  /** What the path of no pick answers: a path, or a refusal */
+  defaultPath: { path: "kora" } as { path: "kora" | "own_sol" } | Error,
 }));
 
+// The legacy barrel reads webpack's globals and imports wasm packages a plain test lacks
 vi.mock("../../../../utils", () => ({
-  PgBlockExplorer: {},
+  PgBlockExplorer: {
+    current: { getAddressUrl: (id: string) => `https://explorer.test/${id}` },
+  },
   PgCommand: { deploy: { execute: mocks.execute } },
   PgConnection: {
     get cluster() {
@@ -48,22 +53,35 @@ vi.mock("../../../../utils", () => ({
       return mocks.deployState;
     },
   },
-  PgProgramInfo: {},
+  PgProgramInfo: { getPkStr: () => "ProgramId" },
   PgWallet: {
     get current() {
       return mocks.wallet;
     },
   },
 }));
-vi.mock("../../../../commands/deploy/estimate", () => ({
-  estimateDeployCostWithin: async () => 1_420_000_000,
-}));
-vi.mock("./build-output", () => ({
-  PgBuildOutput: {},
-  stripKnownNoise: (s: string) => s,
-}));
-
+import * as deployPath from "../../../../commands/deploy/deploy-path";
+import * as estimate from "../../../../commands/deploy/estimate";
 import { realBridge } from "./playground-bridge";
+
+beforeEach(() => {
+  vi.spyOn(deployPath, "resolveDefaultDeployPath").mockImplementation(
+    async () => {
+      if (mocks.defaultPath instanceof Error) throw mocks.defaultPath;
+      return {
+        path: mocks.defaultPath.path,
+        state: { kind: "absent" },
+      };
+    }
+  );
+  vi.spyOn(estimate, "estimateDeployCostWithin").mockResolvedValue(
+    1_420_000_000
+  );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("realBridge", () => {
   /** What the explorer holds, which autosave updates about 500 ms after typing */
@@ -157,6 +175,7 @@ describe("realBridge.quoteDeploy", () => {
   beforeEach(() => {
     mocks.cluster = "devnet";
     mocks.wallet = undefined;
+    mocks.defaultPath = { path: "own_sol" };
   });
 
   it.each([
@@ -182,7 +201,18 @@ describe("realBridge.quoteDeploy", () => {
       network,
       cost: 1_420_000_000,
       playground: true,
+      path: "own_sol",
     });
+  });
+
+  it("says the deploy takes the Kora path when the shared resolution does", async () => {
+    mocks.defaultPath = { path: "kora" };
+    expect((await realBridge.quoteDeploy()).path).toBe("kora");
+  });
+
+  it("quotes nothing for a path that cannot be told", async () => {
+    mocks.defaultPath = new Error("refused");
+    await expect(realBridge.quoteDeploy()).rejects.toThrow("refused");
   });
 });
 
@@ -192,16 +222,31 @@ describe("realBridge.deploy", () => {
     mocks.execute.mockReset();
   });
 
+  it("runs the deploy command on the quoted path, though the default moved since", async () => {
+    mocks.defaultPath = { path: "own_sol" };
+    mocks.execute.mockResolvedValue({ signature: "sig" });
+
+    expect(await realBridge.deploy("kora")).toEqual({
+      programId: "ProgramId",
+      explorerUrl: "https://explorer.test/ProgramId",
+    });
+    expect(mocks.execute).toHaveBeenCalledWith("--kora");
+  });
+
   it("refuses while another deploy runs, without pausing it", async () => {
     mocks.deployState = "loading";
 
-    await expect(realBridge.deploy()).rejects.toThrow("nothing was deployed");
+    await expect(realBridge.deploy("kora")).rejects.toThrow(
+      "nothing was deployed"
+    );
     expect(mocks.execute).not.toHaveBeenCalled();
   });
 
   it("calls a run that deployed nothing a failure", async () => {
     mocks.execute.mockResolvedValue(undefined);
 
-    await expect(realBridge.deploy()).rejects.toThrow("nothing was deployed");
+    await expect(realBridge.deploy("kora")).rejects.toThrow(
+      "nothing was deployed"
+    );
   });
 });

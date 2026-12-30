@@ -10,15 +10,19 @@ import { icon } from "@solana/ui/icon";
 import { Link } from "@solana/ui/link";
 import type { ReactNode } from "react";
 
-import type { DeployRunState } from "@/commands/deploy/run";
 import { UNKNOWN_NETWORK } from "@/constants";
+import type { DeployPath, DeployRunState } from "@/entities/deploy-run";
 import type { GuideFrom } from "@/features/cli-deploy";
+import type { DeployPathReading } from "@/features/deploy";
 import {
   BaseBackupLine,
   BaseDeployProgress,
   BaseNotEnoughSol,
+  BasePayerChange,
   BaseStaleBuildDialog,
+  CLOSES_RULE,
   formatSol,
+  getShownPath,
   networkInSentence,
   networkName,
   shortKey,
@@ -151,11 +155,31 @@ export interface BaseDeployProps {
   programKeypair: ReactNode;
   /** Opens the CLI deploy guide; `from` is the control pressed */
   onOpenCliGuide: (from: GuideFrom) => void;
+  /**
+   * The path of the next deploy while the Kora path is offered (flag on,
+   * devnet); `undefined` elsewhere, where the who-pays line has no "Change".
+   * While it is read the button is held, so no deploy runs on a payer the
+   * line did not name.
+   */
+  deployPath?: DeployPathReading;
+  /** What own SOL costs, as shown ("0.9"); `undefined` while unknown */
+  ownCost?: string;
+  /** "Change" picked a path; nothing deploys */
+  onPickPath?: (path: DeployPath, redeploy: boolean) => void;
+  /** "Change" opened, so the connected stage can read the cost it quotes */
+  onOpenPathMenu?: () => void;
+  /** The Kora program's closing date as shown ("11 Dec"); `undefined` while unread */
+  closesOn?: string;
+  /** From 2 days before it closes: the warning callout's date */
+  closingWarning?: string;
 }
 
 /** Why the Deploy button is off, for its tooltip; undefined when it is on */
-const deployBlockedReason = (p: BaseDeployProps) =>
-  p.view.kind === "running" ? "A deploy is already running" : p.networkHold;
+const deployBlockedReason = (p: BaseDeployProps) => {
+  if (p.view.kind === "running") return "A deploy is already running";
+  if (p.networkHold) return p.networkHold;
+  return p.deployPath === "reading" ? "Checking who pays" : undefined;
+};
 
 /**
  * A failed deploy of a built program: the stage maps no failure to a named
@@ -187,6 +211,9 @@ const deployNetwork = (p: BaseDeployProps) =>
  * silent there, and so it does while the cluster is unknown.
  */
 const payerLine = (p: BaseDeployProps) => {
+  if (p.deployPath === "reading") return "Checking who pays...";
+  if (p.deployPath === "unknown") return "Who pays is checked when you deploy";
+  if (p.deployPath?.path === "kora") return "Free, paid by Kora";
   const payer = p.payer;
   if (!payer) {
     return p.cluster === "devnet"
@@ -209,10 +236,14 @@ const payerLine = (p: BaseDeployProps) => {
  * What a deploy from a connected wallet asks of it (`commands/deploy`), on its
  * own line under the payer, so the payer stays one line to scan
  */
-const PayerNote = ({ payer }: { payer: DeployPayer | undefined }) =>
-  payer && !payer.playground && payer.name ? (
+const PayerNote = ({ p }: { p: BaseDeployProps }) =>
+  p.payer &&
+  !p.payer.playground &&
+  p.payer.name &&
+  (p.deployPath === undefined ||
+    getShownPath(p.deployPath)?.path === "own_sol") ? (
     <span className="block text-subtle">
-      {payer.name} asks twice: to send SOL for the deploy, then to deploy.
+      {p.payer.name} asks twice: to send SOL for the deploy, then to deploy.
     </span>
   ) : // eslint-disable-next-line unicorn/no-null -- a component that draws nothing returns `null`
   null;
@@ -368,7 +399,8 @@ const DeployResult = ({
         />
       </div>
       <dl className="grid grid-cols-[7rem_1fr] gap-x-md gap-y-2xs type-body-xs">
-        {latest.cost !== undefined && (
+        {latest.path === "kora" && <Fact name="Cost">Free, paid by Kora</Fact>}
+        {latest.path !== "kora" && latest.cost !== undefined && (
           <Fact name="Cost">{formatSol(latest.cost)} SOL</Fact>
         )}
         {upgradable !== undefined && (
@@ -382,6 +414,11 @@ const DeployResult = ({
         )}
         <Fact name="When">{new Date(latest.at).toLocaleString()}</Fact>
       </dl>
+      {latest.path === "kora" && (
+        <p className="m-0 type-body-xs text-subtle">
+          {p.closesOn ? `${CLOSES_RULE} · ${p.closesOn}` : CLOSES_RULE}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2xs">
         <Button size="sm" variant="tertiary" onClick={p.onInteract}>
           Interact
@@ -548,7 +585,13 @@ const BeforeDeploySummary = ({
         className="m-0 border-t border-separator px-lg py-sm type-body-xs text-subtle"
       >
         {payerLine(p)}
-        <PayerNote payer={p.payer} />
+        <BasePayerChange
+          view={getShownPath(p.deployPath)}
+          ownCost={p.ownCost}
+          onPick={p.onPickPath}
+          onOpen={() => p.onOpenPathMenu?.()}
+        />
+        <PayerNote p={p} />
       </p>
     )}
     {/* The last row: the program id, which unfolds into its keypair */}
@@ -662,7 +705,13 @@ const BaseDeploy = (p: BaseDeployProps) => {
         {latest && p.built && !running && !isBlocked && (
           <p aria-label="Who pays" className="type-body-xs text-subtle">
             {payerLine(p)}
-            <PayerNote payer={p.payer} />
+            <BasePayerChange
+              view={getShownPath(p.deployPath)}
+              ownCost={p.ownCost}
+              onPick={p.onPickPath}
+              onOpen={() => p.onOpenPathMenu?.()}
+            />
+            <PayerNote p={p} />
           </p>
         )}
 
@@ -692,6 +741,18 @@ const BaseDeploy = (p: BaseDeployProps) => {
               <Button size="sm" variant="tertiary" onClick={p.onGoToBuild}>
                 Go to Build
               </Button>
+            </Alert.Description>
+          </Alert.Root>
+        )}
+        {p.closingWarning && (
+          <Alert.Root
+            tone="warning"
+            data-slot="callout"
+            role="alert"
+            className="w-full text-start"
+          >
+            <Alert.Description className="type-body-sm">
+              {`This program closes on ${p.closingWarning}. After that, deploying gets a new program id. Send it a transaction to keep it.`}
             </Alert.Description>
           </Alert.Root>
         )}

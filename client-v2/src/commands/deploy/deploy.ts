@@ -1,3 +1,19 @@
+import type {
+  DeployPath,
+  DeployResult,
+  FundingFailure,
+} from "@/entities/deploy-run";
+import {
+  DeployCancelledError,
+  DeployFundingError,
+  PgDeployRun,
+} from "@/entities/deploy-run";
+import type { StoppedBuffer } from "@/entities/deploy-stop";
+import {
+  bufferLeftLine,
+  closeBuffersCommandFor,
+  deployStoppedLine,
+} from "@/entities/deploy-stop";
 import { faucetClosedLineFor, isFaucetClosed } from "@/shared/lib/faucet";
 import { createLogger, toError } from "@/shared/lib/logger";
 import { networkHold } from "@/widgets/status";
@@ -11,7 +27,6 @@ import {
   PgExplorer,
   PgGlobal,
   PgProgramInfo,
-  PgServer,
   PgTerminal,
   PgTx,
   PgView,
@@ -29,27 +44,13 @@ import { withAirdropVia } from "../airdrop/via";
 import { isBuildRefused } from "../build/refused-build";
 import { checkWallet } from "../checks";
 import { createCmd } from "../create";
-import { additionalProgramLen } from "./additional-len";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
-import {
-  isNotBuiltError,
-  isProgramElf,
-  refusedSbpfVersionFor,
-} from "./check-binary";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
+import { fetchDeployableBytesFor } from "./deployable-bytes";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
-import { RebuildNeededError } from "./rebuild-needed";
 import { refusedWriteLine } from "./refused-write";
-import type { DeployResult, FundingFailure } from "./run";
-import { DeployCancelledError, DeployFundingError, PgDeployRun } from "./run";
-import type { StoppedBuffer } from "./stopped";
-import {
-  bufferLeftLine,
-  closeBuffersCommandFor,
-  deployStoppedLine,
-} from "./stopped";
 
 const log = createLogger("commands:deploy");
 
@@ -84,12 +85,79 @@ const reclaimRejectedLineFor = (readBufferUrl: string | undefined) =>
     readBufferUrl
   )}\` to close unused buffer accounts and reclaim SOL.`;
 
+/**
+ * Where the one deploy stands: none, in its last checks, checked and about to
+ * start, or running, with the path it takes once that is known. A second
+ * `deploy` reads it, so it never changes who pays for the first.
+ */
+type DeployTurn =
+  | { kind: "none" }
+  | { kind: "checking" }
+  | { kind: "checked" | "running"; path: DeployPath };
+
+let turn: DeployTurn = { kind: "none" };
+
+const DEPLOY_STARTING_SENTENCE =
+  "Another deploy is starting; nothing was deployed.";
+
+const KORA_NO_PAUSE_LINE =
+  "A Kora deploy can't be paused, so it goes on. Press Stop to end it.";
+
+/**
+ * Take the deploy's path, then check the program for it: a Kora program's
+ * authority is the paymaster, not the wallet. A fresh start only, one at a
+ * time; the same command pauses and resumes a run under way.
+ */
+async function checkPathAndProgram(tokens: readonly string[] | undefined) {
+  if (PgGlobal.deployState !== "ready") return;
+  if (turn.kind === "checking") {
+    throw new TerminalLineError(DEPLOY_STARTING_SENTENCE);
+  }
+  turn = { kind: "checking" };
+  try {
+    const path = await fetchDeployPath(tokens);
+    await checkProgramFor(path);
+    turn = { kind: "checked", path };
+  } catch (e) {
+    turn = { kind: "none" };
+    throw e;
+  }
+}
+
+const fetchDeployPath = async (tokens: readonly string[] | undefined) => {
+  // Loaded here, by every fresh start: the slice's whole entry comes with it,
+  // and a page that never deploys should not load it
+  const { getFlaggedPath, resolveDeployPath } = await import("./deploy-path");
+  const { path } = await resolveDeployPath(getFlaggedPath(tokens));
+  return path;
+};
+
+/** Pause the run under way. A Kora run has no pause: its transactions expire while it waits */
+const pauseRun = () => {
+  if (turn.kind === "running" && turn.path === "kora") {
+    PgTerminal.println(PgTerminal.info(KORA_NO_PAUSE_LINE));
+    return;
+  }
+  PgGlobal.update({ deployState: "paused" });
+};
+
 export const deploy = createCmd({
   name: "deploy",
   description: "Deploy your program",
   needsConnection: true,
+  // Plain objects, not `createOptions`: no short form is wanted
+  options: [
+    {
+      name: "kora",
+      description: "Deploy free through the Kora paymaster (devnet)",
+    },
+    {
+      name: "own-sol",
+      description: "Deploy with your own SOL, not through Kora",
+    },
+  ],
   // Mainnet first: refused before the wallet question and before any send
-  preChecks: [checkNotMainnet, checkNetwork, checkWallet, checkProgram],
+  preChecks: [checkNotMainnet, checkNetwork, checkWallet, checkPathAndProgram],
   stoppable: true,
   handle: async ({ signal, lockStop }): Promise<DeployResult | undefined> => {
     switch (PgGlobal.deployState) {
@@ -97,7 +165,7 @@ export const deploy = createCmd({
         PgGlobal.update({ deployState: "loading" });
         break;
       case "loading":
-        PgGlobal.update({ deployState: "paused" });
+        pauseRun();
         return;
       case "paused":
         PgGlobal.update({ deployState: "loading" });
@@ -105,6 +173,9 @@ export const deploy = createCmd({
       case "cancelled":
         throw new Error("Deployment has been cancelled.");
     }
+
+    const path = turn.kind === "checked" ? turn.path : "own_sol";
+    turn = { kind: "running", path };
 
     PgView.setMainSecondaryProgress(0.1);
     PgTerminal.println(
@@ -119,7 +190,12 @@ export const deploy = createCmd({
     const releaseAccount = PgWallet.holdSwitch();
     try {
       const startTime = performance.now();
-      const result = await processDeploy(lockStop, signal);
+      const result =
+        path === "kora"
+          ? await (
+              await import("./deploy-kora")
+            ).processKoraDeploy(lockStop, signal)
+          : await processDeploy(lockStop, signal);
       const timePassed = (performance.now() - startTime) / 1000;
       PgTerminal.println(
         `${PgTerminal.success(
@@ -128,6 +204,7 @@ export const deploy = createCmd({
       );
       return result;
     } finally {
+      turn = { kind: "none" };
       releaseAccount();
       PgView.setMainSecondaryProgress(0);
       PgDeployRun.reset();
@@ -170,8 +247,8 @@ function checkNetwork() {
     throw new NetworkRefusedError(`${hold}. Deploy waits for the network.`);
 }
 
-/** Check whether the state is valid for deployment. */
-async function checkProgram() {
+/** Check whether the state is valid for a deployment on `path`. */
+async function checkProgramFor(path: DeployPath) {
   if (!PgProgramInfo.uuid && !PgProgramInfo.importedProgram?.bytes.length) {
     PgTerminal.println(PgTerminal.warning("Warning: Program is not built."), {
       noColor: true,
@@ -233,14 +310,30 @@ async function checkProgram() {
     );
   }
 
-  if (!PgProgramInfo.onChain.deployed) {
+  // The Kora deploy checks the keypair of a first deploy and the registry's
+  // owner of an upgrade itself; the authority is the paymaster
+  if (path === "kora") return;
+
+  checkOwnSolProgram({
+    pk: PgProgramInfo.pk,
+    onChain: PgProgramInfo.onChain,
+  });
+}
+
+/** Check that the wallet can deploy or upgrade the program with own SOL */
+function checkOwnSolProgram(program: {
+  pk: NonNullable<typeof PgProgramInfo.pk>;
+  onChain: NonNullable<typeof PgProgramInfo.onChain>;
+}) {
+  const { pk, onChain } = program;
+  if (!onChain.deployed) {
     if (!PgProgramInfo.kp) {
       throw new Error(
         "Initial deployment needs a keypair but you've only provided a public key."
       );
     }
 
-    if (!PgProgramInfo.kp.publicKey.equals(PgProgramInfo.pk)) {
+    if (!PgProgramInfo.kp.publicKey.equals(pk)) {
       throw new Error(
         `Entered program ID doesn't match the program ID derived from program's keypair.
 You can fix this in 3 different ways:
@@ -252,70 +345,33 @@ You can fix this in 3 different ways:
     }
   }
 
-  if (!PgProgramInfo.onChain.upgradable) {
+  if (!onChain.upgradable) {
     throw new Error("The program is not upgradable.");
   }
 
-  const authority = PgProgramInfo.onChain.authority;
+  const authority = onChain.authority;
   if (!authority) return;
   const address = PgWallet.current!.publicKey;
   if (!authority.equals(address)) {
     throw new Error(`You don't have the authority to upgrade this program.
-Program ID: ${PgProgramInfo.pk}
+Program ID: ${pk}
 Program authority: ${authority}
 Your address: ${address}`);
   }
 }
 
-/**
- * The binary to deploy, stopped before anything is sent when the build
- * server no longer holds the build, the bytes are no program, or the
- * connection's cluster refuses its sBPF version (SIMD-0500). The terminal
- * deploy (which the Flow Deploy stage runs) and a tutorial's deploy card both
- * read the binary they send here.
- *
- * @param source an imported binary, else the build server's build of `uuid`
- * @throws RebuildNeededError when a new build may fix it; any other throw is
- * final
- */
-export const fetchDeployableBytesFor = async (
-  connection: Pick<typeof PgConnection.current, "getAccountInfo">,
-  source: { imported: Uint8Array } | { uuid: string }
-) => {
-  const imported = "imported" in source;
-  const fetchBuilt = (built: string) =>
-    PgServer.deploy(built).catch((e: unknown) => {
-      if (!isNotBuiltError(e)) throw e;
-      throw new RebuildNeededError(
-        "The build server no longer holds this program's build. Build it again, then deploy."
-      );
-    });
-  const bytes = imported ? source.imported : await fetchBuilt(source.uuid);
-  if (!isProgramElf(bytes)) {
-    if (imported) {
-      throw new TerminalLineError(
-        "The imported file is not a program binary. Import the `.so` that `cargo build-sbf` writes, then deploy."
-      );
-    }
-    log.error("the build server answered with no program binary", {
-      report: true,
-      context: { uuid: source.uuid, length: bytes.length },
-    });
-    throw new Error(
-      "The build server answered with something that is not a program binary. Build again, then deploy; if it repeats, check the build server in Settings."
-    );
-  }
-  const refusedVersion = await refusedSbpfVersionFor(connection)(bytes);
-  if (refusedVersion === undefined) return bytes;
-  const refusal = `sBPF v${refusedVersion}, which this network no longer deploys`;
-  if (imported) {
-    throw new TerminalLineError(
-      `The imported program is ${refusal}. Build it with \`cargo build-sbf --arch v3\` and import it again.`
-    );
-  }
-  throw new RebuildNeededError(
-    `This build is ${refusal}. Build it again, then deploy.`
-  );
+/** What an upgrade's final transaction needs of the current program: its id */
+const getUpgradeTarget = () => {
+  const { pk } = PgProgramInfo;
+  if (!pk) throw new Error("The program ID was not found");
+  return { programExists: true as const, pk };
+};
+
+/** What a first deploy's final transaction needs of the current program: its keypair */
+const getFirstDeployTarget = () => {
+  const { kp } = PgProgramInfo;
+  if (!kp) throw new Error("The program keypair was not found");
+  return { programExists: false as const, kp };
 };
 
 /**
@@ -336,10 +392,12 @@ const processDeploy = async (
   // change from here on must not split it across two networks, so the binary
   // is checked on this connection too.
   // Taken together, before any network read: a network change during one
-  // refreshes the program info for the other network.
+  // refreshes the program info for the other network, and a project opened
+  // meanwhile replaces it, which must not give this binary another program's id.
   const connection = PgConnection.current;
   const onChain = PgProgramInfo.onChain;
   if (!onChain) throw new Error("Failed to get on-chain program info");
+  const target = onChain.deployed ? getUpgradeTarget() : getFirstDeployTarget();
   const imported = PgProgramInfo.importedProgram?.bytes;
   const programBytes = await fetchDeployableBytesFor(
     connection,
@@ -355,8 +413,7 @@ const processDeploy = async (
     ? [wallet, null]
     : [PgWallet.create(PgWallet.accounts[0]), wallet];
 
-  const programExists = onChain.deployed;
-  const additionalLen = additionalLenFor(onChain)(programLen);
+  const { programExists } = target;
   // Again on the run's own connection, before any send: the network can move
   // to mainnet while the pre-checks' wallet question waits (HOO-2728). Read
   // from its endpoint, so the record files under the network it went to.
@@ -367,6 +424,8 @@ const processDeploy = async (
     bufferConnection === connection ? undefined : bufferConnection.rpcEndpoint;
   const sendAndConfirmTxWithRetries =
     sendAndConfirmTxWithRetriesFor(connection);
+  // No extend comes first: `Upgrade` resizes the program data from the
+  // buffer's rent (SIMD-0433), so the buffer's rent covers a larger binary
   const [userBalance, bufferBalance] = await Promise.all([
     connection.getBalance(wallet.publicKey),
     connection.getMinimumBalanceForRentExemption(
@@ -377,14 +436,8 @@ const processDeploy = async (
   // Nothing is sent yet; a stop here leaves nothing behind
   throwIfStopped(signal, deployStoppedLine({ state: "none" }));
 
-  // Get the balance required to deploy/upgrade (without fees)
   PgDeployRun.update({ upgrade: programExists });
-  const requiredBalanceWithoutFees =
-    additionalLen > 0
-      ? bufferBalance +
-        (await connection.getMinimumBalanceForRentExemption(additionalLen))
-      : bufferBalance;
-  if (userBalance < requiredBalanceWithoutFees) {
+  if (userBalance < bufferBalance) {
     throwIfNetworkChanged(connection);
     const formatBalance = (lamports: number) => {
       return PgWeb3.lamportsToSol(lamports).toFixed(2);
@@ -392,9 +445,9 @@ const processDeploy = async (
 
     const msg = `${
       programExists ? "Upgrading" : "Initial deployment"
-    } requires ${formatBalance(
-      requiredBalanceWithoutFees
-    )} SOL but you have ${formatBalance(userBalance)} SOL.\n${
+    } requires ${formatBalance(bufferBalance)} SOL but you have ${formatBalance(
+      userBalance
+    )} SOL.\n${
       programExists
         ? "This is only a temporary cost; most of the funds will be returned when the upgrade completes."
         : "This is the cost to store the program on-chain. You can reclaim the funds by closing the program later."
@@ -405,7 +458,7 @@ const processDeploy = async (
       new DeployFundingError({
         reason,
         balance: userBalance,
-        needed: requiredBalanceWithoutFees,
+        needed: bufferBalance,
         address: wallet.publicKey.toBase58(),
         cause,
       });
@@ -467,7 +520,7 @@ const processDeploy = async (
     // Request only what the deployment is missing, not the cluster's
     // full faucet default (100 SOL on localnet)
     const amount = airdropTopUp(
-      PgWeb3.lamportsToSol(requiredBalanceWithoutFees - userBalance),
+      PgWeb3.lamportsToSol(bufferBalance - userBalance),
       airdropAmount
     );
     // The questions above may have waited for an answer
@@ -518,7 +571,7 @@ const processDeploy = async (
 
   // What a standard wallet sends the Playground wallet; extra 0.1 SOL for fees
   // (doesn't have to get used)
-  const funding = requiredBalanceWithoutFees + PgWeb3.solToLamports(0.1);
+  const funding = bufferBalance + PgWeb3.solToLamports(0.1);
 
   // What the Playground wallet holds before a standard wallet sends it SOL:
   // anything over it at the end goes back (`returnLeftover`)
@@ -557,32 +610,6 @@ const processDeploy = async (
         // eslint-disable-next-line unicorn/no-null -- no approval is asked any more
         PgDeployRun.update({ approval: null });
       }
-    }
-
-    // Extend the program data account if needed.
-    //
-    // NOTE: This ideally would happen just before the upgrade, but doing so
-    // results in `Program was deployed in this block already` error.
-    if (additionalLen > 0) {
-      throwIfStopped(signal, deployStoppedLine({ state: "none" }));
-      const programPk = PgProgramInfo.pk;
-      if (!programPk) throw new Error("The program ID was not found");
-      await sendAndConfirmTxWithRetries(
-        async () => {
-          return await BpfLoaderUpgradeable.extendProgram(
-            programPk,
-            additionalLen,
-            { wallet: pgWallet, connection }
-          );
-        },
-        // Read on the run's network: the program info follows the one picked
-        async () =>
-          additionalProgramLen({
-            programLen,
-            deployed: true,
-            onChainLen: await fetchProgramDataLenOn(connection)(programPk),
-          }) <= 0
-      );
     }
 
     // Funding is done; a stop here leaves no buffer
@@ -947,7 +974,9 @@ const processDeploy = async (
           null,
     });
     try {
-      signature = await (programExists ? upgrade() : deployNew());
+      signature = await (target.programExists
+        ? upgrade(target.pk)
+        : deployNew(target.kp));
     } finally {
       // eslint-disable-next-line unicorn/no-null -- no approval is asked any more
       PgDeployRun.update({ approval: null });
@@ -985,14 +1014,15 @@ const processDeploy = async (
     signature: signature ?? undefined,
     cost,
     upgraded: programExists,
+    path: "own_sol",
     cluster,
   };
 
-  function deployNew() {
+  function deployNew(programKp: PgWeb3.Keypair) {
     return sendAndConfirmTxWithRetries(
       async () => {
         return await BpfLoaderUpgradeable.deployProgram(
-          PgProgramInfo.kp!,
+          programKp,
           bufferKp.publicKey,
           programLen,
           { wallet, connection }
@@ -1007,11 +1037,9 @@ const processDeploy = async (
     );
   }
 
-  function upgrade() {
+  function upgrade(programPk: PgWeb3.PublicKey) {
     return sendAndConfirmTxWithRetries(
       async () => {
-        const programPk = PgProgramInfo.pk;
-        if (!programPk) throw new Error("The program ID was not found");
         return await BpfLoaderUpgradeable.upgradeProgram(
           programPk,
           bufferKp.publicKey,
@@ -1027,29 +1055,6 @@ const processDeploy = async (
     );
   }
 };
-
-/**
- * The length of a program's data account on `connection`, or `undefined` when
- * the program or its data account is not there
- */
-const fetchProgramDataLenOn =
-  (connection: PgWeb3.Connection) => async (programPk: PgWeb3.PublicKey) => {
-    const program = await connection.getAccountInfo(programPk);
-    if (!program) return undefined;
-    // An upgradeable program's account holds its data account's address
-    const programDataPk = new PgWeb3.PublicKey(program.data.slice(4));
-    return (await connection.getAccountInfo(programDataPk))?.data.length;
-  };
-
-/** {@link additionalProgramLen} for the program as `onChain` read it */
-const additionalLenFor =
-  (onChain: NonNullable<typeof PgProgramInfo.onChain>) =>
-  (programLen: number) =>
-    additionalProgramLen({
-      programLen,
-      deployed: onChain.deployed,
-      onChainLen: onChain.programDataLen,
-    });
 
 /**
  * Load buffer with the ability to pause, resume and cancel on demand, and to

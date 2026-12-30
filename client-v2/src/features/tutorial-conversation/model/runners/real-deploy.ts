@@ -1,16 +1,14 @@
 /* eslint-disable max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
+import { unclosedBufferLineFor } from "@/entities/deploy-stop";
 import { DEVNET_FAUCET_SOL } from "@/shared/lib/faucet";
 import { createLogger } from "@/shared/lib/logger";
 
 import { additionalProgramLen } from "../../../../commands/deploy/additional-len";
 import { BpfLoaderUpgradeable } from "../../../../commands/deploy/bpf-loader-upgradeable";
-import {
-  fetchDeployableBytesFor,
-  sendAndConfirmTxWithRetriesFor,
-} from "../../../../commands/deploy/deploy";
+import { sendAndConfirmTxWithRetriesFor } from "../../../../commands/deploy/deploy";
+import { fetchDeployableBytesFor } from "../../../../commands/deploy/deployable-bytes";
 import { RebuildNeededError } from "../../../../commands/deploy/rebuild-needed";
 import { refusedWriteLine } from "../../../../commands/deploy/refused-write";
-import { unclosedBufferLineFor } from "../../../../commands/deploy/stopped";
 import type { Wallet } from "../../../../utils";
 import {
   PgCommand,

@@ -22,6 +22,14 @@ import type { DefaultBackend } from "../model/default-backend";
 import { useTurn } from "../model/use-turn";
 import { AssistantComposer } from "./AssistantComposer";
 
+// `utils/settings.ts` reads this boot-time global as the `utils` barrel loads,
+// which `@/features/deploy` reaches through its connected stage modules
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
+
 // The probe is the deployment's; a test says what it answered
 let backend: DefaultBackend;
 vi.mock("../model/default-backend", async (importOriginal) => {

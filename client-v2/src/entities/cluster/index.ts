@@ -21,6 +21,8 @@ export {
   Endpoint,
   findClusterWith,
   isCluster,
+  isDevnet,
+  DEVNET,
   isTestnet,
   offeredOf,
 } from "./model/clusters";

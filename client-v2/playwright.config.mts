@@ -349,6 +349,11 @@ export default defineConfig({
         process.env.REACT_APP_WALLET_KEY_ORIGIN ?? "",
       REACT_APP_WALLET_APP_ORIGIN:
         process.env.REACT_APP_WALLET_APP_ORIGIN ?? "",
+      // `.env.development` turns Kora deploys on for `yarn dev`; the deploy
+      // specs were written for the own-SOL path and must never reach the
+      // live deployer, so a server started here keeps them off unless the
+      // shell turns them on
+      REACT_APP_KORA_DEPLOY: process.env.REACT_APP_KORA_DEPLOY ?? "false",
       // A made-up GA4 id, so the consent banner and the gtag path exist in
       // the bundle; the choice stored above keeps every other spec off Google
       REACT_APP_GA_MEASUREMENT_ID: TEST_MEASUREMENT_ID,

@@ -10,7 +10,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MAINNET_DEPLOY_BLOCKED_LINE } from "@/commands/deploy/mainnet-block";
-import type { DeployRunState } from "@/commands/deploy/run";
+import type { DeployRunState } from "@/entities/deploy-run";
 import { shortKey } from "@/features/deploy";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 import { requireFor } from "@/test-utils/require-for";
@@ -21,6 +21,14 @@ import type { BaseDeployProps, DeployDetails } from "./BaseDeploy";
 import BaseDeploy from "./BaseDeploy";
 import type { DeployView } from "./deploy-view";
 import { IDLE_VIEW } from "./deploy-view";
+
+// `utils/settings.ts` reads this boot-time global as the `utils` barrel loads,
+// which `@/features/deploy` reaches through its connected stage modules
+vi.hoisted(() => {
+  vi.stubGlobal("GLOBAL_SETTINGS", { default: {} });
+});
+// The wasm packages are built separately and absent from a plain checkout
+vi.mock("@/utils/package", () => ({ PgPackage: {} }));
 
 const GUIDE = "Build the IDL locally";
 
