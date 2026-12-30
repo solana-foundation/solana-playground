@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a bug with Solana Playground
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Never paste a private key, a keypair file, or a seed phrase. Report a security problem through [Report a Vulnerability](https://github.com/solana-foundation/solana-playground/security/advisories/new) instead."
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug, what you expected, and the steps to reproduce it.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Editor
+        - Build and deploy
+        - Wallet
+        - Tutorials
+        - AI assistant
+        - Account and sync
+        - Other
+    validations:
+      required: false
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: "e.g. Firefox 140 on macOS"
+    validations:
+      required: false
+
+  - type: input
+    id: framework
+    attributes:
+      label: Program framework
+      placeholder: "e.g. Anchor, Native, or N/A"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: solana-cluster
+    attributes:
+      label: Solana cluster
+      options:
+        - devnet
+        - testnet
+        - mainnet
+        - localnet
+        - custom
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant errors
+      description: Output from the Playground terminal or the browser console.
+      render: shell
+    validations:
+      required: false
