@@ -181,7 +181,7 @@ describe("e2e/fakes/chain-litesvm", () => {
     const spaceOf = async (at: string) =>
       (await call("getAccountInfo", [at])).result.value.space as number;
 
-    const sendSignedBy =
+    const sendFor =
       (...signers: Keypair[]) =>
       async (...instructions: TransactionInstruction[]) => {
         const tx = new Transaction({
@@ -206,7 +206,7 @@ describe("e2e/fakes/chain-litesvm", () => {
         const space = BpfLoaderUpgradeableProgram.getBufferAccountSize(
           binary.length
         );
-        await sendSignedBy(payer, buffer)(
+        await sendFor(payer, buffer)(
           SystemProgram.createAccount({
             fromPubkey: payer.publicKey,
             newAccountPubkey: buffer.publicKey,
@@ -222,7 +222,7 @@ describe("e2e/fakes/chain-litesvm", () => {
           })
         );
         for (let offset = 0; offset < binary.length; offset += CHUNK) {
-          await sendSignedBy(payer)(
+          await sendFor(payer)(
             BpfLoaderUpgradeableProgram.write({
               offset,
               bytes: binary.subarray(offset, offset + CHUNK),
@@ -231,7 +231,7 @@ describe("e2e/fakes/chain-litesvm", () => {
             })
           );
         }
-        const answer = await sendSignedBy(payer)(
+        const answer = await sendFor(payer)(
           BpfLoaderUpgradeableProgram.upgrade({
             programPk: program,
             bufferPk: buffer.publicKey,

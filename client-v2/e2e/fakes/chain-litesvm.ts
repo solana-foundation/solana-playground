@@ -168,7 +168,7 @@ export const liteSvmBackend = (): ChainBackend => {
    * Grows the program data an `Upgrade` in `message` is too large for, as devnet's loader does (SIMD-0433) and
    * LiteSVM's does not. The lamports stay, so the loader takes the added rent from the buffer. Returns the undo
    */
-  const growForUpgrade = (message: VersionedMessage) => {
+  const growProgramDataFor = (message: VersionedMessage) => {
     const undos = message.compiledInstructions.map((ix) => {
       const keyAt = (index: number) =>
         address(
@@ -210,7 +210,7 @@ export const liteSvmBackend = (): ChainBackend => {
     // The loader refuses a second change to a program in the slot of the first, so LiteSVM's clock follows this one
     const landedAt = readSlot();
     svm.warpToSlot(BigInt(landedAt));
-    const shrinkBack = growForUpgrade(message);
+    const shrinkBack = growProgramDataFor(message);
     const answered = JSON.parse(cluster.respond(JSON.stringify(call)));
     if (answered.error) {
       shrinkBack();
