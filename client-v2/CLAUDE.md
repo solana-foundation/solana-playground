@@ -471,12 +471,15 @@ also apply every warning's autofix across the tree.
   into a `scope/*` branch or `new-face-polish-2` merges without a human
   approval once it has no conflict, no human has requested changes, CI is
   green and the line names the PR's current head with 0 critical open.
-  Green means every check the `ci.yml`, `client-v2.yml` and `security.yml`
-  workflows report on that head passed, except the `checks` jobs of
+  Green means the latest `pull_request` run of each of the `ci.yml`,
+  `client-v2.yml` and `security.yml` workflows on that head concluded with
+  `success` (a run can fail without creating a check) and
+  every check in it passed, except the `checks` jobs of
   `server/` or `wasm/`, skipped when the `changes` job of `ci.yml` finds that
-  area unchanged, and a job whose `if:` runs it only on a push (`smoke` in
-  `client-v2.yml`); any other skipped check, and any pending, cancelled or
-  missing one, is not green. A
+  area unchanged, and the `smoke` job of `client-v2.yml`, which runs only on
+  a push to `master`; any other skipped check, and any pending, cancelled or
+  missing one, is not green. Nor is a head that another open PR shares:
+  GitHub does not say which PR a run of a fork's branch belongs to. A
   red or skipped Vercel preview does not hold the merge. The fleet's Dispatcher (the
   agent session that merges ready PRs) merges these PRs, never their author.
   Without the line, with a stale one or with any critical open, and for any
