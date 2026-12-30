@@ -28,10 +28,22 @@ const parseJson = (body: string): unknown => {
   }
 };
 
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null;
+
+/** The `method` of a parsed JSON-RPC request */
+const methodOf = (request: unknown): unknown =>
+  isObject(request) && "method" in request ? request.method : undefined;
+
+/** The `error` of a parsed JSON-RPC answer */
+const errorOf = (answer: unknown): unknown =>
+  isObject(answer) && "error" in answer ? answer.error : undefined;
+
 const isSend = (body: unknown) =>
-  typeof body === "string" &&
-  (parseJson(body) as { method?: unknown } | null | undefined)?.method ===
-    "sendTransaction";
+  typeof body === "string" && methodOf(parseJson(body)) === "sendTransaction";
+
+/** The JSON-RPC error `body` holds, or `undefined` when it holds none */
+export const rpcErrorOf = (body: string): unknown => errorOf(parseJson(body));
 
 /** Whether `error`, a JSON-RPC error, refuses a send for a blockhash the RPC does not know */
 const isBlockhashRefusal = (error: unknown): boolean => {
@@ -56,18 +68,16 @@ const isBlockhashRefusal = (error: unknown): boolean => {
 
 /** Whether `body`, the answer to a send, refuses it for a blockhash the RPC does not know */
 export const isBlockhashUnknown = (body: string): boolean =>
-  isBlockhashRefusal(
-    (parseJson(body) as { error?: unknown } | null | undefined)?.error
-  );
+  isBlockhashRefusal(rpcErrorOf(body));
 
 /** `body` with the cause added to its error's message, or `undefined` when there is none to add */
 const withCause = (body: string): string | undefined => {
-  const answer = parseJson(body) as
-    | { error?: { message?: unknown } }
-    | null
-    | undefined;
-  const error = answer?.error;
-  if (!isBlockhashRefusal(error) || typeof error?.message !== "string") {
+  const answer = parseJson(body);
+  const error = errorOf(answer);
+  if (!isObject(answer) || !isObject(error) || !isBlockhashRefusal(error)) {
+    return undefined;
+  }
+  if (!("message" in error) || typeof error.message !== "string") {
     return undefined;
   }
   if (error.message.includes(BLOCKHASH_NOT_FOUND)) return undefined;

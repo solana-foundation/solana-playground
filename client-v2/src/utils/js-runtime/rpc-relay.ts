@@ -1,4 +1,8 @@
-import { fetchNamingCauseWith, isBlockhashUnknown } from "@/entities/cluster";
+import {
+  fetchNamingCauseWith,
+  isBlockhashUnknown,
+  rpcErrorOf,
+} from "@/entities/cluster";
 import { createLogger } from "@/shared/lib/logger";
 
 import { PgCommon } from "../common";
@@ -68,20 +72,6 @@ const sentTransactionOf = (body: string | undefined): string | undefined => {
     return undefined;
   }
   return encoded;
-};
-
-/** Whether `body` is a JSON-RPC error, the answer a refused send throws on */
-const isRpcError = (body: string) => {
-  try {
-    return (
-      (JSON.parse(body) as { error?: unknown } | null)?.error !== undefined
-    );
-  } catch {
-    // Not JSON-RPC at all: whatever threw on it is not a refusal. The
-    // parser's message quotes the body, so it stays out of the log
-    log.debug("reply body is not JSON; not a refusal");
-    return false;
-  }
 };
 
 type Answer = { status: number; body: string };
@@ -188,7 +178,7 @@ export const relayRpcWith =
     } catch (error) {
       // A refused send throws by design; anything else means the page did
       // not see a send the RPC took, which the tutorial's run then misses
-      if (!isRpcError(reply.body)) {
+      if (rpcErrorOf(reply.body) === undefined) {
         log.error(error, { report: true, context: { url: request.url } });
       }
     }
@@ -393,12 +383,14 @@ if (import.meta.vitest) {
       });
 
       // As production answered on 2026-12-25
-      const refusalSaying = (message: string) =>
-        `{"jsonrpc":"2.0","id":"2","error":{"code":-32002,"message":"${message}","data":{"err":"BlockhashNotFound","logs":[]}}}`;
-      const UNKNOWN = refusalSaying("Transaction simulation failed");
-      const NAMED = refusalSaying(
-        "Transaction simulation failed: Blockhash not found"
-      );
+      const UNKNOWN =
+        '{"jsonrpc":"2.0","id":"2","error":{"code":-32002,"message":"Transaction simulation failed","data":{"err":"BlockhashNotFound","logs":[]}}}';
+      /** The same refusal once `fetchNamingCauseWith` has named its cause, which is also how a validator words it */
+      const NAMED =
+        '{"jsonrpc":"2.0","id":"2","error":{"code":-32002,"message":"Transaction simulation failed: Blockhash not found","data":{"err":"BlockhashNotFound","logs":[]}}}';
+      /** Another cause under the same code, in a message that has the blockhash text */
+      const OTHER_CAUSE =
+        '{"jsonrpc":"2.0","id":"2","error":{"code":-32002,"message":"Transaction simulation failed: Blockhash not found","data":{"err":"AccountNotFound","logs":[]}}}';
       /** A `fetch` that gives `answers` in turn, then the last one again */
       const answeringInTurn = (answers: { status: number; body: string }[]) => {
         let given = 0;
@@ -487,6 +479,11 @@ if (import.meta.vitest) {
 
       it.each([
         { label: "another refusal", status: 200, body: REFUSAL },
+        {
+          label: "another cause, whatever its message says",
+          status: 200,
+          body: OTHER_CAUSE,
+        },
         { label: "a 429", status: 429, body: "rate" },
       ])("stops at $label", async ({ status, body }) => {
         const fetchSpy = answeringInTurn([

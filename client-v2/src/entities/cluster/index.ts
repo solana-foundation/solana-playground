@@ -10,6 +10,7 @@ export {
   BLOCKHASH_NOT_FOUND,
   fetchNamingCauseWith,
   isBlockhashUnknown,
+  rpcErrorOf,
 } from "./api/refusal-cause";
 export type {
   Cluster,
