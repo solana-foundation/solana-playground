@@ -19,7 +19,8 @@ impl Default for Error {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ClientError {
-    id: u16,
+    /// `null` when the RPC could not read the request's id
+    id: Option<u16>,
     jsonrpc: String,
     error: Error,
 }
@@ -29,7 +30,7 @@ impl std::error::Error for ClientError {}
 impl Default for ClientError {
     fn default() -> Self {
         Self {
-            id: 0,
+            id: Some(0),
             jsonrpc: String::from("2.0"),
             error: Error::default(),
         }

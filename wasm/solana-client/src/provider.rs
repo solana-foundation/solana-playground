@@ -131,6 +131,18 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_message_of_an_error_that_carries_no_request_id() {
+        for id in [r#","id":null"#, ""] {
+            let body =
+                format!(r#"{{"jsonrpc":"2.0","error":{{"code":429,"message":"Slow down"}}{id}}}"#);
+            assert_eq!(
+                parse(StatusCode::TOO_MANY_REQUESTS, &body),
+                Err("Client error: Slow down".into())
+            );
+        }
+    }
+
+    #[test]
     fn names_the_status_of_a_failure_with_no_rpc_error() {
         assert_eq!(
             parse(StatusCode::BAD_GATEWAY, "<html></html>"),

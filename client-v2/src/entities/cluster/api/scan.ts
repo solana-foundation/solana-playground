@@ -1,5 +1,10 @@
 import type { Connection } from "@solana/web3.js";
 
+import {
+  markUnavailableHere,
+  unavailableHere,
+} from "@/shared/lib/report-button-failure";
+
 import { getConnectionFor } from "./connection";
 
 /** JSON-RPC "Method not found": the RPC does not serve the method */
@@ -13,19 +18,22 @@ export class UnservedMethodError extends Error {
   /** Its message is written for the user, so it is shown as it is */
   readonly isPlain = true;
 
-  constructor(readonly method: ScanMethod, cause: unknown) {
+  constructor(method: ScanMethod, cause: unknown) {
     super(
       `This RPC does not support \`${method}\`. Choose another endpoint in Settings.`,
       { cause }
     );
     this.name = "UnservedMethodError";
+    markUnavailableHere(
+      this,
+      `choose an RPC that supports \`${method}\` in Settings`
+    );
   }
 }
 
 /**
- * The connection an account scan goes through: `connection`, or the same
- * endpoint at `confirmed` when it reads at `processed`. Agave v5.0 leaves the
- * scans to an index (RPC 2.0), which by default refuses `processed`.
+ * Agave v5.0 leaves the scans to an index (RPC 2.0), which by default refuses
+ * `processed`.
  */
 const getScanConnection = (connection: Connection) =>
   connection.commitment === "processed"
@@ -33,7 +41,8 @@ const getScanConnection = (connection: Connection) =>
     : connection;
 
 /**
- * Run `scan` on the connection a scan by `method` can use.
+ * Every account scan of the page goes through this, not through the current
+ * connection: an RPC 2.0 index may refuse that one's commitment.
  *
  * @throws UnservedMethodError when the RPC does not serve `method`; any other
  * error as it came
@@ -93,6 +102,9 @@ if (import.meta.vitest) {
           "This RPC does not support `getProgramAccounts`. Choose another endpoint in Settings.",
         cause: refusal,
       });
+      expect(unavailableHere(await failure.catch((e: unknown) => e))).toBe(
+        "choose an RPC that supports `getProgramAccounts` in Settings"
+      );
     });
 
     it("passes any other failure through as it came", async () => {

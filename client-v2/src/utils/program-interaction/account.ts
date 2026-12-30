@@ -16,7 +16,7 @@ export const fetchAccount = async (
   accountName: string,
   address: PgWeb3.PublicKey
 ) => {
-  const account = getAccountClient(accountName, PgConnection.current);
+  const account = getAccountClient(PgConnection.current, accountName);
   return await account.fetch(address);
 };
 
@@ -29,20 +29,20 @@ export const fetchAccount = async (
  */
 export const fetchAllAccounts = async (accountName: string) => {
   return await fetchScanWith("getProgramAccounts")(PgConnection.current)(
-    (connection) => getAccountClient(accountName, connection).all()
+    (connection) => getAccountClient(connection, accountName).all()
   );
 };
 
 /**
  * Get account builder client for the given `accountName`.
  *
- * @param accountName name of the account
  * @param connection connection the client reads through
+ * @param accountName name of the account
  * @returns the account builder client
  */
 const getAccountClient = (
-  accountName: string,
-  connection: PgWeb3.Connection
+  connection: PgWeb3.Connection,
+  accountName: string
 ) => {
   const program = getAnchorProgram({ connection });
   return program.account[PgCommon.toCamelCase(accountName)];
