@@ -189,6 +189,18 @@ Asked to build something in the client, look in `openspec/changes/` first.
   `src/lib.rs` as the crate root. Matching any `lib.rs` gives two files one id,
   and the last one's text. So of several programs in one project, only one is
   analyzed as a crate.
+- **`wasm/rust-analyzer` appends empty `#[lang = "..."]` impls to `core`,
+  `alloc` and `std`, which an upstream sync must keep** (`CORE_LANG_IMPLS`,
+  `ALLOC_LANG_IMPLS` and `STD_LANG_IMPLS` in `src/world_state.rs`). Without
+  them completions miss the inherent methods of `str`, `u64` and the other
+  primitive types, such as `len`, and still list trait methods. The pinned
+  analyzer finds inherent methods by an attribute the standard library no
+  longer has.
+- **`wasm/rust-analyzer` keeps library files out of a rename and a jump, which
+  an upstream sync must keep.** The client applies every edit and link to the
+  open file, so `is_local_file` (`src/world_state.rs`) refuses a rename that
+  edits `core.rs`, and drops definitions, implementations and declarations in a
+  library.
 - **`wasm/` also carries the built-in wallet's CLI signing, which an upstream
   sync must keep:** the wallet signs the CLIs' transactions at the send step
   under the key origin (OpenSpec `wallet-signing`). Keep
