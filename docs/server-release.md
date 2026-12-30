@@ -28,7 +28,7 @@ A rollback lasts until the next merge that changes `server/`, which goes live as
 
 Each running version costs an instance. After a merge's release, the run stops the versions of earlier merges and keeps the one that was live before, so a rollback needs no build. For a fault that version has too, merge a fix. A version made by hand is never stopped: stop it yourself when no rollback needs it (`gcloud app versions stop <version> --service=playground-server`).
 
-Dispatched from another branch, or in a fork such as `hoodieshq/solana-playground`, the run fails and moves nothing. In a fork, **Server: deploy** deploys nothing either: a push passes with a notice, a dispatch fails. Release runs wait for each other, and a waiting one still runs, so cancel one you no longer want.
+Dispatched from another branch, or in a fork such as `hoodieshq/solana-playground`, the run fails and moves nothing. A **Server: deploy** dispatched from either fails too; a push in a fork passes with a notice and deploys nothing. Release runs wait for each other, and a waiting one still runs, so cancel one you no longer want.
 
 The run changes nothing and fails when the version is unknown or not serving, when the input is malformed, when there is nothing older to roll back to, or when an empty input meets split traffic. After a move it reads the traffic back and fails unless the target holds all of it. Its job summary shows the version before (`split` if traffic was divided) and the target, written before traffic moves, so a run that fails afterwards still names the version to go back to. Split traffic is listed with its shares. A run that fails after choosing its target also lists where traffic is now, since a failed move may still have taken.
 
@@ -67,7 +67,7 @@ the role that lets the service account move traffic, the Workload Identity pool 
 the variable, the checks, and deleting the key.
 
 The provider's condition admits only tokens from `master` of this repository, by its id: a workflow edited on a
-branch gets no token, whatever it says, and neither does a **Server: deploy** run dispatched from a branch, so once the
-variable is set, deploys start from `master`. Until `GCP_KEY` is deleted, the key path has no such limit: a
+branch gets no token, whatever it says. Both workflows also refuse a run from any other branch, but a branch can edit
+its own copy of that check. Until `GCP_KEY` is deleted, the key path has no such limit: a
 workflow file on a branch can read the secret. After the key is deleted, drop the key path from `gcp-auth` and the
 `GCP_KEY` row from `server/README.md`.

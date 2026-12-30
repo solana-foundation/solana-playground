@@ -96,6 +96,14 @@ what deploys from `server/` has changed since that tag.
 - **WHEN** the latest tag is one the release of a merge made
 - **THEN** it is passed over for the latest tag a person made, and with none the run fails
 
+### Requirement: A manual deploy starts from master
+A **Server: deploy** run by hand SHALL fail on any ref other than `refs/heads/master`, before the checks and the
+sign-in to GCP.
+
+#### Scenario: A deploy dispatched from another branch
+- **WHEN** **Server: deploy** is dispatched from a branch other than `master`
+- **THEN** the run fails, naming the ref, and deploys nothing
+
 ## MODIFIED Requirements
 
 ### Requirement: Deploy stays parked

@@ -8,12 +8,13 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./resolve-deploy.sh", import.meta.url));
 const FOUNDATION = "1003072868";
+const MASTER = "refs/heads/master";
 
 /**
  * Runs the script on the last commit of a repository with one commit per entry
  * of `history`: the file it changes, and the tags it gets
  */
-function resolve(history, { event, before, repositoryId }) {
+function resolve(history, { event, before, repositoryId, ref }) {
   const cwd = mkdtempSync(join(tmpdir(), "resolve-deploy-"));
   const git = (...args) => {
     const { status, stdout, stderr } = spawnSync(
@@ -53,6 +54,7 @@ function resolve(history, { event, before, repositoryId }) {
       BEFORE: before,
       GITHUB_REPOSITORY: "made-up/repository",
       GITHUB_REPOSITORY_ID: repositoryId,
+      GITHUB_REF: ref,
       GITHUB_SHA: sha,
       GITHUB_RUN_ATTEMPT: "2",
       GITHUB_OUTPUT: output,
@@ -61,11 +63,17 @@ function resolve(history, { event, before, repositoryId }) {
   return { status, stdout, sha, output: readFileSync(output, "utf8") };
 }
 
-const PUSH = { event: "push", before: "HEAD^", repositoryId: FOUNDATION };
+const PUSH = {
+  event: "push",
+  before: "HEAD^",
+  repositoryId: FOUNDATION,
+  ref: MASTER,
+};
 const DISPATCH = {
   event: "workflow_dispatch",
   before: "",
   repositoryId: FOUNDATION,
+  ref: MASTER,
 };
 const server = (...tags) => ({ file: "server/main.rs", tags });
 const docs = (...tags) => ({ file: "docs/a.md", tags });
@@ -86,6 +94,7 @@ test("judges the last commit alone when the one before the push is gone", () => 
     event: "push",
     before: "0".repeat(40),
     repositoryId: FOUNDATION,
+    ref: MASTER,
   };
   assert.match(resolve([docs(), server()], push).output, /releases=true/);
   assert.equal(resolve([server(), docs()], push).output, "version_tag=\n");
@@ -133,12 +142,33 @@ test("server-release: The latest tag marks a released merge", () => {
   );
 });
 
+test("server-release: A deploy dispatched from another branch", () => {
+  const { status, stdout, output } = resolve([server("v1.2.3")], {
+    event: "workflow_dispatch",
+    before: "",
+    repositoryId: FOUNDATION,
+    ref: "refs/heads/some-branch",
+  });
+  assert.equal(status, 1);
+  assert.match(
+    stdout,
+    /^::error::Deploy from master; refs\/heads\/some-branch deploys nothing/
+  );
+  assert.equal(output, "");
+});
+
 test("deploys nothing from a fork, and fails a dispatch there", () => {
-  const push = { event: "push", before: "HEAD^", repositoryId: "42" };
+  const push = {
+    event: "push",
+    before: "HEAD^",
+    repositoryId: "42",
+    ref: MASTER,
+  };
   const dispatch = {
     event: "workflow_dispatch",
     before: "",
     repositoryId: "42",
+    ref: MASTER,
   };
   const pushed = resolve([docs(), server("v1.2.3")], push);
   assert.equal(pushed.status, 0);

@@ -19,6 +19,13 @@ if [ "$GITHUB_REPOSITORY_ID" != "1003072868" ]; then
   exit 0
 fi
 
+# A branch run could deploy unreviewed code, and the GCP sign-in stops it only on the OIDC path. Fails instead of
+# passing with nothing to deploy, so it does not read as a deploy.
+if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+  echo "::error::Deploy from master; $GITHUB_REF deploys nothing."
+  exit 1
+fi
+
 # The tags cicd.yml gives released merges name versions that exist already, so none of them names a deploy
 describe() { git describe --tags --exclude 'server-m-*' "$@" 2>/dev/null || true; }
 
