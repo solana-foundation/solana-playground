@@ -32,13 +32,14 @@ export interface RecogniseInput {
 const CLOCK_SKEW_MS = 60_000;
 
 /**
- * A deploy a reload interrupted, recognised from the chain. Only a deploy or
- * an upgrade moves the ProgramData account's deploy slot: an extend, a
- * buffer write or a call does not, so a newest signature alone could be any
- * of those. A deploy slot whose block came after the run started (within
- * `CLOCK_SKEW_MS`) is that run's; its signature is the one in that slot, and
- * a successful signature in an earlier slot means the program was already
- * there: an upgrade. The cost is not known (null).
+ * A deploy a reload interrupted, recognised from the chain. A buffer write or
+ * a call does not move the ProgramData account's deploy slot, so a newest
+ * signature alone could be one of those. An extend does move it, so a reload
+ * between a run's extend and its upgrade reads as that upgrade. A deploy slot
+ * whose block came after the run started (within `CLOCK_SKEW_MS`) is that
+ * run's; its signature is the one in that slot, and a successful signature in
+ * an earlier slot means the program was already there: an upgrade. The cost is
+ * not known (null).
  */
 export const recogniseDeploy = async (
   input: RecogniseInput
@@ -66,49 +67,6 @@ export const recogniseDeploy = async (
     instructions: input.instructions,
   };
 };
-
-export interface LandedInput {
-  programId: string;
-  /** Whether the deploy's buffer still exists: a deploy that lands consumes it */
-  bufferExists(): Promise<boolean>;
-  deploySlot(programId: string): Promise<number | null>;
-  signatures(programId: string): Promise<ProgramSignature[]>;
-}
-
-/**
- * The signature of a deploy or upgrade whose confirm failed but which landed:
- * its buffer is gone and the program's deploy slot holds a successful
- * signature. Devnet confirms slowly, and a retry of a landed deploy fails on
- * the consumed buffer, so without this a live program reads as failed. Null
- * when it did not land, or the chain cannot place it yet.
- */
-export const landedDeploy = async (
-  input: LandedInput
-): Promise<string | null> => {
-  if (await input.bufferExists()) return null;
-  const slot = await input.deploySlot(input.programId);
-  if (slot === null) return null;
-  const landed = (await input.signatures(input.programId)).find(
-    (s) => !s.failed && s.slot === slot
-  );
-  return landed?.signature ?? null;
-};
-
-/**
- * The slot of a program's last deploy or upgrade, from its ProgramData
- * account's data: a u32 tag, then that slot as a u64. Null for data too
- * short to be one.
- */
-export const deploySlotOf = (data: Uint8Array): number | null =>
-  data.length < 12
-    ? null
-    : Number(
-        new DataView(
-          data.buffer,
-          data.byteOffset,
-          data.byteLength
-        ).getBigUint64(4, true)
-      );
 
 if (import.meta.vitest) {
   const { describe, it, expect } = import.meta.vitest;
@@ -184,51 +142,6 @@ if (import.meta.vitest) {
       await expect(
         recogniseDeploy(input([sig("mine", DEPLOY_SLOT)], -20))
       ).resolves.toMatchObject({ signature: "mine", seconds: 0 });
-    });
-
-    it("reads the deploy slot after ProgramData's tag", () => {
-      const data = new Uint8Array(45);
-      const view = new DataView(data.buffer);
-      view.setUint32(0, 3, true);
-      view.setBigUint64(4, BigInt(312_456_789), true);
-      expect(deploySlotOf(data)).toBe(312_456_789);
-      // A view into a larger buffer, as web3's account data can be
-      const outer = new Uint8Array(64);
-      outer.set(data, 7);
-      expect(deploySlotOf(outer.subarray(7, 52))).toBe(312_456_789);
-      expect(deploySlotOf(new Uint8Array(8))).toBeNull();
-    });
-
-    it("answers a deploy that landed though its confirm failed", async () => {
-      const landed = (
-        bufferExists: boolean,
-        signatures: ProgramSignature[],
-        slot: number | null = DEPLOY_SLOT
-      ) =>
-        landedDeploy({
-          programId: PROGRAM,
-          bufferExists: async () => bufferExists,
-          deploySlot: async () => slot,
-          signatures: async () => signatures,
-        });
-      await expect(
-        landed(false, [
-          sig("callSig", DEPLOY_SLOT + 2),
-          sig("deploySig", DEPLOY_SLOT),
-        ])
-      ).resolves.toBe("deploySig");
-      // The buffer still holds the program: the deploy did not land
-      await expect(
-        landed(true, [sig("deploySig", DEPLOY_SLOT)])
-      ).resolves.toBeNull();
-      // Not on chain, or the slot's signature failed or is not listed yet
-      await expect(
-        landed(false, [sig("deploySig", DEPLOY_SLOT)], null)
-      ).resolves.toBeNull();
-      await expect(
-        landed(false, [sig("failedSig", DEPLOY_SLOT, true)])
-      ).resolves.toBeNull();
-      await expect(landed(false, [])).resolves.toBeNull();
     });
 
     it("leaves a program it cannot place alone", async () => {

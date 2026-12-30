@@ -2,6 +2,7 @@
 import { shortKey } from "@/shared/lib/short-key";
 import { isStopped } from "@/utils/stopped";
 
+import { DeployUnknownError } from "../../../../commands/deploy/deploy-unknown";
 import type { RunStage } from "../ports";
 import type { RunResult } from "../progress";
 import type { FundingChain } from "./fund";
@@ -111,11 +112,17 @@ export interface DeployPort {
     onChain: OnChain,
     onWrite: (current: number, total: number) => void
   ): Promise<string>;
-  /** First deploy from the buffer; returns the signature */
+  /**
+   * First deploy from the buffer; returns the signature. Throws
+   * `DeployUnknownError` when the chain did not tell whether it landed.
+   */
   deploy(buffer: string, length: number): Promise<string>;
-  /** Upgrade from the buffer; returns the signature */
+  /** Upgrade from the buffer; answers and throws as `deploy` */
   upgrade(buffer: string): Promise<string>;
-  /** Closes a buffer a failed deploy left, returning its rent to the wallet */
+  /**
+   * Closes a buffer a failed deploy left, returning its rent to the wallet;
+   * one it could not close is named in the terminal
+   */
   closeBuffer(buffer: string): Promise<void>;
   /** Instruction names of the IDL the build produced */
   instructions(): string[];
@@ -361,10 +368,16 @@ export const runDeploy = async (
         : await port.deploy(buffer, bytes.length);
     } catch (e) {
       // The buffer holds most of the deploy's SOL: give it back before the
-      // failure stands, so a retry does not pay for a second one
-      await port
-        .closeBuffer(buffer)
-        .catch((closing) => port.report(closing, "Closing the buffer"));
+      // failure stands, so a retry does not pay for a second one. After an
+      // unknown outcome the message names the buffer instead, in the terminal
+      // too: the card can be closed, and nothing else keeps the address.
+      if (e instanceof DeployUnknownError) {
+        port.print(e.message);
+      } else {
+        await port
+          .closeBuffer(buffer)
+          .catch((closing) => port.report(closing, "Closing the buffer"));
+      }
       throw e;
     }
 
@@ -1057,6 +1070,26 @@ if (import.meta.vitest) {
         message: expect.stringMatching(/not its keypair/),
       });
       expect(idOnly.writeBuffer).not.toHaveBeenCalled();
+    });
+
+    it("sends no close after a deploy whose outcome is unknown", async () => {
+      const { port, lines } = portOf({
+        balances: [5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+      });
+      vi.mocked(port.deploy).mockRejectedValue(
+        new DeployUnknownError("Could not confirm")
+      );
+      await expect(runDeploy(port, "deploy", () => {})).resolves.toMatchObject({
+        ok: false,
+        reason: "failed",
+        message: "Could not confirm",
+      });
+      expect(port.closeBuffer).not.toHaveBeenCalled();
+      // The card can be closed, and a tutorial keeps no record of the buffer
+      expect(lines).toContain("Could not confirm");
     });
 
     it("closes the buffer when the deploy fails after writing it", async () => {

@@ -18,7 +18,7 @@ const pathOf = (address: string) => `${DIR}/${address}.json`;
 
 /**
  * A deploy's buffer account that may still hold its rent: written before the
- * buffer is created and removed once the deploy consumes it or a close lands,
+ * buffer is created and removed once the deploy or a close is confirmed,
  * so one a failed close, a stuck RPC or a closed tab left behind stays on
  * record. Nothing offers the reclaim yet; it is a follow-up. The loader's
  * `Close` takes the authority's signature, and the buffer exists only on its

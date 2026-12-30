@@ -506,3 +506,49 @@ The `features/deploy` slice SHALL emit `deploy_closing_warned`, with no paramete
 
 - **WHEN** the closing warning shows, the user leaves the Deploy stage and comes back
 - **THEN** `deploy_closing_warned` has been sent once
+
+### Requirement: A deploy succeeds only when its own transaction landed
+
+A deploy or upgrade SHALL succeed only when a final transaction it sent confirmed without an error, or, after a failed
+confirmation, when the RPC names one of the final transactions it sent as successful. It SHALL report that
+transaction's signature, never a failed one's. A buffer that reads as missing SHALL NOT count as success, since an RPC
+can answer so for one that exists, and neither SHALL a newer deploy slot of the program, since an extend or another
+deploy moves it too.
+
+When no sent transaction is known to have succeeded, the deploy SHALL have failed if the buffer still shows, or if it
+reads as missing and the program's deploy slot is the one read before the final send, or the program still does not
+exist. In every other case, a failed read of the buffer or the program included, the outcome is unknown: the deploy
+SHALL send no close and SHALL end with "Could not confirm whether the program was deployed. Check {program id} before
+deploying again. Its buffer {address} may still hold SOL. Run `solana program close --buffers` to get it back."
+
+The deploy SHALL keep the buffer's record until a final transaction is known to have succeeded or a close of the buffer
+confirms. When a deploy fails after its buffer's creation confirmed, a buffer that reads as missing SHALL be named, in
+the terminal or in the error the Deploy stage shows, with the last two sentences of that line, and with "Check {program
+id} before deploying again." before them once the final transaction was tried. The command SHALL name the read-buffer
+RPC with `-u '<url>'` when the cluster has one.
+
+#### Scenario: A failed deploy whose buffer reads as missing
+
+- **WHEN** the final transaction of a first deploy or an upgrade fails, the RPC answers no account for the buffer, and
+  the program did not change
+- **THEN** the deploy fails, no close is sent, the terminal names the program to check, the buffer and the close
+  command, and the buffer's record is kept
+
+#### Scenario: A deploy that landed though its confirmation failed
+
+- **WHEN** the final transaction lands while its confirmation times out, and the retry fails on the consumed buffer
+- **THEN** the deploy succeeds with the landed transaction's signature, and the buffer's record is removed
+
+#### Scenario: Another transaction moved the program's deploy slot
+
+- **WHEN** the final transaction fails, the buffer reads as missing, and the program's deploy slot is newer than before
+  the send, but no transaction the deploy sent is known to have succeeded
+- **THEN** the deploy ends with "Could not confirm whether the program was deployed.", names the program and the buffer,
+  sends no close, and keeps the buffer's record
+
+#### Scenario: The program cannot be read after the final transaction
+
+- **WHEN** the final transaction fails, and the buffer cannot be read, or it reads as missing and the program could not
+  be read before or after the send
+- **THEN** the deploy ends with "Could not confirm whether the program was deployed.", names the program and the buffer,
+  sends no close, and keeps the buffer's record

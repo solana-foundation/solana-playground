@@ -368,3 +368,17 @@ writes the step's target program; the line does not repeat the card's.
 #### Scenario: The learner renamed the instruction (manual)
 - **WHEN** the learner's deployed program no longer has `hello` and the Call panel sends it
 - **THEN** the program refuses it with error 101 and the tutorial says the code no longer matches the step, not a bare error
+
+### Requirement: A tutorial deploy succeeds only when its own transaction landed
+
+A tutorial's deploy or upgrade SHALL decide whether its final transaction landed as the terminal's deploy does
+(`client-v2-deploy`, "A deploy succeeds only when its own transaction landed"). When the outcome is unknown, the same
+line SHALL show on the failed card and in the terminal. After a failed deploy, a buffer that could not be closed, or
+that reads as missing with no confirmed close, SHALL be named in the terminal with the command that reclaims its SOL. A
+tutorial's deploy keeps no buffer record.
+
+#### Scenario: A failed tutorial deploy whose buffer reads as missing
+
+- **WHEN** a tutorial's final transaction fails, the RPC answers no account for the buffer, and the program did not
+  change
+- **THEN** the deploy fails, for a first deploy and for an upgrade
