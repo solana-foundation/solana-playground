@@ -4,8 +4,21 @@ import { STOPPED } from "@/utils/stopped";
 export type StoppedBuffer =
   | { state: "none" }
   | { state: "closed" }
-  /** Reads empty after a failed close: closed, or consumed by the deploy */
-  | { state: "gone" }
+  /**
+   * Created, but it reads as missing with no confirmed close or deploy behind
+   * it: an RPC can answer so for a buffer that still holds its SOL
+   */
+  | {
+      state: "unseen";
+      address: string;
+      /**
+       * The program to check first, once its final transaction was tried: a
+       * deploy that landed after all consumed the buffer
+       */
+      program: string | undefined;
+      /** The RPC {@link closeBuffersCommandFor} names, when buffer reads use one */
+      readBufferUrl: string | undefined;
+    }
   /** A create that failed, on an account that could not be read */
   | {
       state: "unknown";
@@ -25,6 +38,15 @@ export type StoppedBuffer =
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
+ * The RPC the user's commands have to name to see a fresh buffer: the
+ * read-buffer connection's, `undefined` when it is the run's own
+ */
+export const readBufferUrlFor =
+  (connection: { rpcEndpoint: string }) =>
+  (bufferConnection: { rpcEndpoint: string }) =>
+    bufferConnection === connection ? undefined : bufferConnection.rpcEndpoint;
+
+/**
  * The terminal command that closes a wallet's buffers. It names the read-buffer
  * RPC when buffer reads use one, because the selected RPC may not list fresh buffers.
  */
@@ -33,7 +55,7 @@ export const closeBuffersCommandFor = (readBufferUrl: string | undefined) =>
     ? `solana program close --buffers -u ${shellQuote(readBufferUrl)}`
     : "solana program close --buffers";
 
-/** What the terminal says of a buffer whose close failed after a failed load */
+/** What the terminal says of a tutorial's buffer whose close failed */
 export const unclosedBufferLineFor =
   (readBufferUrl: string | undefined) => (address: string) =>
     `Its buffer ${address} could not be closed. Run \`${closeBuffersCommandFor(
@@ -54,24 +76,17 @@ const heldWords = (sol: number | undefined) => {
  * What the terminal says after a stopped deploy (Spec 13's "Stopped. The
  * program was not deployed."), naming what the stop left behind.
  *
- * @param buffer the buffer account: never created, closed on the stop, or
- * kept because closing it failed, with the SOL it still holds
- * (`undefined` when they could not be read). A stop locks out the final
- * deploy, so after a stop a buffer that reads empty was closed.
+ * @param buffer what became of the buffer account
  * @returns the line for `StoppedError`
  */
 export const deployStoppedLine = (buffer: StoppedBuffer) =>
-  [
-    `${STOPPED} The program was not deployed.`,
-    bufferLeftLine(buffer.state === "gone" ? { state: "closed" } : buffer),
-  ]
+  [`${STOPPED} The program was not deployed.`, bufferLeftLine(buffer)]
     .filter(Boolean)
     .join(" ");
 
 /**
  * What a deploy that ended early, stopped or failed, left of its buffer
- * account: nothing to say when it was never created. `gone` is said as it is:
- * the deploy may have consumed the buffer, or the close may have landed.
+ * account: nothing to say when it was never created.
  */
 export const bufferLeftLine = (buffer: StoppedBuffer) => {
   switch (buffer.state) {
@@ -79,8 +94,16 @@ export const bufferLeftLine = (buffer: StoppedBuffer) => {
       return "";
     case "closed":
       return "Its buffer account was closed and the SOL returned.";
-    case "gone":
-      return "Its buffer account no longer exists; check whether the program was deployed.";
+    case "unseen":
+      return [
+        ...(buffer.program
+          ? [`Check ${buffer.program} before deploying again.`]
+          : []),
+        `Its buffer ${buffer.address} may still hold SOL.`,
+        `Run \`${closeBuffersCommandFor(
+          buffer.readBufferUrl
+        )}\` to get it back.`,
+      ].join(" ");
     case "unknown":
       return [
         `Could not check whether its buffer ${buffer.address} was created.`,

@@ -13,6 +13,7 @@ import {
   bufferLeftLine,
   closeBuffersCommandFor,
   deployStoppedLine,
+  readBufferUrlFor,
 } from "@/entities/deploy-stop";
 import { faucetClosedLineFor, isFaucetClosed } from "@/shared/lib/faucet";
 import { createLogger, toError } from "@/shared/lib/logger";
@@ -47,7 +48,9 @@ import { createCmd } from "../create";
 import { airdropTopUp } from "./airdrop-top-up";
 import { BpfLoaderUpgradeable } from "./bpf-loader-upgradeable";
 import { checkNotMainnet, refuseMainnet } from "./check-not-mainnet";
+import { DeployUnknownError } from "./deploy-unknown";
 import { fetchDeployableBytesFor } from "./deployable-bytes";
+import { sendFinalFor } from "./landed";
 import { NetworkRefusedError } from "./network-refused";
 import { forgetOpenBuffer, recordOpenBuffer } from "./open-buffers";
 import { refusedWriteLine } from "./refused-write";
@@ -420,8 +423,7 @@ const processDeploy = async (
   const cluster = await refuseMainnet(connection.rpcEndpoint);
   // The platform RPC does not return fresh buffers
   const bufferConnection = PgConnection.getReadBufferConnection(connection);
-  const readBufferUrl =
-    bufferConnection === connection ? undefined : bufferConnection.rpcEndpoint;
+  const readBufferUrl = readBufferUrlFor(connection)(bufferConnection);
   const sendAndConfirmTxWithRetries =
     sendAndConfirmTxWithRetriesFor(connection);
   // No extend comes first: `Upgrade` resizes the program data from the
@@ -636,10 +638,13 @@ const processDeploy = async (
   // Recorded before it exists, so the rent a closed tab or a failed close
   // leaves behind stays on record for a reclaim (none reads it yet)
   await recordBuffer();
-  // Whether the buffer surely exists, and whether a stop or a cancel already
-  // dealt with it
+  // Whether the buffer surely exists, and whether its end is already decided:
+  // by a stop, a cancel, a failed load or an unknown outcome
   let isBufferCreated = false;
   let isBufferSettled = false;
+  // Set once the final transaction is tried: the program to check when the
+  // buffer then reads as missing
+  let triedProgram: string | undefined;
 
   /**
    * Who may close the buffer now, read from the buffer itself: a
@@ -668,11 +673,17 @@ const processDeploy = async (
   };
 
   /**
-   * Close the buffer, or name what it still holds when the close fails. A
-   * buffer closed, or found gone, is forgotten; a kept one stays on record
-   * for a later reclaim.
+   * Close the buffer, or name what it still holds when the close fails. Only
+   * a confirmed close is forgotten: a buffer that reads as missing after a
+   * failed one may still hold its SOL, so it stays on record like a kept one.
    */
   const closeOrKeep = async (action: string): Promise<StoppedBuffer> => {
+    const unseen: StoppedBuffer = {
+      state: "unseen",
+      address: bufferAddress,
+      program: triedProgram,
+      readBufferUrl,
+    };
     let left: StoppedBuffer;
     try {
       const signer = await closeSigner();
@@ -683,6 +694,7 @@ const processDeploy = async (
           approval: { wallet: standardWallet.name, n: "close" },
         });
       }
+      let isMissing = false;
       try {
         await sendAndConfirmTxWithRetries(
           () =>
@@ -690,14 +702,19 @@ const processDeploy = async (
               wallet: signer,
               connection,
             }),
-          async () =>
-            !(await bufferConnection.getAccountInfo(bufferKp.publicKey))
+          // Ends the retries, as closing it again cannot tell more
+          async () => {
+            isMissing = !(await bufferConnection.getAccountInfo(
+              bufferKp.publicKey
+            ));
+            return isMissing;
+          }
         );
       } finally {
         // eslint-disable-next-line unicorn/no-null -- no approval is asked any more
         PgDeployRun.update({ approval: null });
       }
-      left = { state: "closed" };
+      left = isMissing ? unseen : { state: "closed" };
     } catch (e) {
       // The line names the buffer, the SOL it holds and how to reclaim it
       // by hand
@@ -708,11 +725,10 @@ const processDeploy = async (
       const lamports = await keptLamportsOn(bufferConnection)(
         bufferKp.publicKey
       );
-      // A live buffer is rent-exempt, so an empty one is gone: the close
-      // landed and only its confirmation failed, or, after a failure, the
-      // deploy itself consumed it
+      // A live buffer is rent-exempt, so 0 is an account the RPC does not
+      // show: closed with its confirmation lost, or one it is behind on
       if (lamports === 0) {
-        left = { state: "gone" };
+        left = unseen;
       } else {
         const sol =
           lamports === undefined ? undefined : PgWeb3.lamportsToSol(lamports);
@@ -724,7 +740,7 @@ const processDeploy = async (
         };
       }
     }
-    if (left.state !== "kept") await forgetOpenBuffer(bufferAddress);
+    if (left.state === "closed") await forgetOpenBuffer(bufferAddress);
     return left;
   };
 
@@ -762,11 +778,10 @@ const processDeploy = async (
     let msg;
     if (shouldCloseBufferAccount) {
       const left = await closeOrKeep(action);
-      // No deploy is in flight before the last write, so a buffer gone is closed
       msg =
-        left.state === "kept"
-          ? bufferLeftLine(left)
-          : PgTerminal.success("Reclaim successful.");
+        left.state === "closed"
+          ? PgTerminal.success("Reclaim successful.")
+          : bufferLeftLine(left);
     } else {
       msg = reclaimRejectedLineFor(readBufferUrl);
     }
@@ -788,7 +803,7 @@ const processDeploy = async (
     }
     isBufferSettled = true;
     const left = await closeOrKeep("close the buffer after a failed load");
-    if (left.state !== "kept") {
+    if (left.state === "closed") {
       PgTerminal.println(
         `${heading} ${PgTerminal.success("Reclaim successful.")}`
       );
@@ -807,7 +822,7 @@ const processDeploy = async (
   const closeAfterFailure = async () => {
     if (isBufferSettled) return;
     // Read first: with preflight off, a close of an account already gone
-    // lands as a failed transaction, and the buffer would read as closed
+    // lands as a failed transaction, and costs its fee
     let account;
     try {
       account = await bufferConnection.getAccountInfo(bufferKp.publicKey);
@@ -834,16 +849,22 @@ const processDeploy = async (
       // that lands later still holds rent, so the record stays and nothing
       // is said
       if (!isBufferCreated) return;
-      // The deploy may have consumed it while its confirmation failed
-      await forgetOpenBuffer(bufferAddress);
-      PgTerminal.println(bufferLeftLine({ state: "gone" }));
+      // No proof that it is gone, so the record stays
+      PgTerminal.println(
+        bufferLeftLine({
+          state: "unseen",
+          address: bufferAddress,
+          program: triedProgram,
+          readBufferUrl,
+        })
+      );
       return;
     }
     const left = await closeOrKeep("close the buffer after a failed deploy");
     PgTerminal.println(bufferLeftLine(left));
   };
 
-  let signature: string | undefined;
+  let signature: string;
   try {
     // Create buffer
     await sendAndConfirmTxWithRetries(
@@ -974,14 +995,14 @@ const processDeploy = async (
           null,
     });
     try {
-      signature = await (target.programExists
-        ? upgrade(target.pk)
-        : deployNew(target.kp));
+      signature = await sendFinal();
     } finally {
       // eslint-disable-next-line unicorn/no-null -- no approval is asked any more
       PgDeployRun.update({ approval: null });
     }
   } catch (e) {
+    // The deploy may have landed; its message names the buffer already
+    if (e instanceof DeployUnknownError) isBufferSettled = true;
     try {
       await closeAfterFailure();
     } catch (closeError) {
@@ -1011,48 +1032,37 @@ const processDeploy = async (
     });
   }
   return {
-    signature: signature ?? undefined,
+    signature,
     cost,
     upgraded: programExists,
     path: "own_sol",
     cluster,
   };
 
-  function deployNew(programKp: PgWeb3.Keypair) {
-    return sendAndConfirmTxWithRetries(
-      async () => {
-        return await BpfLoaderUpgradeable.deployProgram(
-          programKp,
-          bufferKp.publicKey,
-          programLen,
-          { wallet, connection }
-        );
-      },
-      async () => {
-        const bufferAcc = await bufferConnection.getAccountInfo(
-          bufferKp.publicKey
-        );
-        return !bufferAcc;
-      }
-    );
-  }
-
-  function upgrade(programPk: PgWeb3.PublicKey) {
-    return sendAndConfirmTxWithRetries(
-      async () => {
-        return await BpfLoaderUpgradeable.upgradeProgram(
-          programPk,
-          bufferKp.publicKey,
-          { wallet, connection }
-        );
-      },
-      async () => {
-        const bufferAcc = await bufferConnection.getAccountInfo(
-          bufferKp.publicKey
-        );
-        return !bufferAcc;
-      }
-    );
+  function sendFinal() {
+    const programPk = target.programExists ? target.pk : target.kp.publicKey;
+    triedProgram = programPk.toBase58();
+    return sendFinalFor({
+      connection,
+      bufferConnection,
+      sendAndConfirm: sendAndConfirmTxWithRetries,
+    })({
+      program: programPk,
+      buffer: bufferKp.publicKey,
+      isUpgrade: target.programExists,
+      send: () =>
+        target.programExists
+          ? BpfLoaderUpgradeable.upgradeProgram(target.pk, bufferKp.publicKey, {
+              wallet,
+              connection,
+            })
+          : BpfLoaderUpgradeable.deployProgram(
+              target.kp,
+              bufferKp.publicKey,
+              programLen,
+              { wallet, connection }
+            ),
+    });
   }
 };
 
@@ -1312,7 +1322,7 @@ const KEPT_BALANCE_MS = 5000;
  * and the line says "its SOL"
  *
  * @param connection the deploy's own: the user may have changed network since,
- * and on another network the buffer reads 0, as if the close had landed
+ * and on another network the buffer reads 0, as one that is missing
  */
 const keptLamportsOn =
   (connection: PgWeb3.Connection) => async (buffer: PgWeb3.PublicKey) => {
@@ -1338,8 +1348,10 @@ const keptLamportsOn =
  * @param connection the deploy's own: it confirms here, and `sendTx` sends
  * on it too
  * @param sendTx send transaction callback
- * @param checkConfirmation only confirm the transaction if this callback returns truthy
- * @returns the transaction signature
+ * @param checkConfirmation asked only after a confirmation that answered an
+ * error: truthy ends the retries as a success, a throw waits before the next
+ * @returns the last sent transaction's signature: the failed one's when
+ * `checkConfirmation` answered truthy, so a deploy goes through `sendFinalFor`
  */
 export const sendAndConfirmTxWithRetriesFor =
   (connection: PgWeb3.Connection) =>

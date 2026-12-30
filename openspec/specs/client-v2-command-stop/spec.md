@@ -77,6 +77,10 @@ print `^C` and one line:
 - if closing failed: "Stopped. The program was not deployed. Its buffer
   <address> still holds its SOL. Run `solana program close
   --buffers` to get it back."
+- if closing failed and the buffer reads as missing: "Stopped. The program was
+  not deployed. Its buffer <address> may still hold SOL. Run `solana program
+  close --buffers` to get it back.", with `-u '<url>'` in the command when the
+  cluster has a read-buffer RPC
 
 The program on chain SHALL stay as it was. From the final deploy or upgrade
 on, a stop SHALL print "This step can't be stopped. Wait for it to finish."

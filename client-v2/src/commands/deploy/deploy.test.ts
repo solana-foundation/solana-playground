@@ -34,7 +34,10 @@ const env = vi.hoisted(() => ({
   /** Runs while `getCluster` reads: the user switching network meanwhile */
   duringClusterRead: () => undefined as void,
   /** What `PgProgramInfo.onChain` holds for the selected network */
-  onChain: { deployed: false } as { deployed: boolean },
+  onChain: { deployed: false } as {
+    deployed: boolean;
+    programDataLen?: number;
+  },
   waitForInput: (async () => true) as (msg: string) => Promise<unknown>,
   executeFromStr: (async () => undefined) as (cmd: string) => Promise<unknown>,
   /** What `getAccountInfo` returns for the buffer */
@@ -86,10 +89,23 @@ const transfer = vi.hoisted(() =>
 );
 const termPrintln = vi.hoisted(() => vi.fn());
 const send = vi.hoisted(() => vi.fn(async () => "sig"));
-const confirm = vi.hoisted(() => vi.fn(async () => ({})));
+const confirm = vi.hoisted(() =>
+  vi.fn<(signature: string) => Promise<{ err?: string }>>(async () => ({}))
+);
+/** The program on chain: the slot of its last deploy, `undefined` while it has none */
+const program = vi.hoisted(() => ({
+  deploySlot: undefined as number | undefined,
+  readFails: false,
+  /** The program account shows, but not the data account it names */
+  hasData: true,
+  /** The run's transaction that succeeded, whatever its confirmation said */
+  landed: undefined as string | undefined,
+  statusReadFails: false,
+}));
 const loadBuffer = vi.hoisted(() => vi.fn());
 const closeBuffer = vi.hoisted(() => vi.fn(async () => "sig"));
 const deployProgram = vi.hoisted(() => vi.fn(async () => "sig"));
+const upgradeProgram = vi.hoisted(() => vi.fn(async () => "sig"));
 const createBuffer = vi.hoisted(() => vi.fn(async () => "sig"));
 const setBufferAuthority = vi.hoisted(() => vi.fn(async () => "sig"));
 const openBuffers = vi.hoisted(() => ({
@@ -128,9 +144,36 @@ vi.mock("../../utils", () => ({
         },
         rpcEndpoint: TEST_ENDPOINT.DEVNET,
         getMinimumBalanceForRentExemption: async () => 2_000_000_000,
-        getAccountInfo: async () => {
-          if (env.accountReadFails) throw new Error("fetch failed");
-          return env.bufferAccount;
+        getAccountInfo: async (key: { toBase58: () => string }) => {
+          if (key.toBase58() === "Buf1111") {
+            if (env.accountReadFails) throw new Error("fetch failed");
+            return env.bufferAccount;
+          }
+          if (program.readFails) throw new Error("program read failed");
+          // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for a missing account
+          if (program.deploySlot === undefined) return null;
+          const data = Buffer.alloc(45);
+          if (key.toBase58() === "Data1111") {
+            // eslint-disable-next-line unicorn/no-null -- as above
+            if (!program.hasData) return null;
+            data.writeBigUInt64LE(BigInt(program.deploySlot), 4);
+          }
+          return { data };
+        },
+        getSignatureStatuses: async (signatures: string[]) => {
+          if (program.statusReadFails) throw new Error("status read failed");
+          return {
+            value: signatures.map((signature) => {
+              if (signature === program.landed) {
+                // eslint-disable-next-line unicorn/no-null -- a status's `err` is `null` on success
+                return { err: null, confirmationStatus: "confirmed" };
+              }
+              return signature === "sig-failed"
+                ? { err: "InstructionError", confirmationStatus: "confirmed" }
+                : // eslint-disable-next-line unicorn/no-null -- the RPC answers `null` for a signature it does not know
+                  null;
+            }),
+          };
         },
       };
     },
@@ -157,8 +200,8 @@ vi.mock("../../utils", () => ({
     get onChain() {
       return env.onChain;
     },
-    pk: {},
-    kp: {},
+    pk: keyOf("Prog1111"),
+    kp: { publicKey: keyOf("Prog1111") },
   },
   PgExplorer: { currentWorkspaceId: "id-a" },
   PgServer: { deploy: vi.fn() },
@@ -194,11 +237,22 @@ vi.mock("../../utils", () => ({
     },
   },
   PgWeb3: {
-    BpfLoaderUpgradeableProgram: { getBufferAccountSize: () => 10 },
+    BpfLoaderUpgradeableProgram: {
+      getBufferAccountSize: () => 10,
+      // The program data always has room, so no upgrade extends it
+      getProgramDataAccountSize: () => 0,
+      getProgramDataAddress: () => ({ toBase58: () => "Data1111" }),
+    },
     lamportsToSol: (lamports: number) => lamports / 1e9,
     solToLamports: (sol: number) => sol * 1e9,
     Keypair: {
       generate: () => ({ publicKey: { toBase58: () => "Buf1111" } }),
+    },
+    // Built only from a program account, to name its data account
+    PublicKey: class {
+      toBase58() {
+        return "Data1111";
+      }
     },
     SystemProgram: { transfer },
     ComputeBudgetProgram: {
@@ -218,6 +272,7 @@ vi.mock("./bpf-loader-upgradeable", () => ({
     loadBuffer,
     closeBuffer,
     deployProgram,
+    upgradeProgram,
     setBufferAuthority,
   },
 }));
@@ -225,6 +280,10 @@ vi.mock("./open-buffers", () => ({
   recordOpenBuffer: openBuffers.record,
   forgetOpenBuffer: openBuffers.forget,
 }));
+
+/** What a run says of a buffer it could not find, and could not prove gone */
+const MAY_HOLD_SOL =
+  "Its buffer Buf1111 may still hold SOL. Run `solana program close --buffers` to get it back.";
 
 /** Run the deploy command's handler and return what it ended with */
 const runDeploy = async () => {
@@ -327,6 +386,15 @@ describe("commands/deploy", () => {
     closeBuffer.mockImplementation(async () => "sig");
     deployProgram.mockReset();
     deployProgram.mockImplementation(async () => "sig");
+    upgradeProgram.mockReset();
+    upgradeProgram.mockImplementation(async () => "sig");
+    confirm.mockReset();
+    confirm.mockImplementation(async () => ({}));
+    program.deploySlot = undefined;
+    program.readFails = false;
+    program.hasData = true;
+    program.landed = undefined;
+    program.statusReadFails = false;
     createBuffer.mockReset();
     createBuffer.mockImplementation(async () => "sig");
     setBufferAuthority.mockReset();
@@ -446,8 +514,8 @@ describe("commands/deploy", () => {
         const { preChecks } = deploy as unknown as {
           preChecks: Array<() => Promise<unknown>>;
         };
-        // The stub has no keypair, so the check goes on to refuse after the
-        // notice these tests are about
+        // The stub is not a whole program, so the check goes on to refuse
+        // after the notice these tests are about
         await preChecks
           .at(-1)?.()
           .catch(() => undefined);
@@ -593,6 +661,23 @@ describe("commands/deploy", () => {
     );
   });
 
+  it("does not call a buffer reclaimed that reads empty after the Deploy stage's close failed", async () => {
+    failTheLoad();
+    closeBuffer.mockRejectedValue(new Error("blockhash not found"));
+    env.bufferBalance = async () => 0;
+
+    const failure = await PgDeployRun.runWith({
+      confirmStaleBuild: async () => true,
+      airdrop: true,
+    })(runDeploy);
+
+    expect((failure as Error).message).toBe(
+      `The RPC kept refusing buffer writes ${MAY_HOLD_SOL}`
+    );
+    expect(printed().join("\n")).not.toContain("Reclaim successful.");
+    expect(openBuffers.forget).not.toHaveBeenCalled();
+  });
+
   it("names the buffer and the close command, and reports, when the Deploy stage's close fails", async () => {
     failTheLoad();
     closeBuffer.mockImplementation(async () => {
@@ -723,15 +808,16 @@ describe("commands/deploy", () => {
     );
   });
 
-  it("calls a buffer that reads empty closed: the close landed unconfirmed", async () => {
+  it("keeps a buffer that reads empty after its close failed on record, and names it", async () => {
     stopKeepingTheBuffer();
-    // A missing account's balance is 0; a live buffer is rent-exempt
+    // An RPC behind on the account answers 0 for one that still holds rent
     env.bufferBalance = async () => 0;
 
     const failure = await runDeploy();
 
     expect(isStopped(failure)).toBe(true);
-    expect((failure as Error).message).toContain("buffer account was closed");
+    expect((failure as Error).message).toContain(MAY_HOLD_SOL);
+    expect(openBuffers.forget).not.toHaveBeenCalled();
   });
 
   // A failure after `createBuffer` used to leave the buffer open, its address
@@ -808,7 +894,7 @@ describe("commands/deploy", () => {
       expect(openBuffers.forget).not.toHaveBeenCalled();
     });
 
-    it("says a buffer that reads empty after a failed close may have deployed", async () => {
+    it("keeps the record of a buffer that reads empty after a failed close", async () => {
       env.balance = 10_000_000_000;
       loadBuffer.mockResolvedValue(undefined);
       deployProgram.mockRejectedValue(new Error("program deploy failed"));
@@ -817,10 +903,8 @@ describe("commands/deploy", () => {
 
       await runDeploy();
 
-      expect(printed().join("\n")).toContain(
-        "no longer exists; check whether the program was deployed"
-      );
-      expect(openBuffers.forget).toHaveBeenCalledWith("Buf1111");
+      expect(printed().join("\n")).toContain(MAY_HOLD_SOL);
+      expect(openBuffers.forget).not.toHaveBeenCalled();
     });
 
     it("rethrows the deploy's error when settling the buffer fails", async () => {
@@ -877,13 +961,19 @@ describe("commands/deploy", () => {
       deployProgram.mockImplementation(async () => {
         // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for a missing account
         env.bufferAccount = null;
-        throw new Error("confirmation timed out");
+        program.deploySlot = 9;
+        program.landed = "sig-timeout";
+        return "sig-timeout";
+      });
+      confirm.mockImplementation(async (signature) => {
+        if (signature === "sig-timeout") throw new Error("timed out");
+        return {};
       });
 
-      await runDeploy();
+      const result = await runDeploy();
 
+      expect(result).not.toBeInstanceOf(Error);
       expect(closeBuffer).not.toHaveBeenCalled();
-      expect(printed().join("\n")).toContain("no longer exists");
       expect(openBuffers.forget).toHaveBeenCalledWith("Buf1111");
     });
 
@@ -928,6 +1018,236 @@ describe("commands/deploy", () => {
     });
   });
 
+  // HOO-3301: a failed final transaction read as a success when the RPC
+  // answered nothing for the buffer
+  describe.each([
+    { last: "first deploy", before: undefined, send: deployProgram },
+    { last: "upgrade", before: 5, send: upgradeProgram },
+  ])("the outcome of the $last", ({ before, send: sendFinal }) => {
+    const LANDED_SLOT = 9;
+
+    beforeEach(() => {
+      env.balance = 10_000_000_000;
+      env.onChain = { deployed: before !== undefined, programDataLen: 1000 };
+      program.deploySlot = before;
+      loadBuffer.mockResolvedValue(undefined);
+      confirm.mockImplementation(async (signature) => {
+        if (signature === "sig-timeout") throw new Error("timed out");
+        return signature === "sig-failed" ? { err: "InstructionError" } : {};
+      });
+    });
+
+    const loseBuffer = () => {
+      // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for a missing account
+      env.bufferAccount = null;
+    };
+
+    /** The final transaction takes the buffer and moves the program's deploy slot */
+    const land = (signature: string) => {
+      loseBuffer();
+      program.deploySlot = LANDED_SLOT;
+      program.landed = signature;
+    };
+
+    /** Another transaction, such as an extend in another tab, moves the slot */
+    const moveSlot = () => {
+      program.deploySlot = LANDED_SLOT;
+    };
+
+    const expectKeptAndNamed = (text: string) => {
+      expect(text).toContain(MAY_HOLD_SOL);
+      expect(closeBuffer).not.toHaveBeenCalled();
+      expect(openBuffers.forget).not.toHaveBeenCalled();
+    };
+
+    describe("client-v2-deploy: A failed deploy whose buffer reads as missing", () => {
+      it("fails, and keeps the buffer's record", async () => {
+        sendFinal.mockImplementation(async () => {
+          loseBuffer();
+          return "sig-failed";
+        });
+
+        expect(await runDeploy()).toBeInstanceOf(Error);
+        expectKeptAndNamed(printed().join("\n"));
+        expect(printed().join("\n")).toContain(
+          "Check Prog1111 before deploying again."
+        );
+      });
+
+      it("fails the same when every send is refused", async () => {
+        sendFinal.mockImplementation(async () => {
+          loseBuffer();
+          throw new Error("send refused");
+        });
+
+        const failure = await runDeploy();
+
+        expect((failure as Error).message).toContain("send refused");
+        expectKeptAndNamed(printed().join("\n"));
+      });
+    });
+
+    describe("client-v2-deploy: A deploy that landed though its confirmation failed", () => {
+      it("succeeds with the landed signature, not the failed retry's", async () => {
+        sendFinal
+          .mockImplementationOnce(async () => {
+            land("sig-timeout");
+            return "sig-timeout";
+          })
+          .mockImplementation(async () => "sig-failed");
+
+        expect(await runDeploy()).toMatchObject({ signature: "sig-timeout" });
+        expect(closeBuffer).not.toHaveBeenCalled();
+        expect(openBuffers.forget).toHaveBeenCalledWith("Buf1111");
+      });
+
+      it("succeeds though the buffer still shows", async () => {
+        sendFinal
+          .mockImplementationOnce(async () => {
+            program.landed = "sig-timeout";
+            return "sig-timeout";
+          })
+          .mockImplementation(async () => "sig-failed");
+
+        expect(await runDeploy()).toMatchObject({ signature: "sig-timeout" });
+        expect(closeBuffer).not.toHaveBeenCalled();
+      });
+    });
+
+    const expectUnknown = (failure: unknown) => {
+      const { message } = failure as Error;
+      expect(message).toContain(
+        "Could not confirm whether the program was deployed. Check Prog1111 before deploying again."
+      );
+      expectKeptAndNamed(message);
+    };
+
+    describe("client-v2-deploy: Another transaction moved the program's deploy slot", () => {
+      it("ends as unknown, not as a deploy", async () => {
+        sendFinal.mockImplementation(async () => {
+          loseBuffer();
+          moveSlot();
+          return "sig-failed";
+        });
+
+        expectUnknown(await runDeploy());
+      });
+
+      it("ends as unknown when the run's transactions cannot be read", async () => {
+        sendFinal.mockImplementation(async () => {
+          land("sig-timeout");
+          program.statusReadFails = true;
+          return "sig-timeout";
+        });
+
+        expectUnknown(await runDeploy());
+      });
+    });
+
+    it("succeeds when only the read before the send failed", async () => {
+      program.readFails = true;
+
+      expect(await runDeploy()).toMatchObject({ signature: "sig" });
+      expect(openBuffers.forget).toHaveBeenCalledWith("Buf1111");
+    });
+
+    it("ends as unknown when the program shows without its data account", async () => {
+      sendFinal.mockImplementation(async () => {
+        loseBuffer();
+        moveSlot();
+        program.hasData = false;
+        return "sig-failed";
+      });
+
+      expectUnknown(await runDeploy());
+    });
+
+    describe("client-v2-deploy: The program cannot be read after the final transaction", () => {
+      it("ends as unknown and names the buffer", async () => {
+        sendFinal.mockImplementation(async () => {
+          loseBuffer();
+          program.readFails = true;
+          return "sig-failed";
+        });
+
+        expectUnknown(await runDeploy());
+      });
+
+      it("ends as unknown when only the read before the send failed", async () => {
+        program.readFails = true;
+        sendFinal.mockImplementation(async () => {
+          loseBuffer();
+          program.readFails = false;
+          return "sig-failed";
+        });
+
+        expectUnknown(await runDeploy());
+      });
+
+      it("ends as unknown when the buffer cannot be read", async () => {
+        sendFinal.mockImplementation(async () => {
+          env.accountReadFails = true;
+          return "sig-failed";
+        });
+
+        expectUnknown(await runDeploy());
+      });
+    });
+
+    it("closes the buffer of a failed deploy that still shows", async () => {
+      sendFinal.mockImplementation(async () => "sig-failed");
+
+      expect(await runDeploy()).toBeInstanceOf(Error);
+      expect(closeBuffer).toHaveBeenCalledTimes(1);
+      expect(openBuffers.forget).toHaveBeenCalledWith("Buf1111");
+    });
+
+    it("keeps the record when the close fails and the buffer then reads as missing", async () => {
+      sendFinal.mockImplementation(async () => "sig-failed");
+      closeBuffer.mockImplementation(async () => {
+        loseBuffer();
+        return "sig-failed";
+      });
+
+      await runDeploy();
+
+      // The deploy can win the race with this close
+      expect(printed().join("\n")).toContain(
+        `Check Prog1111 before deploying again. ${MAY_HOLD_SOL}`
+      );
+      expect(openBuffers.forget).not.toHaveBeenCalled();
+    });
+  });
+
+  // HOO-3301: reads an upgrade's program cannot give on an RPC that is up to date
+  it.each([
+    { read: "missing after the send", before: 5, after: undefined },
+    { read: "missing before the send", before: undefined, after: 5 },
+    { read: "older after the send", before: 5, after: 3 },
+  ])(
+    "ends an upgrade as unknown when its program reads as $read",
+    async ({ before, after }) => {
+      env.balance = 10_000_000_000;
+      env.onChain = { deployed: true, programDataLen: 1000 };
+      program.deploySlot = before;
+      loadBuffer.mockResolvedValue(undefined);
+      confirm.mockImplementation(async (signature) =>
+        signature === "sig-failed" ? { err: "InstructionError" } : {}
+      );
+      upgradeProgram.mockImplementation(async () => {
+        // eslint-disable-next-line unicorn/no-null -- `getAccountInfo` answers `null` for a missing account
+        env.bufferAccount = null;
+        program.deploySlot = after;
+        return "sig-failed";
+      });
+
+      expect(((await runDeploy()) as Error).message).toContain(
+        "Could not confirm whether the program was deployed."
+      );
+      expect(openBuffers.forget).not.toHaveBeenCalled();
+    }
+  );
+
   describe("a cancelled deploy", () => {
     /** Pause during the write, answer "Continue deployment?" no, then `reclaim` */
     const cancelWith = (reclaim: boolean) => {
@@ -961,14 +1281,15 @@ describe("commands/deploy", () => {
       expect(openBuffers.forget).not.toHaveBeenCalled();
     });
 
-    it("calls a buffer that reads empty after a failed close reclaimed", async () => {
+    it("does not call a buffer that reads empty after a failed close reclaimed", async () => {
       cancelWith(true);
       closeBuffer.mockRejectedValue(new Error("blockhash not found"));
       env.bufferBalance = async () => 0;
 
       await runDeploy();
 
-      expect(env.termLines).toContain("Reclaim successful.");
+      expect(env.termLines).toContain(MAY_HOLD_SOL);
+      expect(openBuffers.forget).not.toHaveBeenCalled();
     });
 
     it("keeps the buffer and its record on no", async () => {

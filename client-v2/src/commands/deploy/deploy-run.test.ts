@@ -46,6 +46,10 @@ const chain = vi.hoisted(() => ({
     | undefined,
   /** Buffer reads through the selected connection */
   selectedReads: 0,
+  /** The slot of the program's last deploy; `undefined` while it has none */
+  deploySlot: undefined as number | undefined,
+  /** The transaction that succeeded, whatever its confirmation said */
+  landedSignature: "",
   /** A confirmation's `err`; once set, every send's own check decides whether it landed */
   confirmErr: undefined as string | undefined,
 }));
@@ -92,11 +96,24 @@ vi.mock("../../utils", () => {
       current: {
         getBalance: (...args: unknown[]) => balance(...(args as [])),
         getMinimumBalanceForRentExemption: async (len: number) => len,
-        getAccountInfo: async () => {
-          chain.selectedReads++;
+        getAccountInfo: async (key: { toBase58?: () => string }) => {
+          if (key.toBase58?.() === "Buf1111") chain.selectedReads++;
           // eslint-disable-next-line unicorn/no-null -- web3's `getAccountInfo` answers `null` for no account
-          return null;
+          if (chain.deploySlot === undefined) return null;
+          // Read as the program account, then as its data account
+          const data = Buffer.alloc(45);
+          data.writeBigUInt64LE(BigInt(chain.deploySlot), 4);
+          return { data };
         },
+        getSignatureStatuses: async (signatures: string[]) => ({
+          value: signatures.map((signature) =>
+            signature === chain.landedSignature
+              ? // eslint-disable-next-line unicorn/no-null -- a status's `err` is `null` on success
+                { err: null, confirmationStatus: "confirmed" }
+              : // eslint-disable-next-line unicorn/no-null -- the RPC answers `null` for a signature it does not know
+                null
+          ),
+        }),
       },
     },
     PgGlobal: {
@@ -137,7 +154,9 @@ vi.mock("../../utils", () => {
       },
     },
     PgWeb3: {
-      Keypair: { generate: () => ({ publicKey: pk }) },
+      Keypair: {
+        generate: () => ({ publicKey: { toBase58: () => "Buf1111" } }),
+      },
       // Holds the bytes it was made from, so a stubbed read can tell accounts apart
       PublicKey: class {
         constructor(readonly bytes: Uint8Array) {}
@@ -146,6 +165,7 @@ vi.mock("../../utils", () => {
         getBufferAccountSize: (n: number) => n,
         getProgramDataAccountSize: (n: number) => n + 45,
         MINIMUM_EXTEND_PROGRAM_BYTES: 100,
+        getProgramDataAddress: () => ({ toBase58: () => "Data1111" }),
       },
       lamportsToSol: (l: number) => l / 1e9,
       solToLamports: (s: number) => s * 1e9,
@@ -195,6 +215,8 @@ beforeEach(() => {
   chain.readBuffer = undefined;
   chain.selectedReads = 0;
   chain.confirmErr = undefined;
+  chain.deploySlot = undefined;
+  chain.landedSignature = "";
   balance.mockResolvedValue(10_000_000_000);
   Object.assign(PgProgramInfo, {
     lastBuildFailed: false,
@@ -660,6 +682,7 @@ describe("deploy run", () => {
     "checks the buffer through the read-buffer RPC on the way to the $last",
     async ({ last, onChain, signature }) => {
       Object.assign(PgProgramInfo, { onChain });
+      if (onChain.deployed) chain.deploySlot = 5;
       const { BpfLoaderUpgradeable } = await import("./bpf-loader-upgradeable");
       let bufferExists = false;
       vi.mocked(BpfLoaderUpgradeable.createBuffer).mockImplementationOnce(
@@ -674,6 +697,8 @@ describe("deploy run", () => {
           : BpfLoaderUpgradeable.upgradeProgram
       ).mockImplementationOnce(async () => {
         bufferExists = false;
+        chain.deploySlot = 9;
+        chain.landedSignature = signature;
         return signature;
       });
       chain.readBuffer = {

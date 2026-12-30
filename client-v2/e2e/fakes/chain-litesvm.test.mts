@@ -5,9 +5,13 @@ import {
   LAMPORTS_PER_SOL,
   SystemProgram,
   Transaction,
+  type TransactionInstruction,
 } from "@solana/web3.js";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { BpfLoaderUpgradeableProgram } from "../../src/utils/web3/bpf-loader-upgradeable";
 import { type TestChain, testChain } from "./chain";
 
 // Mainnet's, so a chain left on its devnet default fails
@@ -165,6 +169,101 @@ describe("e2e/fakes/chain-litesvm", () => {
       null,
     ]);
     expect(chain.unhandled).toEqual([]);
+  });
+
+  describe("an upgrade to a binary larger than the program on chain", () => {
+    const BINARY = readFileSync(join(__dirname, "..", "hello-anchor-name.so"));
+    /** Bytes of the binary one write transaction holds */
+    const CHUNK = 900;
+    /** The binary takes about a hundred signed writes, which a CI runner needs more than the default 5 s for */
+    const WRITES_TIMEOUT_MS = 60_000;
+
+    const spaceOf = async (at: string) =>
+      (await call("getAccountInfo", [at])).result.value.space as number;
+
+    const sendFor =
+      (...signers: Keypair[]) =>
+      async (...instructions: TransactionInstruction[]) => {
+        const tx = new Transaction({
+          feePayer: signers[0].publicKey,
+          recentBlockhash: (await call("getLatestBlockhash", [])).result.value
+            .blockhash,
+        }).add(...instructions);
+        tx.sign(...signers);
+        return send(tx.serialize().toString("base64"));
+      };
+
+    /** Writes `binary` to a buffer of `payer`, then upgrades a program of `authority` from it */
+    const upgradeFor =
+      (payer: Keypair) => (binary: Buffer) => async (authority: string) => {
+        const program = Keypair.generate().publicKey;
+        await chain.deploy(address(program.toBase58()), address(authority));
+        const programData =
+          BpfLoaderUpgradeableProgram.getProgramDataAddress(program).toBase58();
+        const before = await spaceOf(programData);
+
+        const buffer = Keypair.generate();
+        const space = BpfLoaderUpgradeableProgram.getBufferAccountSize(
+          binary.length
+        );
+        await sendFor(payer, buffer)(
+          SystemProgram.createAccount({
+            fromPubkey: payer.publicKey,
+            newAccountPubkey: buffer.publicKey,
+            lamports: (
+              await call("getMinimumBalanceForRentExemption", [space])
+            ).result,
+            space,
+            programId: BpfLoaderUpgradeableProgram.programId,
+          }),
+          BpfLoaderUpgradeableProgram.initializeBuffer({
+            bufferPk: buffer.publicKey,
+            authorityPk: payer.publicKey,
+          })
+        );
+        for (let offset = 0; offset < binary.length; offset += CHUNK) {
+          await sendFor(payer)(
+            BpfLoaderUpgradeableProgram.write({
+              offset,
+              bytes: binary.subarray(offset, offset + CHUNK),
+              bufferPk: buffer.publicKey,
+              authorityPk: payer.publicKey,
+            })
+          );
+        }
+        const answer = await sendFor(payer)(
+          BpfLoaderUpgradeableProgram.upgrade({
+            programPk: program,
+            bufferPk: buffer.publicKey,
+            authorityPk: payer.publicKey,
+            spillPk: payer.publicKey,
+          })
+        );
+        return { answer, before, after: await spaceOf(programData) };
+      };
+
+    it(
+      "grows the program data to the binary, with no extend before",
+      async () => {
+        const payer = await funded();
+        const { answer, after } = await upgradeFor(payer)(BINARY)(
+          payer.publicKey.toBase58()
+        );
+        expect(answer.error).toBeUndefined();
+        expect(after).toBe(
+          BpfLoaderUpgradeableProgram.getProgramDataAccountSize(BINARY.length)
+        );
+      },
+      WRITES_TIMEOUT_MS
+    );
+
+    it("leaves the program data as it was when the upgrade is refused", async () => {
+      const { answer, before, after } = await upgradeFor(await funded())(
+        Buffer.alloc(CHUNK)
+      )(Keypair.generate().publicKey.toBase58());
+      expect(answer.error.code).toBe(-32002);
+      expect(after).toBe(before);
+    });
   });
 
   it("keeps the bytes of a send it cannot decode, and answers it as an internal error", async () => {

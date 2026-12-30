@@ -46,6 +46,11 @@ interface Landed {
 const LAMPORTS_PER_SIGNATURE = 5000;
 /** A slot every 400 ms, as on the cluster */
 const SLOT_MS = 400;
+/** The loader's `Upgrade` instruction, as the u32 tag its data starts with */
+const UPGRADE_TAG = 3;
+/** Bytes before the binary in a buffer account and in a program data account */
+const BUFFER_HEADER = 37;
+const PROGRAM_DATA_HEADER = 45;
 const FIRST_SLOT = 1000;
 
 // eslint-disable-next-line unicorn/no-null -- the JSON-RPC wire's empty value
@@ -159,6 +164,41 @@ export const liteSvmBackend = (): ChainBackend => {
     return { result: signature };
   };
 
+  /**
+   * Grows the program data an `Upgrade` in `message` is too large for, as devnet's loader does (SIMD-0433) and
+   * LiteSVM's does not. The lamports stay, so the loader takes the added rent from the buffer. Returns the undo
+   */
+  const growProgramDataFor = (message: VersionedMessage) => {
+    const undos = message.compiledInstructions.map((ix) => {
+      const keyAt = (index: number) =>
+        address(
+          message.staticAccountKeys[ix.accountKeyIndexes[index]].toBase58()
+        );
+      const isUpgrade =
+        message.staticAccountKeys[ix.programIdIndex].toBase58() ===
+          LOADER_V3_PROGRAM_ADDRESS &&
+        Buffer.from(ix.data).readUInt32LE(0) === UPGRADE_TAG;
+      if (!isUpgrade) return undefined;
+      const programData = svm.getAccount(keyAt(0));
+      const buffer = svm.getAccount(keyAt(2));
+      if (!programData.exists || !buffer.exists) return undefined;
+      const needed = PROGRAM_DATA_HEADER + buffer.data.length - BUFFER_HEADER;
+      if (needed <= programData.data.length) return undefined;
+      const data = new Uint8Array(needed);
+      data.set(programData.data);
+      svm.setAccount({
+        address: programData.address,
+        data,
+        executable: programData.executable,
+        lamports: programData.lamports,
+        programAddress: programData.programAddress,
+        space: BigInt(needed),
+      });
+      return () => svm.setAccount(programData);
+    });
+    return () => undos.forEach((undo) => undo?.());
+  };
+
   /** Runs the transaction through the cluster, which refuses one LiteSVM fails, and records one that lands */
   const sendTransaction = (call: RpcRequest): RpcAnswer => {
     const tx = VersionedTransaction.deserialize(
@@ -170,8 +210,12 @@ export const liteSvmBackend = (): ChainBackend => {
     // The loader refuses a second change to a program in the slot of the first, so LiteSVM's clock follows this one
     const landedAt = readSlot();
     svm.warpToSlot(BigInt(landedAt));
+    const shrinkBack = growProgramDataFor(message);
     const answered = JSON.parse(cluster.respond(JSON.stringify(call)));
-    if (answered.error) return { error: answered.error };
+    if (answered.error) {
+      shrinkBack();
+      return { error: answered.error };
+    }
     const signature = String(answered.result);
     const meta = svm.getTransaction(toSignature(signature));
     const isLanded = meta instanceof TransactionMetadata;

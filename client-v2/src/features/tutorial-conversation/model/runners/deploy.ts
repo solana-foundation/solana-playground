@@ -2,6 +2,7 @@
 import { shortKey } from "@/shared/lib/short-key";
 import { isStopped } from "@/utils/stopped";
 
+import { DeployUnknownError } from "../../../../commands/deploy/deploy-unknown";
 import type { RunStage } from "../ports";
 import type { RunResult } from "../progress";
 import type { FundingChain } from "./fund";
@@ -58,8 +59,6 @@ export type OnChain =
   | { deployed: false }
   | {
       deployed: true;
-      /** The program data account's length */
-      dataLen: number;
       /** The upgrade authority; null when the program is immutable */
       authority: string | null;
     };
@@ -94,7 +93,7 @@ export interface DeployPort {
    * which is a failed deploy, reported.
    */
   bytes(): Promise<{ ok: true; bytes: Uint8Array } | RebuildNeeded>;
-  /** Whether the program is on chain (an upgrade), its length and authority */
+  /** Whether the program is on chain (an upgrade), and its authority */
   onChain(id: string): Promise<OnChain>;
   /** Lamports a deploy of `length` bytes locks in rent, before fees */
   rent(length: number, onChain: OnChain): Promise<number>;
@@ -102,20 +101,24 @@ export interface DeployPort {
   /** The cluster's faucet amount in whole SOL */
   capSol: number;
   /**
-   * Extends the program data when an upgrade outgrows it, then creates the
-   * buffer and writes the binary, reporting each write transaction that
-   * lands; returns the buffer address
+   * Creates the buffer and writes the binary, reporting each write
+   * transaction that lands; returns the buffer address
    */
   writeBuffer(
     bytes: Uint8Array,
-    onChain: OnChain,
     onWrite: (current: number, total: number) => void
   ): Promise<string>;
-  /** First deploy from the buffer; returns the signature */
+  /**
+   * First deploy from the buffer; returns the signature. Throws
+   * `DeployUnknownError` when the chain did not tell whether it landed.
+   */
   deploy(buffer: string, length: number): Promise<string>;
-  /** Upgrade from the buffer; returns the signature */
+  /** Upgrade from the buffer; answers and throws as `deploy` */
   upgrade(buffer: string): Promise<string>;
-  /** Closes a buffer a failed deploy left, returning its rent to the wallet */
+  /**
+   * Closes a buffer a failed deploy left, returning its rent to the wallet;
+   * one it could not close is named in the terminal
+   */
   closeBuffer(buffer: string): Promise<void>;
   /** Instruction names of the IDL the build produced */
   instructions(): string[];
@@ -351,7 +354,7 @@ export const runDeploy = async (
       )} SOL\n${rentNoteFor(onChain)(bytes.length)}`
     );
     const funded = await port.funding.balance(address);
-    const buffer = await port.writeBuffer(bytes, onChain, writing);
+    const buffer = await port.writeBuffer(bytes, writing);
 
     stage(DEPLOY_STAGES.deploying);
     let signature: string;
@@ -361,10 +364,16 @@ export const runDeploy = async (
         : await port.deploy(buffer, bytes.length);
     } catch (e) {
       // The buffer holds most of the deploy's SOL: give it back before the
-      // failure stands, so a retry does not pay for a second one
-      await port
-        .closeBuffer(buffer)
-        .catch((closing) => port.report(closing, "Closing the buffer"));
+      // failure stands, so a retry does not pay for a second one. After an
+      // unknown outcome the message names the buffer instead, in the terminal
+      // too: the card can be closed, and nothing else keeps the address.
+      if (e instanceof DeployUnknownError) {
+        port.print(e.message);
+      } else {
+        await port
+          .closeBuffer(buffer)
+          .catch((closing) => port.report(closing, "Closing the buffer"));
+      }
       throw e;
     }
 
@@ -463,7 +472,6 @@ if (import.meta.vitest) {
           fake.deployed
             ? {
                 deployed: true,
-                dataLen: 100_000,
                 authority:
                   fake.authority === undefined ? WALLET : fake.authority,
               }
@@ -478,7 +486,7 @@ if (import.meta.vitest) {
           confirm: async () => true,
         },
         capSol: 5,
-        writeBuffer: vi.fn(async (_bytes, _onChain, onWrite) => {
+        writeBuffer: vi.fn(async (_bytes, onWrite) => {
           if (fake.writeThrows) throw new Error(fake.writeThrows);
           const writes = fake.writes ?? 0;
           for (let i = 1; i <= writes; i++) onWrite(i, writes);
@@ -595,12 +603,6 @@ if (import.meta.vitest) {
         /\nNote: Most of this is the buffer's rent, which comes back once the upgrade lands\.$/
       );
       expect(port.deploy).not.toHaveBeenCalled();
-      // The port extends the program data from what is on chain
-      expect(port.writeBuffer).toHaveBeenCalledWith(
-        expect.any(Uint8Array),
-        { deployed: true, dataLen: 100_000, authority: WALLET },
-        expect.any(Function)
-      );
     });
 
     it("reports each landed write as the Writing buffer stage's detail", async () => {
@@ -1057,6 +1059,26 @@ if (import.meta.vitest) {
         message: expect.stringMatching(/not its keypair/),
       });
       expect(idOnly.writeBuffer).not.toHaveBeenCalled();
+    });
+
+    it("sends no close after a deploy whose outcome is unknown", async () => {
+      const { port, lines } = portOf({
+        balances: [5 * SOL],
+        deployed: false,
+        stale: false,
+        id: PROGRAM,
+      });
+      vi.mocked(port.deploy).mockRejectedValue(
+        new DeployUnknownError("Could not confirm")
+      );
+      await expect(runDeploy(port, "deploy", () => {})).resolves.toMatchObject({
+        ok: false,
+        reason: "failed",
+        message: "Could not confirm",
+      });
+      expect(port.closeBuffer).not.toHaveBeenCalled();
+      // The card can be closed, and a tutorial keeps no record of the buffer
+      expect(lines).toContain("Could not confirm");
     });
 
     it("closes the buffer when the deploy fails after writing it", async () => {

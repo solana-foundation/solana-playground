@@ -368,3 +368,33 @@ writes the step's target program; the line does not repeat the card's.
 #### Scenario: The learner renamed the instruction (manual)
 - **WHEN** the learner's deployed program no longer has `hello` and the Call panel sends it
 - **THEN** the program refuses it with error 101 and the tutorial says the code no longer matches the step, not a bare error
+
+### Requirement: A tutorial deploy succeeds only when its own transaction landed
+
+A tutorial's deploy or upgrade SHALL decide whether its final transaction landed as the terminal's deploy does
+(`client-v2-deploy`, "A deploy succeeds only when its own transaction landed"). When the outcome is unknown, the same
+line SHALL show on the failed card and in the terminal. After a failed deploy, a buffer that could not be closed, or
+that reads as missing with no confirmed close, SHALL be named in the terminal with the command that reclaims its SOL. A
+tutorial's deploy keeps no buffer record.
+
+A deploy that a reload interrupted is the exception, since the reload loses the signatures the run sent: it SHALL be
+recognised by the program's deploy slot, so a deploy, upgrade or extend sent from elsewhere after the run started counts
+as the run's.
+
+#### Scenario: A failed tutorial deploy whose buffer reads as missing
+
+- **WHEN** a tutorial's final transaction fails, the RPC answers no account for the buffer, and the program did not
+  change
+- **THEN** the deploy fails, for a first deploy and for an upgrade
+
+### Requirement: A tutorial upgrade sends no extend
+
+A tutorial upgrade SHALL send no extend, also when the new binary is larger than the program on chain: the loader
+resizes the program data on upgrade and takes the added rent from the buffer (SIMD-0433, active on devnet). The deploy
+SHALL need the buffer's rent and the fees only.
+
+#### Scenario: A tutorial upgrade to a larger binary
+
+- **WHEN** the learner deploys again after the program's binary grew
+- **THEN** the deploy writes a buffer and sends the upgrade, with no extend before it, and a wallet that covers the
+  buffer's rent and the fees is enough

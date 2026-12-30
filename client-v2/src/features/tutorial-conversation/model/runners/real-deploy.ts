@@ -1,12 +1,19 @@
 /* eslint-disable max-params, unicorn/no-null -- tutorial flow v2 predates these rules; cleanup tracked from SF#94 */
-import { unclosedBufferLineFor } from "@/entities/deploy-stop";
+import {
+  bufferLeftLine,
+  readBufferUrlFor,
+  unclosedBufferLineFor,
+} from "@/entities/deploy-stop";
 import { DEVNET_FAUCET_SOL } from "@/shared/lib/faucet";
 import { createLogger } from "@/shared/lib/logger";
 
-import { additionalProgramLen } from "../../../../commands/deploy/additional-len";
 import { BpfLoaderUpgradeable } from "../../../../commands/deploy/bpf-loader-upgradeable";
 import { sendAndConfirmTxWithRetriesFor } from "../../../../commands/deploy/deploy";
 import { fetchDeployableBytesFor } from "../../../../commands/deploy/deployable-bytes";
+import {
+  fetchDeploySlotFor,
+  sendFinalFor,
+} from "../../../../commands/deploy/landed";
 import { RebuildNeededError } from "../../../../commands/deploy/rebuild-needed";
 import { refusedWriteLine } from "../../../../commands/deploy/refused-write";
 import type { Wallet } from "../../../../utils";
@@ -36,7 +43,7 @@ import type { DeployWatchPort } from "./deploy-watch";
 import type { FundingChain } from "./fund";
 import { currentTarget } from "./real-run";
 import { realClientRunWatch, runOnDevnet } from "./real-run";
-import { deploySlotOf, landedDeploy, recogniseDeploy } from "./recognise";
+import { recogniseDeploy } from "./recognise";
 import { targetGuardFor } from "./target";
 
 /** What a deploy step cannot go on without; saying which beats a `TypeError` */
@@ -104,40 +111,78 @@ export const devnetFunding: FundingChain = {
 const onChainOf = async (id: string): Promise<OnChain> => {
   const info = await PgProgramInfo.fetch(pk(id));
   if (!info.deployed) return { deployed: false };
-  if (!info.upgradable) return { deployed: true, dataLen: 0, authority: null };
+  if (!info.upgradable) return { deployed: true, authority: null };
+  // Without the data account the authority is unknown, not absent
   if (!("programDataLen" in info) || info.programDataLen === undefined) {
     throw new Error("Could not read the program's data account");
   }
   return {
     deployed: true,
-    dataLen: info.programDataLen,
     authority: info.authority?.toBase58() ?? null,
   };
 };
 
-/** Closes a buffer, returning its rent to the wallet that funded it */
-const closeBufferOn =
-  (conn: Connection) => async (buffer: string, wallet: Wallet) => {
-    await sendAndConfirmTxWithRetriesFor(conn)(
-      () =>
-        BpfLoaderUpgradeable.closeBuffer(pk(buffer), {
-          wallet,
-          connection: conn,
-        }),
-      async () => !(await readBufferOf(conn).getAccountInfo(pk(buffer)))
-    );
-  };
-
-/** The slot of the program's last deploy or upgrade; null when not on chain */
-const deploySlotOn = (conn: Connection) => async (programId: string) => {
-  const program = await conn.getAccountInfo(pk(programId));
-  if (!program) return null;
-  // The program account names its ProgramData account after a u32 tag
-  const data = await conn.getAccountInfo(
-    new PgWeb3.PublicKey(program.data.subarray(4, 36))
-  );
-  return data ? deploySlotOf(data.data) : null;
+/** Whether the buffer reads as missing; one that cannot be read is taken as there */
+const isBufferMissingFor = (conn: Connection) => async (buffer: string) => {
+  try {
+    return !(await readBufferOf(conn).getAccountInfo(pk(buffer)));
+  } catch (e) {
+    log.warn("Could not read the buffer before closing it", {
+      context: { error: e },
+    });
+    return false;
+  }
 };
+
+/**
+ * Closes a buffer, returning its rent to the wallet that funded it. One it
+ * could not close, or that reads as missing with no confirmed close, is named
+ * in the terminal with the command that reclaims it. Never throws: the
+ * failure that asked for the close is the one the learner sees.
+ *
+ * @param program the program whose final transaction was tried, to check when
+ * the buffer reads as missing
+ */
+const closeBufferOn =
+  (conn: Connection) =>
+  (program: string | undefined) =>
+  async (buffer: string, wallet: Wallet) => {
+    const readBuffer = readBufferOf(conn);
+    const readBufferUrl = readBufferUrlFor(conn)(readBuffer);
+    try {
+      // With preflight off, a close of an account already gone fails on chain
+      let isMissing = await isBufferMissingFor(conn)(buffer);
+      if (!isMissing) {
+        await sendAndConfirmTxWithRetriesFor(conn)(
+          () =>
+            BpfLoaderUpgradeable.closeBuffer(pk(buffer), {
+              wallet,
+              connection: conn,
+            }),
+          async () => {
+            isMissing = !(await readBuffer.getAccountInfo(pk(buffer)));
+            return isMissing;
+          }
+        );
+      }
+      if (isMissing) {
+        PgTerminal.println(
+          bufferLeftLine({
+            state: "unseen",
+            address: buffer,
+            program,
+            readBufferUrl,
+          })
+        );
+      }
+    } catch (closing) {
+      log.error(closing, {
+        report: true,
+        context: { stage: "Closing the buffer", buffer },
+      });
+      PgTerminal.println(unclosedBufferLineFor(readBufferUrl)(buffer));
+    }
+  };
 
 const programSignaturesOn = (conn: Connection) => async (programId: string) =>
   (await conn.getSignaturesForAddress(pk(programId), { limit: 20 })).map(
@@ -148,42 +193,13 @@ const programSignaturesOn = (conn: Connection) => async (programId: string) =>
     })
   );
 
-/**
- * Sends a deploy or upgrade from `buffer`. When its retries give up, a
- * deploy that landed anyway (the confirm timed out, then the retry failed on
- * the consumed buffer) answers its signature instead of the failure.
- */
-const sendFromBuffer = async (
-  conn: Connection,
-  send: () => Promise<string | undefined>,
-  buffer: string,
-  programId: string,
-  what: string
-): Promise<string> => {
-  let failure: unknown;
-  try {
-    const signature = await send();
-    if (signature) return signature;
-    failure = new Error(`The ${what} sent no transaction`);
-  } catch (e) {
-    failure = e;
-  }
-  const landed = await landedDeploy({
-    programId,
-    bufferExists: async () =>
-      !!(await readBufferOf(conn).getAccountInfo(pk(buffer))),
-    deploySlot: deploySlotOn(conn),
-    signatures: programSignaturesOn(conn),
-  }).catch((e) => {
-    log.error(e, {
-      report: true,
-      context: { stage: `Checking whether the ${what} landed` },
-    });
-    return null;
+/** The final send of a run on `conn`: its deploy or its upgrade */
+const sendLastFor = (conn: Connection) =>
+  sendFinalFor({
+    connection: conn,
+    bufferConnection: readBufferOf(conn),
+    sendAndConfirm: sendAndConfirmTxWithRetriesFor(conn),
   });
-  if (landed) return landed;
-  throw failure;
-};
 
 /** The program's source as one value: every file under `src/`, by path */
 const programSource = () => {
@@ -322,49 +338,16 @@ export const realDeployPort = (): DeployPort => {
           ))
         );
       }
-      const extra = additionalProgramLen({
-        programLen: length,
-        deployed: true,
-        onChainLen: onChain.deployed ? onChain.dataLen : undefined,
-      });
-      return extra > 0
-        ? buffer + (await conn.getMinimumBalanceForRentExemption(extra))
-        : buffer;
+      // An upgrade that outgrew the program takes the added rent from the buffer's
+      return buffer;
     },
     funding: devnetFunding,
     capSol: DEVNET_FAUCET_SOL,
-    writeBuffer: async (bytes, onChain, onWrite) => {
+    writeBuffer: async (bytes, onWrite) => {
       const conn = sending();
       const send = sendAndConfirmTxWithRetriesFor(conn);
       const payer = needed(wallet, "a wallet");
-      const program = needed(programPk, "the program id");
-      const extra = additionalProgramLen({
-        programLen: bytes.length,
-        deployed: onChain.deployed,
-        onChainLen: onChain.deployed ? onChain.dataLen : undefined,
-      });
-      // Before the buffer, not beside the upgrade: an extend in the upgrade's
-      // block fails with "Program was deployed in this block already"
-      if (extra > 0) {
-        await send(
-          () =>
-            BpfLoaderUpgradeable.extendProgram(program, extra, {
-              wallet: payer,
-              connection: conn,
-            }),
-          async () => {
-            const now = await onChainOf(program.toBase58());
-            return (
-              now.deployed &&
-              additionalProgramLen({
-                programLen: bytes.length,
-                deployed: true,
-                onChainLen: now.dataLen,
-              }) <= 0
-            );
-          }
-        );
-      }
+      // No extend comes first: `Upgrade` resizes the program data (SIMD-0433)
       const buffer = PgWeb3.Keypair.generate();
       const bufferRent = await conn.getMinimumBalanceForRentExemption(
         PgWeb3.BpfLoaderUpgradeableProgram.getBufferAccountSize(bytes.length)
@@ -400,19 +383,10 @@ export const realDeployPort = (): DeployPort => {
       } catch (e) {
         // The buffer already holds its rent: give it back before the write's
         // failure stands, as `runDeploy` does for a failed deploy
-        const address = buffer.publicKey.toBase58();
-        await closeBufferOn(conn)(address, payer).catch((closing) => {
-          log.error(closing, {
-            report: true,
-            context: { stage: "Closing the buffer", buffer: address },
-          });
-          const readBuffer = readBufferOf(conn);
-          PgTerminal.println(
-            unclosedBufferLineFor(
-              readBuffer === conn ? undefined : readBuffer.rpcEndpoint
-            )(address)
-          );
-        });
+        await closeBufferOn(conn)(undefined)(
+          buffer.publicKey.toBase58(),
+          payer
+        );
         throw e;
       }
       return buffer.publicKey.toBase58();
@@ -421,48 +395,37 @@ export const realDeployPort = (): DeployPort => {
       const conn = sending();
       const kp = needed(programKp, "the program keypair");
       const payer = needed(wallet, "a wallet");
-      return sendFromBuffer(
-        conn,
-        () =>
-          sendAndConfirmTxWithRetriesFor(conn)(
-            () =>
-              BpfLoaderUpgradeable.deployProgram(kp, pk(buffer), length, {
-                wallet: payer,
-                connection: conn,
-              }),
-            async () => !(await readBufferOf(conn).getAccountInfo(pk(buffer)))
-          ),
-        buffer,
-        kp.publicKey.toBase58(),
-        "deploy"
-      );
+      return sendLastFor(conn)({
+        program: kp.publicKey,
+        buffer: pk(buffer),
+        isUpgrade: false,
+        send: () =>
+          BpfLoaderUpgradeable.deployProgram(kp, pk(buffer), length, {
+            wallet: payer,
+            connection: conn,
+          }),
+      });
     },
     upgrade: async (buffer) => {
       const conn = sending();
       const program = needed(programPk, "the program id");
       const payer = needed(wallet, "a wallet");
-      return sendFromBuffer(
-        conn,
-        () =>
-          sendAndConfirmTxWithRetriesFor(conn)(
-            () =>
-              BpfLoaderUpgradeable.upgradeProgram(program, pk(buffer), {
-                wallet: payer,
-                connection: conn,
-              }),
-            async () => !(await readBufferOf(conn).getAccountInfo(pk(buffer)))
-          ),
-        buffer,
-        program.toBase58(),
-        "upgrade"
-      );
+      return sendLastFor(conn)({
+        program,
+        buffer: pk(buffer),
+        isUpgrade: true,
+        send: () =>
+          BpfLoaderUpgradeable.upgradeProgram(program, pk(buffer), {
+            wallet: payer,
+            connection: conn,
+          }),
+      });
     },
     // The buffer was written on the run's connection, so it is closed there
     closeBuffer: (buffer) =>
       closeBufferOn(needed(runConnection, "the devnet connection"))(
-        buffer,
-        needed(wallet, "a wallet")
-      ),
+        programPk?.toBase58()
+      )(buffer, needed(wallet, "a wallet")),
     instructions: builtInstructions,
     print: (line) => PgTerminal.println(line),
     report: (error, stage) =>
@@ -546,7 +509,8 @@ export const tutorialRunner: Runner = {
         act,
         programId: PgProgramInfo.pk?.toBase58() ?? null,
         startedAtMs,
-        deploySlot: deploySlotOn(PgConnection.current),
+        deploySlot: async (id) =>
+          (await fetchDeploySlotFor(PgConnection.current)(pk(id))) ?? null,
         blockTime: (slot) => PgConnection.current.getBlockTime(slot),
         signatures: programSignaturesOn(PgConnection.current),
         instructions: builtInstructions(),
