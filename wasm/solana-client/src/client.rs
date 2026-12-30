@@ -54,6 +54,17 @@ pub struct WasmClient {
     pub(crate) ws: crate::pubsub::WasmWebSocket,
 }
 
+/// The commitment an account scan is sent with: at least `confirmed`.
+///
+/// Agave v5.0 leaves the scans to an index (RPC 2.0), which by default refuses `processed`.
+fn scan_commitment(commitment_config: CommitmentConfig) -> CommitmentConfig {
+    if commitment_config.is_at_least_confirmed() {
+        commitment_config
+    } else {
+        CommitmentConfig::confirmed()
+    }
+}
+
 impl WasmClient {
     /// Create a [`WasmClient`].
     ///
@@ -373,7 +384,7 @@ impl WasmClient {
             .commitment
             .unwrap_or_else(|| self.commitment_config());
         let account_config = RpcAccountInfoConfig {
-            commitment: Some(commitment),
+            commitment: Some(scan_commitment(commitment)),
             ..config.account_config
         };
         let config = RpcProgramAccountsConfig {
@@ -551,7 +562,7 @@ impl WasmClient {
         config: RpcLargestAccountsConfig,
     ) -> ClientResult<Vec<RpcAccountBalance>> {
         let config = RpcLargestAccountsConfig {
-            commitment: config.commitment,
+            commitment: config.commitment.map(scan_commitment),
             ..config
         };
 
@@ -562,6 +573,11 @@ impl WasmClient {
     }
 
     pub async fn get_supply_with_config(&self, config: RpcSupplyConfig) -> ClientResult<RpcSupply> {
+        let config = RpcSupplyConfig {
+            commitment: config.commitment.map(scan_commitment),
+            ..config
+        };
+
         let request = GetSupplyRequest::new_with_config(config);
         let response: GetSupplyResponse = self.send(request).await?;
 
@@ -891,7 +907,7 @@ impl WasmClient {
     ) -> ClientResult<Vec<RpcKeyedAccount>> {
         let config = RpcAccountInfoConfig {
             encoding: Some(UiAccountEncoding::JsonParsed),
-            commitment: Some(commitment_config),
+            commitment: Some(scan_commitment(commitment_config)),
             data_slice: None,
             min_context_slot: None,
         };
@@ -971,5 +987,21 @@ impl WasmClient {
             },
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scans_at_least_at_confirmed() {
+        for (asked, sent) in [
+            (CommitmentConfig::processed(), CommitmentConfig::confirmed()),
+            (CommitmentConfig::confirmed(), CommitmentConfig::confirmed()),
+            (CommitmentConfig::finalized(), CommitmentConfig::finalized()),
+        ] {
+            assert_eq!(scan_commitment(asked), sent);
+        }
     }
 }

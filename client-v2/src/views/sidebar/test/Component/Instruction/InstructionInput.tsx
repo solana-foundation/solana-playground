@@ -20,6 +20,7 @@ import type {
 import { PgProgramInteraction } from "../../../../../utils/program-interaction";
 import { useIdl } from "../IdlProvider";
 import Label from "../InputLabel";
+import { fetchSuggestions } from "./fetch-suggestions";
 import FromSeed from "./FromSeed";
 import { hasInstructionErrors } from "./instruction-errors";
 import { useInstruction } from "./InstructionProvider";
@@ -292,7 +293,9 @@ const getSearchBarProps = (
         {
           label: "Token accounts",
           items: async () => {
-            const accounts = await PgProgramInteraction.getTokenAccounts();
+            const accounts = await fetchSuggestions(() =>
+              PgProgramInteraction.getTokenAccounts()
+            );
 
             return accounts.map(({ address, mint, amount }) => ({
               label: address,
@@ -304,7 +307,9 @@ const getSearchBarProps = (
         {
           label: "Mint accounts",
           items: async () => {
-            const accounts = await PgProgramInteraction.getMintAccounts();
+            const accounts = await fetchSuggestions(() =>
+              PgProgramInteraction.getMintAccounts()
+            );
 
             return accounts.map((address) => ({
               label: address,

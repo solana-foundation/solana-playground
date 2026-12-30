@@ -3,14 +3,15 @@ use std::fmt;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Error {
-    code: u16,
+    /// An HTTP status, or a JSON-RPC code, which is negative
+    code: i64,
     message: String,
 }
 
 impl Default for Error {
     fn default() -> Self {
         Self {
-            code: StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
+            code: StatusCode::INTERNAL_SERVER_ERROR.as_u16().into(),
             message: StatusCode::INTERNAL_SERVER_ERROR.as_str().to_owned(),
         }
     }
@@ -39,7 +40,7 @@ impl From<gloo_net::Error> for ClientError {
     fn from(error: gloo_net::Error) -> Self {
         ClientError {
             error: Error {
-                code: StatusCode::INTERNAL_SERVER_ERROR.into(),
+                code: StatusCode::INTERNAL_SERVER_ERROR.as_u16().into(),
                 message: error.to_string(),
             },
             ..Default::default()
@@ -47,11 +48,24 @@ impl From<gloo_net::Error> for ClientError {
     }
 }
 
+/// JSON-RPC "Method not found": the RPC does not serve the method
+const METHOD_NOT_FOUND: i64 = -32601;
+
 impl ClientError {
+    /// Say which `method` the RPC does not serve, when that is what it answered
+    pub(crate) fn naming_unserved(mut self, method: &str) -> Self {
+        if self.error.code == METHOD_NOT_FOUND {
+            self.error.message = format!(
+                "This RPC does not support `{method}`. Choose another endpoint in Settings."
+            );
+        }
+        self
+    }
+
     pub fn new(error_msg: impl ToString) -> Self {
         ClientError {
             error: Error {
-                code: StatusCode::SEE_OTHER.as_u16(),
+                code: StatusCode::SEE_OTHER.as_u16().into(),
                 message: error_msg.to_string(),
             },
             ..Default::default()
@@ -61,7 +75,7 @@ impl ClientError {
     pub fn new_with_status(code: u16, error_msg: impl ToString) -> Self {
         ClientError {
             error: Error {
-                code,
+                code: code.into(),
                 message: error_msg.to_string(),
             },
             ..Default::default()

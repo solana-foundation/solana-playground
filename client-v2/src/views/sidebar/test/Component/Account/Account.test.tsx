@@ -37,6 +37,18 @@ vi.mock("../../../../../components/SearchBar", () => ({
 
 afterEach(() => vi.restoreAllMocks());
 
+it("shows what an RPC without the scan says, as it is", async () => {
+  vi.spyOn(PgProgramInteraction, "fetchAllAccounts").mockRejectedValue(
+    Object.assign(new Error("This RPC does not support it."), { isPlain: true })
+  );
+
+  render(<Account accountName="counter" />);
+  fireEvent.click(screen.getByRole("button", { name: "counter" }));
+  fireEvent.click(screen.getByText("Fetch All"));
+
+  expect(await screen.findByText("This RPC does not support it.")).toBeTruthy();
+});
+
 it("opens the controlled Result fold when a fetch finishes", async () => {
   vi.spyOn(PgProgramInteraction, "fetchAllAccounts").mockResolvedValue([]);
 
