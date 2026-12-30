@@ -26,6 +26,7 @@ import {
   useMessageScroller,
 } from "@/shared/ui/message-scroller";
 
+import { THREAD_REPLACED } from "../../../views/sidebar/assistant/model/thread-replaced";
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
 import { THREAD_NOT_SAVED } from "../../../views/sidebar/assistant/store";
 import type { SignInOffer } from "../model/sign-in-offer";
@@ -67,6 +68,7 @@ export const BaseThread = ({
   originalFor = () => undefined,
   isCutOff = () => false,
   retryFor = () => undefined,
+  replaced,
 }: {
   items: readonly ChatItem[];
   /** The turn is running and the last item is not a reply with text: before the first token and while tools run */
@@ -92,6 +94,8 @@ export const BaseThread = ({
   isCutOff?: (item: ChatItem) => boolean;
   /** Sends the last message again from the item `id`, or `undefined` where Try again is not offered */
   retryFor?: (id: string) => (() => void) | undefined;
+  /** Sync replaced the conversation this device held, or `undefined` when there is nothing to say; never a stored item */
+  replaced?: { onDismiss: () => void };
 }) => (
   <MessageScrollerProvider autoScroll>
     <FollowOnSend items={items} working={working} />
@@ -102,6 +106,18 @@ export const BaseThread = ({
           className="gap-lg px-md py-lg"
         >
           {unsaved && <Notice role="status">{THREAD_NOT_SAVED}</Notice>}
+          {replaced && (
+            <Notice
+              role="status"
+              actions={
+                <Button variant="ghost" size="sm" onClick={replaced.onDismiss}>
+                  Dismiss
+                </Button>
+              }
+            >
+              {THREAD_REPLACED}
+            </Notice>
+          )}
           {items.length === 0 ? (
             <EmptyThread
               project={project}

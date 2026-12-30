@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { THREAD_REPLACED } from "../../../views/sidebar/assistant/model/thread-replaced";
 import type { ChatItem } from "../../../views/sidebar/assistant/store";
 import { THREAD_NOT_SAVED } from "../../../views/sidebar/assistant/store";
 import type { BusyRetryView } from "./BaseThread";
@@ -58,6 +59,7 @@ const renderThread = (
     project?: string | null;
     onSuggestion?: (text: string) => void;
     retry?: BusyRetryView;
+    replaced?: { onDismiss: () => void };
   } = {}
 ) =>
   render(
@@ -72,6 +74,7 @@ const renderThread = (
       actionsFor={() => undefined}
       onAnswer={vi.fn()}
       retry={overrides.retry}
+      replaced={overrides.replaced}
     />
   );
 
@@ -188,6 +191,31 @@ describe("BaseThread", () => {
   it("a readable thread says nothing about saving", () => {
     renderThread([]);
     expect(screen.queryByText(THREAD_NOT_SAVED)).toBeNull();
+  });
+
+  it("a replaced conversation is named above it, with Dismiss", () => {
+    const onDismiss = vi.fn();
+    renderThread([userMessage("from the account")], {
+      replaced: { onDismiss },
+    });
+
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toContain(THREAD_REPLACED);
+    const log = screen.getByRole("log", { name: "Conversation" });
+    expect(log.contains(notice)).toBe(true);
+    // Above the conversation, not after it
+    expect(
+      notice.compareDocumentPosition(screen.getByText("from the account")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("no replacement, no notice", () => {
+    renderThread([userMessage("hi")]);
+    expect(screen.queryByText(THREAD_REPLACED)).toBeNull();
   });
 
   it("a signed-out thread ends in an offer to sign in", () => {
