@@ -382,3 +382,15 @@ tutorial's deploy keeps no buffer record.
 - **WHEN** a tutorial's final transaction fails, the RPC answers no account for the buffer, and the program did not
   change
 - **THEN** the deploy fails, for a first deploy and for an upgrade
+
+### Requirement: A tutorial upgrade sends no extend
+
+A tutorial upgrade SHALL send no extend, also when the new binary is larger than the program on chain: the loader
+resizes the program data on upgrade and takes the added rent from the buffer (SIMD-0433, active on devnet). The deploy
+SHALL need the buffer's rent and the fees only.
+
+#### Scenario: A tutorial upgrade to a larger binary
+
+- **WHEN** the learner deploys again after the program's binary grew
+- **THEN** the deploy writes a buffer and sends the upgrade, with no extend before it, and a wallet that covers the
+  buffer's rent and the fees is enough

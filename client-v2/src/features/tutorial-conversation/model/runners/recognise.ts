@@ -34,8 +34,8 @@ const CLOCK_SKEW_MS = 60_000;
 /**
  * A deploy a reload interrupted, recognised from the chain. A buffer write or
  * a call does not move the ProgramData account's deploy slot, so a newest
- * signature alone could be one of those. An extend does move it, so a reload
- * between a run's extend and its upgrade reads as that upgrade. A deploy slot
+ * signature alone could be one of those. An extend does move it, but a run
+ * sends none, so one after the run started came from elsewhere. A deploy slot
  * whose block came after the run started (within `CLOCK_SKEW_MS`) is that
  * run's; its signature is the one in that slot, and a successful signature in
  * an earlier slot means the program was already there: an upgrade. The cost is

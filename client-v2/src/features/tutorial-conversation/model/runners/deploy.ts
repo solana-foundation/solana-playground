@@ -59,8 +59,6 @@ export type OnChain =
   | { deployed: false }
   | {
       deployed: true;
-      /** The program data account's length */
-      dataLen: number;
       /** The upgrade authority; null when the program is immutable */
       authority: string | null;
     };
@@ -95,7 +93,7 @@ export interface DeployPort {
    * which is a failed deploy, reported.
    */
   bytes(): Promise<{ ok: true; bytes: Uint8Array } | RebuildNeeded>;
-  /** Whether the program is on chain (an upgrade), its length and authority */
+  /** Whether the program is on chain (an upgrade), and its authority */
   onChain(id: string): Promise<OnChain>;
   /** Lamports a deploy of `length` bytes locks in rent, before fees */
   rent(length: number, onChain: OnChain): Promise<number>;
@@ -103,13 +101,11 @@ export interface DeployPort {
   /** The cluster's faucet amount in whole SOL */
   capSol: number;
   /**
-   * Extends the program data when an upgrade outgrows it, then creates the
-   * buffer and writes the binary, reporting each write transaction that
-   * lands; returns the buffer address
+   * Creates the buffer and writes the binary, reporting each write
+   * transaction that lands; returns the buffer address
    */
   writeBuffer(
     bytes: Uint8Array,
-    onChain: OnChain,
     onWrite: (current: number, total: number) => void
   ): Promise<string>;
   /**
@@ -358,7 +354,7 @@ export const runDeploy = async (
       )} SOL\n${rentNoteFor(onChain)(bytes.length)}`
     );
     const funded = await port.funding.balance(address);
-    const buffer = await port.writeBuffer(bytes, onChain, writing);
+    const buffer = await port.writeBuffer(bytes, writing);
 
     stage(DEPLOY_STAGES.deploying);
     let signature: string;
@@ -476,7 +472,6 @@ if (import.meta.vitest) {
           fake.deployed
             ? {
                 deployed: true,
-                dataLen: 100_000,
                 authority:
                   fake.authority === undefined ? WALLET : fake.authority,
               }
@@ -491,7 +486,7 @@ if (import.meta.vitest) {
           confirm: async () => true,
         },
         capSol: 5,
-        writeBuffer: vi.fn(async (_bytes, _onChain, onWrite) => {
+        writeBuffer: vi.fn(async (_bytes, onWrite) => {
           if (fake.writeThrows) throw new Error(fake.writeThrows);
           const writes = fake.writes ?? 0;
           for (let i = 1; i <= writes; i++) onWrite(i, writes);
@@ -608,12 +603,6 @@ if (import.meta.vitest) {
         /\nNote: Most of this is the buffer's rent, which comes back once the upgrade lands\.$/
       );
       expect(port.deploy).not.toHaveBeenCalled();
-      // The port extends the program data from what is on chain
-      expect(port.writeBuffer).toHaveBeenCalledWith(
-        expect.any(Uint8Array),
-        { deployed: true, dataLen: 100_000, authority: WALLET },
-        expect.any(Function)
-      );
     });
 
     it("reports each landed write as the Writing buffer stage's detail", async () => {

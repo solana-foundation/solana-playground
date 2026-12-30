@@ -9,7 +9,7 @@ const chain = vi.hoisted(() => ({
 const rpc = vi.hoisted(() => ({
   selected: {
     rpcEndpoint: "https://platform.test",
-    getMinimumBalanceForRentExemption: async () => 1,
+    getMinimumBalanceForRentExemption: async (length: number) => length,
     // eslint-disable-next-line unicorn/no-null -- web3's `getAccountInfo` answers `null` for no account
     getAccountInfo: vi.fn<(key: unknown) => Promise<object | null>>(
       // eslint-disable-next-line unicorn/no-null -- as above
@@ -31,6 +31,7 @@ const rpc = vi.hoisted(() => ({
   },
 }));
 const loader = vi.hoisted(() => ({
+  extendProgram: vi.fn(async () => "sig-extend"),
   createBuffer: vi.fn(async () => "sig-buffer"),
   loadBuffer: vi.fn<(...args: unknown[]) => Promise<undefined>>(
     async () => undefined
@@ -102,6 +103,7 @@ vi.mock("./real-run", () => ({
 vi.mock("./build", () => ({ runBuild: vi.fn() }));
 
 import { PgConnection } from "../../../../utils";
+import { runDeploy } from "./deploy";
 import { realDeployPort } from "./real-deploy";
 
 /** A port that has passed its refusal and read its wallet and program, as `runDeploy` asks them */
@@ -163,11 +165,7 @@ describe("realDeployPort().writeBuffer", () => {
   it("checks the new buffer through the read-buffer RPC and hands onWrite to loadBuffer", async () => {
     const onWrite = vi.fn();
 
-    await startedPort().writeBuffer(
-      new Uint8Array(10),
-      { deployed: false },
-      onWrite
-    );
+    await startedPort().writeBuffer(new Uint8Array(10), onWrite);
 
     expect(rpc.readBuffer.getAccountInfo).toHaveBeenCalled();
     expect(rpc.selected.getAccountInfo).not.toHaveBeenCalled();
@@ -187,11 +185,7 @@ describe("realDeployPort().writeBuffer", () => {
       return undefined;
     });
 
-    await startedPort().writeBuffer(
-      new Uint8Array(10),
-      { deployed: false },
-      vi.fn()
-    );
+    await startedPort().writeBuffer(new Uint8Array(10), vi.fn());
 
     expect(println.mock.calls).toEqual([
       [
@@ -215,7 +209,7 @@ describe("realDeployPort().writeBuffer", () => {
     const mutable = PgConnection as { current: unknown };
     mutable.current = switched;
     try {
-      await port.writeBuffer(new Uint8Array(10), { deployed: false }, vi.fn());
+      await port.writeBuffer(new Uint8Array(10), vi.fn());
     } finally {
       mutable.current = rpc.selected;
     }
@@ -232,17 +226,65 @@ describe("realDeployPort().writeBuffer", () => {
     loader.loadBuffer.mockRejectedValueOnce(new Error("writes refused"));
     loader.closeBuffer.mockRejectedValueOnce(new Error("blockhash not found"));
 
-    const writing = startedPort().writeBuffer(
-      new Uint8Array(10),
-      { deployed: false },
-      vi.fn()
-    );
+    const writing = startedPort().writeBuffer(new Uint8Array(10), vi.fn());
 
     await expect(writing).rejects.toThrow("writes refused");
     expect(println).toHaveBeenCalledWith(
       "Its buffer Buf1111 could not be closed. Run " +
         "`solana program close --buffers -u 'https://read.test'` to reclaim its SOL."
     );
+  });
+});
+
+// SIMD-0433: `Upgrade` resizes the program data from the buffer's rent
+describe("tutorial-runs: A tutorial upgrade to a larger binary", () => {
+  const LENGTH = 10;
+  /** `FEE_HEADROOM` of `runDeploy` */
+  const FEES = 20_000_000;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    chain.confirmed = "sig-upgrade";
+    loader.upgradeProgram.mockImplementationOnce(async () => "sig-upgrade");
+  });
+
+  /** Runs the card's deploy of a program on chain that the build outgrew */
+  const runUpgrade = (balance: number) => {
+    const port = realDeployPort();
+    vi.spyOn(port, "program").mockReturnValue({
+      id: port.program().id,
+      keypair: true,
+      stale: false,
+      length: LENGTH,
+    });
+    vi.spyOn(port, "bytes").mockResolvedValue({
+      ok: true,
+      bytes: new Uint8Array(LENGTH),
+    });
+    vi.spyOn(port, "onChain").mockResolvedValue({
+      deployed: true,
+      authority: "Wa11et",
+    });
+    vi.spyOn(port.funding, "balance").mockResolvedValue(balance);
+    vi.spyOn(port, "instructions").mockReturnValue([]);
+    return runDeploy(port, "deploy", vi.fn());
+  };
+
+  it("sends the upgrade with no extend before it", async () => {
+    const result = await runUpgrade(1_000_000_000);
+
+    expect(loader.extendProgram).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      ok: true,
+      upgraded: true,
+      signature: "sig-upgrade",
+    });
+  });
+
+  it("needs the buffer's rent and the fees only", async () => {
+    await expect(runUpgrade(LENGTH + FEES)).resolves.toMatchObject({
+      ok: true,
+    });
   });
 });
 

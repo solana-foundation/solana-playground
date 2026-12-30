@@ -7,7 +7,6 @@ import {
 import { DEVNET_FAUCET_SOL } from "@/shared/lib/faucet";
 import { createLogger } from "@/shared/lib/logger";
 
-import { additionalProgramLen } from "../../../../commands/deploy/additional-len";
 import { BpfLoaderUpgradeable } from "../../../../commands/deploy/bpf-loader-upgradeable";
 import { sendAndConfirmTxWithRetriesFor } from "../../../../commands/deploy/deploy";
 import { fetchDeployableBytesFor } from "../../../../commands/deploy/deployable-bytes";
@@ -112,13 +111,13 @@ export const devnetFunding: FundingChain = {
 const onChainOf = async (id: string): Promise<OnChain> => {
   const info = await PgProgramInfo.fetch(pk(id));
   if (!info.deployed) return { deployed: false };
-  if (!info.upgradable) return { deployed: true, dataLen: 0, authority: null };
+  if (!info.upgradable) return { deployed: true, authority: null };
+  // Without the data account the authority is unknown, not absent
   if (!("programDataLen" in info) || info.programDataLen === undefined) {
     throw new Error("Could not read the program's data account");
   }
   return {
     deployed: true,
-    dataLen: info.programDataLen,
     authority: info.authority?.toBase58() ?? null,
   };
 };
@@ -339,49 +338,16 @@ export const realDeployPort = (): DeployPort => {
           ))
         );
       }
-      const extra = additionalProgramLen({
-        programLen: length,
-        deployed: true,
-        onChainLen: onChain.deployed ? onChain.dataLen : undefined,
-      });
-      return extra > 0
-        ? buffer + (await conn.getMinimumBalanceForRentExemption(extra))
-        : buffer;
+      // An upgrade that outgrew the program takes the added rent from the buffer's
+      return buffer;
     },
     funding: devnetFunding,
     capSol: DEVNET_FAUCET_SOL,
-    writeBuffer: async (bytes, onChain, onWrite) => {
+    writeBuffer: async (bytes, onWrite) => {
       const conn = sending();
       const send = sendAndConfirmTxWithRetriesFor(conn);
       const payer = needed(wallet, "a wallet");
-      const program = needed(programPk, "the program id");
-      const extra = additionalProgramLen({
-        programLen: bytes.length,
-        deployed: onChain.deployed,
-        onChainLen: onChain.deployed ? onChain.dataLen : undefined,
-      });
-      // Before the buffer, not beside the upgrade: an extend in the upgrade's
-      // block fails with "Program was deployed in this block already"
-      if (extra > 0) {
-        await send(
-          () =>
-            BpfLoaderUpgradeable.extendProgram(program, extra, {
-              wallet: payer,
-              connection: conn,
-            }),
-          async () => {
-            const now = await onChainOf(program.toBase58());
-            return (
-              now.deployed &&
-              additionalProgramLen({
-                programLen: bytes.length,
-                deployed: true,
-                onChainLen: now.dataLen,
-              }) <= 0
-            );
-          }
-        );
-      }
+      // No extend comes first: `Upgrade` resizes the program data (SIMD-0433)
       const buffer = PgWeb3.Keypair.generate();
       const bufferRent = await conn.getMinimumBalanceForRentExemption(
         PgWeb3.BpfLoaderUpgradeableProgram.getBufferAccountSize(bytes.length)
