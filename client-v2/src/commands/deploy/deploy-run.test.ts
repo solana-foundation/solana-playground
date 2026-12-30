@@ -165,6 +165,7 @@ vi.mock("../../utils", () => {
         getBufferAccountSize: (n: number) => n,
         getProgramDataAccountSize: (n: number) => n + 45,
         MINIMUM_EXTEND_PROGRAM_BYTES: 100,
+        getProgramDataAddress: () => ({ toBase58: () => "Data1111" }),
       },
       lamportsToSol: (l: number) => l / 1e9,
       solToLamports: (s: number) => s * 1e9,

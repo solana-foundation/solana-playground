@@ -34,9 +34,8 @@ export const fetchDeploySlotFor =
   (connection: PgWeb3.Connection) => async (programPk: PgWeb3.PublicKey) => {
     const program = await connection.getAccountInfo(programPk);
     if (!program) return undefined;
-    // The program account names its ProgramData account after a u32 tag
     const data = await connection.getAccountInfo(
-      new PgWeb3.PublicKey(program.data.subarray(4, 36)),
+      PgWeb3.BpfLoaderUpgradeableProgram.getProgramDataAddress(programPk),
       // Only the slot is needed, and a large program's data runs to megabytes
       { dataSlice: { offset: 0, length: DEPLOY_SLOT_END } }
     );

@@ -14,8 +14,8 @@ export interface RecogniseInput {
   /** When the interrupted run started, by the device's clock, in ms */
   startedAtMs: number;
   /**
-   * The slot of the program's last deploy or upgrade, from its ProgramData
-   * account; null when the program is not on chain
+   * The slot of the program's last deploy, upgrade or extend, from its
+   * ProgramData account; null when the program is not on chain
    */
   deploySlot(programId: string): Promise<number | null>;
   /** A slot's time by the chain, in unix seconds; null when unknown */
@@ -34,12 +34,15 @@ const CLOCK_SKEW_MS = 60_000;
 /**
  * A deploy a reload interrupted, recognised from the chain. A buffer write or
  * a call does not move the ProgramData account's deploy slot, so a newest
- * signature alone could be one of those. An extend does move it, but a run
- * sends none, so one after the run started came from elsewhere. A deploy slot
- * whose block came after the run started (within `CLOCK_SKEW_MS`) is that
- * run's; its signature is the one in that slot, and a successful signature in
- * an earlier slot means the program was already there: an upgrade. The cost is
- * not known (null).
+ * signature alone could be one of those. A deploy slot whose block came after
+ * the run started (within `CLOCK_SKEW_MS`) is taken for that run's; its
+ * signature is the one in that slot, and a successful signature in an earlier
+ * slot means the program was already there: an upgrade. The cost is not known
+ * (null).
+ *
+ * TODO(HOO-3309): the reload lost the run's own signatures, so a deploy,
+ * upgrade or extend sent from elsewhere after the run started is taken for the
+ * run's too.
  */
 export const recogniseDeploy = async (
   input: RecogniseInput
@@ -113,7 +116,7 @@ if (import.meta.vitest) {
       });
     });
 
-    it("takes the deploy slot's signature, never a newer extend or call", async () => {
+    it("takes the deploy slot's signature, not a newer call's or an older extend's", async () => {
       await expect(
         recogniseDeploy(
           input([

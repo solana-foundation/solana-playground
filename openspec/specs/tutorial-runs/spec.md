@@ -377,6 +377,10 @@ line SHALL show on the failed card and in the terminal. After a failed deploy, a
 that reads as missing with no confirmed close, SHALL be named in the terminal with the command that reclaims its SOL. A
 tutorial's deploy keeps no buffer record.
 
+A deploy that a reload interrupted is the exception, since the reload loses the signatures the run sent: it SHALL be
+recognised by the program's deploy slot, so a deploy, upgrade or extend sent from elsewhere after the run started counts
+as the run's.
+
 #### Scenario: A failed tutorial deploy whose buffer reads as missing
 
 - **WHEN** a tutorial's final transaction fails, the RPC answers no account for the buffer, and the program did not

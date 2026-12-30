@@ -38,9 +38,12 @@ const loader = vi.hoisted(() => ({
   ),
   closeBuffer: vi.fn(async () => "sig-close"),
   deployProgram: vi.fn(async () => "sig-failed"),
-  upgradeProgram: vi.fn(async () => "sig-failed"),
+  upgradeProgram: vi.fn<(...args: unknown[]) => Promise<string>>(
+    async () => "sig-failed"
+  ),
 }));
 const println = vi.hoisted(() => vi.fn());
+const fetchProgramInfo = vi.hoisted(() => vi.fn());
 
 // The utils barrel needs build-time globals the unit runner does not define
 vi.mock("../../../../utils", () => {
@@ -53,7 +56,12 @@ vi.mock("../../../../utils", () => {
       current: rpc.selected,
       getReadBufferConnection: () => rpc.readBuffer,
     },
-    PgProgramInfo: { pk, kp: { publicKey: pk }, uuid: "u" },
+    PgProgramInfo: {
+      pk,
+      kp: { publicKey: pk },
+      uuid: "u",
+      fetch: fetchProgramInfo,
+    },
     PgWallet: {
       accounts: [{}],
       currentIndex: 0,
@@ -63,7 +71,10 @@ vi.mock("../../../../utils", () => {
       Keypair: {
         generate: () => ({ publicKey: { toBase58: () => "Buf1111" } }),
       },
-      BpfLoaderUpgradeableProgram: { getBufferAccountSize: (n: number) => n },
+      BpfLoaderUpgradeableProgram: {
+        getBufferAccountSize: (n: number) => n,
+        getProgramDataAddress: () => "Data1111",
+      },
       PublicKey: class {
         constructor(readonly address: string) {}
         toBase58() {
@@ -238,9 +249,10 @@ describe("realDeployPort().writeBuffer", () => {
 
 // SIMD-0433: `Upgrade` resizes the program data from the buffer's rent
 describe("tutorial-runs: A tutorial upgrade to a larger binary", () => {
-  const LENGTH = 10;
-  /** `FEE_HEADROOM` of `runDeploy` */
-  const FEES = 20_000_000;
+  const BYTES = new Uint8Array(10).fill(7);
+  /** Lengths of the program data on chain: one the build outgrew, one it fits */
+  const SMALLER = 5;
+  const LARGER = 100_000;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -248,32 +260,42 @@ describe("tutorial-runs: A tutorial upgrade to a larger binary", () => {
     loader.upgradeProgram.mockImplementationOnce(async () => "sig-upgrade");
   });
 
-  /** Runs the card's deploy of a program on chain that the build outgrew */
-  const runUpgrade = (balance: number) => {
+  /** Runs the card's deploy over a program on chain of `programDataLen` bytes */
+  const runUpgradeOver = (programDataLen: number) => (balance: number) => {
+    fetchProgramInfo.mockResolvedValue({
+      deployed: true,
+      upgradable: true,
+      authority: { toBase58: () => "Wa11et" },
+      programDataLen,
+    });
     const port = realDeployPort();
     vi.spyOn(port, "program").mockReturnValue({
       id: port.program().id,
       keypair: true,
       stale: false,
-      length: LENGTH,
+      length: BYTES.length,
     });
     vi.spyOn(port, "bytes").mockResolvedValue({
       ok: true,
-      bytes: new Uint8Array(LENGTH),
-    });
-    vi.spyOn(port, "onChain").mockResolvedValue({
-      deployed: true,
-      authority: "Wa11et",
+      bytes: BYTES,
     });
     vi.spyOn(port.funding, "balance").mockResolvedValue(balance);
     vi.spyOn(port, "instructions").mockReturnValue([]);
     return runDeploy(port, "deploy", vi.fn());
   };
 
-  it("sends the upgrade with no extend before it", async () => {
-    const result = await runUpgrade(1_000_000_000);
+  it("writes a buffer and sends the upgrade from it, with no extend before", async () => {
+    const result = await runUpgradeOver(SMALLER)(1_000_000_000);
 
     expect(loader.extendProgram).not.toHaveBeenCalled();
+    const [written, bytes] = loader.loadBuffer.mock.calls[0];
+    expect((written as { toBase58: () => string }).toBase58()).toBe("Buf1111");
+    expect(bytes).toBe(BYTES);
+    expect(loader.upgradeProgram).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ address: "Buf1111" }),
+      expect.anything()
+    );
     expect(result).toMatchObject({
       ok: true,
       upgraded: true,
@@ -282,7 +304,14 @@ describe("tutorial-runs: A tutorial upgrade to a larger binary", () => {
   });
 
   it("needs the buffer's rent and the fees only", async () => {
-    await expect(runUpgrade(LENGTH + FEES)).resolves.toMatchObject({
+    const fits = await runUpgradeOver(LARGER)(0);
+    const grew = await runUpgradeOver(SMALLER)(0);
+    // A build that fits needs no more than those, so neither may one that grew
+    expect(grew).toMatchObject({ reason: "no_funds" });
+    const { cost } = grew as { cost: number };
+    expect(fits).toMatchObject({ reason: "no_funds", cost });
+
+    await expect(runUpgradeOver(SMALLER)(cost)).resolves.toMatchObject({
       ok: true,
     });
   });

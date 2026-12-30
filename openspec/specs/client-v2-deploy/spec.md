@@ -509,6 +509,9 @@ The `features/deploy` slice SHALL emit `deploy_closing_warned`, with no paramete
 
 ### Requirement: A deploy succeeds only when its own transaction landed
 
+This requirement covers deploys paid with the wallet's own SOL. A Kora deploy settles its final transaction and its
+buffer as `client-v2-kora-deploy` says ("A failed Kora deploy returns the buffer's rent").
+
 A deploy or upgrade SHALL succeed only when a final transaction it sent confirmed without an error, or, after a failed
 confirmation, when the RPC names one of the final transactions it sent as successful. It SHALL report that
 transaction's signature, never a failed one's. A buffer that reads as missing SHALL NOT count as success, since an RPC

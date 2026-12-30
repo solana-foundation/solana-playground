@@ -241,6 +241,7 @@ vi.mock("../../utils", () => ({
       getBufferAccountSize: () => 10,
       // The program data always has room, so no upgrade extends it
       getProgramDataAccountSize: () => 0,
+      getProgramDataAddress: () => ({ toBase58: () => "Data1111" }),
     },
     lamportsToSol: (lamports: number) => lamports / 1e9,
     solToLamports: (sol: number) => sol * 1e9,

@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 // The utils barrel needs build-time globals the unit runner does not define
 vi.mock("../../utils", () => ({
   PgWeb3: {
-    PublicKey: class {
-      constructor(readonly bytes: Uint8Array) {}
+    BpfLoaderUpgradeableProgram: {
+      getProgramDataAddress: (program: string) => `data of ${program}`,
     },
   },
 }));
@@ -27,14 +27,12 @@ describe("commands/deploy/landed", () => {
     expect(deploySlotOf(new Uint8Array(8))).toBeUndefined();
   });
 
-  it("reads the start of the data account the program account names", async () => {
-    const program = new Uint8Array(36);
-    program.fill(7, 4);
+  it("reads the start of the program's data account", async () => {
     const data = new Uint8Array(12);
     new DataView(data.buffer).setBigUint64(4, BigInt(42), true);
     const getAccountInfo = vi
       .fn()
-      .mockResolvedValueOnce({ data: program })
+      .mockResolvedValueOnce({ data: new Uint8Array(36) })
       .mockResolvedValueOnce({ data });
 
     const slot = await fetchDeploySlotFor({ getAccountInfo } as never)(
@@ -42,9 +40,8 @@ describe("commands/deploy/landed", () => {
     );
 
     expect(slot).toBe(42);
-    expect(getAccountInfo).toHaveBeenLastCalledWith(
-      { bytes: new Uint8Array(32).fill(7) },
-      { dataSlice: { offset: 0, length: 12 } }
-    );
+    expect(getAccountInfo).toHaveBeenLastCalledWith("data of program", {
+      dataSlice: { offset: 0, length: 12 },
+    });
   });
 });
