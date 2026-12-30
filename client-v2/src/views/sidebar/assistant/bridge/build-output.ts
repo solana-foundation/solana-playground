@@ -1,3 +1,4 @@
+import { isCompileFailed } from "../../../../commands/build/compile-failed.mjs";
 import type { Disposable } from "../../../../utils";
 
 /** Result of the most recent build, as the compiler reported it */
@@ -46,7 +47,7 @@ export class PgBuildOutput {
     PgBuildOutput._latest = {
       stderr,
       // Mirror the build command's own check rather than inventing a second one
-      failed: stderr.includes("error: could not compile"),
+      failed: isCompileFailed(stderr),
       at: Date.now(),
       workspace,
     };

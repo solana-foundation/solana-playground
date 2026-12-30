@@ -42,6 +42,11 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      changed: ${{ steps.select.outputs.changed }}
+      target: ${{ steps.select.outputs.target }}
+      # The target holds all traffic after a move, read back from App Engine; set even when the run fails after it
+      moved: ${{ steps.verify.outputs.moved || steps.after_failure.outputs.moved }}
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -88,17 +93,85 @@ jobs:
         run: gcloud app services set-traffic playground-server --splits="$TARGET_VERSION=1" --quiet
 
       - name: Check the target is live
+        id: verify
         env:
           TARGET_VERSION: ${{ steps.select.outputs.target }}
+          CHANGED: ${{ steps.select.outputs.changed }}
         run: |
           gcloud app versions list --service=playground-server --format=json > "$RUNNER_TEMP/after.json"
           node client-v2/scripts/lib/release/resolve-target.mjs verify < "$RUNNER_TEMP/after.json"
           echo "Checked: \`$TARGET_VERSION\` holds all traffic." >> "$GITHUB_STEP_SUMMARY"
+          echo "moved=$CHANGED" >> "$GITHUB_OUTPUT"
 
       # gcloud can fail after App Engine accepted the split, so a red move alone does not say where traffic is
       - name: Report the traffic after a failure
+        id: after_failure
         if: "!success() && steps.select.outcome == 'success'"
+        env:
+          TARGET_VERSION: ${{ steps.select.outputs.target }}
+          CHANGED: ${{ steps.select.outputs.changed }}
         run: |
           gcloud app versions list --service=playground-server --format=json > "$RUNNER_TEMP/failed.json"
           echo "Traffic after the failure:" >> "$GITHUB_STEP_SUMMARY"
           node client-v2/scripts/lib/release/resolve-target.mjs traffic < "$RUNNER_TEMP/failed.json" >> "$GITHUB_STEP_SUMMARY"
+          # The move may have landed before the failure: the smoke and the checklist still follow it
+          if node client-v2/scripts/lib/release/resolve-target.mjs verify < "$RUNNER_TEMP/failed.json"; then
+            echo "moved=$CHANGED" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The release checklist's SR-2 (docs/testing.md, "12. Server release smoke"):
+  # the new version builds and deploys on devnet and testnet
+  smoke:
+    name: Smoke the new version
+    needs: release
+    # always(): a release run that failed after the move still moved traffic
+    if: always() && needs.release.outputs.moved == 'true'
+    # A called workflow gets no more than this; its GCP sign-in needs the token
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/server-smoke.yml # zizmor: ignore[self-repository] act rejects the $/ form, and both resolve to this commit
+    with:
+      trigger: release
+    secrets:
+      SMOKE_SERVER_API_KEY: ${{ secrets.SMOKE_SERVER_API_KEY }}
+      SMOKE_DEVNET_KEYPAIR: ${{ secrets.SMOKE_DEVNET_KEYPAIR }}
+      SMOKE_TESTNET_KEYPAIR: ${{ secrets.SMOKE_TESTNET_KEYPAIR }}
+      SMOKE_DEVNET_RPC_URL: ${{ secrets.SMOKE_DEVNET_RPC_URL }}
+      SMOKE_TESTNET_RPC_URL: ${{ secrets.SMOKE_TESTNET_RPC_URL }}
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+      SERVICE_ACCOUNT: ${{ secrets.SERVICE_ACCOUNT }}
+      GCP_KEY: ${{ secrets.GCP_KEY }}
+      PROJECT_ID: ${{ secrets.PROJECT_ID }}
+
+  # Files the release checklist in Linear as an Urgent issue, assigned to whoever
+  # ran the release when LINEAR_ASSIGNEES maps them, so a release nobody walked
+  # stays visible (postmortem HOO-3097, action 11)
+  ticket:
+    name: File the release checklist
+    needs: release
+    # always(): a release run that failed after the move still moved traffic
+    if: always() && needs.release.outputs.moved == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            client-v2/.nvmrc
+            client-v2/scripts/lib/release/linear-ticket.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: client-v2/.nvmrc
+
+      - name: File the issue
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          # A secret: it maps logins to work emails, and this repository's logs are public
+          LINEAR_ASSIGNEES: ${{ secrets.LINEAR_ASSIGNEES }}
+          RELEASE_VERSION: ${{ needs.release.outputs.target }}
+          RELEASE_ACTOR: ${{ github.actor }}
+        run: node client-v2/scripts/lib/release/linear-ticket.mjs

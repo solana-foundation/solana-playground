@@ -23,6 +23,7 @@ import { STOPPED, throwIfStopped } from "../../utils/stopped";
 import { isMacroSymptomText } from "../../views/flow/stages/build-report";
 import { PgBuildOutput } from "../../views/sidebar/assistant/bridge/build-output";
 import { createCmd } from "../create";
+import { isCompileFailed } from "./compile-failed.mjs";
 import { emptySourceError, isEmptyProgram, PROGRAM_FILE } from "./empty-source";
 import { clearBuildRefused, markBuildRefused } from "./refused-build";
 
@@ -96,7 +97,7 @@ export const build = createCmd({
       // Server only returns `uuid` on the first build of a session, so we
       // can't use it as a success signal. Mirror the server's own check on
       // `stderr` so deploy can warn before reusing a stale binary.
-      const failed = result.stderr.includes("error: could not compile");
+      const failed = isCompileFailed(result.stderr);
       // The one outcome of this build: what follows keeps its result, and a
       // throw there is not the build's
       if (failed) {

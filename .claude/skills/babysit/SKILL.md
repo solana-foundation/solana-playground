@@ -3,7 +3,8 @@ name: babysit
 description: >
   Watches the open PR of the current branch until nothing but a human review blocks the merge: no merge
   conflict, CI green as `client-v2/CLAUDE.md` "Before a PR" defines it, Greptile at 5/5 with no unresolved thread, and every item under
-  the body's `## Checklist` ticked with evidence or struck as not applicable. Fixes CI failures and Greptile
+  the body's `## Checklist` ticked with evidence or struck as not applicable, except the two manual-test items,
+  which are the author's. Fixes CI failures and Greptile
   findings with the user's approval for each commit and push; reports a conflict and stops. Covers PRs on
   solana-foundation/solana-playground and feature PRs on hoodieshq/solana-playground. One pass per run;
   `/loop /babysit` repeats passes until all four hold or the user is needed. Use for /babysit, "babysit the PR",
@@ -26,7 +27,8 @@ A PR is done when all four hold:
 - Greptile's score for the head commit is 5/5 and no review thread is unresolved. Greptile reviews only PRs into
   `master` (`greptile.json`) on the foundation repository (root `CLAUDE.md`, "This is a fork"); for any other PR
   this condition holds by default.
-- No `- [ ]` item is left under `## Checklist` in the PR body on GitHub, not the local file.
+- No `- [ ]` item is left under `## Checklist` in the PR body on GitHub, not the local file, except the
+  "Tested on production after the merge" item, which stays open until after the merge.
 
 What "Before a PR" exempts from green, the Vercel preview included, does not count against the second condition. The
 report lists it as expected, never as a failure to fix. A skip "Before a PR" does not exempt is never expected,
@@ -352,6 +354,10 @@ after the review leaves its evidence on an older head.
 
 The Greptile item takes step 4's result as its evidence: tick it when the score for `headRefOid` is 5/5 and no
 review thread is unresolved. On a PR that step 4 skips, strike it.
+
+The two manual-test items are the developer's, never the skill's: it neither ticks nor strikes them. "Tested by
+hand before the merge" stays open until the author ticks it, and the report names it as left to the author. "Tested
+on production after the merge" stays open and holds nothing: the report lists it as after the merge.
 
 ## 6. Apply the body
 

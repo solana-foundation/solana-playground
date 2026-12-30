@@ -48,6 +48,8 @@ Linear: [HOO-](https://linear.app/solana-fndn/issue/HOO-)
      item: a struck item shows the reviewer it was considered. -->
 
 - [ ] `check` script green locally ("Before a PR")
+- [ ] Tested by hand before the merge, on a local build or a preview: the flows the change touches ("Before a PR")
+- [ ] Tested on production after the merge, and said so in a comment on this PR; ticked after the merge, so nothing waits on it ("Before a PR")
 - [ ] With the `sx` plugin: `/sx:review-pr` run; critical and needed important findings fixed here, the rest in Linear ("Before a PR"). Without it, strike this line through
 - [ ] Greptile's comments fixed or answered, every thread resolved, and its score 5/5 on the head; `/greploop` works through them ("Before a PR"). On a PR Greptile does not review, strike this line through
 - [ ] Task ticked in `tasks.md`; if it was the last, asked whether to close the change ("Specs and changes" 4-5)
