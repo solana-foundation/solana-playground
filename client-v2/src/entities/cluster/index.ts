@@ -6,6 +6,7 @@ export {
   getUnretriedConnectionFor,
   UnknownClusterError,
 } from "./api/connection";
+export { fetchScanWith } from "./api/scan";
 export type {
   Cluster,
   ClusterInfo,

@@ -1,3 +1,5 @@
+import { fetchScanWith } from "@/entities/cluster";
+
 import { PgCommon } from "../../common";
 import { PgConnection } from "../../connection";
 import { PgTx } from "../../tx";
@@ -89,12 +91,15 @@ const getOrInitTokenAccounts = async () => {
 
 /** Fetch and normalize the current wallet's Token and Token-2022 accounts. */
 const fetchTokenAccounts = async (owner: PgWeb3.PublicKey) => {
-  const connection = PgConnection.current;
-  const results = await Promise.all(
-    TOKEN_PROGRAM_IDS.map((programId) =>
-      connection.getParsedTokenAccountsByOwner(owner, {
-        programId: new PgWeb3.PublicKey(programId),
-      })
+  const results = await fetchScanWith("getTokenAccountsByOwner")(
+    PgConnection.current
+  )((connection) =>
+    Promise.all(
+      TOKEN_PROGRAM_IDS.map((programId) =>
+        connection.getParsedTokenAccountsByOwner(owner, {
+          programId: new PgWeb3.PublicKey(programId),
+        })
+      )
     )
   );
 

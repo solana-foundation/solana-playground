@@ -5,6 +5,7 @@ import type { FC } from "react";
 import { useState } from "react";
 
 import { AsyncButton } from "@/shared/ds/async-button";
+import { isPlainRefusal } from "@/shared/lib/plain-refusal";
 import { reportButtonFailure } from "@/shared/lib/report-button-failure";
 
 import { SpinnerWithBg } from "../../../../../components/Loading";
@@ -48,6 +49,8 @@ const Account: FC<React.PropsWithChildren<AccountProps>> = ({
           setFetchError("Account does not exist");
         } else if (e.message === "Invalid account discriminator") {
           setFetchError(`Given account is not type ${accountName}`);
+        } else if (isPlainRefusal(e)) {
+          setFetchError(e.message);
         } else {
           setFetchError(`Unknown error: ${e.message}`);
         }

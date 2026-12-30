@@ -47,7 +47,8 @@ Run every command from a checkout of this repository, with Node 22 or later. The
 2. **Resolve conflicts.** When `prepare` stops on unmerged paths, resolve them in the worktree it names.
    A conflict on a fork-owned path (`client-v2/`, `docs/`, `openspec/`) keeps foundation/master's version:
    `git -C <worktree> checkout <foundation/master sha> -- <path>`. In `server/` and `wasm/`, keep every
-   fork-owned change that the root `CLAUDE.md` lists under "Gotchas" and take upstream's other changes; where a
+   fork-owned change (`git diff <from> foundation/master -- <path>` shows them, `git log foundation/master -- <path>`
+   says why, and the root `CLAUDE.md` explains some under "Gotchas") and take upstream's other changes; where a
    hunk is unclear, keep the fork's behaviour and ask the user. Stage the result, then run
    `S commit <worktree>`. `commit` refuses unless `HEAD` is still the foundation/master commit `prepare` merged
    into, so the commit has the parents foundation/master and `<to>`.
