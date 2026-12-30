@@ -106,8 +106,16 @@ start_proxy() {
   return 1
 }
 
+# Stop the proxy. Called as an EXIT trap after a failure (a refused token
+# exchange, a missing role or database user), it prints the proxy's log first:
+# the client's error only says the connection failed, the proxy's says why.
 stop_proxy() {
+  local status=$?
   [ -n "$PROXY_PID" ] || return 0
+  if [ "$status" -ne 0 ] && [ -s "$PROXY_LOG" ]; then
+    echo "cloud-sql-proxy log:" >&2
+    cat "$PROXY_LOG" >&2
+  fi
   kill "$PROXY_PID" 2>/dev/null || true
   wait "$PROXY_PID" 2>/dev/null || true
   PROXY_PID=

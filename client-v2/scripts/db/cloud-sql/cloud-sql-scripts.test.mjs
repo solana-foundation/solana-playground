@@ -1,4 +1,4 @@
-// Runs create-preview-db and sweep-preview-dbs against stub `psql`,
+// Runs create-preview-db, sweep-preview-dbs and migration-url against stub `psql`,
 // `pg_dump`, `cloud-sql-proxy` and `gcloud` on PATH. The stub psql answers
 // from a scripted state and logs every statement it receives, so each test
 // asserts on what reached the instance.
@@ -192,5 +192,29 @@ describe("cloud-sql/sweep-preview-dbs", () => {
       run.stdout,
       /Would drop 2 preview databases, kept 3, failed 0/
     );
+  });
+});
+
+describe("cloud-sql/migration-url", () => {
+  const migrate = (command) =>
+    runWith({ CLOUD_SQL_DATABASE: "solpg" })("migration-url", [
+      "production",
+      "--",
+      "bash",
+      "-c",
+      command,
+    ]);
+
+  it("prints the proxy's log when the command fails", () => {
+    const run = migrate("exit 3");
+    assert.equal(run.status, 3);
+    assert.match(run.stderr, /cloud-sql-proxy log:\nready for new connections/);
+  });
+
+  it("keeps the proxy's log out of a run that succeeds", () => {
+    const run = migrate('echo "$DATABASE_URL"');
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /@127\.0\.0\.1:5499\/solpg\?/);
+    assert.doesNotMatch(run.stderr, /cloud-sql-proxy log/);
   });
 });

@@ -238,3 +238,9 @@ time.
       accounts, sessions, and rows written on the generated domain stay in it
       (decided 2026-11-10). Verify by 3.2's checks passing on the custom
       domain, recorded on the ticket. Depends on 3.2. Ticket: HOO-2537.
+- [ ] 3.6 Production migrations from GitHub Actions (decided 2026-12-11):
+      `.github/workflows/production-db.yml`, and its setup by hand as
+      `client-v2/docs/cloud-sql.md` "Production migrations from GitHub
+      Actions" describes. Verify by the `(manual)` scenarios of "Production is
+      migrated by a person's action" in `client-v2-production-database`.
+      Depends on 3.1. Ticket to file.
