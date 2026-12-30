@@ -11,9 +11,8 @@ context: |
   The fork deleted upstream's client/. server/ (the build server) starts
   from upstream's code, but the server, its image toolchain and the deploy
   mechanics are the fork's to change; wasm/ is upstream's client-side crates
-  plus fork-owned pins. An upstream sync keeps the fork's changes to
-  either. All other
-  changes go in client-v2/ and design-system/. client-v2 is not synced
+  plus fork-owned changes. An upstream sync keeps the fork's changes to
+  server/ and wasm/. All other changes go in client-v2/ and design-system/. client-v2 is not synced
   with the upstream frontend; wanted upstream work is ported as a feature.
   New code follows client-v2/CLAUDE.md: feature-sliced layers, the
   Base<Name>/<Name> component pair, shared/ui installed and never edited,

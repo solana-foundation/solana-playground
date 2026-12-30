@@ -1,20 +1,17 @@
 import type { Connection } from "@solana/web3.js";
 
-import {
-  markUnavailableHere,
-  unavailableHere,
-} from "@/shared/lib/report-button-failure";
+import { markUnavailableHere } from "@/shared/lib/report-button-failure";
 
 import { getConnectionFor } from "./connection";
 
 /** JSON-RPC "Method not found": the RPC does not serve the method */
 const METHOD_NOT_FOUND = -32601;
 
-/** The account scans Agave v5.0 stops serving, as far as the page calls them */
+/** The account scans Agave v5.0 stops serving, as far as the TypeScript calls them */
 type ScanMethod = "getProgramAccounts" | "getTokenAccountsByOwner";
 
 /** The RPC does not serve `method`: a choice of the RPC's, which another endpoint may not share */
-export class UnservedMethodError extends Error {
+class UnservedMethodError extends Error {
   /** Its message is written for the user, so it is shown as it is */
   readonly isPlain = true;
 
@@ -41,8 +38,10 @@ const getScanConnection = (connection: Connection) =>
     : connection;
 
 /**
- * Every account scan of the page goes through this, not through the current
- * connection: an RPC 2.0 index may refuse that one's commitment.
+ * Every account scan the TypeScript makes goes through this, not through the
+ * current connection: an RPC 2.0 index may refuse that one's commitment. The
+ * terminal's `solana` and `spl-token` follow the same rule in
+ * `scan_commitment` (`wasm/solana-client/src/client.rs`).
  *
  * @throws UnservedMethodError when the RPC does not serve `method`; any other
  * error as it came
@@ -62,12 +61,20 @@ export const fetchScanWith =
   };
 
 if (import.meta.vitest) {
-  const { describe, it, expect, vi } = import.meta.vitest;
+  const { beforeAll, describe, it, expect, vi } = import.meta.vitest;
 
   const ENDPOINT = "https://scan.test";
   const fetchScan = fetchScanWith("getProgramAccounts");
 
   describe("entities/cluster/api/scan", () => {
+    let unavailableHere: typeof import("@/shared/lib/report-button-failure").unavailableHere;
+
+    beforeAll(async () => {
+      ({ unavailableHere } = await import(
+        "@/shared/lib/report-button-failure"
+      ));
+    });
+
     it("scans at confirmed, on the same endpoint, when the connection reads at processed", async () => {
       const used = await fetchScan(getConnectionFor("processed")(ENDPOINT))(
         async (connection) => connection
@@ -101,6 +108,7 @@ if (import.meta.vitest) {
         message:
           "This RPC does not support `getProgramAccounts`. Choose another endpoint in Settings.",
         cause: refusal,
+        isPlain: true,
       });
       expect(unavailableHere(await failure.catch((e: unknown) => e))).toBe(
         "choose an RPC that supports `getProgramAccounts` in Settings"

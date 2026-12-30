@@ -143,6 +143,21 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_message_of_a_gateway_error_without_a_version() {
+        let body = r#"{"error":{"code":403,"message":"API key invalid"}}"#;
+        assert_eq!(
+            parse(StatusCode::FORBIDDEN, body),
+            Err("Client error: API key invalid".into())
+        );
+    }
+
+    #[test]
+    fn says_why_a_result_does_not_parse() {
+        let error = parse(StatusCode::OK, r#"{"jsonrpc":"2.0","result":"x","id":0}"#).unwrap_err();
+        assert!(error.contains("invalid type: string"), "{error}");
+    }
+
+    #[test]
     fn names_the_status_of_a_failure_with_no_rpc_error() {
         assert_eq!(
             parse(StatusCode::BAD_GATEWAY, "<html></html>"),

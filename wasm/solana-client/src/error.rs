@@ -3,7 +3,7 @@ use std::fmt;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Error {
-    /// An HTTP status, or a JSON-RPC code, which is negative
+    /// An HTTP status, or the code of an RPC error, which can be negative
     code: i64,
     message: String,
 }
@@ -19,8 +19,10 @@ impl Default for Error {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ClientError {
-    /// `null` when the RPC could not read the request's id
+    /// `None` when the RPC answers with a `null` id or leaves it out
     id: Option<u16>,
+    /// Empty when a gateway answers with an error of its own that leaves it out
+    #[serde(default)]
     jsonrpc: String,
     error: Error,
 }

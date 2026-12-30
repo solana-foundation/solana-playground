@@ -54,7 +54,7 @@ pub struct WasmClient {
     pub(crate) ws: crate::pubsub::WasmWebSocket,
 }
 
-/// The commitment an account scan is sent with: at least `confirmed`.
+/// Raises `processed` to `confirmed` for an account scan.
 ///
 /// Agave v5.0 leaves the scans to an index (RPC 2.0), which by default refuses `processed`.
 fn scan_commitment(commitment_config: CommitmentConfig) -> CommitmentConfig {

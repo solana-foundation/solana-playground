@@ -37,11 +37,43 @@ Object.defineProperties(PgConnection, {
   current: { get: () => getConnectionFor("processed")(ENDPOINT) },
   cluster: { get: () => "devnet" },
 });
+let owner = PgWeb3.PublicKey.default;
 Object.defineProperty(PgWallet, "current", {
-  get: () => ({ publicKey: PgWeb3.PublicKey.default }),
+  get: () => ({ publicKey: owner }),
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("utils/program-interaction, on an RPC without the scans", () => {
+  const refusal = new PgWeb3.SolanaJSONRPCError({
+    code: -32601,
+    message: "Method not found",
+  });
+
+  it("names getProgramAccounts when fetching all accounts", async () => {
+    vi.spyOn(
+      PgWeb3.Connection.prototype,
+      "getProgramAccounts"
+    ).mockRejectedValue(refusal);
+
+    await expect(fetchAllAccounts("counter")).rejects.toThrow(
+      "This RPC does not support `getProgramAccounts`."
+    );
+  });
+
+  it("names getTokenAccountsByOwner when fetching the token accounts", async () => {
+    // The accounts are cached by owner, so this case has an owner of its own
+    owner = PgWeb3.Keypair.generate().publicKey;
+    vi.spyOn(
+      PgWeb3.Connection.prototype,
+      "getParsedTokenAccountsByOwner"
+    ).mockRejectedValue(refusal);
+
+    await expect(getTokenAccounts()).rejects.toThrow(
+      "This RPC does not support `getTokenAccountsByOwner`."
+    );
+  });
+});
 
 describe("utils/program-interaction, with processed selected", () => {
   it("fetches all accounts at confirmed", async () => {
@@ -57,6 +89,7 @@ describe("utils/program-interaction, with processed selected", () => {
   });
 
   it("fetches the token accounts at confirmed", async () => {
+    owner = PgWeb3.Keypair.generate().publicKey;
     const scan = vi
       .spyOn(PgWeb3.Connection.prototype, "getParsedTokenAccountsByOwner")
       .mockResolvedValue({ context: { slot: 1 }, value: [] });
